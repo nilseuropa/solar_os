@@ -5071,3 +5071,31 @@ review = "987669b45d9e9ee60f8ec583f5f4e491bee8aed4c1033facf75dfbae85ba33df"
 [internal.solar_os_lxmf_unpack_payload]
 reason = "The LXMF provider decodes a message payload inside the Core service."
 review = "01050d24acaf7ea2992ca6a0175bbe9cc691439455d3d8630512871376999916"
+
+[internal.solar_os_crypto_sha256_clone]
+reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
+review = "b515c02834a964b3797ccc4932a720e78581de9e87663071336889faab557bac"
+
+[internal.solar_os_lxmf_stamp_begin]
+reason = "The LXMF provider begins a stamp workblock that it builds in slices inside the Core service."
+review = "1e6cc8e74721d65ec695dd6082de52d6080c212d0ddd63434cd76f6488fb9bab"
+
+[internal.solar_os_lxmf_stamp_build]
+reason = "The LXMF provider builds a stamp workblock a few rounds per loop pass inside the Core service."
+review = "31ef6e937e216003ab183a6ad7284eeb14688522bdba0031610a6ac84069e07e"
+
+[internal.solar_os_lxmf_stamp_end]
+reason = "The LXMF provider releases a stamp workblock inside the Core service."
+review = "52a00d20f62ccaf4ff59051769c5cc0f9c76411d2733dec071bb9c1d6b1f7d55"
+
+[internal.solar_os_lxmf_stamp_search]
+reason = "The LXMF provider tries stamp candidates in bounded batches inside the Core service."
+review = "745716c02d4b20f6cd6deebd1c4680b4483d28da313a005d5d900ff476f7056a"
+
+[internal.solar_os_lxmf_stamp_start]
+reason = "The LXMF provider begins a proof-of-work stamp inside the Core service."
+review = "d81e063da43dca3fa3ff42c7f5cdc5d081dbf86d5dbc0b2541971412fa50eab1"
+
+[internal.solar_os_lxmf_stamp_value]
+reason = "The LXMF provider scores a stamp candidate inside the Core service."
+review = "bfef0ca706fc15c0ee27d37779886e7ef0fe2939ef3bd828d317ee9e566948fe"
