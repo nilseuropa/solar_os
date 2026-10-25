@@ -5022,55 +5022,55 @@ review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
 
 [internal.solar_os_lxmf_announce]
 reason = "The built-in reticulum command announces an LXMF delivery destination."
-review = "69105f160f17a4d88654520da5ec9f97a5834acce232bcd065eb5386a2b575f2"
+review = "c95ef39062688b4c1a38cf308b07da33710afa6260093a9f64412b2125e444d0"
 
 [internal.solar_os_lxmf_copy_text]
 reason = "The LXMF provider cleans received text inside the Core service before it reaches the message store."
-review = "0f6fb47339b23a45e383388ea1d683c50cd6cb8fd0534ba767801e279e8b9e49"
+review = "8fcc6541e563b3d542df276f50e803e387c3315618683b25c610db5cb5681609"
 
 [internal.solar_os_lxmf_create_default]
 reason = "The Reticulum service offers a device its first LXMF instance once."
-review = "4b8482cf06ce54bc3214c55db564c46952d4922a4fa8bca1e4786e181921b0af"
+review = "2cd0ae1332298cf2d54d488e44b8d537827b10aba3bbd663cb4bc9f6984adce3"
 
 [internal.solar_os_lxmf_get_status]
 reason = "The built-in reticulum command reports each LXMF instance."
-review = "3c6c39d5f0d5bee42177a87da25469790af84d87810c5efd35606288541b438c"
+review = "90745b8a038cb6a5939864ec34879710eab753cb3725dc484be34f416515d00d"
 
 [internal.solar_os_lxmf_identity_generate]
 reason = "The built-in reticulum command replaces an LXMF instance identity on explicit request."
-review = "d4f53cb5ceb237a391e98fc49d1b9cf59be662d123572e557b6ab8d378352c95"
+review = "6ff874af841a65ccf3e7234eb2d2d9276c650cccd5657e14ca2a03549d4ff3dc"
 
 [internal.solar_os_lxmf_init]
 reason = "Boot registers the LXMF messaging class before instances are attached."
-review = "bb243c6be7dec3899bf109cd6736eeeee57a6aee42e109749ae5d6cc20afaa9b"
+review = "dbecc93e74a1c23db2f04352830eda57d801c8ec059e55dbca5dab2aa99f6373"
 
 [internal.solar_os_lxmf_normalize_hash]
 reason = "The LXMF provider checks a destination hash typed by the user inside the Core service."
-review = "9050807e45400bacf8178b0517efa4efe1ef223630c5d0655dbe8b607f5f0940"
+review = "56ed8ada4feeefff50e56b9952e17db9d78a388f973245c97ac4ca43d698ef90"
 
 [internal.solar_os_lxmf_open]
 reason = "The built-in reticulum command opens a conversation with a peer. Modules use the conversation operations."
-review = "a6ae5dd85df10d268547ec047102c24909554b89f2de156c5747ee4ea34f46b9"
+review = "d36b8379b75b2405a398fad5ce794c09a3cbd17f952df3c5b1418d91c651ce52"
 
 [internal.solar_os_lxmf_pack_announce]
 reason = "The LXMF provider encodes its announce data inside the Core service."
-review = "fa899cece66758d45b3aadb8c7cc1707fd80b67b7d92ce5df6bb7afc113972e9"
+review = "6d014d0f630bbf2e93521bd9002610cba267a7efd94023aeed58c969bd266eea"
 
 [internal.solar_os_lxmf_pack_payload]
 reason = "The LXMF provider encodes a message payload inside the Core service."
-review = "312fe2604fb9a8c7d716d1f07c2e77a74f41c7c73cbf292f3336aa0dc515e73b"
+review = "b177c3763059d3d62ec4e635c4c41a3020956a78be1d6e9ecc84693d1fdce0c3"
 
 [internal.solar_os_lxmf_parse_announce]
 reason = "The LXMF provider decodes a peer announce inside the Core service."
-review = "3da0997da311dc76a9c4635a58c6adfe5505727325eee895c39d32292b3884b3"
+review = "a7af479844b3da8eef4cd12cc95a0e0519360cdb0c9036dcb33b8f790ac70016"
 
 [internal.solar_os_lxmf_signed_payload]
 reason = "The LXMF provider rebuilds the signed part of a message inside the Core service."
-review = "2f6cb669f2e42fb975c622bd974c13db926a755f77fc2c82a38d1f5b23ce9154"
+review = "e6ca3bcbdf60fbc83a18b3fe771c9694d79e5e838899cc470f987ddfc25f5ae8"
 
 [internal.solar_os_lxmf_unpack_payload]
 reason = "The LXMF provider decodes a message payload inside the Core service."
-review = "bf12e73926508dcfe84bd1bd849456098cebf4dfa3d58caacdffc50294130aa3"
+review = "5827706a5413e40c5f876ea0e3ed56aee20bb8578918de13e8f835315c38fdb7"
 
 [internal.solar_os_crypto_sha256_clone]
 reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
@@ -5102,8 +5102,20 @@ review = "bfef0ca706fc15c0ee27d37779886e7ef0fe2939ef3bd828d317ee9e566948fe"
 
 [internal.solar_os_lxmf_pack_propagation]
 reason = "The LXMF provider encodes an upload for a propagation node inside the Core service."
-review = "ee4afb1606456b1d68ff0b4e60504240d11149c7f44e7ed02e1805051146699e"
+review = "c67754ce6f3be516c7ec17f175debda2fe90a43e51574cdaa59c0f213fd59c9a"
 
 [internal.solar_os_lxmf_parse_propagation_announce]
 reason = "The LXMF provider decodes a propagation node announce inside the Core service."
-review = "4b5ddfb84bf39bd316fa38a01ba622c609b252626dc03d90d393bb8483b1dcd1"
+review = "74ad6e1d7d4d21200f0d93c90d2560bcb7313232e02bfc736563a23f613e8840"
+
+[internal.solar_os_lxmf_pack_sync_request]
+reason = "The LXMF provider encodes a collection request for a propagation node inside the Core service."
+review = "1f16a90f3f5aad0c600390dfdf65e7fcb192734ee4d0404876918c58a03f6384"
+
+[internal.solar_os_lxmf_parse_sync_response]
+reason = "The LXMF provider decodes a propagation node answer inside the Core service."
+review = "2a02c8a6dcd65912616c05c09b69c20f42e2b43a3c00ea550ad8a8bac14db0b3"
+
+[internal.solar_os_lxmf_sync]
+reason = "The built-in reticulum command collects messages from the propagation node."
+review = "5049206076b3a3d4eac3f0d35a6c799beca6b3bad76c5db656b69a83dbd77374"
