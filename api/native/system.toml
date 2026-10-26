@@ -5022,7 +5022,7 @@ review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
 
 [internal.solar_os_lxmf_announce]
 reason = "The built-in reticulum command announces an LXMF delivery destination."
-review = "c95ef39062688b4c1a38cf308b07da33710afa6260093a9f64412b2125e444d0"
+review = "a735cdfff654fe8cb61293e60a5229d4eeb5998225ed2edd11bf6eb8cddb47f8"
 
 [internal.solar_os_lxmf_copy_text]
 reason = "The LXMF provider cleans received text inside the Core service before it reaches the message store."
@@ -5030,19 +5030,19 @@ review = "8fcc6541e563b3d542df276f50e803e387c3315618683b25c610db5cb5681609"
 
 [internal.solar_os_lxmf_create_default]
 reason = "The Reticulum service offers a device its first LXMF instance once."
-review = "2cd0ae1332298cf2d54d488e44b8d537827b10aba3bbd663cb4bc9f6984adce3"
+review = "5b36bf56d338bebcf89cf7c136f76ddd8bdf681f8a59f89efadc5c1d1b3ad9ef"
 
 [internal.solar_os_lxmf_get_status]
 reason = "The built-in reticulum command reports each LXMF instance."
-review = "90745b8a038cb6a5939864ec34879710eab753cb3725dc484be34f416515d00d"
+review = "c278e54ba3853387edec124adf9a2f33e1fb925fa6a01a93f00d9747b5a1e664"
 
 [internal.solar_os_lxmf_identity_generate]
 reason = "The built-in reticulum command replaces an LXMF instance identity on explicit request."
-review = "6ff874af841a65ccf3e7234eb2d2d9276c650cccd5657e14ca2a03549d4ff3dc"
+review = "1f373085f09084b8a3a60885c091eee01b6636b765560fe808364403d9444896"
 
 [internal.solar_os_lxmf_init]
 reason = "Boot registers the LXMF messaging class before instances are attached."
-review = "dbecc93e74a1c23db2f04352830eda57d801c8ec059e55dbca5dab2aa99f6373"
+review = "f73f5c3327c6936714bec8473dde970b0d28fb01053e2e5029ffc039031e3294"
 
 [internal.solar_os_lxmf_normalize_hash]
 reason = "The LXMF provider checks a destination hash typed by the user inside the Core service."
@@ -5050,7 +5050,7 @@ review = "56ed8ada4feeefff50e56b9952e17db9d78a388f973245c97ac4ca43d698ef90"
 
 [internal.solar_os_lxmf_open]
 reason = "The built-in reticulum command opens a conversation with a peer. Modules use the conversation operations."
-review = "d36b8379b75b2405a398fad5ce794c09a3cbd17f952df3c5b1418d91c651ce52"
+review = "fa5f4c0fec05511787c8466bf66b577604ea09305587c47a459571f6b292c564"
 
 [internal.solar_os_lxmf_pack_announce]
 reason = "The LXMF provider encodes its announce data inside the Core service."
@@ -5118,4 +5118,12 @@ review = "2a02c8a6dcd65912616c05c09b69c20f42e2b43a3c00ea550ad8a8bac14db0b3"
 
 [internal.solar_os_lxmf_sync]
 reason = "The built-in reticulum command collects messages from the propagation node."
-review = "5049206076b3a3d4eac3f0d35a6c799beca6b3bad76c5db656b69a83dbd77374"
+review = "4a4318eb71d4a982da7a05ee719afaaf46e90baf80b0d3248a28ccbb1ebf3a1c"
+
+[internal.solar_os_lxmf_settings_get]
+reason = "The built-in reticulum command shows the device propagation settings."
+review = "4282211bbb9034d389ef1b0918a7ab961466297226644f9d87159918ebc83972"
+
+[internal.solar_os_lxmf_settings_set]
+reason = "The built-in reticulum command stores the device propagation settings."
+review = "14b7eec0ded5ce8434894987e013b5bcea0f89d60763d731585b7ba7359b3391"
