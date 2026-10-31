@@ -1,0 +1,31 @@
+{
+  "name": "SolarOS",
+  "build": { "dockerfile": "Dockerfile" },
+  "remoteUser": "vscode",
+  "mounts": [
+    // PlatformIO packages (platform, toolchains, ESP-IDF; a few GB) persist across rebuilds.
+    "source=solaros-platformio,target=/home/vscode/.platformio,type=volume"
+  ],
+  // Fetch the pinned platform, toolchains and ESP-IDF now, so the first build doesn't.
+  "postCreateCommand": "pio pkg install -e solar_term",
+  "containerEnv": {
+    "PYTHONPATH": "${containerWorkspaceFolder}:${containerWorkspaceFolder}/tests:${containerWorkspaceFolder}/scripts",
+    "PLATFORMIO_SETTING_ENABLE_TELEMETRY": "No"
+  },
+  // No serial devices are passed through by default: flash from the host, or
+  // add e.g. "--device=/dev/ttyACM1" here for the board you mean to flash.
+  "runArgs": [],
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "platformio.platformio-ide",
+        "ms-vscode.cpptools",
+        "ms-python.python"
+      ],
+      "settings": {
+        "platformio-ide.useBuiltinPython": false,
+        "platformio-ide.useBuiltinPIOCore": false
+      }
+    }
+  }
+}
