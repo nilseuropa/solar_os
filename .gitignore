@@ -135,3 +135,4 @@ tests/host/reticulum_lora_frame_test
 tests/host/reticulum_job_test
 tests/host/reticulum_service_test
 /tests/host/reticulum_obj/
+tests/host/lxmf_format_test
