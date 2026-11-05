@@ -3138,7 +3138,7 @@ review = "6709f002e483fa2cc5ff85cb90ec4e9a44de7f888b175a5473c6a2ca1cac457b"
 
 [internal.solar_os_wifi_init]
 reason = "Boot creates the Wi-Fi transport and its event coordination before clients use network services."
-review = "c05ee4cf98c7d81c8a698915c4ad4929fded2f2f539fa567c0dfff99750c9739"
+review = "2cb2b1759e00dc9a55c1a16f48b3c2fc4cb6d75c13a747b852cfebe19f8ac139"
 
 [internal.solar_os_wireguard_init]
 reason = "Boot initializes WireGuard network event handling and restores the saved profile summary."
@@ -3374,7 +3374,7 @@ review = "1ee13ea0597663e579e78ceb8c0815050d24c33ca38497a47fcdb0aa6435aa2f"
 
 [internal.solar_os_credentials_init]
 reason = "Boot or a built-in provider initializes the credential cache and loads persisted records before serving requests."
-review = "c504775b0a48353cbe748a34b67b71b8f8591fc425b592c5253c25187a8e402b"
+review = "8c728132fad11371247115ab95ec8f3c2edba9d03da3d155f35140bcedd1f2bc"
 
 [internal.solar_os_docs_init]
 reason = "Boot revalidates the saved manual catalog and activates the local documentation index."
@@ -3410,7 +3410,7 @@ review = "9f087942d1f049bf55fa5aa7e3e93b68a475f5c225d06843067bf6ee2febb801"
 
 [internal.solar_os_radio_init]
 reason = "Boot initializes the registry shared by the Core radio service and its hardware providers."
-review = "44828913f2156f18423cb1b68ad05910e2cc35de0b00f610f967affd46f879b5"
+review = "2885ad175f9cb8697719ade1211957d2d30694c32f465cd74f105bdf50faf86e"
 
 [internal.solar_os_resources_init]
 reason = "Boot and expansion make the shared hardware claim registry ready. Public claim operations ensure the registry on demand."
@@ -3442,19 +3442,19 @@ review = "cea3548553e17dc2b569c39b99b7fd91308f2150c4c545e696f0b776a57d1990"
 
 [internal.solar_os_wifi_prepare_sleep]
 reason = "The power coordinator quiesces the Wi-Fi station across the system sleep and shutdown sequence."
-review = "e8f9bcbdcbd6feb121b2ffff867ee5d10398d4d73c9b14d078cb4eff51249c95"
+review = "b7e28b68b7a23163f5bb6306df401009fad8a3b8ce7a157329d8b9f783b359b0"
 
 [internal.solar_os_wifi_resume]
 reason = "The power coordinator restores the Wi-Fi station configuration and runtime work after system sleep."
-review = "1ae82a7c80f3e2479d6de214b35dacd2ecd736ec98d56b06a4d1629e8f84480e"
+review = "fb2219cce9bd9e6a1952c959b3d31ee8a94173bd82395213ec4f708cc6546e91"
 
 [internal.solar_os_wifi_get_sta_netif]
 reason = "An ESP-IDF station interface pointer is part of the Wi-Fi backend. Public network interfaces are copied records and named routing paths."
-review = "daa9e80b5ae0a20e0edc33f2a322a080d9d9c4850a090f4a0ceaf10beeed7fff"
+review = "1bf881bdd654ab5651764c8bc79988c41df9483edb18ae9ba026e1d6ee8e60f4"
 
 [internal.solar_os_wifi_set_status_override]
 reason = "The QEMU Ethernet backend supplies Wi-Fi status emulation to Core. Application status readers receive the resulting copied record."
-review = "f60d1261825de070295f993624ff53ce543e977fc760948f6353ef56eee56522"
+review = "7b53c0a1c598f10f2f810e086984559a20c9f737cb78ed9632afac271c325df0"
 
 [internal.solar_os_power_apply_runtime_policy]
 reason = "Core power policy and Bluetooth wakeup handling apply the effective ESP-IDF power-management state."
@@ -4410,7 +4410,7 @@ review = "6940e0bb5767517f8f20cb836a2e7161219e130250f9d3f9886d81b392a1cb02"
 
 [internal.solar_os_radio_scan_poll]
 reason = "The Core sampling worker performs each tune, settling wait, and sample using the receiver clock. The public scanner schedules the same work and copies readings independently of UI cadence."
-review = "fcc613046dbaff94dbf95cca1b7a7ab3555cf27bfc96647293d89b6f2c908ac6"
+review = "45c58101f58818133bdd720c4298275bc387536ff007dfa80763db4a5de12576"
 
 [internal.solar_os_wifi_repeater_on_ap_started]
 reason = "The Wi-Fi driver binds the repeater when the SDK reports AP startup. Users start the shared repeater through wifi.repeater_start."
@@ -4919,3 +4919,103 @@ review = "319d4e8aec89dafe9692dabe5072b353d6aa66f42fe2daa9173330847d8c3c48"
 [internal.solar_os_tui_screen_begin_minimum]
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
 review = "fb3bd9cb49d27b9c90a4e4c6673cf9fa0764c9afec866d0f612135fcccbb1cbe"
+
+[internal.solar_os_credentials_location]
+reason = "Core services name the credentials file in an error when a stored identity is missing. Modules use the credential record operations."
+review = "87cf559452829418767b4e45c269af3351dd4da15f16f0a172cedf20c7b7fad1"
+
+[internal.solar_os_reticulum_announce]
+reason = "The built-in reticulum command announces the node destination."
+review = "d91589eb9ae09cdd9a8efcd8b8d840509fe6d81536ce1feaaa76068485f7f75f"
+
+[internal.solar_os_reticulum_announce_snapshot]
+reason = "The built-in reticulum command lists the announces the node has heard."
+review = "4c876546577f17af69e1fef7c9c7c999e9a8a1346fdbf42725017a388a6937ed"
+
+[internal.solar_os_reticulum_get_status]
+reason = "The built-in reticulum command reports node, interface and counter state."
+review = "6bbafa1b711db4656f5361aa0f0a9c9c27438799f9de1369b02166bc9779b95c"
+
+[internal.solar_os_reticulum_hdlc_decoder_feed]
+reason = "The Reticulum TCP interface feeds received bytes to its frame decoder inside the Core service."
+review = "e3ce2fe4d273c88dff4b0dbd0c3c9928a958b0ffbc48867278e00399f193b4d6"
+
+[internal.solar_os_reticulum_hdlc_decoder_init]
+reason = "The Reticulum TCP interface owns its frame decoder inside the Core service."
+review = "59997e504b5fe4a0e977b6a22de01d67e03ad2724753a854df27b1b247ac7a54"
+
+[internal.solar_os_reticulum_hdlc_encode]
+reason = "The Reticulum TCP interface frames packets inside the Core service."
+review = "cb811cb697a3b146fcb2ea5ce498045a6467a6867741aab89d1f9c1706cba538"
+
+[internal.solar_os_reticulum_identity_export_private]
+reason = "The built-in reticulum command exports the private node identity. Private keys stay out of the module interface."
+review = "294fd421c3c948f9a6f456513c04e296c317686c833fa4efeec0aa5369dda5d2"
+
+[internal.solar_os_reticulum_identity_generate]
+reason = "The built-in reticulum command replaces the private node identity on explicit request."
+review = "5a801f0b5ecbfd0d6b6ebd097f027f8228e13e99715768748b09d769802ac85e"
+
+[internal.solar_os_reticulum_identity_hash]
+reason = "The built-in reticulum command shows the node identity hash."
+review = "336ed3d4adf5abe61096275c2bbd54e79077ed5b79653ccce5b7d5c31ab20080"
+
+[internal.solar_os_reticulum_identity_import]
+reason = "The built-in reticulum command imports a private node identity. Private keys stay out of the module interface."
+review = "d8e572afb82bf0f0748be0235e59891e525f5070cc4ca5d0bfad57cd3c5f1a8c"
+
+[internal.solar_os_reticulum_init]
+reason = "Boot registers the Reticulum messaging class and its service state before the job can start."
+review = "b52c9c664ddba1e5843fc37247ac9525f245ef8c5b47064aa59bc3267039e9ec"
+
+[internal.solar_os_reticulum_instance]
+reason = "Core services find the messaging instance that holds the Reticulum identity record."
+review = "2b34037fb649869e8215ac77348bdbba157c4870eaae653f64d196a62adec870"
+
+[internal.solar_os_reticulum_loop_once]
+reason = "The Reticulum job worker drives one pass of the node from its own task."
+review = "89c84f6b00223722d184c8469652314e52ef223a7693f9e19f7a822cb42faa47"
+
+[internal.solar_os_reticulum_note_stack_watermark]
+reason = "The Reticulum job worker records its stack use for the status report."
+review = "717a1c32a55f2d095574bfe5293d84c274474de8f26f757d4f04b735984faa9c"
+
+[internal.solar_os_reticulum_random]
+reason = "The vendored microReticulum draws key, IV and token bytes from the Core generator."
+review = "ef3ed27aa7dcd85861a19faec0cdb20acabb26e4d0a95f92e85091218a212598"
+
+[internal.solar_os_reticulum_random_reseed]
+reason = "The Reticulum service reseeds its generator at each start."
+review = "ef2a61468b4dfcd40d2f00116434f5565fd7c0b4d5849868f7133192f954b3b1"
+
+[internal.solar_os_reticulum_start]
+reason = "The Reticulum job worker starts the node with the interfaces chosen on the job command line."
+review = "89c32f57ca7eb3b5f5b47531f0cf3088634c0868286147cd1a76d0bd9782fd51"
+
+[internal.solar_os_reticulum_start_error]
+reason = "The job reports why the last Reticulum start failed through its own error detail."
+review = "4edd0221b9976adb92a1c4857d7c9501a2e4c749f21965e9ae3c346c80f9804e"
+
+[internal.solar_os_reticulum_stop]
+reason = "The Reticulum job worker stops the node and releases its radio and sockets."
+review = "a569d0a6baa088e42059980d927258e2c8efbc6fad93c77f329a9401496e4232"
+
+[internal.solar_os_rnode_assembler_feed]
+reason = "The Reticulum radio interface joins received RNode air frames inside the Core service."
+review = "074dbff72f8ab03527af55a3a7bffce6550b6063e9fa0a702ce95e87c6819d81"
+
+[internal.solar_os_rnode_assembler_init]
+reason = "The Reticulum radio interface owns its frame assembler inside the Core service."
+review = "ec24a12b3cf1ab1f3887a518dc63091951191232bad9ae8820ec461de91d27f0"
+
+[internal.solar_os_rnode_frame_pack]
+reason = "The Reticulum radio interface splits a packet into RNode air frames inside the Core service."
+review = "4bd63080efb987ec4b247adcb67f63b40bace1eacb792fd2b853a19fcad7b210"
+
+[internal.solar_os_rnode_low_data_rate]
+reason = "The Reticulum radio interface chooses low-data-rate optimize as RNode firmware does when it configures the radio."
+review = "043ad3ad0dfe4206f8260f9eea77549bd413e3b5f2a70a4cd142247b919ba9ae"
+
+[internal.solar_os_wifi_radio_started]
+reason = "The Reticulum random generator asks whether the Wi-Fi radio is powered before it trusts the hardware entropy source."
+review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
