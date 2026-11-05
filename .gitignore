@@ -130,3 +130,8 @@ tests/host/sticky_display_test
 
 /tests/host/stream_test
 /qemu-storage/
+tests/host/reticulum_hdlc_test
+tests/host/reticulum_lora_frame_test
+tests/host/reticulum_job_test
+tests/host/reticulum_service_test
+/tests/host/reticulum_obj/
