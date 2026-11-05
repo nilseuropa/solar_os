@@ -578,6 +578,13 @@ if(SOLAR_OS_PACKAGE_SERVICE_SC2)
     )
 endif()
 
+if(SOLAR_OS_PACKAGE_SERVICE_RETICULUM)
+    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS
+        "../src/vendor/microreticulum"
+        "../src/vendor/meshcore/ed25519"
+    )
+endif()
+
 if(SOLAR_OS_PACKAGE_BHI260AP)
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "vendor/bhy2")
 endif()
@@ -760,6 +767,28 @@ endif()
 if(SOLAR_OS_BOARD_GENERATED)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE
         SOLAR_OS_BOARD_GENERATED=1
+    )
+endif()
+
+if(SOLAR_OS_PACKAGE_SERVICE_RETICULUM)
+    if(NOT CONFIG_COMPILER_CXX_EXCEPTIONS)
+        message(FATAL_ERROR
+            "service.reticulum needs CONFIG_COMPILER_CXX_EXCEPTIONS=y")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        USTORE_USE_UNIVERSALFS=1
+        RNS_USE_FS=1
+        RNS_LOG_LEVEL=4
+        # Paths, known destinations and the packet hashlist are kept in
+        # memory. The node runs with transport disabled, which never opens
+        # the file stores, and their relative paths would not resolve here.
+        RNS_PERSIST_PATHS=0
+        RNS_PERSIST_KNOWN_DESTINATIONS=0
+        RNS_PERSIST_HASHLIST=0
+        # The largest resource segment taken, in bytes. A receiver allocates
+        # for the size a sender advertises before any data arrives, so this
+        # bounds what one advertisement can make the node allocate.
+        RNS_RESOURCE_MAX_TRANSFER_SIZE=131072
     )
 endif()
 
