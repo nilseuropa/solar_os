@@ -1322,18 +1322,18 @@ display mode display0
 ```
 
 Mode output identifies the adapter as `waveform=fastwave`. Pulse defaults are
-3 drive cycles, 8 scan frames, FR code 4,
-asynchronous operation, hardware completion pacing, supply
-cycling, normal booster ramp, the configured board SPI clock, and adaptive
-cleanup with a baseline of 64.
+4 drive cycles, 6 scan frames, FR code 5, asynchronous operation, hardware
+completion pacing, fast booster ramp, 10 MHz SPI, and adaptive cleanup with a
+baseline of 64. The driver keeps the panel supply on during a scan burst and
+powers it down at idle.
 
 The adapter exposes the same pulse controls as
 [SolarWriter](#solarwriter), including `drive-cycles`, `pulse-frames`,
 `waveform-fr`, `cleanup-every`, `cleanup-policy`, `pulse-scan`, `pulse-period`,
 `pulse-power`, `pulse-ramp`, and `pulse-spi-khz`. Mode output reports scan timings,
 pending pixels, and cleanup counters. `log show` includes native transfer/drive
-timings and pulse scan timings for comparison. Faster ramp, held supplies, and
-higher SPI clocks require separate panel and wiring validation.
+timings and pulse scan timings for comparison. Higher SPI clocks require
+separate wiring validation.
 
 Fastwave uses the panel's nominal drive rails and a near-neutral VCOM during
 monochrome differential updates. `display mode display0 refresh=auto` resets

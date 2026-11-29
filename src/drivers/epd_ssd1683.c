@@ -22,6 +22,7 @@
 #define SSD1683_BUFFER_ROW_BYTES (SSD1683_TILE_WIDTH * 8U)
 #define SSD1683_BUFFER_BYTES (SSD1683_BUFFER_ROW_BYTES * SSD1683_TILE_HEIGHT)
 #define SSD1683_PANEL_ROW_BYTES ((SSD1683_WIDTH + 7U) / 8U)
+#define SSD1683_SINGLE_DMA_BYTES (16U * SSD1683_PANEL_ROW_BYTES)
 #define SSD1683_DUAL_WIDTH 792U
 #define SSD1683_DUAL_HEIGHT 272U
 #define SSD1683_DUAL_PADDED_WIDTH 800U
@@ -164,9 +165,10 @@ static epd_pulse_tuning_t ssd1683_default_pulse_tuning(epd_ssd1683_panel_variant
         tuning.cleanup_every = 8;
         tuning.cleanup_adaptive = false;
     } else if (panel == EPD_SSD1683_PANEL_WAVESHARE_V2 || panel == EPD_SSD1683_PANEL_LEGACY) {
-        tuning.drive_cycles = 3;
-        tuning.pulse_frames = 8;
-        tuning.waveform_fr = 4;
+        const bool waveshare = panel == EPD_SSD1683_PANEL_WAVESHARE_V2;
+        tuning.drive_cycles = waveshare ? 4 : 3;
+        tuning.pulse_frames = waveshare ? 6 : 8;
+        tuning.waveform_fr = waveshare ? 5 : 4;
         tuning.cleanup_every = 64;
         tuning.cleanup_adaptive = true;
     }
@@ -178,11 +180,12 @@ static void ssd1683_pulse_defaults(epd_ssd1683_t *display,
 {
     const bool dual = config->panel_variant == EPD_SSD1683_PANEL_ELECROW_579_DUAL;
     const bool green = config->panel_variant == EPD_SSD1683_PANEL_GREEN_STICKER;
+    const bool waveshare = config->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2;
     display->epd.tuning = ssd1683_default_pulse_tuning(config->panel_variant);
     display->scan_async = config->panel_variant != EPD_SSD1683_PANEL_UNKNOWN;
     display->scan_period_ms = 0; /* BUSY-paced; explicit throttling remains available. */
-    display->pulse_power_hold = dual;
-    display->pulse_ramp_fast = dual || green;
+    display->pulse_power_hold = dual || waveshare;
+    display->pulse_ramp_fast = dual || green || waveshare;
     display->pulse_spi_clock_hz = dual || green ? 20000000 : config->spi_clock_hz;
 }
 
@@ -1097,15 +1100,22 @@ static esp_err_t ssd1683_single_write_pulse(epd_ssd1683_t *display)
     }
     const ssd1683_window_t window = {first, last, top, bottom};
     const size_t row_bytes = last - first + 1U;
+    const size_t rows_per_transfer = display->line_buffer_size / row_bytes;
     for (unsigned plane = 0; plane < 2; ++plane) {
         ESP_RETURN_ON_ERROR(ssd1683_set_window(display, &window), TAG, "pulse window failed");
         ESP_RETURN_ON_ERROR(ssd1683_cmd(display, plane ? 0x26 : 0x24), TAG, "pulse RAM failed");
         ESP_RETURN_ON_ERROR(gpio_set_level((gpio_num_t)display->dc_pin, 1), TAG, "pulse D/C failed");
-        for (unsigned y = top; y <= bottom; ++y) {
-            memcpy(display->line_buffer, display->pulse_planes + plane * plane_size +
-                y * SSD1683_PANEL_ROW_BYTES + first, row_bytes);
-            ESP_RETURN_ON_ERROR(ssd1683_tx_bytes(display, display->line_buffer, row_bytes),
-                                TAG, "pulse row failed");
+        const uint8_t *source = display->pulse_planes + plane * plane_size + first;
+        for (unsigned y = top; y <= bottom; ) {
+            const size_t remaining = bottom - y + 1U;
+            const size_t rows = remaining < rows_per_transfer ? remaining : rows_per_transfer;
+            for (size_t row = 0; row < rows; ++row) {
+                memcpy(display->line_buffer + row * row_bytes,
+                       source + (y + row) * SSD1683_PANEL_ROW_BYTES, row_bytes);
+            }
+            ESP_RETURN_ON_ERROR(ssd1683_tx_bytes(display, display->line_buffer, rows * row_bytes),
+                                TAG, "pulse rows failed");
+            y += rows;
         }
     }
     display->pulse_window_valid = true;
@@ -1366,11 +1376,11 @@ static esp_err_t ssd1683_pulse_powerdown(epd_ssd1683_t *display)
 
 static esp_err_t ssd1683_pulse_activate(epd_ssd1683_t *display)
 {
-    /* The dual panel only needs the analog-enable sequence once per burst.
+    /* SSD1683 needs the analog-enable sequence once per burst.
      * DISPLAY alone keeps using the custom LUT and the already enabled rails.
      * Reset and idle power-down invalidate pulse_analog_on before reuse.
      */
-    const bool rails_ready = ssd1683_is_dual(display) && display->pulse_analog_on;
+    const bool rails_ready = display->pulse_analog_on;
     const uint8_t update[] = {display->pulse_power_hold ? (rails_ready ? 0x0c : 0xcc) : 0xcf};
     ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x22, update, sizeof(update)),
                         TAG, "pulse activation setup failed");
@@ -2200,9 +2210,18 @@ esp_err_t epd_ssd1683_init(epd_ssd1683_t *display,
         .spics_io_num = config->cs_pin,
         .queue_size = 1,
     };
+    display->line_buffer_size = ssd1683_is_dual(display) ? SSD1683_DUAL_HEIGHT :
+        SSD1683_PANEL_ROW_BYTES;
     esp_err_t ret = ESP_OK;
     if (config->spi_bus != NULL && config->spi_bus[0] != '\0') {
         ret = solar_os_bus_spi_add_device(config->spi_bus, &device_config, &display->spi);
+        if (ret == ESP_OK && config->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2) {
+            solar_os_bus_info_t bus;
+            if (solar_os_bus_find(config->spi_bus, SOLAR_OS_BUS_PROTOCOL_SPI, &bus) &&
+                bus.config.spi.max_transfer_size >= SSD1683_SINGLE_DMA_BYTES) {
+                display->line_buffer_size = SSD1683_SINGLE_DMA_BYTES;
+            }
+        }
     } else {
         const spi_bus_config_t bus_config = {
             .mosi_io_num = config->mosi_pin,
@@ -2224,11 +2243,14 @@ esp_err_t epd_ssd1683_init(epd_ssd1683_t *display,
         return ret;
     }
 
-    display->line_buffer_size = ssd1683_is_dual(display) ? SSD1683_DUAL_HEIGHT :
-        SSD1683_PANEL_ROW_BYTES;
     /* SPI transmits directly from this line buffer, so it must be internal DMA memory. */
-    display->line_buffer = heap_caps_malloc(display->line_buffer_size,
-                                            MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    for (;;) {
+        display->line_buffer = heap_caps_malloc(display->line_buffer_size,
+                                                MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (display->line_buffer != NULL || display->line_buffer_size != SSD1683_SINGLE_DMA_BYTES)
+            break;
+        display->line_buffer_size = SSD1683_PANEL_ROW_BYTES;
+    }
     if (display->line_buffer == NULL) {
         epd_ssd1683_deinit(display);
         return ESP_ERR_NO_MEM;

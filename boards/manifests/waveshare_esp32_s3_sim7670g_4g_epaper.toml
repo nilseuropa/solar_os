@@ -46,7 +46,7 @@ bindings = { i2c = "i2c0", addr = 0x6d, irq = 14 }
 [[devices]]
 driver = "ssd1683"
 name = "display0"
-bindings = { spi = "spi0", cs = 9, dc = 10, reset = 11, busy = 12, startup-pulse = 1 }
+bindings = { spi = "spi0", cs = 9, dc = 10, reset = 11, busy = 12, clock = 10000, startup-pulse = 1 }
 
 [[pins]]
 gpio = 0
