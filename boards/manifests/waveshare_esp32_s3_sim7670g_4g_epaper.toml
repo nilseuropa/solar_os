@@ -9,12 +9,18 @@ module = "ESP32-S3R8 with 16 MB external flash"
 
 [build]
 drivers = ["display_ssd1683"]
-capabilities = ["display"]
+capabilities = ["display", "buttons"]
+
+[header]
+includes = ["solar_os_buttons.h", "solar_os_keys.h"]
 
 [defines]
 SOLAR_OS_BOARD_DISPLAY_CONTROLLER = "\"SSD1683\""
 SOLAR_OS_BOARD_DISPLAY_WIDTH = "400"
 SOLAR_OS_BOARD_DISPLAY_HEIGHT = "300"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_39"
+SOLAR_OS_BOARD_PIN_KEY_WAKE = "GPIO_NUM_0"
+SOLAR_OS_BOARD_BUTTONS = '{{.pin = GPIO_NUM_41, .name = "ROTARY-UP", .key = SOLAR_OS_KEY_UP, .active_low = true, .emit_on_release = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_40, .name = "ROTARY-DOWN", .key = SOLAR_OS_KEY_DOWN, .active_low = true, .emit_on_release = true, .pull = SOLAR_OS_BUTTON_PULL_UP}}'
 
 [runtime]
 spi_hosts = ["SPI3_HOST"]
@@ -35,12 +41,16 @@ max_transfer_size = 4096
 [[devices]]
 driver = "tab5-keyboard"
 name = "keyboard0"
-bindings = { i2c = "i2c0", addr = 0x6d, irq = 41 }
+bindings = { i2c = "i2c0", addr = 0x6d, irq = 14 }
 
 [[devices]]
 driver = "ssd1683"
 name = "display0"
-bindings = { spi = "spi0", cs = 9, dc = 10, reset = 11, busy = 12 }
+bindings = { spi = "spi0", cs = 9, dc = 10, reset = 11, busy = 12, startup-pulse = 1 }
+
+[[pins]]
+gpio = 0
+role = "BOOT/download / sleep wake"
 
 [[pins]]
 gpio = 3
@@ -51,7 +61,7 @@ adc = false
 pwm = false
 
 [[pins]]
-gpio = 41
+gpio = 14
 policy = "fixed"
 role = "keyboard0 irq"
 user = false
@@ -104,4 +114,25 @@ policy = "fixed"
 role = "display0 busy"
 user = false
 adc = false
+pwm = false
+
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "rotary push / KEY"
+user = false
+pwm = false
+
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "rotary down"
+user = false
+pwm = false
+
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "rotary up"
+user = false
 pwm = false

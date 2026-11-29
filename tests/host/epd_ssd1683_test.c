@@ -747,7 +747,7 @@ static void test_default_async_activation(void) {
     assert(d.epd.tuning.cleanup_every == 64 && d.epd.tuning.drive_cycles == 3);
     config.panel_variant = EPD_SSD1683_PANEL_LEGACY;
     ssd1683_pulse_defaults(&d, &config);
-    assert(!d.scan_async && d.epd.tuning.cleanup_every == 32);
+    assert(d.scan_async && d.epd.tuning.cleanup_every == 64);
 }
 static void test_cleanup_failure_and_capability(void) {
     epd_ssd1683_t d = display();
@@ -781,7 +781,7 @@ static void test_cleanup_failure_and_capability(void) {
     assert(d.epd.budget.pending == 1 && d.refresh_mode == EPD_SSD1683_REFRESH_AUTO);
     free_budget(&d);
     d = display();
-    d.panel_variant = EPD_SSD1683_PANEL_LEGACY;
+    d.panel_variant = EPD_SSD1683_PANEL_UNKNOWN;
     assert(epd_ssd1683_set_controller_mode(&d, "refresh=pulse") == ESP_ERR_INVALID_ARG);
     assert(epd_ssd1683_set_controller_mode(&d, "drive-cycles=3") == ESP_ERR_INVALID_ARG);
     assert(strstr(epd_ssd1683_controller_mode_values(&d), "refresh=<auto,fast,full>"));
@@ -823,8 +823,57 @@ static void test_native_padding_does_not_trigger_timed_cleanup(void)
 static bool single_ram_pixel(unsigned plane, unsigned x, unsigned y) {
     return (ram[0][plane][(x / 8U) * SSD1683_HEIGHT + y] & (0x80U >> (x % 8U))) != 0;
 }
+
+static void test_waveshare_native_fast_waveform(void)
+{
+    epd_ssd1683_t d = single_display();
+    single_pixel(1, 7, false);
+    assert(ssd1683_refresh(&d) == ESP_OK && d.partial_refresh_active);
+    capture_count = 0;
+    assert(epd_ssd1683_set_controller_mode(&d, "refresh=fast") == ESP_OK);
+    single_pixel(399, 299, false);
+    assert(ssd1683_refresh(&d) == ESP_OK && !d.partial_refresh_active);
+    assert(count(0x12) == 1 && count(0x32) == 0);
+    assert(find(0x1a, 0)->data[0] == 0x6e);
+    assert(find(0x22, 0)->data[0] == 0x91 && find(0x22, 1)->data[0] == 0xc7);
+    assert(find(0x1a, 0) < find(0x24, 0));
+    assert(!single_ram_pixel(0, 399, 299) && !single_ram_pixel(1, 399, 299));
+    capture_count = 0;
+    assert(epd_ssd1683_set_controller_mode(&d, "refresh=auto") == ESP_OK);
+    single_pixel(399, 299, true);
+    assert(ssd1683_refresh(&d) == ESP_OK && d.partial_refresh_active);
+    assert(count(0x1a) == 0 && find(0x22, 0)->data[0] == 0xff);
+    assert(single_ram_pixel(0, 399, 299) && single_ram_pixel(1, 399, 299));
+}
+
+static void test_legacy_fastwave(void)
+{
+    epd_ssd1683_t d = single_display();
+    d.panel_variant = EPD_SSD1683_PANEL_LEGACY;
+    epd_ssd1683_config_t config = {.panel_variant = EPD_SSD1683_PANEL_UNKNOWN, .startup_pulse = true};
+    ssd1683_start_default_refresh(&d, &config);
+    assert(d.refresh_mode == EPD_SSD1683_REFRESH_AUTO && !d.scan_worker.task);
+    config.panel_variant = d.panel_variant;
+    ssd1683_start_default_refresh(&d, &config);
+    assert(d.refresh_mode == EPD_SSD1683_REFRESH_PULSE && d.scan_worker.task);
+    assert(epd_ssd1683_set_controller_mode(&d, "pulse-scan=sync") == ESP_OK);
+    assert(ssd1683_refresh(&d) == ESP_OK);
+    capture_count = 0;
+    single_pixel(17, 101, false);
+    assert(ssd1683_refresh(&d) == ESP_OK);
+    assert(count(0x32) == 1 && count(0xb2) == 0 && !d.epd.budget.pending);
+    assert(!single_ram_pixel(0, 17, 101) && single_ram_pixel(1, 17, 101));
+    assert(epd_ssd1683_set_controller_mode(&d, "refresh=auto") == ESP_OK);
+    assert(ssd1683_refresh(&d) == ESP_OK && d.shadow_valid);
+    epd_scan_worker_deinit(&d.scan_worker);
+}
+
 static void test_single_pulse_transport_and_native_restore(void) {
     epd_ssd1683_t d = single_display();
+    assert(strstr(epd_ssd1683_controller_mode(&d), "waveform=fastwave"));
+    assert(strstr(epd_ssd1683_controller_mode_values(&d), "waveform-fr=<1..5,9..12>"));
+    assert(epd_ssd1683_set_controller_mode(&d, "waveform-fr=8") == ESP_ERR_INVALID_ARG);
+    assert(epd_ssd1683_set_controller_mode(&d, "pulse-period=66") == ESP_ERR_INVALID_ARG);
     assert(epd_ssd1683_set_controller_mode(&d, "pulse-scan=sync") == ESP_OK);
     assert(epd_ssd1683_set_controller_mode(&d, "pulse-spi-khz=20000") == ESP_OK);
     assert(epd_ssd1683_set_controller_mode(&d, "refresh=pulse") == ESP_OK);
@@ -836,14 +885,16 @@ static void test_single_pulse_transport_and_native_restore(void) {
     assert(ssd1683_refresh(&d) == ESP_OK);
     for (size_t i = 0; i < capture_count; ++i) assert(captures[i].cmd < 0x80);
     assert(find(0x24, 0)->size == 15000 && find(0x26, 0)->size == 15000);
-    assert(count(0x20) == 3 && d.epd.budget.pending == 0);
+    assert(count(0x20) == 4 && d.epd.budget.pending == 0);
+    assert(find(0x22, 0)->data[0] == 0x80 && find(0x22, 1)->data[0] == 0xcf);
     assert(!single_ram_pixel(0, 0, 0) && single_ram_pixel(1, 0, 0));
     assert(!single_ram_pixel(0, 399, 299) && single_ram_pixel(1, 399, 299));
     assert(!single_ram_pixel(0, 1, 0) && !single_ram_pixel(1, 1, 0));
     assert(find(0x21, 0)->data[0] == 0 && find(0x21, 0)->data[1] == 0);
-    assert(find(0x2c, 0)->data[0] == 0x30 && find(0x03, 0)->data[0] == 0x17);
-    assert(find(0x32, 0)->size == 227 && find(0x32, 0)->data[85] == 0x48);
-    assert(find(0x32, 0)->data[127] == 0x88 && actual_spi_hz == 20000000);
+    assert(find(0x2c, 0)->data[0] == 0x08 && find(0x03, 0)->data[0] == 0x17);
+    assert(count(0x3f) == 0 && find(0x32, 0)->size == SOLAR_OS_SSD1683_LUT_BYTES);
+    assert(find(0x32, 0)->data[86] == 0x48 && find(0x32, 0)->data[128] == 0x88);
+    assert(actual_spi_hz == 20000000);
     single_pixel(0, 0, true); single_pixel(399, 299, true);
     capture_count = 0;
     assert(ssd1683_refresh(&d) == ESP_OK);
@@ -1106,9 +1157,6 @@ static void test_green_startup_pulse_defaults(void) {
     assert(ssd1683_u8x8_display_cb(&d.u8g2.u8x8, U8X8_MSG_DISPLAY_REFRESH, 0, NULL) == 1);
     assert(worker_tick(&d.scan_worker) == ESP_OK && d.shadow_valid);
     epd_scan_worker_deinit(&d.scan_worker); free_budget(&d);
-    d = display(); d.panel_variant = EPD_SSD1683_PANEL_LEGACY;
-    ssd1683_start_default_refresh(&d, &config);
-    assert(d.refresh_mode == EPD_SSD1683_REFRESH_AUTO && d.scan_worker.task == NULL);
 }
 static void test_relax_restores_image_and_policy(void) {
     for (unsigned pulse = 0; pulse < 2; ++pulse) {
@@ -1293,6 +1341,8 @@ int main(void) {
     test_default_async_activation();
     test_pulse_tuning_preserves_native_idle();
     test_cleanup_failure_and_capability();
+    test_waveshare_native_fast_waveform();
+    test_legacy_fastwave();
     test_single_pulse_transport_and_native_restore();
     test_single_async_retarget_and_recovery();
     test_green_mask_waveform_and_power();

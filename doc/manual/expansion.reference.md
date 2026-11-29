@@ -268,7 +268,7 @@ built-in display controller at startup and are excluded from this list.
 | `pcd8544` | 84x48 SPI LCD | `spi=<bus> cs=<pin> dc=<pin> reset=<pin>` | Registers an auxiliary display target. |
 | `stream-dlp` | Display Link Protocol byte-stream endpoint | `stream=<id> [timeout-ms=<ms>] [compressed=0\|1]` | Claims an existing exclusive duplex byte stream. |
 | `spi-dlp` | Display Link Protocol SPI endpoint | `spi=<bus> cs=<pin> [ready=<pin>] [reset=<pin>] [compressed=0\|1]` | Discovers geometry and negotiates a wire pixel format. |
-| `ssd1683` | SSD1683 monochrome e-paper | `spi=<bus> cs=<pin> dc=<pin> reset=<pin> busy=<pin>`; optional `power=<pin> clock=<khz> rotation=<0..3> panel=<0..4> startup-pulse=<0\|1>` | Registers an auxiliary target, or Elecrow's fixed `display0`, with auto, fast, and full refresh modes. Panel 0 auto-detects the 4.2-inch Elecrow revision; 1 is legacy Elecrow, 2 is green-sticker Elecrow, 3 is Waveshare V2, and 4 is Elecrow's 792x272 dual-controller panel. Panels 2, 3, and 4 also accept pulse mode and its runtime tuning controls. `startup-pulse=1` selects pulse at attach when supported; the default is native auto. |
+| `ssd1683` | SSD1683 monochrome e-paper | `spi=<bus> cs=<pin> dc=<pin> reset=<pin> busy=<pin>` with optional `power=<pin> clock=<khz> rotation=<0..3> panel=<0..4> startup-pulse=<0\|1>` | Supports auto, fast, full, and pulse refresh. Panel 0 auto-detects the 4.2-inch Elecrow revision. Panel 1 is legacy Elecrow, 2 is green-sticker Elecrow (UC8276), 3 is Waveshare V2, and 4 is Elecrow's 792x272 dual-controller panel. SSD1683 panels use Fastwave in pulse mode. `startup-pulse=1` selects pulse at attach for an explicit panel or an auto-detected UC8276. The default is native auto. |
 | `uc8279` | UC8279 800x480 monochrome e-paper | `spi=<bus> cs=<pin> dc=<pin> reset=<pin> busy=<pin> panel=<1..2>`; optional `power=<pin> clock=<khz> rotation=<0..3>` | Panel 1 selects X4 Pro glass and sets its PLL; panel 2 selects X4 Classic glass and preserves the panel's programmed PLL. Both address 600 gates with the visible rows at gates 120..599 and require programmed OTP/MTP waveforms. Active-low BUSY, automatic full cleanup every 20 changed frames, and selectable partial/full refresh. Controller and panel selection are explicit; UC8279 X3 792x528 and other variants require separate profiles. |
 | `ssd1680` | SSD1680 122x250 monochrome e-paper | `spi=<bus> cs=<pin> dc=<pin> reset=<pin> busy=<pin>`; optional `power=<pin> clock=<100..4000 khz> rotation=<0..3> panel=0` | Default panel 0 selects 122x250 V4-style monochrome glass with full and partial waveforms in OTP. Active-high BUSY, native auto/partial/full refresh, and full cleanup after five partial updates. Rotation 1 or 3 gives 250x122 landscape. |
 | `ssd1685` | SSD1685 168x384 monochrome e-paper | `spi=<bus> cs=<pin> dc=<pin> reset=<pin> busy=<pin> panel=1`; optional `power=<pin> clock=<khz> rotation=<0..3>` | Panel 1 selects GDEY029T71H glass, including its source offset and OTP waveforms. Active-high BUSY, 10 MHz maximum SPI clock, full/partial refresh, and automatic full cleanup after five partial updates. Rotation 1 or 3 gives 384x168 landscape. |
@@ -850,8 +850,8 @@ INT is optional; connect it to a free, input-capable GPIO and pass `irq=<pin>`.
 Use `expansion status` and `expansion layout` to find the board's buses and pins.
 
 The `waveshare_esp32_s3_sim7670g_4g_epaper` profile attaches this keyboard
-automatically as fixed `keyboard0` on `i2c0` at `0x6d`, with INT on GPIO41.
-GPIO40 is available for expansion.
+automatically as fixed `keyboard0` on `i2c0` at `0x6d`, with INT on GPIO14.
+The board reserves GPIO39 for KEY, GPIO40 for Down, and GPIO41 for Up.
 Use `input test keyboard0` to inspect its event count and last event. Fixed
 board attachments cannot be detached or attached a second time from the shell.
 
@@ -981,7 +981,6 @@ If RESET is wired to a host GPIO, add `reset=<gpio>` to pulse the active-low
 reset and hold it high before probing the keyboard. Otherwise RESET must
 have a pull-up to the keyboard supply. If INT is wired, `irq=<gpio>` reserves
 that input with a pull-up; FIFO polling still runs without a host interrupt.
-The custom 4G/e-paper profile binds RESET to GPIO41 and INT to GPIO40.
 
 Letters use the active SolarOS keyboard layout. Caps Lock starts off and
 toggles on each Caps press; Shift reverses letter case. Number and punctuation

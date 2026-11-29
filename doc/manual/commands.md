@@ -1543,7 +1543,8 @@ with a full cleanup after every 19 partial updates. The Elecrow 5.79-inch dual
 controller transfers both RAM halves with its `0xDC` partial waveform after the
 initial cleanup and does not schedule periodic full refreshes. `refresh=fast`
 forces a fast full-frame waveform and `refresh=full` forces the full cleanup
-waveform on every changed frame.
+waveform on every changed frame. `refresh=pulse` selects Fastwave on
+single-controller and dual-controller SSD1683 panels.
 
 SSD1685 targets default to asynchronous `refresh=pulse` and also provide
 factory `refresh=auto|partial|full` modes. In auto mode,
