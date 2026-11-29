@@ -786,6 +786,13 @@ esp_err_t solar_os_modem_set_data_active(const char *name, bool active)
         ret = ref.ops->set_data_active(ref.ctx, active);
     }
     if (ref.ops != NULL) {
+        if (active && ret == ESP_ERR_INVALID_STATE) {
+            solar_os_modem_status_t status = {0};
+            if (ref.ops->get_status(ref.ctx, &status) == ESP_OK &&
+                status.network_status_valid && status.network_state == SOLAR_OS_MODEM_NETWORK_UP) {
+                ret = ESP_OK;
+            }
+        }
         release_device(&ref);
     }
     secure_zero(&profile, sizeof(profile));

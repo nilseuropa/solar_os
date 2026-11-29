@@ -15,6 +15,7 @@
 typedef struct {
     solar_os_modem_profile_t profile;
     solar_os_modem_status_t status;
+    esp_err_t apply_error;
     unsigned apply_count;
     unsigned clear_count;
     unsigned data_count;
@@ -173,6 +174,9 @@ static esp_err_t fake_apply_profile(
     const solar_os_modem_profile_t *profile)
 {
     fake_modem_t *fake = ctx;
+    if (fake->apply_error != ESP_OK) {
+        return fake->apply_error;
+    }
     fake->profile = *profile;
     fake->apply_count++;
     return ESP_OK;
@@ -433,6 +437,14 @@ int main(void)
     assert(!api->set_active("modem0", SOLAR_OS_MODEM_PACKET_DATA, true));
     assert(fake.apply_count == 2U);
     assert(fake.data_count == 1U && fake.data_active);
+    fake.apply_error = ESP_ERR_INVALID_STATE;
+    fake.status.network_status_valid = true;
+    fake.status.network_state = SOLAR_OS_MODEM_NETWORK_CONNECTING;
+    assert(solar_os_modem_set_data_active("modem0", true) == ESP_ERR_INVALID_STATE);
+    fake.status.network_state = SOLAR_OS_MODEM_NETWORK_UP;
+    assert(solar_os_modem_set_data_active("modem0", true) == ESP_OK);
+    assert(fake.apply_count == 2U && fake.data_count == 1U && fake.data_active);
+    fake.apply_error = ESP_OK;
     assert(solar_os_modem_set_data_active("modem0", false) == ESP_OK);
     assert(fake.data_count == 2U && !fake.data_active);
 

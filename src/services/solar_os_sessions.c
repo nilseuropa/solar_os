@@ -7,11 +7,16 @@
 
 #include "esp_attr.h"
 #include "solar_os_app_registry.h"
+#include "solar_os_config.h"
 #include "solar_os_display.h"
 #include "solar_os_display_layout.h"
 #include "solar_os_gfx_internal.h"
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
+#if SOLAR_OS_PACKAGE_SERVICE_MODEM && SOLAR_OS_PACKAGE_SERVICE_NETWORK
+#include "solar_os_modem.h"
+#include "solar_os_network.h"
+#endif
 #include "solar_os_port_shell.h"
 #include "solar_os_queue.h"
 #include "solar_os_scheduler.h"
@@ -82,6 +87,7 @@ typedef struct {
     void *user;
     const solar_os_app_t *foreground_app;
     bool foreground_app_claimed;
+    bool status_lte_connected;
     /* Scheduler-owned result of the current display-app launch. */
     esp_err_t app_start_error;
     solar_os_tui_t *legacy_tui;
@@ -222,6 +228,17 @@ static const solar_os_terminal_t *session_text_profile_source(void)
         session_state.shell_terminal;
 }
 
+static void session_apply_status_bar(solar_os_terminal_t *terminal,
+                                     const solar_os_status_bar_t *status)
+{
+    if (terminal == NULL) return;
+    solar_os_terminal_set_status_bar(terminal, status);
+    if (terminal->status_lte_connected != session_state.status_lte_connected) {
+        terminal->status_lte_connected = session_state.status_lte_connected;
+        terminal->dirty = true;
+    }
+}
+
 static void session_inherit_status_bar(solar_os_terminal_t *terminal)
 {
     const solar_os_terminal_t *source = session_text_profile_source();
@@ -231,7 +248,7 @@ static void session_inherit_status_bar(solar_os_terminal_t *terminal)
 
     solar_os_status_bar_t status;
     solar_os_terminal_get_status_bar(source, &status);
-    solar_os_terminal_set_status_bar(terminal, &status);
+    session_apply_status_bar(terminal, &status);
 }
 
 static bool session_apply_registered_display_profile(
@@ -2323,15 +2340,36 @@ bool solar_os_sessions_has_display_shell(void)
     return false;
 }
 
+static bool session_has_lte_connection(void)
+{
+#if SOLAR_OS_PACKAGE_SERVICE_MODEM && SOLAR_OS_PACKAGE_SERVICE_NETWORK
+    const size_t modem_count = solar_os_modem_count();
+    if (modem_count == 0) return false;
+
+    /* Cellular providers register their data path under the modem name. */
+    solar_os_network_path_info_t paths[SOLAR_OS_NETWORK_PATH_MAX];
+    const size_t path_count = solar_os_network_path_list(paths, SOLAR_OS_NETWORK_PATH_MAX);
+    for (size_t i = 0; i < modem_count; ++i) {
+        solar_os_modem_info_t modem;
+        if (!solar_os_modem_get(i, &modem)) continue;
+        for (size_t j = 0; j < path_count; ++j) {
+            if (paths[j].ready && strcmp(paths[j].name, modem.name) == 0) return true;
+        }
+    }
+#endif
+    return false;
+}
+
 void solar_os_sessions_set_status_bar(const solar_os_status_bar_t *status)
 {
     if (status == NULL) {
         return;
     }
 
-    solar_os_terminal_set_status_bar(session_state.shell_terminal, status);
+    session_state.status_lte_connected = session_has_lte_connection();
+    session_apply_status_bar(session_state.shell_terminal, status);
     if (session_state.current_terminal != session_state.shell_terminal) {
-        solar_os_terminal_set_status_bar(session_state.current_terminal, status);
+        session_apply_status_bar(session_state.current_terminal, status);
     }
     for (size_t i = 0; i < SOLAR_OS_SESSION_MAX; i++) {
         solar_os_terminal_t *terminal = session_state.sessions[i].used ?
@@ -2339,7 +2377,7 @@ void solar_os_sessions_set_status_bar(const solar_os_status_bar_t *status)
             NULL;
         if (terminal != session_state.shell_terminal &&
             terminal != session_state.current_terminal) {
-            solar_os_terminal_set_status_bar(terminal, status);
+            session_apply_status_bar(terminal, status);
         }
     }
 }

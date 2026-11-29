@@ -2721,19 +2721,24 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
     const int layout_width = (int)u8g2_GetStrWidth(u8g2, status->keyboard_layout);
     const int layout_x = clock_x - layout_width - TERM_STATUS_BAR_ICON_GAP;
     const bool show_layout = layout_width > 0 && layout_x >= 4;
-    const int icon_right_limit = show_layout ? layout_x - TERM_STATUS_BAR_ICON_GAP :
+    const int status_right_limit = show_layout ? layout_x - TERM_STATUS_BAR_ICON_GAP :
         compact && !status->time_valid ? time_x : clock_x;
     char inbox_count_text[4] = {0};
     const int inbox_width = status->inbox_unread > 0
         ? terminal_inbox_icon_width(u8g2, status->inbox_unread, inbox_count_text)
         : 0;
     const int leading_icon_right_limit = compact && inbox_width > 0
-        ? icon_right_limit - inbox_width - TERM_STATUS_BAR_ICON_GAP
-        : icon_right_limit;
+        ? status_right_limit - inbox_width - TERM_STATUS_BAR_ICON_GAP
+        : status_right_limit;
     int x = 4;
+    const int lte_width = terminal->status_lte_connected ? (int)u8g2_GetStrWidth(u8g2, "LTE") : 0;
+    const bool show_lte = lte_width > 0 && terminal_status_icon_fits(x, lte_width, leading_icon_right_limit);
+    const int pre_lte_right_limit = show_lte
+        ? leading_icon_right_limit - lte_width - TERM_STATUS_BAR_ICON_GAP
+        : leading_icon_right_limit;
 
     if (!compact) {
-        if (terminal_status_icon_fits(x, 24, leading_icon_right_limit)) {
+        if (terminal_status_icon_fits(x, 24, pre_lte_right_limit)) {
             if (status->battery_external_power) {
                 terminal_draw_plug_icon(u8g2, x, icon_y);
             } else {
@@ -2742,17 +2747,17 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
             }
             x += 28;
         }
-        if (terminal_status_icon_fits(x, 18, leading_icon_right_limit)) {
+        if (terminal_status_icon_fits(x, 18, pre_lte_right_limit)) {
             terminal_draw_keyboard_icon(
                 u8g2, x, icon_y, status->keyboard_count > 0);
             x += 26;
         }
-        if (status->bluetooth_supported && terminal_status_icon_fits(x, 14, leading_icon_right_limit)) {
+        if (status->bluetooth_supported && terminal_status_icon_fits(x, 14, pre_lte_right_limit)) {
             terminal_draw_bluetooth_icon(u8g2, x, icon_y,
                                          status->bluetooth_enabled, status->bluetooth_scanning);
             x += 18;
         }
-        if (terminal_status_icon_fits(x, 18, leading_icon_right_limit)) {
+        if (terminal_status_icon_fits(x, 18, pre_lte_right_limit)) {
             terminal_draw_wifi_icon(u8g2,
                                     x,
                                     icon_y,
@@ -2762,19 +2767,12 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
                                     status->wifi_level);
             x += 22;
         }
-        if (terminal_status_icon_fits(x, 20, leading_icon_right_limit)) {
-            terminal_draw_speaker_icon(u8g2, x, icon_y, status->audio_enabled, status->audio_volume);
-            x += 24;
-        }
-        x = terminal_draw_radio_link_icons(
-            u8g2, x, icon_y, leading_icon_right_limit,
-            status->radio_attached, status->link_running);
     } else {
         x = terminal_draw_radio_link_icons(
-            u8g2, x, icon_y, leading_icon_right_limit,
+            u8g2, x, icon_y, pre_lte_right_limit,
             status->radio_attached, status->link_running);
         if ((status->battery_external_power || status->battery_valid) &&
-            terminal_status_icon_fits(x, 20, leading_icon_right_limit)) {
+            terminal_status_icon_fits(x, 20, pre_lte_right_limit)) {
             if (status->battery_external_power) {
                 terminal_draw_plug_icon(u8g2, x, icon_y);
             } else {
@@ -2784,20 +2782,20 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
             x += 20 + TERM_STATUS_BAR_ICON_GAP;
         }
 
-        if (terminal_status_icon_fits(x, 18, leading_icon_right_limit)) {
+        if (terminal_status_icon_fits(x, 18, pre_lte_right_limit)) {
             terminal_draw_keyboard_icon(
                 u8g2, x, icon_y, status->keyboard_count > 0);
             x += 18 + TERM_STATUS_BAR_ICON_GAP;
         }
         if (status->bluetooth_supported &&
-            terminal_status_icon_fits(x, 14, leading_icon_right_limit)) {
+            terminal_status_icon_fits(x, 14, pre_lte_right_limit)) {
             terminal_draw_bluetooth_icon(u8g2, x, icon_y,
                                          status->bluetooth_enabled, status->bluetooth_scanning);
             x += 14 + TERM_STATUS_BAR_ICON_GAP;
         }
 
         if (status->wifi_started &&
-            terminal_status_icon_fits(x, 13, leading_icon_right_limit)) {
+            terminal_status_icon_fits(x, 13, pre_lte_right_limit)) {
             terminal_draw_wifi_icon(u8g2,
                                     x,
                                     icon_y,
@@ -2808,18 +2806,29 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
             x += 13 + TERM_STATUS_BAR_ICON_GAP;
         }
 
-        if (status->audio_enabled && status->audio_volume > 0 &&
-            terminal_status_icon_fits(x, 17, leading_icon_right_limit)) {
-            terminal_draw_speaker_icon(u8g2, x, icon_y, true, status->audio_volume);
-            x += 17 + TERM_STATUS_BAR_ICON_GAP;
-        }
+    }
+
+    if (show_lte && terminal_status_icon_fits(x, lte_width, leading_icon_right_limit)) {
+        solar_os_canvas_str(u8g2, (u8g2_uint_t)x, (u8g2_uint_t)(height - 3), "LTE");
+        x += lte_width + TERM_STATUS_BAR_ICON_GAP;
+    }
+    const int speaker_width = compact ? 17 : 20;
+    if ((!compact || (status->audio_enabled && status->audio_volume > 0)) &&
+        terminal_status_icon_fits(x, speaker_width, leading_icon_right_limit)) {
+        terminal_draw_speaker_icon(u8g2, x, icon_y, status->audio_enabled, status->audio_volume);
+        x += speaker_width + TERM_STATUS_BAR_ICON_GAP;
+    }
+    if (!compact) {
+        x = terminal_draw_radio_link_icons(
+            u8g2, x, icon_y, leading_icon_right_limit,
+            status->radio_attached, status->link_running);
     }
 
     if ((!compact || status->sd_mounted) && x + 15 < leading_icon_right_limit) {
         terminal_draw_sd_icon(u8g2, x, icon_y, status->sd_mounted);
         x += 20;
     }
-    if (inbox_width > 0 && terminal_status_icon_fits(x, inbox_width, icon_right_limit)) {
+    if (inbox_width > 0 && terminal_status_icon_fits(x, inbox_width, status_right_limit)) {
         terminal_draw_inbox_icon(u8g2, x, icon_y, height - 3, inbox_count_text);
         x += inbox_width + TERM_STATUS_BAR_ICON_GAP;
     }
@@ -2956,6 +2965,7 @@ static uint32_t terminal_render_status_hash(const solar_os_terminal_t *terminal)
 {
     uint32_t hash = UINT32_C(2166136261);
     hash = terminal_render_hash_value(hash, terminal->status_bar_visible);
+    hash = terminal_render_hash_value(hash, terminal->status_lte_connected);
     const solar_os_status_bar_t *status = &terminal->status_bar;
     hash = terminal_render_hash_value(hash, status->inbox_unread);
     hash = terminal_render_hash_value(hash, status->battery_valid);
