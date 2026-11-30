@@ -460,9 +460,12 @@ static void wifi_cmd_connect(solar_os_shell_io_t *term, int argc, char **argv)
         } else if (err == ESP_OK) {
             solar_os_wifi_status_t status;
             solar_os_wifi_get_status(&status);
-            solar_os_shell_io_printf(term,
-                                     "WiFi connecting to %s\n",
-                                     status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+            if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+                solar_os_shell_io_writeln(term, "WiFi scanning for saved networks");
+            } else {
+                solar_os_shell_io_printf(term, "WiFi connecting to %s\n",
+                    status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+            }
         } else {
             solar_os_shell_io_printf(term, "wifi connect failed: %s\n", solar_os_shell_error_text(err));
         }
@@ -497,7 +500,8 @@ static void wifi_cmd_on(solar_os_shell_io_t *term)
 
     solar_os_wifi_status_t status;
     solar_os_wifi_get_status(&status);
-    if (status.connected || status.state == SOLAR_OS_WIFI_STATE_CONNECTING) {
+    if (status.connected || status.state == SOLAR_OS_WIFI_STATE_CONNECTING ||
+        status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
         solar_os_shell_io_writeln(term, "WiFi radio on");
         return;
     }
@@ -510,9 +514,12 @@ static void wifi_cmd_on(solar_os_shell_io_t *term)
     err = solar_os_wifi_connect_saved();
     if (err == ESP_OK) {
         solar_os_wifi_get_status(&status);
-        solar_os_shell_io_printf(term,
-                                 "WiFi radio on, connecting to %s\n",
-                                 status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+        if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+            solar_os_shell_io_writeln(term, "WiFi radio on, scanning for saved networks");
+        } else {
+            solar_os_shell_io_printf(term, "WiFi radio on, connecting to %s\n",
+                status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+        }
     } else if (err == ESP_ERR_NOT_FOUND) {
         solar_os_shell_io_writeln(term, "WiFi radio on");
     } else {

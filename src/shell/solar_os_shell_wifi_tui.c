@@ -847,6 +847,7 @@ static void wifi_tui_start_radio(void)
 
     solar_os_wifi_get_status(&status);
     if (status.connected || status.state == SOLAR_OS_WIFI_STATE_CONNECTING ||
+        status.state == SOLAR_OS_WIFI_STATE_SCANNING ||
         !status.has_saved_config) {
         wifi_tui_set_status("radio on");
         return;
@@ -855,6 +856,10 @@ static void wifi_tui_start_radio(void)
     err = solar_os_wifi_connect_saved();
     if (err == ESP_OK) {
         solar_os_wifi_get_status(&status);
+        if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+            wifi_tui_set_status("scanning for saved networks");
+            return;
+        }
         char message[WIFI_TUI_STATUS_MAX];
         snprintf(message,
                  sizeof(message),
@@ -888,11 +893,15 @@ static void wifi_tui_apply_selected(void)
         const esp_err_t err = solar_os_wifi_connect_saved();
         if (err == ESP_OK) {
             solar_os_wifi_get_status(&status);
+            if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+                wifi_tui_set_status("scanning for saved networks");
+                break;
+            }
             char message[WIFI_TUI_STATUS_MAX];
             snprintf(message,
                      sizeof(message),
                      "connecting %s",
-                     status.saved_ssid[0] != '\0' ? status.saved_ssid : status.ssid);
+                     status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
             wifi_tui_set_status(message);
         } else if (err == ESP_ERR_NOT_FOUND) {
             wifi_tui_set_status("no saved station");

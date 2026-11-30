@@ -355,7 +355,7 @@ class RuntimeBoundaryTest(unittest.TestCase):
         end = wifi.index("esp_err_t solar_os_wifi_repeater_stop(", start)
         start_function = wifi[start:end]
         self.assertIn("if (solar_os_wifi_repeater_is_enabled())", start_function)
-        self.assertIn("solar_os_wifi_connect_saved()", start_function)
+        self.assertIn("wifi_connect_saved(false)", start_function)
         self.assertIn("wifi_ap_start_config(repeater_profile.ssid", start_function)
         self.assertIn("solar_os_wifi_repeater_enable(", start_function)
         self.assertLess(

@@ -1118,6 +1118,12 @@ clear`. `wifi on` and `wifi off` control the radio in the current boot. The
 `wifi enable` and `wifi disable` settings take effect only after a reboot.
 Disabling Wi-Fi does not erase saved station, access-point, or NAT settings.
 
+When starting a saved connection in station mode, `wifi on` and `wifi connect`
+without arguments connect directly if there is one saved network. With several
+saved networks, they scan in the background and select the visible saved SSID
+with the strongest signal. The preferred profile breaks ties and is used when
+the scan finds no saved SSID. `wifi connect <ssid>` selects a specific network.
+
 WireGuard accepts one IPv4 interface address, one peer, one optional numeric
 IPv4 DNS server, and at most eight IPv4 `AllowedIPs` prefixes. IPv6 addresses,
 multiple peers, interface hooks, and configuration keys outside the documented
