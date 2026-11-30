@@ -1013,6 +1013,7 @@ scheduler_test: scheduler_test.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/so
 SCRIPT_LIFECYCLE_TEST_SOURCES := script_lifecycle_test.c $(ROOT)/src/services/solar_os_script_lifecycle.c \
         $(ROOT)/src/services/solar_os_script_runner.c $(ROOT)/src/services/solar_os_native_script_runner.c
 script_lifecycle_test: $(SCRIPT_LIFECYCLE_TEST_SOURCES) $(ROOT)/src/services/solar_os_script_lifecycle.h \
+        $(ROOT)/src/services/solar_os_script_runner.h \
         $(ROOT)/include/solar_os_native_script_runner_abi.h $(ROOT)/src/services/generated/native_script_runner_dispatch.inc \
         freertos/FreeRTOS.h freertos/task.h
 	$(CC) $(CFLAGS) -DconfigTICK_RATE_HZ=1000 -DSOLAR_OS_PACKAGE_SERVICE_SCRIPT_RUNNER=1 \
@@ -1481,7 +1482,7 @@ expansion_registry_test: expansion_registry_test.c bound_driver_test.inc \
 		$(ROOT)/include/solar_os_native_expansion_abi.h \
 		$(ROOT)/include/solar_os_expansion_types_v1.h \
 		$(ROOT)/src/services/solar_os_memory.h \
-		expansion_stubs/solar_os_board.h expansion_stubs/solar_os_config.h \
+		expansion_stubs/solar_os_board.h expansion_stubs/solar_os_config.h expansion_stubs/solar_os_task.h \
 		expansion_stubs/driver/i2c_master.h \
 		expansion_stubs/driver/spi_master.h expansion_stubs/soc/soc_caps.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 -DSOLAR_OS_PACKAGE_SERVICE_SENSORS=1 \

@@ -42,6 +42,8 @@ typedef struct {
                                    solar_os_expansion_binding_validation_t *validation);
     /* Board manifest adapters: excluded from manual enumeration and attachment. */
     bool board_only;
+    /* Attach board defaults for this driver in a boot worker. */
+    bool background_attach;
 } solar_os_expansion_driver_t;
 
 typedef struct {

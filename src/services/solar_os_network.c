@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "esp_attr.h"
+#include "esp_log.h"
 #include "esp_netif_net_stack.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -210,6 +211,15 @@ static void post_paths_changed(void)
     const network_path_entry_t *selected = select_preferred_locked();
     if (selected != NULL) {
         preferred = selected->info;
+        /* The route hook handles IPv4 packets. ESP-NETIF also needs the same
+         * default interface to activate that uplink's DNS servers. */
+        if (esp_netif_get_default_netif() != preferred.netif) {
+            const esp_err_t err = esp_netif_set_default_netif(preferred.netif);
+            if (err != ESP_OK) {
+                ESP_LOGW("network", "Default interface %s: %s",
+                         preferred.name, esp_err_to_name(err));
+            }
+        }
         network_preferred_lwip = esp_netif_get_netif_impl(selected->info.netif);
     } else {
         network_preferred_lwip = NULL;

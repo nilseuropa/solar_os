@@ -2,6 +2,15 @@
 
 ## 4.x
 
+- **4.19.1** — 2026-11-30 — Improved SSD1683 Fastwave refresh and enabled it
+  by default on preliminary SolarTerm LTE, which also gains rotary navigation and
+  system key support. The status bar shows active LTE, and uplink priority
+  changes take effect immediately. Modem startup and built-in IMU and GNSS
+  setup run in the background. With multiple saved profiles, `wifi on` and
+  `wifi connect` without an SSID choose the strongest visible saved network.
+  Fixed the Wi-Fi pane divider persisting across views. Added
+  `setterm show_splash` for power-state screens and `python --headless` for
+  shell scripts. Long display-shell commands keep the interface responsive.
 - **4.19.0** — 2026-11-27 — Native modules can now access more SolarOS
   services through a shared system interface. Added a minimal Core firmware
   profile and a slimmer Classic profile that keeps Python. Fixed rendering

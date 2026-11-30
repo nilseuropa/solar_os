@@ -16,6 +16,7 @@
 #include "solar_os_modem.h"
 #include "solar_os_network.h"
 #include "solar_os_ppp.h"
+#include "solar_os_sync.h"
 
 #define SIM7670_DEVICE_MAX 2U
 #define SIM7670_PPP_READ_TIMEOUT_MS 100U
@@ -64,6 +65,7 @@ typedef struct {
 
 static const char *TAG = "sim7670";
 static solar_os_sim7670_device_t devices[SIM7670_DEVICE_MAX];
+static solar_os_lifecycle_t device_lifecycle;
 
 #if CONFIG_LWIP_PPP_SUPPORT
 static esp_err_t ppp_netif_attach(void *ctx, esp_netif_t *netif)
@@ -1241,7 +1243,7 @@ static const solar_os_gnss_ops_t gnss_ops = {
     .set_power = gnss_set_power,
 };
 
-esp_err_t solar_os_sim7670_attach(
+static esp_err_t sim7670_attach(
     const char *name,
     const solar_os_expansion_binding_t *bindings,
     size_t binding_count)
@@ -1422,7 +1424,7 @@ esp_err_t solar_os_sim7670_attach(
     return ESP_OK;
 }
 
-esp_err_t solar_os_sim7670_detach(const char *name)
+static esp_err_t sim7670_detach(const char *name)
 {
     solar_os_sim7670_device_t *device = find_device(name);
     if (device == NULL) {
@@ -1457,6 +1459,28 @@ esp_err_t solar_os_sim7670_detach(const char *name)
     xSemaphoreGive(device->mutex);
     memset(device, 0, sizeof(*device));
     return ESP_OK;
+}
+
+esp_err_t solar_os_sim7670_attach(const char *name,
+                                  const solar_os_expansion_binding_t *bindings,
+                                  size_t binding_count)
+{
+    if (!solar_os_lifecycle_enter(&device_lifecycle)) {
+        return ESP_ERR_NO_MEM;
+    }
+    const esp_err_t ret = sim7670_attach(name, bindings, binding_count);
+    solar_os_lifecycle_leave(&device_lifecycle);
+    return ret;
+}
+
+esp_err_t solar_os_sim7670_detach(const char *name)
+{
+    if (!solar_os_lifecycle_enter(&device_lifecycle)) {
+        return ESP_ERR_NO_MEM;
+    }
+    const esp_err_t ret = sim7670_detach(name);
+    solar_os_lifecycle_leave(&device_lifecycle);
+    return ret;
 }
 
 size_t solar_os_sim7670_count(void)

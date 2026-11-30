@@ -22,6 +22,7 @@
 #define SSD1683_BUFFER_ROW_BYTES (SSD1683_TILE_WIDTH * 8U)
 #define SSD1683_BUFFER_BYTES (SSD1683_BUFFER_ROW_BYTES * SSD1683_TILE_HEIGHT)
 #define SSD1683_PANEL_ROW_BYTES ((SSD1683_WIDTH + 7U) / 8U)
+#define SSD1683_SINGLE_DMA_BYTES (16U * SSD1683_PANEL_ROW_BYTES)
 #define SSD1683_DUAL_WIDTH 792U
 #define SSD1683_DUAL_HEIGHT 272U
 #define SSD1683_DUAL_PADDED_WIDTH 800U
@@ -140,8 +141,8 @@ static bool ssd1683_is_dual(const epd_ssd1683_t *display)
 
 static bool ssd1683_uses_fastwave(const epd_ssd1683_t *display)
 {
-    return ssd1683_is_dual(display) || (display != NULL &&
-        display->panel_variant == EPD_SSD1683_PANEL_GREEN_STICKER);
+    return display != NULL && (display->panel_variant == EPD_SSD1683_PANEL_LEGACY ||
+        display->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2 || ssd1683_is_dual(display));
 }
 
 static epd_pulse_tuning_t ssd1683_default_pulse_tuning(epd_ssd1683_panel_variant_t panel)
@@ -163,11 +164,11 @@ static epd_pulse_tuning_t ssd1683_default_pulse_tuning(epd_ssd1683_panel_variant
         tuning.waveform_fr = 12;
         tuning.cleanup_every = 8;
         tuning.cleanup_adaptive = false;
-    } else if (panel == EPD_SSD1683_PANEL_WAVESHARE_V2) {
-        /* Initial calibration preset for the single-controller 4.2-inch panel. */
-        tuning.drive_cycles = 3;
-        tuning.pulse_frames = 8;
-        tuning.waveform_fr = 4;
+    } else if (panel == EPD_SSD1683_PANEL_WAVESHARE_V2 || panel == EPD_SSD1683_PANEL_LEGACY) {
+        const bool waveshare = panel == EPD_SSD1683_PANEL_WAVESHARE_V2;
+        tuning.drive_cycles = waveshare ? 4 : 3;
+        tuning.pulse_frames = waveshare ? 6 : 8;
+        tuning.waveform_fr = waveshare ? 5 : 4;
         tuning.cleanup_every = 64;
         tuning.cleanup_adaptive = true;
     }
@@ -179,12 +180,12 @@ static void ssd1683_pulse_defaults(epd_ssd1683_t *display,
 {
     const bool dual = config->panel_variant == EPD_SSD1683_PANEL_ELECROW_579_DUAL;
     const bool green = config->panel_variant == EPD_SSD1683_PANEL_GREEN_STICKER;
+    const bool waveshare = config->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2;
     display->epd.tuning = ssd1683_default_pulse_tuning(config->panel_variant);
-    display->scan_async = dual || config->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2 ||
-        config->panel_variant == EPD_SSD1683_PANEL_GREEN_STICKER;
+    display->scan_async = config->panel_variant != EPD_SSD1683_PANEL_UNKNOWN;
     display->scan_period_ms = 0; /* BUSY-paced; explicit throttling remains available. */
-    display->pulse_power_hold = dual;
-    display->pulse_ramp_fast = dual || green;
+    display->pulse_power_hold = dual || waveshare;
+    display->pulse_ramp_fast = dual || green || waveshare;
     display->pulse_spi_clock_hz = dual || green ? 20000000 : config->spi_clock_hz;
 }
 
@@ -431,6 +432,20 @@ static esp_err_t ssd1683_set_address(epd_ssd1683_t *display)
     return ssd1683_set_window(display, &full_window);
 }
 
+static esp_err_t ssd1683_load_native_fast_waveform(epd_ssd1683_t *display)
+{
+    /* Select the vendor's fast OTP waveform before activating with 0xc7. */
+    const uint8_t temperature[] = {0x6e};
+    const uint8_t load_lut[] = {0x91};
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x1a, temperature, sizeof(temperature)),
+                        TAG, "fast waveform temperature setup failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x22, load_lut, sizeof(load_lut)),
+                        TAG, "fast waveform load setup failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd(display, 0x20), TAG, "fast waveform load failed");
+    vTaskDelay(pdMS_TO_TICKS(10));
+    return ssd1683_wait_ready(display);
+}
+
 static esp_err_t ssd1683_legacy_init(epd_ssd1683_t *display)
 {
     ESP_RETURN_ON_ERROR(ssd1683_cmd(display, 0x12), TAG, "software reset failed");
@@ -451,27 +466,8 @@ static esp_err_t ssd1683_legacy_init(epd_ssd1683_t *display)
                         TAG,
                         "border waveform failed");
     if (display->panel_variant != EPD_SSD1683_PANEL_WAVESHARE_V2) {
-        const uint8_t temperature[] = {0x6e};
-        const uint8_t load_temperature[] = {0x91};
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display,
-                                             0x1a,
-                                             temperature,
-                                             sizeof(temperature)),
-                            TAG,
-                            "temperature setup failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display,
-                                             0x22,
-                                             load_temperature,
-                                             sizeof(load_temperature)),
-                            TAG,
-                            "temperature load failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd(display, 0x20),
-                            TAG,
-                            "temperature activate failed");
-        vTaskDelay(pdMS_TO_TICKS(10));
-        ESP_RETURN_ON_ERROR(ssd1683_wait_ready(display),
-                            TAG,
-                            "temperature load wait failed");
+        ESP_RETURN_ON_ERROR(ssd1683_load_native_fast_waveform(display),
+                            TAG, "legacy waveform setup failed");
     }
     ESP_RETURN_ON_ERROR(ssd1683_set_address(display), TAG, "address setup failed");
     return ESP_OK;
@@ -898,53 +894,41 @@ static esp_err_t ssd1683_dual_load_pulse_lut(epd_ssd1683_t *display)
 
 static esp_err_t ssd1683_single_load_pulse_lut(epd_ssd1683_t *display)
 {
-    /* Preserve Waveshare V2's established table and voltage setup. */
-    uint8_t lut[227] = {0};
-    const uint8_t frames = display->epd.tuning.pulse_frames;
-    for (unsigned group = 0; group < 5; ++group) {
-        const size_t offset = group * 42U;
-        lut[offset] = 1;
-        lut[offset + 1] = frames;
-        lut[offset + 2] = 1;
-        lut[offset + 5] = 1;
-    }
-    lut[85] |= 0x40;  /* old white -> new black: VSH1 */
-    lut[127] |= 0x80; /* old black -> new white: VSL */
-    lut[224] = display->epd.tuning.waveform_fr;
-    const uint8_t end[] = {0x22}; /* Documented two-frame discharge. */
-    const uint8_t border[] = {0x80};
-    const uint8_t cascade[] = {0x00, 0x00};
-    /* Waveshare EPD_4in2_V2's custom-LUT setup publishes VCOM 0x30. */
-    const uint8_t vcom[] = {0x30};
-    const uint8_t gate[] = {0x17};
-    const uint8_t source[] = {0x41, 0xa8, 0x32};
-    /* D[5:0] holds three two-bit duration selections, each 10..40 ms.
-     * Normal 0x0f is 40+40+10 ms; fast 0x00 is 10+10+10 ms.
-     * Current/strength settings and voltage targets remain unchanged.
+    /* Both SSD1683 transports encode black in block 2 and white in block 3.
+     * Use Fastwave's near-neutral VCOM so untouched pixels receive little bias.
      */
+    solar_os_ssd1683_waveform_params_t params = solar_os_ssd1683_waveform_defaults();
+    params.drive_tp = display->epd.tuning.pulse_frames;
+    params.fr = display->epd.tuning.waveform_fr;
+    uint8_t waveform[SOLAR_OS_SSD1683_WAVEFORM_BYTES];
+    if (!solar_os_ssd1683_waveform_build(waveform, &params)) return ESP_ERR_INVALID_ARG;
+
+    const uint8_t clock[] = {0x80};
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x22, clock, sizeof(clock)),
+                        TAG, "waveform clock setup failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd(display, 0x20), TAG, "waveform clock enable failed");
+    const TickType_t clock_ticks = pdMS_TO_TICKS(2);
+    vTaskDelay(clock_ticks != 0 ? clock_ticks : 1);
     const uint8_t booster[] = {0x8b, 0x9c, 0xa4, display->pulse_ramp_fast ? 0x00 : 0x0f};
-    const uint8_t ram_options[10] = {0}; /* Disable RAM ping-pong: explicit planes. */
-    for (unsigned chip = 0; chip < 1U; ++chip) {
-        const uint8_t select = chip == 0 ? 0x00 : 0x80;
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x0c | select, booster,
-                                              sizeof(booster)), TAG, "pulse booster failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x32 | select, lut,
-                                              sizeof(lut)), TAG, "pulse LUT failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x3f | select, end,
-                                              sizeof(end)), TAG, "pulse end failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x03 | select, gate,
-                                              sizeof(gate)), TAG, "pulse gate voltage failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x04 | select, source,
-                                              sizeof(source)), TAG, "pulse source voltage failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x3c | select, border,
-                                              sizeof(border)), TAG, "pulse border failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x2c | select, vcom,
-                                              sizeof(vcom)), TAG, "pulse VCOM failed");
-        ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x37 | select, ram_options,
-                                              sizeof(ram_options)), TAG, "pulse RAM options failed");
-    }
-    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x21, cascade, sizeof(cascade)),
-                        TAG, "pulse cascade failed");
+    const uint8_t border[] = {0x80};
+    const uint8_t ram_options[10] = {0}; /* Disable RAM ping-pong. */
+    const uint8_t update_control[] = {0x00, 0x00}; /* Use both planes on one controller. */
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x0c, booster, sizeof(booster)),
+                        TAG, "pulse booster failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x32, waveform, SOLAR_OS_SSD1683_LUT_BYTES),
+                        TAG, "Fastwave LUT failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x03, waveform + 228, 1),
+                        TAG, "waveform gate voltage failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x04, waveform + 229, 3),
+                        TAG, "waveform source voltage failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x2c, waveform + 232, 1),
+                        TAG, "waveform VCOM failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x3c, border, sizeof(border)),
+                        TAG, "pulse border failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x37, ram_options, sizeof(ram_options)),
+                        TAG, "pulse RAM options failed");
+    ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x21, update_control, sizeof(update_control)),
+                        TAG, "pulse update control failed");
     display->pulse_lut_loaded = true;
     return ESP_OK;
 }
@@ -1116,15 +1100,22 @@ static esp_err_t ssd1683_single_write_pulse(epd_ssd1683_t *display)
     }
     const ssd1683_window_t window = {first, last, top, bottom};
     const size_t row_bytes = last - first + 1U;
+    const size_t rows_per_transfer = display->line_buffer_size / row_bytes;
     for (unsigned plane = 0; plane < 2; ++plane) {
         ESP_RETURN_ON_ERROR(ssd1683_set_window(display, &window), TAG, "pulse window failed");
         ESP_RETURN_ON_ERROR(ssd1683_cmd(display, plane ? 0x26 : 0x24), TAG, "pulse RAM failed");
         ESP_RETURN_ON_ERROR(gpio_set_level((gpio_num_t)display->dc_pin, 1), TAG, "pulse D/C failed");
-        for (unsigned y = top; y <= bottom; ++y) {
-            memcpy(display->line_buffer, display->pulse_planes + plane * plane_size +
-                y * SSD1683_PANEL_ROW_BYTES + first, row_bytes);
-            ESP_RETURN_ON_ERROR(ssd1683_tx_bytes(display, display->line_buffer, row_bytes),
-                                TAG, "pulse row failed");
+        const uint8_t *source = display->pulse_planes + plane * plane_size + first;
+        for (unsigned y = top; y <= bottom; ) {
+            const size_t remaining = bottom - y + 1U;
+            const size_t rows = remaining < rows_per_transfer ? remaining : rows_per_transfer;
+            for (size_t row = 0; row < rows; ++row) {
+                memcpy(display->line_buffer + row * row_bytes,
+                       source + (y + row) * SSD1683_PANEL_ROW_BYTES, row_bytes);
+            }
+            ESP_RETURN_ON_ERROR(ssd1683_tx_bytes(display, display->line_buffer, rows * row_bytes),
+                                TAG, "pulse rows failed");
+            y += rows;
         }
     }
     display->pulse_window_valid = true;
@@ -1283,7 +1274,7 @@ static const ssd1683_pulse_profile_t *ssd1683_pulse_profile(const epd_ssd1683_t 
     if (ssd1683_is_dual(display)) return &dual;
     if (display != NULL && display->panel_variant == EPD_SSD1683_PANEL_GREEN_STICKER)
         return &green;
-    return display != NULL && display->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2 ? &single : NULL;
+    return ssd1683_uses_fastwave(display) ? &single : NULL;
 }
 
 
@@ -1300,7 +1291,8 @@ static esp_err_t ssd1683_pulse_baseline(void *context, const uint8_t *source)
         (display->epd.tuning.cleanup_adaptive && display->epd.budget.peak_drive_cycles >=
          solar_os_epd_drive_limit(&display->epd) ? "pixel-drive" : "age");
     const int64_t started = esp_timer_get_time();
-    if (!display->controller_ready || display->pulse_lut_loaded)
+    if (!display->controller_ready || display->pulse_lut_loaded ||
+        (display->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2 && display->partial_refresh_active))
         ESP_RETURN_ON_ERROR(ssd1683_controller_init(display), TAG, "pulse cleanup reset failed");
     ESP_RETURN_ON_ERROR(profile->write_target(display, source), TAG, "pulse cleanup frame failed");
     ESP_RETURN_ON_ERROR(ssd1683_trigger_update(display, true, false), TAG, "pulse cleanup failed");
@@ -1384,11 +1376,11 @@ static esp_err_t ssd1683_pulse_powerdown(epd_ssd1683_t *display)
 
 static esp_err_t ssd1683_pulse_activate(epd_ssd1683_t *display)
 {
-    /* The dual panel only needs the analog-enable sequence once per burst.
+    /* SSD1683 needs the analog-enable sequence once per burst.
      * DISPLAY alone keeps using the custom LUT and the already enabled rails.
      * Reset and idle power-down invalidate pulse_analog_on before reuse.
      */
-    const bool rails_ready = ssd1683_is_dual(display) && display->pulse_analog_on;
+    const bool rails_ready = display->pulse_analog_on;
     const uint8_t update[] = {display->pulse_power_hold ? (rails_ready ? 0x0c : 0xcc) : 0xcf};
     ESP_RETURN_ON_ERROR(ssd1683_cmd_data(display, 0x22, update, sizeof(update)),
                         TAG, "pulse activation setup failed");
@@ -1790,6 +1782,11 @@ static esp_err_t ssd1683_refresh(epd_ssd1683_t *display)
                             TAG,
                             "full refresh reinitialization failed");
     }
+    if (display->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2 &&
+        display->refresh_mode == EPD_SSD1683_REFRESH_FAST) {
+        ESP_RETURN_ON_ERROR(ssd1683_load_native_fast_waveform(display),
+                            TAG, "Waveshare fast refresh setup failed");
+    }
 
     const bool log_refresh = display->refresh_log_count < 4U;
     if (log_refresh) {
@@ -1875,7 +1872,7 @@ static esp_err_t ssd1683_refresh(epd_ssd1683_t *display)
     }
 
     if (display->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2 && !partial) {
-        /* Waveshare's V2/UC8176 full-frame path mirrors the image into both RAM planes. */
+        /* Waveshare V2's native full-frame paths mirror the image into both RAM planes. */
         ESP_RETURN_ON_ERROR(ssd1683_cmd(display, 0x26), TAG, "second RAM write failed");
         ESP_RETURN_ON_ERROR(gpio_set_level((gpio_num_t)display->dc_pin, 1),
                             TAG,
@@ -2162,8 +2159,11 @@ static bool ssd1683_config_valid(const epd_ssd1683_config_t *config)
 static void ssd1683_start_default_refresh(epd_ssd1683_t *display,
                                          const epd_ssd1683_config_t *config)
 {
-    /* Resolve auto-detected panels before applying a board's startup policy.
-     * Unsupported panels and allocation failures retain a usable native mode. */
+    /* The auto-detected CrowPanel starts in pulse only on its UC8276 revision.
+     * An explicitly selected legacy panel can opt into startup pulse. */
+    if (config->panel_variant == EPD_SSD1683_PANEL_UNKNOWN &&
+        display->panel_variant == EPD_SSD1683_PANEL_LEGACY)
+        return;
     if (config->startup_pulse && ssd1683_pulse_profile(display) != NULL) {
         const esp_err_t err = epd_ssd1683_set_controller_mode(display, "refresh=pulse");
         if (err != ESP_OK)
@@ -2210,9 +2210,18 @@ esp_err_t epd_ssd1683_init(epd_ssd1683_t *display,
         .spics_io_num = config->cs_pin,
         .queue_size = 1,
     };
+    display->line_buffer_size = ssd1683_is_dual(display) ? SSD1683_DUAL_HEIGHT :
+        SSD1683_PANEL_ROW_BYTES;
     esp_err_t ret = ESP_OK;
     if (config->spi_bus != NULL && config->spi_bus[0] != '\0') {
         ret = solar_os_bus_spi_add_device(config->spi_bus, &device_config, &display->spi);
+        if (ret == ESP_OK && config->panel_variant == EPD_SSD1683_PANEL_WAVESHARE_V2) {
+            solar_os_bus_info_t bus;
+            if (solar_os_bus_find(config->spi_bus, SOLAR_OS_BUS_PROTOCOL_SPI, &bus) &&
+                bus.config.spi.max_transfer_size >= SSD1683_SINGLE_DMA_BYTES) {
+                display->line_buffer_size = SSD1683_SINGLE_DMA_BYTES;
+            }
+        }
     } else {
         const spi_bus_config_t bus_config = {
             .mosi_io_num = config->mosi_pin,
@@ -2234,11 +2243,14 @@ esp_err_t epd_ssd1683_init(epd_ssd1683_t *display,
         return ret;
     }
 
-    display->line_buffer_size = ssd1683_is_dual(display) ? SSD1683_DUAL_HEIGHT :
-        SSD1683_PANEL_ROW_BYTES;
     /* SPI transmits directly from this line buffer, so it must be internal DMA memory. */
-    display->line_buffer = heap_caps_malloc(display->line_buffer_size,
-                                            MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    for (;;) {
+        display->line_buffer = heap_caps_malloc(display->line_buffer_size,
+                                                MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (display->line_buffer != NULL || display->line_buffer_size != SSD1683_SINGLE_DMA_BYTES)
+            break;
+        display->line_buffer_size = SSD1683_PANEL_ROW_BYTES;
+    }
     if (display->line_buffer == NULL) {
         epd_ssd1683_deinit(display);
         return ESP_ERR_NO_MEM;
@@ -2480,7 +2492,7 @@ const char *epd_ssd1683_controller_mode(const epd_ssd1683_t *display)
             "scan-last-us=%lld scan-interval-us=%lld scan-count=%u "
             "frame-count=%u frame-interval-us=%lld "
             "scan-submitted=%u scan-coalesced=%u pending=%u",
-            refresh, ssd1683_is_dual(d) ? " waveform=fastwave" :
+            refresh, ssd1683_uses_fastwave(d) ? " waveform=fastwave" :
                 (d->panel_variant == EPD_SSD1683_PANEL_GREEN_STICKER ? " waveform=fastwave-uc8276" : ""),
             d->epd.tuning.drive_cycles, d->epd.tuning.pulse_frames,
             d->epd.tuning.waveform_fr, d->epd.tuning.cleanup_every,
@@ -2512,7 +2524,7 @@ const char *epd_ssd1683_controller_mode(const epd_ssd1683_t *display)
 
 const char *epd_ssd1683_controller_mode_values(const epd_ssd1683_t *display)
 {
-    if (ssd1683_is_dual(display))
+    if (ssd1683_uses_fastwave(display))
         return SOLAR_OS_EPD_MAINTENANCE_OPTIONS SOLAR_OS_EPD_REDRIVE_OPTIONS
                "refresh=<auto,fast,full,pulse> drive-cycles=<1..32> "
                "pulse-frames=<1..32> waveform-fr=<1..5,9..12> cleanup-every=<1..128> "
@@ -2525,13 +2537,6 @@ const char *epd_ssd1683_controller_mode_values(const epd_ssd1683_t *display)
                "pulse-frames=<1..32> waveform-fr=<1..12> cleanup-every=<1..128> "
                "cleanup-policy=<adaptive,fixed> "
                "pulse-scan=<sync,async> pulse-period=<auto,67..1000> "
-               "pulse-power=<cycle,hold> pulse-ramp=<normal,fast> pulse-spi-khz=<100..20000>";
-    if (ssd1683_pulse_profile(display) != NULL)
-        return SOLAR_OS_EPD_MAINTENANCE_OPTIONS SOLAR_OS_EPD_REDRIVE_OPTIONS
-               "refresh=<auto,fast,full,pulse> drive-cycles=<1..32> "
-               "pulse-frames=<1..32> waveform-fr=<1..12> cleanup-every=<1..128> "
-               "cleanup-policy=<adaptive,fixed> "
-               "pulse-scan=<sync,async> pulse-period=<auto,10..1000> "
                "pulse-power=<cycle,hold> pulse-ramp=<normal,fast> pulse-spi-khz=<100..20000>";
     return SOLAR_OS_EPD_MAINTENANCE_OPTIONS "refresh=<auto,fast,full>";
 }
@@ -2604,8 +2609,7 @@ esp_err_t epd_ssd1683_set_controller_mode(epd_ssd1683_t *display, const char *mo
                 if (*p < '0' || *p > '9' || value > maximum) { err = ESP_ERR_INVALID_ARG; break; }
                 value = value * 10U + (unsigned)(*p - '0');
             }
-            const unsigned minimum = spi_option ? 100U :
-                (ssd1683_uses_fastwave(display) ? SSD1683_FASTWAVE_MIN_FRAME_PERIOD_MS : 10U);
+            const unsigned minimum = spi_option ? 100U : SSD1683_FASTWAVE_MIN_FRAME_PERIOD_MS;
             if (value < minimum || value > maximum) err = ESP_ERR_INVALID_ARG;
             if (err == ESP_OK && !spi_option && display->scan_worker.task != NULL)
                 err = epd_scan_worker_set_period(&display->scan_worker, value);
@@ -2615,7 +2619,7 @@ esp_err_t epd_ssd1683_set_controller_mode(epd_ssd1683_t *display, const char *mo
             }
         } else {
             err = epd_pulse_tuning_set(&display->epd.tuning, mode);
-            if (err == ESP_OK && ssd1683_is_dual(display) &&
+            if (err == ESP_OK && ssd1683_uses_fastwave(display) &&
                 !solar_os_ssd1683_waveform_fr_valid(display->epd.tuning.waveform_fr)) {
                 display->epd.tuning = previous;
                 err = ESP_ERR_INVALID_ARG;

@@ -137,6 +137,86 @@ int main(void) {
 }
 ''')
 
+    def test_saved_power_splash_preference_and_board_default(self):
+        display_path = "src/services/solar_os_display.c"
+        display = (ROOT / display_path).read_text()
+        keys = "\n".join(line for line in display.splitlines() if
+                         line.startswith(("#define DISPLAY_NVS_NAMESPACE ", "#define DISPLAY_NVS_SHOW_SPLASH_KEY ")))
+        source = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <string.h>
+#include "nvs.h"
+
+#if SOLAR_OS_BOARD_HAS_DISPLAY
+typedef struct { bool epaper; } panel_t;
+static panel_t panel;
+static panel_t *display_handle = &panel;
+#endif
+static int saved = -1, pending = -1;
+static esp_err_t save_error;
+
+esp_err_t nvs_open(const char *name, nvs_open_mode_t mode, nvs_handle_t *handle) {
+    assert(strcmp(name, "display") == 0);
+    *handle = mode;
+    if (mode == NVS_READWRITE) pending = saved;
+    return ESP_OK;
+}
+esp_err_t nvs_get_u8(nvs_handle_t handle, const char *key, uint8_t *value) {
+    assert(handle == NVS_READONLY && strcmp(key, "show_splash") == 0);
+    if (saved < 0) return ESP_ERR_NVS_NOT_FOUND;
+    *value = saved;
+    return ESP_OK;
+}
+esp_err_t nvs_set_u8(nvs_handle_t handle, const char *key, uint8_t value) {
+    assert(handle == NVS_READWRITE && strcmp(key, "show_splash") == 0);
+    if (save_error != ESP_OK) return save_error;
+    pending = value;
+    return ESP_OK;
+}
+esp_err_t nvs_erase_key(nvs_handle_t handle, const char *key) {
+    assert(handle == NVS_READWRITE && strcmp(key, "show_splash") == 0);
+    if (pending < 0) return ESP_ERR_NVS_NOT_FOUND;
+    pending = -1;
+    return ESP_OK;
+}
+esp_err_t nvs_commit(nvs_handle_t handle) {
+    assert(handle == NVS_READWRITE);
+    saved = pending;
+    return ESP_OK;
+}
+void nvs_close(nvs_handle_t handle) { (void)handle; }
+''' + keys + "\n"
+        for name in ("solar_os_display_power_splash_enabled", "solar_os_display_set_power_splash"):
+            source += function(display_path, name) + "\n"
+        source += r'''
+int main(void) {
+    assert(!solar_os_display_power_splash_enabled());
+#if SOLAR_OS_BOARD_HAS_DISPLAY
+    panel.epaper = true;
+    assert(solar_os_display_power_splash_enabled());
+#endif
+    assert(solar_os_display_set_power_splash("off") == ESP_OK);
+    assert(!solar_os_display_power_splash_enabled());
+    save_error = ESP_FAIL;
+    assert(solar_os_display_set_power_splash("on") == ESP_FAIL);
+    assert(!solar_os_display_power_splash_enabled());
+    save_error = ESP_OK;
+    assert(solar_os_display_set_power_splash("on") == ESP_OK);
+    assert(solar_os_display_power_splash_enabled());
+    assert(solar_os_display_set_power_splash("invalid") == ESP_ERR_INVALID_ARG);
+    assert(solar_os_display_power_splash_enabled());
+    assert(solar_os_display_set_power_splash("default") == ESP_OK);
+    assert(saved < 0 && solar_os_display_power_splash_enabled() == SOLAR_OS_BOARD_HAS_DISPLAY);
+    assert(solar_os_display_set_power_splash("default") == ESP_OK);
+    saved = 2;
+    assert(solar_os_display_power_splash_enabled() == SOLAR_OS_BOARD_HAS_DISPLAY);
+}
+'''
+        for has_display in (0, 1):
+            with self.subTest(has_display=has_display):
+                run_c(source, f"-DSOLAR_OS_BOARD_HAS_DISPLAY={has_display}")
+
     def test_power_splash_on_primary_and_auxiliary_then_resume(self):
         source = r'''
 #include <assert.h>

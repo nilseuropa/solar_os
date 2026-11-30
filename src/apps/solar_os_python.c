@@ -1216,7 +1216,11 @@ static mp_obj_t solaros_write(mp_obj_t text_obj)
 {
     size_t len = 0;
     const char *text = mp_obj_str_get_data(text_obj, &len);
-    (void)python_send_output(text, len);
+    if (python_runner_control != NULL) {
+        solar_os_script_run_output(python_runner_control, text, len);
+    } else {
+        (void)python_send_output(text, len);
+    }
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_1(solaros_write_obj, solaros_write);
@@ -1250,7 +1254,7 @@ MP_DEFINE_CONST_FUN_OBJ_0(solaros_board_info_obj, solaros_board_info);
 
 static mp_obj_t solaros_should_exit(void)
 {
-    return mp_obj_new_bool(python_app.stop_requested);
+    return mp_obj_new_bool(solar_os_micropython_stop_requested());
 }
 MP_DEFINE_CONST_FUN_OBJ_0(solaros_should_exit_obj, solaros_should_exit);
 
@@ -8510,29 +8514,43 @@ static bool python_exec_repl_source(const char *source)
     return true;
 }
 
+/* The caller supplies the MicroPython exception handler. */
+static void python_exec_file_data(const char *source, size_t source_len,
+                                  const char *source_name, bool is_mpy)
+{
+    mp_obj_t function;
+    if (is_mpy) {
+        mp_module_context_t *module_ctx = m_new_obj(mp_module_context_t);
+        module_ctx->module.globals = mp_globals_get();
+        mp_compiled_module_t compiled;
+        compiled.context = module_ctx;
+        mp_raw_code_load_mem((const uint8_t *)source, source_len, &compiled);
+        function = mp_make_function_from_proto_fun(compiled.rc, module_ctx, MP_OBJ_NULL);
+    } else {
+        const qstr name = qstr_from_str(source_name);
+        mp_lexer_t *lexer = mp_lexer_new_from_str_len(name, source, source_len, 0);
+        mp_parse_tree_t parse_tree = mp_parse(lexer, MP_PARSE_FILE_INPUT);
+        function = mp_compile(&parse_tree, name, true);
+    }
+    mp_call_function_0(function);
+}
+
 static bool python_exec_runner_source(const char *source,
                                       size_t source_len,
                                       const char *source_name,
+                                      bool is_mpy,
                                       solar_os_script_run_control_t *control)
 {
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        const qstr name = qstr_from_str(source_name != NULL
-                                           ? source_name
-                                           : "<script>");
-        mp_lexer_t *lex = mp_lexer_new_from_str_len(name,
-                                                    source,
-                                                    source_len,
-                                                    0);
-        mp_parse_tree_t parse_tree = mp_parse(lex, MP_PARSE_FILE_INPUT);
-        mp_obj_t module_fun = mp_compile(&parse_tree, name, true);
-        mp_call_function_0(module_fun);
+        python_exec_file_data(source, source_len, source_name, is_mpy);
         nlr_pop();
         return true;
     }
 
     const mp_obj_t exception = (mp_obj_t)nlr.ret_val;
     if (mp_obj_exception_match(exception, MP_OBJ_FROM_PTR(&mp_type_SystemExit))) {
+        control->result->exit_code = python_system_exit_code(exception);
         return true;
     }
 
@@ -8593,11 +8611,13 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
 
     const char *source = request->input;
     size_t source_len = request->input_len;
+    const bool is_mpy = request->input_type == SOLAR_OS_SCRIPT_INPUT_FILE &&
+        python_path_has_suffix(request->input, ".mpy");
     if (request->input_type == SOLAR_OS_SCRIPT_INPUT_FILE) {
         err = python_load_file(request->input,
                                &loaded_source,
                                &source_len,
-                               true);
+                               !is_mpy);
         if (err != ESP_OK) {
             solar_os_script_run_error(&control, err, "Python file load failed");
             goto cleanup;
@@ -8648,6 +8668,7 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
                                          request->source_name != NULL
                                              ? request->source_name
                                              : request->input,
+                                         is_mpy,
                                          &control)) {
         result->success = true;
         result->status = ESP_OK;
@@ -8810,23 +8831,7 @@ static bool python_run_script(void)
 
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        if (is_mpy) {
-            mp_module_context_t *module_ctx = m_new_obj(mp_module_context_t);
-            module_ctx->module.globals = mp_globals_get();
-            mp_compiled_module_t compiled;
-            compiled.context = module_ctx;
-            mp_raw_code_load_mem(script, script_len, &compiled);
-            mp_obj_t function = mp_make_function_from_proto_fun(
-                compiled.rc, module_ctx, MP_OBJ_NULL);
-            mp_call_function_0(function);
-        } else {
-            const qstr source_name = qstr_from_str(python_app.path);
-            mp_lexer_t *lexer = mp_lexer_new_from_str_len(
-                source_name, (const char *)script, script_len, 0);
-            mp_parse_tree_t parse_tree = mp_parse(lexer, MP_PARSE_FILE_INPUT);
-            mp_obj_t function = mp_compile(&parse_tree, source_name, true);
-            mp_call_function_0(function);
-        }
+        python_exec_file_data((const char *)script, script_len, python_app.path, is_mpy);
         nlr_pop();
         success = !python_app.stop_requested;
     } else {

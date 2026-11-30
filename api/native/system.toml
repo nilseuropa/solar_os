@@ -2870,7 +2870,7 @@ review = "211cf222f4f2c37f18f03811efe76152876aa8c38e78e4d73427a2989c1f1c59"
 
 [internal.solar_os_display_restore_canvas]
 reason = "The session owner restores a previously captured native rectangle after a failed terminal reflow. Applications set a canvas through display.set_canvas."
-review = "9c8df8214d9477f2229abb21b478f0e7abe454154cece55ef41d59f55561d0d4"
+review = "63d44918a6fab8937c5ab0e788624c4070ebdd1278596db32a939b4c134d180a"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
@@ -3014,11 +3014,11 @@ review = "f4a9df21c5854b45f297edb9cffb38cefa17f16ddd70e2da02a0b5ab12cf5255"
 
 [internal.solar_os_display_init]
 reason = "Boot registers the board display Driver and its Core presenter. Applications discover logical targets through display."
-review = "77a4634d2af3fda4f75eb46caccf31cd347bcdaceb1ed159f5d4df3f18a5fd8a"
+review = "ebbb4876236b281bb16a773d383439acff8f92d664ceac5917a5110cd7aab303"
 
 [internal.solar_os_display_shutdown]
 reason = "System shutdown stops the backlight and invokes the board display shutdown during final power-off."
-review = "0c992aff67c4278b453388aa0f4288dcf3bd8346c759a49d8b73dd60d199ceb2"
+review = "6870e834e4e79458be83b8527282ff6c87462fefdb268e918e8d68f04a9abb6f"
 
 [internal.solar_os_display_geometry_init]
 reason = "The display registry initializes native panel geometry when attaching a target."
@@ -3030,11 +3030,11 @@ review = "735d660b34eb44482b03772ef0253fe870a170feaa75aeddaf5f03e05744a076"
 
 [internal.solar_os_expansion_init]
 reason = "Boot populates Core expansion resources and applies the board device configuration."
-review = "e8434505cc4d83e4cc77d7d40c6235e28bad8f5e30cecc3317788d303f587773"
+review = "10d8adfc60dad323fb074cc5f1101b7b95bfe3562788198a32fec9c38dc0c109"
 
 [internal.solar_os_expansion_poll]
 reason = "The Core device loop refreshes expansion status and drains driver events."
-review = "0a4289a36cb504990c70ed763376724ad6b48d53e3c588a8143dfd8050fd8b2c"
+review = "053a8de3f96a898c53f4acb5c0973c89fa2dcecd0d9f46ff575272f87e4ebe0b"
 
 [internal.solar_os_gpio_init]
 reason = "Boot initializes GPIO policy and ownership before exposing the I/O service."
@@ -3322,35 +3322,43 @@ review = "08ee83d5b0b9ba4fd3eb16094c3a5e362546b524ff5e176138159cc95c2becd6"
 
 [internal.solar_os_display_terminal_draw_state]
 reason = "The terminal renderer tests private presentation exclusion and an epoch that invalidates its retained cache."
-review = "37dff3693cf9a0fd3b024a6c96f4553783b899d85aa6d8adc2725d7d37cb2dab"
+review = "e2f73284b588f85ff73563801a41b3b08a16b9447777ba3382508679e37872ae"
+
+[internal.solar_os_display_power_splash_enabled]
+reason = "The power transitions and terminal settings read the saved preference for power-state splashes."
+review = "b8b9dfed0251f1aa4f74b521e9624c8a5ac614e90e98809ea4ef2a63a43da0ef"
+
+[internal.solar_os_display_set_power_splash]
+reason = "The terminal settings save or reset the global preference for power-state splashes."
+review = "c063dc3e4a9232cb4f250cc4ec050114ed6580c23bee1d89483d9a3ce10567bb"
 
 [internal.solar_os_display_show_power_state]
 reason = "The system power transition presents a protected splash and excludes ordinary presenters until resume."
-review = "c8958ecf87476dd20882de49fdac590f41840994e79976230499a47e42c0e939"
+review = "726568fca8366439483c924003830e7afacb812532fae4e014c2e06ca287eda6"
 
 [internal.solar_os_display_clear_power_state]
 reason = "The system power transition restores normal presenters after clearing the protected splash."
-review = "50fe79afa2161dc67135c690059601e48cfe0f5eb8932e46e5b9b9fe054fcda2"
+review = "879f6318abbfdb5f866d67090a3d410ee78cadc8956bdb47c6d428ff06cb8f09"
 
 [internal.solar_os_display_suspend_primary]
 reason = "The system power transition places the physical primary display driver in power-save."
-review = "57e563212568a9c94767f0760b0e346c8b1983aedd121446672b9119bdd2819b"
+review = "b935ec4658137bb96c215f6fed86548ea5d2ef750aff9571add1113a3ff811a5"
 
 [internal.solar_os_display_resume_primary]
 reason = "The system power transition wakes the physical primary display driver before resuming rendering."
-review = "e7f797bfdeb94a711bd5bf31d98b85296ffd989e6da0bd0d5d7685956cb908ad"
+review = "5e03ad33b496e6e329b34165a158bcf92c4773b5c7bc8a85dcee9c13f452aacb"
 
 [internal.solar_os_display_primary_suspended]
 reason = "The shutdown coordinator inspects the physical display state while sequencing the system power transition."
-review = "3f10d237b26cb6d711755f1e86e7c4ef8f96112df1523187492b6f2ae95c0008"
+review = "7c4b02070053cb0546eb4daa72782bb7d317841be8d75609c4af1ce6ebeeb8e5"
 
 [internal.solar_os_display_present_overlay]
 reason = "The Core session switcher schedules its temporary focus overlay against the private framebuffer."
-review = "ecb29694947fa19628313b03a0df392df2e6e1e6090a1e428bf3d6c2443fde84"
+review = "1b3ab6882b851d79706d38598f75c1d6a5a69e80860cec690e752ded734e2c22"
 
 [internal.solar_os_display_set_overlay_active]
 reason = "The Core session switcher releases its temporary overlay and invalidates the underlying terminal frame."
-review = "713d32f337f094f73993e052188a99674308d50f260e7bd02abcb9f696dc568b"
+review = "61d5306f43776c66951391abe2c99fea646669ece1318e76e6eb87baf8923580"
 
 [internal.solar_os_buses_init]
 reason = "The bus registry installs board wiring and rolls back reserved resources on initialization failure. Bus discovery and transfers ensure initialization."
@@ -3378,7 +3386,7 @@ review = "ac01412c406b063472dcb4459af247d3f0b78cfb686d33c8142250640fd1ac90"
 
 [internal.solar_os_expansion_init_early]
 reason = "Boot attaches controller-backed board defaults before it configures their input pins."
-review = "860b437fbc2e662495d519e336911492a6bf53ca50619685cc83da437d0e5ec5"
+review = "cbb088d4d2f952c0ec62af70f9bb0740f36e12aa17624288a723cd301b96d157"
 
 [internal.solar_os_meshcore_init]
 reason = "The Core radio MeshCore implementation initializes the selected backend instance and its storage lazily before its operations."
@@ -4266,7 +4274,7 @@ review = "d3a2657ed8d35d81b64f8b0456a443333eec9945de47d2f59fab1684480ac80c"
 
 [internal.solar_os_expansion_unregister_driver]
 reason = "The native driver loader removes its exact private expansion descriptor during package retirement after attached devices and callbacks are gone."
-review = "484e436e169b6795514da9bdac1e925e99449337d3c83b49e6382600822e5c3d"
+review = "a0a22f01b18f68bf97e11bae538d7fed3a0657f44a163f6204d90c3f80225343"
 
 [internal.solar_os_messaging_settings_clear]
 reason = "Core wipes its private temporary credential form before releasing storage. Public settings operations copy caller-owned records and mask persisted secret values."
@@ -4390,7 +4398,7 @@ review = "f22b35de7f279f0652a38e994a0f4c8ffad4c866333aa77a5268572c6c4dfd3b"
 
 [internal.solar_os_tca8418_attach_profile]
 reason = "Private board-driver entry for installing a factory matrix profile as part of TCA8418 startup. The expansion registry owns device attachment, and an independent keyboard driver supplies its own default profile through keymap.provider_open before activation."
-review = "a4a5cc85d043511cc4d2489e33240e2a9076655606ab62eb54bd688c105be6d7"
+review = "21661521789bd60502a93f3f7cff4ce2f577851a63f2cc110573c3bc3d741e25"
 
 [internal.solar_os_media_unit_valid]
 reason = "Value validator for the private borrowed media-unit record. It has no firmware caller. Independent RTP consumers validate tracks and parse packets through the shared protocol table."
@@ -4698,43 +4706,43 @@ review = "7f5de9ed23823e086ce3c0ab8785e7c9fcd7e1d8de53fd06287d625bdb2819fa"
 
 [internal.solar_os_agent_init]
 reason = "Serializes the lazy load of persisted configuration and establishes the default registry state. Agent operations initialize the service as needed."
-review = "bf747f9f9296142d22e0fca514cd9a75ad77b3ed1c1885226cc0d0cfc4b1e90e"
+review = "32a6bb71b61def88cfa67ac706f83a88aecb25975042e99ecbba9a101ca26176"
 
 [internal.solar_os_agent_conversation_free_history]
 reason = "Releases the shared resume snapshot. The system ABI owns this allocation and releases it after the history visitor returns."
-review = "02c24855465761bbbad98bee864d3fdda5c7189486b34bb38bab4bf7839f4ab1"
+review = "d98ea63825ead8bc7321326bd4e49a4a231394227f3723734a5461bfaa878521"
 
 [internal.solar_os_agent_image_options]
 reason = "Parses the built-in Agent shell and chat command switches. The public run request takes the selected attachments directly."
-review = "7671847dce25bf2da9c55c9acc548443c13a10e7454ee64a3bc6861ba7091a52"
+review = "db2a3cd6751dfa4aa51477dece87a6f470439081743b0b5143b8b2c85f0215d7"
 
 [internal.solar_os_agent_input_content]
 reason = "Builds the OpenAI-compatible provider transport JSON, including its base64 representation. Running an Agent request invokes the provider internally."
-review = "d8b60c8c5d00f15dc0db1cb165a191f4e9afb9ea21db05f903805ba49931f9a6"
+review = "c964f788b83ca8d3df42964ca9825fc88a9497acb7b0a160e06695497b9e36db"
 
 [internal.solar_os_agent_image_content]
 reason = "Image-only compatibility helper for the OpenAI-compatible provider transport serializer."
-review = "72837984e9cc00076dc38368216eb3ead137bee385e1f7b9aacf7289a4ce31d6"
+review = "39b61ad8e3274dd0e5fb89b2ace5b3f3c5b165eb662872ddc624388aabbe1323"
 
 [internal.solar_os_script_agent_result_clear]
 reason = "Frees the built-in scripting adapter capture buffer. The system ABI captures into caller-owned storage."
-review = "bc81b127e045d1c1ef5e94a9b0db1d0ba84d86c7d6241e517a514a0bb0742d39"
+review = "e0077992ccc8f3459989f777b82a2b55ab52f97fdb24909c5dbf9247f3b8fbb8"
 
 [internal.solar_os_agent_tools_collect]
 reason = "Selects the initial tool descriptors for the provider transport from the current request and tool policy."
-review = "34ef82b25413729990efe720bcce4b687ccf4fa2b270c89a6ba6cc061e2a0926"
+review = "c531279db855fe59a31a1881c704a687366ff6f8bddb268954b8f9a21db41325"
 
 [internal.solar_os_agent_tools_collect_discovered]
 reason = "Adds tool descriptors during the provider continuation after a discovery response. The Agent engine maintains this set."
-review = "60c3c916284d8452da1a5801fc03cbb520b982d4006bd2a941b512884c3b98cb"
+review = "7c68132294214afaf8397c4934540bcf0d91f1f2ebbea7f3bc5d6fb50d5ee4e3"
 
 [internal.solar_os_agent_tools_activate]
 reason = "Updates the provider's active tool set during a continuation after validating demand and policy."
-review = "26665b5c3d611f2bf59fa2dbc46177a889884ef5d504b2c2c8a15f480a44230a"
+review = "1840311ded406181c9b165890c5b56934e5f7b84999ecea4a8664ee7be1c67a4"
 
 [internal.solar_os_agent_tools_is_discovery]
 reason = "Identifies the discovery command that updates provider tool descriptions during the run. Public callers can describe and invoke tools."
-review = "9299c10ae99b9ea77dbac2f94de23d557ad049b28f93a9db63f9a76bc9ca1adf"
+review = "67ef060872eccd19dee2c87f33db2c6dbf945034ebb551573236ca41222a8eb8"
 
 [internal.solar_os_buttons_set_long_press_handler]
 reason = "Boot binds the board-defined long-press actions for pairing, Escape, or application exit. Apps consume ordinary input events."

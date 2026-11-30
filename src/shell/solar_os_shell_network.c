@@ -6,6 +6,7 @@
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_shell_tui_apps.h"
+#include "solar_os_shell_work.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -459,9 +460,12 @@ static void wifi_cmd_connect(solar_os_shell_io_t *term, int argc, char **argv)
         } else if (err == ESP_OK) {
             solar_os_wifi_status_t status;
             solar_os_wifi_get_status(&status);
-            solar_os_shell_io_printf(term,
-                                     "WiFi connecting to %s\n",
-                                     status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+            if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+                solar_os_shell_io_writeln(term, "WiFi scanning for saved networks");
+            } else {
+                solar_os_shell_io_printf(term, "WiFi connecting to %s\n",
+                    status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+            }
         } else {
             solar_os_shell_io_printf(term, "wifi connect failed: %s\n", solar_os_shell_error_text(err));
         }
@@ -496,7 +500,8 @@ static void wifi_cmd_on(solar_os_shell_io_t *term)
 
     solar_os_wifi_status_t status;
     solar_os_wifi_get_status(&status);
-    if (status.connected || status.state == SOLAR_OS_WIFI_STATE_CONNECTING) {
+    if (status.connected || status.state == SOLAR_OS_WIFI_STATE_CONNECTING ||
+        status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
         solar_os_shell_io_writeln(term, "WiFi radio on");
         return;
     }
@@ -509,9 +514,12 @@ static void wifi_cmd_on(solar_os_shell_io_t *term)
     err = solar_os_wifi_connect_saved();
     if (err == ESP_OK) {
         solar_os_wifi_get_status(&status);
-        solar_os_shell_io_printf(term,
-                                 "WiFi radio on, connecting to %s\n",
-                                 status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+        if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+            solar_os_shell_io_writeln(term, "WiFi radio on, scanning for saved networks");
+        } else {
+            solar_os_shell_io_printf(term, "WiFi radio on, connecting to %s\n",
+                status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
+        }
     } else if (err == ESP_ERR_NOT_FOUND) {
         solar_os_shell_io_writeln(term, "WiFi radio on");
     } else {
@@ -784,13 +792,9 @@ static bool ping_read_stop_key(void *user)
     return shell_read_stop_key(user, true);
 }
 
-static void ping_print_event(const solar_os_net_ping_event_t *event, void *user)
+static void ping_present(solar_os_shell_io_t *term, const void *message)
 {
-    solar_os_shell_io_t *term = (solar_os_shell_io_t *)user;
-
-    if (event == NULL || term == NULL) {
-        return;
-    }
+    const solar_os_net_ping_event_t *event = message;
 
     if (event->type == SOLAR_OS_NET_PING_REPLY) {
         solar_os_shell_io_printf(term,
@@ -806,7 +810,83 @@ static void ping_print_event(const solar_os_net_ping_event_t *event, void *user)
                                  event->from,
                                  (unsigned)event->seqno);
     }
+}
+
+static void ping_print_event(const solar_os_net_ping_event_t *event, void *user)
+{
+    solar_os_shell_io_t *term = user;
+    ping_present(term, event);
     solar_os_shell_io_flush(term);
+}
+
+typedef struct {
+    char host[SOLAR_OS_SHELL_COMMAND_LINE_MAX];
+    solar_os_net_ping_options_t options;
+    solar_os_net_ping_result_t result;
+    esp_err_t error;
+} ping_work_t;
+
+static void ping_finish(solar_os_shell_io_t *term, const void *state, int *exit_code)
+{
+    (void)exit_code;
+    const ping_work_t *ping = state;
+    const esp_err_t err = ping->error;
+    const solar_os_net_ping_result_t *result = &ping->result;
+    if (err == ESP_ERR_INVALID_STATE) {
+        solar_os_shell_io_writeln(term, "ping: WiFi not connected");
+        return;
+    }
+    if (err == ESP_ERR_NOT_FOUND) {
+        solar_os_shell_io_printf(term, "ping: unknown host: %s\n", ping->host);
+        return;
+    }
+    if (err == ESP_ERR_INVALID_ARG) {
+        solar_os_shell_diag_invalid(term, "ping", "host", ping->host, "hostname or IP address",
+                                    "ping <host> [count]", false);
+        return;
+    }
+    if (err != ESP_OK) {
+        solar_os_shell_io_printf(term, "ping failed: %s\n", solar_os_shell_error_text(err));
+        return;
+    }
+
+    if (result->interrupted) {
+        solar_os_shell_io_writeln(term, "ping: stopped");
+    }
+    solar_os_shell_io_printf(term,
+                             "%" PRIu32 " tx, %" PRIu32 " rx, %" PRIu32 "%% loss, %" PRIu32 "ms\n",
+                             result->transmitted,
+                             result->received,
+                             result->loss_percent,
+                             result->total_time_ms);
+    if (result->received > 0) {
+        solar_os_shell_io_printf(term,
+                                 "rtt min/avg/max %" PRIu32 "/%" PRIu32 "/%" PRIu32 " ms\n",
+                                 result->min_time_ms,
+                                 result->avg_time_ms,
+                                 result->max_time_ms);
+    }
+}
+
+static void ping_send_event(const solar_os_net_ping_event_t *event, void *user)
+{
+    (void)solar_os_shell_work_send(user, event);
+}
+
+static bool network_work_should_stop(void *user)
+{
+    return solar_os_shell_work_cancelled(user);
+}
+
+static void ping_run(solar_os_shell_work_t *work, void *state)
+{
+    ping_work_t *ping = state;
+    if (solar_os_shell_work_cancelled(work)) {
+        ping->result.interrupted = true;
+        return;
+    }
+    ping->error = solar_os_net_ping(ping->host, &ping->options, ping_send_event, work,
+                                    network_work_should_stop, work, &ping->result);
 }
 
 void solar_os_shell_cmd_ping(solar_os_context_t *ctx, int argc, char **argv)
@@ -833,63 +913,39 @@ void solar_os_shell_cmd_ping(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    const char *host = argv[1];
-    solar_os_net_ping_options_t options = {
-        .count = (uint32_t)count,
+    ping_work_t ping = {.options.count = (uint32_t)count};
+    if (strlcpy(ping.host, argv[1], sizeof(ping.host)) >= sizeof(ping.host)) {
+        solar_os_shell_diag_invalid(term, "ping", "host", argv[1], "hostname or IP address",
+                                    "ping <host> [count]", false);
+        return;
+    }
+    static const solar_os_shell_work_ops_t ops = {
+        .state_size = sizeof(ping_work_t),
+        .message_size = sizeof(solar_os_net_ping_event_t),
+        .run = ping_run,
+        .present = ping_present,
+        .finish = ping_finish,
+        .cancel_escape = true,
     };
-    solar_os_net_ping_result_t result;
+    const esp_err_t launch = solar_os_shell_start_work(ctx, &ops, &ping);
+    if (launch != ESP_OK && launch != ESP_ERR_NOT_SUPPORTED) {
+        solar_os_shell_diag_esp(term, "ping", launch, "could not start command worker", NULL);
+        return;
+    }
 
     if (count == SOLAR_OS_NET_PING_FOREVER) {
         solar_os_shell_io_printf(term,
                                  "ping %s, Esc, Ctrl+C, or %s to stop\n",
-                                 host,
-                                 solar_os_shell_io_app_exit_key(term));
+                                 ping.host, solar_os_shell_io_app_exit_key(term));
     } else {
-        solar_os_shell_io_printf(term, "ping %s (%u packets)\n", host, (unsigned)count);
+        solar_os_shell_io_printf(term, "ping %s (%u packets)\n", ping.host, (unsigned)count);
     }
+    if (launch == ESP_OK) return;
+
     solar_os_shell_io_flush(term);
-
-    const esp_err_t err = solar_os_net_ping(host,
-                                            &options,
-                                            ping_print_event,
-                                            term,
-                                            ping_read_stop_key,
-                                            term,
-                                            &result);
-    if (err == ESP_ERR_INVALID_STATE) {
-        solar_os_shell_io_writeln(term, "ping: WiFi not connected");
-        return;
-    }
-    if (err == ESP_ERR_NOT_FOUND) {
-        solar_os_shell_io_printf(term, "ping: unknown host: %s\n", host);
-        return;
-    }
-    if (err == ESP_ERR_INVALID_ARG) {
-        solar_os_shell_diag_invalid(term, "ping", "host", host, "hostname or IP address",
-                                    "ping <host> [count]", false);
-        return;
-    }
-    if (err != ESP_OK) {
-        solar_os_shell_io_printf(term, "ping failed: %s\n", solar_os_shell_error_text(err));
-        return;
-    }
-
-    if (result.interrupted) {
-        solar_os_shell_io_writeln(term, "ping: stopped");
-    }
-    solar_os_shell_io_printf(term,
-                             "%" PRIu32 " tx, %" PRIu32 " rx, %" PRIu32 "%% loss, %" PRIu32 "ms\n",
-                             result.transmitted,
-                             result.received,
-                             result.loss_percent,
-                             result.total_time_ms);
-    if (result.received > 0) {
-        solar_os_shell_io_printf(term,
-                                 "rtt min/avg/max %" PRIu32 "/%" PRIu32 "/%" PRIu32 " ms\n",
-                                 result.min_time_ms,
-                                 result.avg_time_ms,
-                                 result.max_time_ms);
-    }
+    ping.error = solar_os_net_ping(ping.host, &ping.options, ping_print_event, term,
+                                    ping_read_stop_key, term, &ping.result);
+    ping_finish(term, &ping, NULL);
 }
 
 static void netscan_print_usage(solar_os_shell_io_t *term)
@@ -1289,41 +1345,179 @@ static bool netscan_probe_tcp(const char *ip, uint16_t port, uint32_t timeout_ms
     return open;
 }
 
-static void netscan_update_progress(solar_os_shell_io_t *term,
-                                    size_t row,
-                                    const char *ip,
-                                    uint16_t port,
-                                    size_t probe_index,
-                                    size_t total_probes)
-{
-    static const char frames[] = "|/-\\";
-    const char frame = frames[probe_index % (sizeof(frames) - 1U)];
+typedef enum {
+    NETSCAN_STARTED,
+    NETSCAN_PROBE,
+    NETSCAN_OPEN,
+} netscan_message_type_t;
 
+typedef struct {
+    netscan_message_type_t type;
+    char ip[SOLAR_OS_NET_ADDR_MAX];
+    union {
+        struct {
+            char label[SOLAR_OS_NET_HOST_MAX];
+            size_t hosts;
+            size_t ports;
+        } start;
+        struct {
+            uint16_t port;
+            size_t index;
+            size_t total;
+            uint32_t elapsed_ms;
+        } probe;
+    };
+} netscan_message_t;
+
+typedef struct {
+    char host[SOLAR_OS_SHELL_COMMAND_LINE_MAX];
+    uint16_t ports[NETSCAN_MAX_PORTS];
+    size_t port_count;
+    size_t open_count;
+    size_t probe_count;
+    esp_err_t target_error;
+    bool started;
+    bool stopped;
+    bool cursor_was_visible;
+} netscan_work_t;
+
+static void netscan_clear_progress(solar_os_shell_io_t *term)
+{
+    const size_t row = solar_os_shell_io_cursor_row(term);
     solar_os_shell_io_set_cursor(term, row, 0);
     solar_os_shell_io_clear_line_from(term, row, 0);
-    solar_os_shell_io_table_printf(term,
-                             "%c %s:%u %u/%u",
-                             frame,
-                             ip,
-                             (unsigned)port,
-                             (unsigned)(probe_index + 1U),
-                             (unsigned)total_probes);
+}
+
+static void netscan_present(solar_os_shell_io_t *term, const void *message)
+{
+    const netscan_message_t *event = message;
+    if (event->type == NETSCAN_STARTED) {
+        solar_os_shell_io_table_printf(term,
+            "netscan %s (%s), %u host%s, %u ports, %s to stop\n",
+            event->start.label, event->ip, (unsigned)event->start.hosts,
+            event->start.hosts == 1 ? "" : "s", (unsigned)event->start.ports,
+            solar_os_shell_io_app_exit_key(term));
+        solar_os_shell_io_table_writeln(term, "HOST             PORT     STATE  SERVICE");
+        solar_os_shell_io_set_cursor_visible(term, false);
+        return;
+    }
+
+    netscan_clear_progress(term);
+    if (event->type == NETSCAN_PROBE) {
+        static const char frames[] = "|/-\\";
+        const char frame = frames[event->probe.index % (sizeof(frames) - 1U)];
+        solar_os_shell_io_table_printf(term, "%c %s:%u %u/%u", frame, event->ip,
+            (unsigned)event->probe.port, (unsigned)(event->probe.index + 1U),
+            (unsigned)event->probe.total);
+    } else {
+        solar_os_shell_io_table_printf(term, "%-15s %-8u open   %s", event->ip,
+            (unsigned)event->probe.port, netscan_service_name(event->probe.port));
+        if (event->probe.elapsed_ms > 0) {
+            solar_os_shell_io_table_printf(term, " (%" PRIu32 "ms)", event->probe.elapsed_ms);
+        }
+        solar_os_shell_io_table_put_char(term, '\n');
+    }
+}
+
+static void netscan_finish(solar_os_shell_io_t *term, const void *state, int *exit_code)
+{
+    (void)exit_code;
+    const netscan_work_t *scan = state;
+    switch (scan->target_error) {
+    case ESP_ERR_NOT_FOUND:
+        solar_os_shell_io_table_printf(term, "netscan: unknown host: %s\n", scan->host);
+        return;
+    case ESP_ERR_NOT_SUPPORTED:
+        solar_os_shell_io_table_writeln(term, "netscan: only IPv4 /24 ranges are supported");
+        return;
+    case ESP_ERR_INVALID_SIZE:
+        solar_os_shell_io_table_printf(term, "netscan: too many hosts, max %u\n",
+            (unsigned)NETSCAN_MAX_HOSTS);
+        return;
+    case ESP_OK:
+        break;
+    default:
+        solar_os_shell_io_table_printf(term, "netscan: invalid target: %s\n",
+            solar_os_shell_error_text(scan->target_error));
+        return;
+    }
+
+    if (scan->started) netscan_clear_progress(term);
+    if (scan->stopped) solar_os_shell_io_table_writeln(term, "netscan: stopped");
+    if (scan->started) {
+        solar_os_shell_io_table_printf(term, "netscan: %u open, %u probes\n",
+            (unsigned)scan->open_count, (unsigned)scan->probe_count);
+        solar_os_shell_io_set_cursor_visible(term, scan->cursor_was_visible);
+    }
+}
+
+static void netscan_execute(netscan_work_t *scan,
+                            void (*report)(void *, const netscan_message_t *),
+                            bool (*should_stop)(void *), void *user)
+{
+    if (should_stop(user)) {
+        scan->stopped = true;
+        return;
+    }
+
+    netscan_target_spec_t target;
+    scan->target_error = netscan_parse_target(scan->host, &target);
+    if (scan->target_error != ESP_OK) return;
+
+    netscan_message_t event = {.type = NETSCAN_STARTED};
+    netscan_target_ip(&target, 0, event.ip, sizeof(event.ip));
+    strlcpy(event.start.label, target.label, sizeof(event.start.label));
+    event.start.hosts = target.count;
+    event.start.ports = scan->port_count;
+    report(user, &event);
+    scan->started = true;
+
+    for (size_t host = 0; host < target.count; host++) {
+        netscan_target_ip(&target, host, event.ip, sizeof(event.ip));
+        for (size_t index = 0; index < scan->port_count; index++) {
+            if (should_stop(user)) {
+                scan->stopped = true;
+                return;
+            }
+
+            event.type = NETSCAN_PROBE;
+            event.probe.port = scan->ports[index];
+            event.probe.index = scan->probe_count++;
+            event.probe.total = target.count * scan->port_count;
+            report(user, &event);
+            if (netscan_probe_tcp(event.ip, event.probe.port, NETSCAN_TIMEOUT_MS,
+                                  &event.probe.elapsed_ms)) {
+                event.type = NETSCAN_OPEN;
+                report(user, &event);
+                scan->open_count++;
+            }
+            vTaskDelay(1);
+        }
+    }
+}
+
+static void netscan_print_event(void *user, const netscan_message_t *event)
+{
+    solar_os_shell_io_t *term = user;
+    netscan_present(term, event);
     solar_os_shell_io_flush(term);
 }
 
-static void netscan_clear_progress(solar_os_shell_io_t *term, size_t row)
+static void netscan_send_event(void *user, const netscan_message_t *event)
 {
-    solar_os_shell_io_set_cursor(term, row, 0);
-    solar_os_shell_io_clear_line_from(term, row, 0);
+    (void)solar_os_shell_work_send(user, event);
+}
+
+static void netscan_run(solar_os_shell_work_t *work, void *state)
+{
+    netscan_execute(state, netscan_send_event, network_work_should_stop, work);
 }
 
 void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
-
     if (argc < 2) {
-        solar_os_shell_diag_missing(term, "netscan", "host or range",
-                                    "netscan <host|range> [ports]");
+        solar_os_shell_diag_missing(term, "netscan", "target", "netscan <host|range> [ports]");
         return;
     }
     if (argc > 3) {
@@ -1339,102 +1533,33 @@ void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    uint16_t ports[NETSCAN_MAX_PORTS];
-    size_t port_count = 0;
-    if (!netscan_parse_ports(argc == 3 ? argv[2] : NULL, ports, &port_count)) {
+    netscan_work_t scan = {.cursor_was_visible = solar_os_shell_io_cursor_visible(term)};
+    if (!netscan_parse_ports(argc == 3 ? argv[2] : NULL, scan.ports, &scan.port_count)) {
         solar_os_shell_diag_invalid(term, "netscan", "ports", argv[2],
                                     "comma list or range (maximum 128 ports)",
                                     "netscan <host|range> [ports]", false);
         return;
     }
-
-    netscan_target_spec_t target;
-    const esp_err_t target_err = netscan_parse_target(argv[1], &target);
-    if (target_err == ESP_ERR_NOT_FOUND) {
-        solar_os_shell_io_table_printf(term, "netscan: unknown host: %s\n", argv[1]);
-        return;
-    }
-    if (target_err == ESP_ERR_NOT_SUPPORTED) {
-        solar_os_shell_io_table_writeln(term, "netscan: only IPv4 /24 ranges are supported");
-        return;
-    }
-    if (target_err == ESP_ERR_INVALID_SIZE) {
-        solar_os_shell_io_table_printf(term,
-                                 "netscan: too many hosts, max %u\n",
-                                 (unsigned)NETSCAN_MAX_HOSTS);
-        return;
-    }
-    if (target_err != ESP_OK) {
-        solar_os_shell_io_table_printf(term, "netscan: invalid target: %s\n", solar_os_shell_error_text(target_err));
+    if (strlcpy(scan.host, argv[1], sizeof(scan.host)) >= sizeof(scan.host)) {
+        solar_os_shell_diag_invalid(term, "netscan", "target", argv[1], "hostname or IPv4 range",
+                                    "netscan <host|range> [ports]", false);
         return;
     }
 
-    char first_ip[SOLAR_OS_NET_ADDR_MAX];
-    netscan_target_ip(&target, 0, first_ip, sizeof(first_ip));
-    solar_os_shell_io_table_printf(term,
-                             "netscan %s (%s), %u host%s, %u ports, %s to stop\n",
-                             target.label,
-                             first_ip,
-                             (unsigned)target.count,
-                             target.count == 1 ? "" : "s",
-                             (unsigned)port_count,
-                             solar_os_shell_io_app_exit_key(term));
-    solar_os_shell_io_table_writeln(term, "HOST             PORT     STATE  SERVICE");
-    solar_os_shell_io_flush(term);
-
-    size_t open_count = 0;
-    size_t probe_count = 0;
-    size_t progress_row = solar_os_shell_io_cursor_row(term);
-    const size_t total_probes = target.count * port_count;
-    const bool cursor_was_visible = solar_os_shell_io_cursor_visible(term);
-    solar_os_shell_io_set_cursor_visible(term, false);
-    bool stopped = false;
-    for (size_t host_index = 0; host_index < target.count; host_index++) {
-        char ip[SOLAR_OS_NET_ADDR_MAX];
-        netscan_target_ip(&target, host_index, ip, sizeof(ip));
-
-        for (size_t port_index = 0; port_index < port_count; port_index++) {
-            if (shell_read_app_exit_key(term)) {
-                stopped = true;
-                break;
-            }
-
-            uint32_t elapsed_ms = 0;
-            const uint16_t port = ports[port_index];
-            netscan_update_progress(term, progress_row, ip, port, probe_count, total_probes);
-            probe_count++;
-            if (netscan_probe_tcp(ip, port, NETSCAN_TIMEOUT_MS, &elapsed_ms)) {
-                netscan_clear_progress(term, progress_row);
-                solar_os_shell_io_table_printf(term,
-                                         "%-15s %-8u open   %s",
-                                         ip,
-                                         (unsigned)port,
-                                         netscan_service_name(port));
-                if (elapsed_ms > 0) {
-                    solar_os_shell_io_table_printf(term, " (%" PRIu32 "ms)", elapsed_ms);
-                }
-                solar_os_shell_io_table_put_char(term, '\n');
-                solar_os_shell_io_flush(term);
-                open_count++;
-                progress_row = solar_os_shell_io_cursor_row(term);
-            }
-
-            vTaskDelay(1);
-        }
-        if (stopped) {
-            break;
-        }
+    static const solar_os_shell_work_ops_t ops = {
+        .state_size = sizeof(netscan_work_t),
+        .message_size = sizeof(netscan_message_t),
+        .run = netscan_run,
+        .present = netscan_present,
+        .finish = netscan_finish,
+    };
+    const esp_err_t launch = solar_os_shell_start_work(ctx, &ops, &scan);
+    if (launch == ESP_ERR_NOT_SUPPORTED) {
+        netscan_execute(&scan, netscan_print_event, shell_read_app_exit_key, term);
+        netscan_finish(term, &scan, NULL);
+    } else if (launch != ESP_OK) {
+        solar_os_shell_diag_esp(term, "netscan", launch, "could not start command worker", NULL);
     }
-
-    netscan_clear_progress(term, progress_row);
-    if (stopped) {
-        solar_os_shell_io_table_writeln(term, "netscan: stopped");
-    }
-    solar_os_shell_io_table_printf(term,
-                             "netscan: %u open, %u probes\n",
-                             (unsigned)open_count,
-                             (unsigned)probe_count);
-    solar_os_shell_io_set_cursor_visible(term, cursor_was_visible);
 }
 #endif
 

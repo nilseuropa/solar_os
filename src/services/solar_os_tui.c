@@ -634,6 +634,7 @@ void solar_os_tui_clear(solar_os_tui_t *tui)
 {
     if (tui_diff_active(tui)) {
         tui_buffer_clear(tui);
+        solar_os_terminal_clear_primitives(tui->terminal);
         return;
     }
     if (tui_valid(tui)) {

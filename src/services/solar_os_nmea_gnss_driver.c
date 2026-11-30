@@ -13,6 +13,7 @@ const solar_os_expansion_driver_t solar_os_nmea_gnss_expansion_driver = {
     .summary = "NMEA 0183 GNSS receiver",
     .required_capabilities = SOLAR_OS_BOARD_CAP_EXPANSION_UART,
     .probe_supported = false,
+    .background_attach = true,
     .binding_specs = binding_specs,
     .binding_spec_count = sizeof(binding_specs) / sizeof(binding_specs[0]),
     .attach = solar_os_nmea_gnss_attach,

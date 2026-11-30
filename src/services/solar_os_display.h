@@ -195,6 +195,8 @@ esp_err_t solar_os_display_get_colors(uint32_t *foreground_rgb888,
                                       uint32_t *background_rgb888);
 esp_err_t solar_os_display_set_foreground_color(uint32_t rgb888);
 esp_err_t solar_os_display_set_background_color(uint32_t rgb888);
+bool solar_os_display_power_splash_enabled(void);
+esp_err_t solar_os_display_set_power_splash(const char *value);
 esp_err_t solar_os_display_suspend_primary(void);
 esp_err_t solar_os_display_show_power_state(const char *status);
 void solar_os_display_clear_power_state(void);

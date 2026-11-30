@@ -65,6 +65,15 @@ int main(void)
     assert(terminal->lines[popup.row][popup.col] == 0x250c);
     assert(terminal->lines[popup.row][popup.col + 1] == 0x2500);
     assert(terminal->lines[popup.row + 1][popup.col] == 0x2502);
+
+    /* A divider drawn by a previous view is cleared with its cells. */
+    assert(!solar_os_tui_vrule(&tui, 0, last_col, last_row + 1, 1, SOLAR_OS_TUI_ATTR_NORMAL));
+    solar_os_tui_refresh(&tui);
+    assert(terminal->vrule_count == 1);
+    solar_os_tui_clear(&tui);
+    solar_os_tui_refresh(&tui);
+    assert(terminal->vrule_count == 0);
+
     solar_os_tui_end(&tui);assert(live_allocations==live_before && !attached_tui);
     solar_os_terminal_deinit(terminal);free(terminal);assert(!live_allocations);
     assert(attaches==2 && detaches==2);

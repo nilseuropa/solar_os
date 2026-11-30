@@ -84,6 +84,10 @@ an SD-capable board, the paths are `/flash/.shell/startup` and
 first startup-enabled shell. Shell sessions created by that script do not run
 it again.
 
+Use `python --headless /path/setup.py` for a startup step that runs Python
+before the next shell command. A plain `python` launch opens the foreground
+application and ends that startup script invocation.
+
 The device user and hostname are stored in NVS and configured with `identity`.
 The user is also the default remote username used by `ssh` and `scp` when
 `user@host` is not supplied.
@@ -346,6 +350,7 @@ job for periodic polling.
 | `setterm` | `setterm palette [normal\|inverted]` | Show or set the logical terminal and shared-graphics palette. |
 | `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent RGB terminal theme colors. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
+| `setterm` | `setterm show_splash [default\|on\|off]` | Show or hide suspend, sleep, deep sleep, and power-off splashes. |
 | `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
 | `setterm` | `setterm backlight [0..100\|follow]` | Show or set auxiliary lighting, such as the keyboard backlight, independently or following display brightness. |
 | `setterm` | `setterm profile [vt100\|ansi\|dumb]`; `setterm charset [utf8\|ascii]` | Configure escape sequences and TUI glyph output for the current port shell. |
@@ -507,6 +512,7 @@ setterm palette [normal|inverted]
 setterm foreground [#RRGGBB]
 setterm background [#RRGGBB]
 setterm statusbar [show|hide]
+setterm show_splash [default|on|off]
 setterm brightness [0..100]
 setterm backlight [0..100|follow]
 setterm profile [vt100|ansi|dumb]
@@ -705,6 +711,12 @@ background roles.
 `setterm statusbar hide` removes the top status bar from graphical shell
 sessions and gives its space to the terminal. `show` restores it. The default is
 `show` when no value is stored in NVS.
+
+`setterm show_splash` shows the effective setting for the suspend, light sleep,
+deep sleep, and power-off splashes. Use `on` or `off` to save a preference that
+applies immediately and persists across reboots. `default` restores `on` for
+boards with a built-in e-paper display and `off` for other boards. The boot
+splash always appears on the built-in display.
 
 On BLE-capable builds, the status bar has a separate Bluetooth symbol: plain
 means enabled for the current boot, slashed means disabled, and a small search
@@ -1106,6 +1118,12 @@ clear`. `wifi on` and `wifi off` control the radio in the current boot. The
 `wifi enable` and `wifi disable` settings take effect only after a reboot.
 Disabling Wi-Fi does not erase saved station, access-point, or NAT settings.
 
+When starting a saved connection in station mode, `wifi on` and `wifi connect`
+without arguments connect directly if there is one saved network. With several
+saved networks, they scan in the background and select the visible saved SSID
+with the strongest signal. The preferred profile breaks ties and is used when
+the scan finds no saved SSID. `wifi connect <ssid>` selects a specific network.
+
 WireGuard accepts one IPv4 interface address, one peer, one optional numeric
 IPv4 DNS server, and at most eight IPv4 `AllowedIPs` prefixes. IPv6 addresses,
 multiple peers, interface hooks, and configuration keys outside the documented
@@ -1189,6 +1207,10 @@ mqtt subscribe <topic> [qos]
 `mqtt connect mqtt://host[:port] [username [password]]` and
 `mqtt connect mqtts://host[:port] [username [password]]` save broker settings
 in NVS. Later `mqtt connect` reuses the saved settings.
+
+During an interactive display-shell `ping`, `netscan`, or `wait`, the device
+continues to process local input and update the screen keyboard. The app-exit
+key cancels the command. Escape and Ctrl+C also cancel `ping` and `wait`.
 
 `netscan` accepts a host, same-subnet range, or compact range form. Examples:
 
@@ -1543,7 +1565,8 @@ with a full cleanup after every 19 partial updates. The Elecrow 5.79-inch dual
 controller transfers both RAM halves with its `0xDC` partial waveform after the
 initial cleanup and does not schedule periodic full refreshes. `refresh=fast`
 forces a fast full-frame waveform and `refresh=full` forces the full cleanup
-waveform on every changed frame.
+waveform on every changed frame. `refresh=pulse` selects Fastwave on
+single-controller and dual-controller SSD1683 panels.
 
 SSD1685 targets default to asynchronous `refresh=pulse` and also provide
 factory `refresh=auto|partial|full` modes. In auto mode,
