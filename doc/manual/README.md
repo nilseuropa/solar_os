@@ -11,88 +11,89 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 
 ## Shell and storage
 
+- [Hardware and time commands](commands.hardware.md) — Command syntax and examples for hardware, sensors, radios, displays, and time
 - [Native ELF modules](native-modules.md) — Load and manage native apps, jobs, drivers, and libraries
 - [Shell command reference](commands.md) — Complete syntax, behavior, and examples for built-in shell commands
 - [Storage and shell paths](storage.md) — Use SolarOS volumes, files, directories, and shell-style paths
 
 ## Commands
 
-- [adc command](commands.md) — Show ADC service status.
+- [adc command](commands.hardware.md) — Show ADC service status.
 - [agent command](agent.md) — Text/image questions and speech. Guide.
 - [apps command](commands.md) — List registered foreground apps compiled into the firmware.
-- [audio command](commands.md) — Show audio state, global speaker level, tone queue, and active synth telemetry.
-- [battery command](commands.md) — Show voltage, state of charge, power source, charging state, and estimated time left.
+- [audio command](commands.hardware.md) — Show audio state, global speaker level, tone queue, and active synth telemetry.
+- [battery command](commands.hardware.md) — Show voltage, state of charge, power source, charging state, and estimated time left.
 - [ble command](commands.md) — Show BLE keyboard state and the current/next boot setting.
 - [board command](commands.md) — Print board ID, name, and capabilities.
-- [camera command](commands.md) — Initialize on first use; show sensor, settings, owner, leases, captures, and last error.
-- [can command](commands.md) — List the attached classic CAN controller and bitrate. See Classic CAN.
+- [camera command](commands.hardware.md) — Initialize on first use; show sensor, settings, owner, leases, captures, and last error.
+- [can command](commands.hardware.md) — List the attached classic CAN controller and bitrate. See Classic CAN.
 - [cat command](commands.md) — Print a small text file.
 - [cc command](commands.md) — Compile native C applications and browse SDK headers. Included in full on ESP32-S3 boards with PSRAM; other builds can enable the cc group or install cc. Bare cc and cc --help display usage successfully. See C development.
 - [cd command](commands.md) — Change current shell directory.
-- [charger command](commands.md) — List registered battery chargers, concrete drivers, and valid configuration ranges.
+- [charger command](commands.hardware.md) — List registered battery chargers, concrete drivers, and valid configuration ranges.
 - [clear command](commands.md) — Clear the active shell terminal.
 - [close command](commands.md) — Close a display app, display shell, or retained port app, or stop a port shell session. The final interactive shell cannot be closed.
 - [commands command](commands.md) — List built-in shell commands.
 - [contacts command](commands.md) — Open the searchable provider-neutral contact browser.
-- [control command](commands.md) — Inspect normalized controls, native app parameters, or target bindings.
-- [controller command](commands.md) — Inspect feedback controller configuration, state, output, and errors.
+- [control command](commands.hardware.md) — Inspect normalized controls, native app parameters, or target bindings.
+- [controller command](commands.hardware.md) — Inspect feedback controller configuration, state, output, and errors.
 - [cp command](commands.md) — Copy a file or matched set.
 - [daq command](commands.md) — Print DAQ usage.
-- [date command](commands.md) — Show or set the local date.
+- [date command](commands.hardware.md) — Show or set the local date.
 - [deepsleep command](commands.md) — Turn off the ESP32 radios and enter deep sleep. KEY, an armed RTC or scheduled timer, or RESET starts a fresh boot.
 - [df command](commands.md) — Show free space on mounted storage volumes.
 - [disk command](commands.md) — Show persistent-storage status.
 - [display command](commands.md) — List targets and layouts, draw a test pattern, or change driver-specific display settings.
 - [dlp command](commands.md) — Receive DLP images on a named display through an exclusive duplex byte stream. See DLP.
-- [dpad command](commands.md) — Show ADC D-pad pins, raw values, zones, and calibration thresholds.
+- [dpad command](commands.hardware.md) — Show ADC D-pad pins, raw values, zones, and calibration thresholds.
 - [echo command](commands.md) — Print the arguments separated by spaces, followed by a newline. Quotes preserve spaces and are not printed.
 - [email command](commands.md) — Open the receive-only email app.
 - [encoder command](encoder.md) — Configure PPR, transmission, polarity or filtering for enc.<name> velocity feedback.
 - [engine command](commands.md) — Print or reset generic engine utilization counters for CPU/SIMD-style backends and vector bulk operations.
-- [espnow command](commands.md) — Show ESP-NOW owner, channel, PHY, peers, traffic, drops, conflicts, and last error.
+- [espnow command](commands.hardware.md) — Show ESP-NOW owner, channel, PHY, peers, traffic, drops, conflicts, and last error.
 - [exit command](commands.md) — Close the current UART, USB CDC, or telnet shell when another interactive shell remains.
 - [expansion command](expansion.md) — Open the expansion device manager. Browse attached devices and driver categories, inspect details, attach supported drivers, save runtime attachments to the selected startup script, and detach runtime devices. Bus lifecycle remains in the io app.
 - [fg command](commands.md) — Resume a display session or a port-owned app on its owning terminal. Without an ID, restore the calling port shell's most recently suspended app.
 - [gateway command](commands.md) — Show gateway configuration, connection state, and traffic counters.
 - [gesture command](commands.md) — List gesture-capable sensors and touchscreens, readiness, and the gesture kinds each source advertises.
 - [git command](git.md) — Version projects locally, over SSH or anonymous HTTPS. See Git.
-- [gnss command](commands.md) — List registered GNSS receivers and their concrete drivers.
-- [gpio command](commands.md) — List board GPIOs with free, releasable, or fixed pin policy.
-- [haptic command](commands.md) — List registered haptic devices, their concrete drivers, and supported effect range.
+- [gnss command](commands.hardware.md) — List registered GNSS receivers and their concrete drivers.
+- [gpio command](commands.hardware.md) — List board GPIOs with free, releasable, or fixed pin policy.
+- [haptic command](commands.hardware.md) — List registered haptic devices, their concrete drivers, and supported effect range.
 - [help command](help.md) — Browse the package-aware manual or manage its signed exact-version SD copy. command.status escapes the maintenance keyword.
-- [humidity command](commands.md) — List humidity providers or read the default or named sensor.
-- [i2c command](commands.md) — Show every named I2C bus, or one selected bus.
+- [humidity command](commands.hardware.md) — List humidity providers or read the default or named sensor.
+- [i2c command](commands.hardware.md) — Show every named I2C bus, or one selected bus.
 - [identity command](identity.md) — Show the configured user and hostname.
-- [imu command](commands.md) — List registered motion sensors, their concrete drivers, and available measurements.
+- [imu command](commands.hardware.md) — List registered motion sensors, their concrete drivers, and available measurements.
 - [inbox command](commands.md) — Open the universal incoming-message browser.
 - [input command](commands.md) — List all input sources or filter them by semantic class.
 - [irc command](commands.md) — Save an IRC server profile on mounted storage.
 - [job command](jobs.md) — Show one job or all jobs.
 - [jobs command](jobs.md) — List registered jobs and their state.
-- [led command](commands.md) — Inspect or control the built-in status LED when available.
+- [led command](commands.hardware.md) — Inspect or control the built-in status LED when available.
 - [link command](link.md) — List active SolarOS Link instances and their queue/protocol counters.
 - [load command](commands.md) — Validate, relocate, run, and unload one native ELF module from storage.
 - [log command](commands.md) — Show runtime log ring status.
 - [ls command](commands.md) — List files. Hidden files are shown only with -a; sizes are human-readable with -h.
 - [man command](commands.md) — Read or search the package-aware SolarOS manual.
 - [mem command](commands.md) — Print heap and managed PSRAM status; policy also shows allocation-class counters, guarded fallback limits, and the last tagged failure.
-- [meshcore command](commands.md) — Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state.
+- [meshcore command](commands.hardware.md) — Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state.
 - [messages command](commands.md) — Open the tabbed instance, connection, and message manager.
-- [midi command](commands.md) — Show MIDI worker, traffic, parser, and queue status.
+- [midi command](commands.hardware.md) — Show MIDI worker, traffic, parser, and queue status.
 - [mkdir command](commands.md) — Create directories.
 - [model command](commands.md) — Inspect engine, model inventories across backends, or a resident handle.
-- [modem command](commands.md) — Open the modem status and settings TUI.
+- [modem command](commands.hardware.md) — Open the modem status and settings TUI.
 - [motor command](motor.md) — Configure the generic motor service and mot.<name> drive sink while unclaimed.
 - [mqtt command](commands.md) — Show broker, authentication, connection, traffic, queue, and error status without revealing the password.
 - [mv command](commands.md) — Rename or move a file or matched set.
-- [neopixel command](commands.md) — List attached WS2812/NeoPixel strips.
+- [neopixel command](commands.hardware.md) — List attached WS2812/NeoPixel strips.
 - [netscan command](commands.md) — Scan TCP ports on one host or a capped IPv4 range.
 - [network command](commands.md) — Open the two-tab network TUI. Status shows interfaces and routes; Settings changes persistent interface priority and client routing.
-- [nfc command](commands.md) — List registered NFC readers and their concrete drivers.
+- [nfc command](commands.hardware.md) — List registered NFC readers and their concrete drivers.
 - [ntp command](commands.md) — Sync the wall clock from NTP (default server pool.ntp.org). Waits up to 40 s, so lwIP can retry one lost packet, then prints ntp: sync timed out.
 - [nvs command](commands.md) — Show the default NVS partition size, entry usage, and namespace count.
-- [onewire command](commands.md) — Show every registered named 1-Wire bus, or one selected bus.
-- [osc command](commands.md) — Inspect named outbound OSC bindings and their live source, value, send, and error state.
+- [onewire command](commands.hardware.md) — Show every registered named 1-Wire bus, or one selected bus.
+- [osc command](commands.hardware.md) — Inspect named outbound OSC bindings and their live source, value, send, and error state.
 - [ota command](commands.md) — Show running and configured OTA state.
 - [outbox command](commands.md) — List pending outbound messages. Sent and failed messages remain in conversation history, not Outbox.
 - [ping command](commands.md) — Send ICMP echo requests. Without count, ping runs until Esc, Ctrl+C, or app-exit.
@@ -101,15 +102,15 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [pocsag command](commands.md) — Show POCSAG receiver configuration, counters, correction statistics, and RSSI.
 - [port command](commands.md) — List byte-stream ports.
 - [power command](commands.md) — Show the selected and effective profiles, suspend state, sleep policy, and wake statistics.
-- [pwm command](commands.md) — List registered PWM controllers.
-- [radio command](commands.md) — Open the packet-radio TUI with live status and editable common config.
+- [pwm command](commands.hardware.md) — List registered PWM controllers.
+- [radio command](commands.hardware.md) — Open the packet-radio TUI with live status and editable common config.
 - [ramfs command](commands.md) — List PSRAM-backed volatile filesystem mounts.
 - [reboot command](commands.md) — Restart the board.
 - [rm command](commands.md) — Remove files. -f allows directories; -rf removes directories recursively.
-- [robot command](commands.md) — Inspect joints in the optional external robot library.
+- [robot command](commands.hardware.md) — Inspect joints in the optional external robot library.
 - [rtc command](commands.md) — Show the RTC provider, capabilities, interrupt wiring, and alarm/timer owners. Reports unavailable when no RTC is present.
 - [rtsp-auth command](commands.md) — List stored RTSP client accounts (host, port, username; never the password).
-- [say command](commands.md) — Queue text for offline speech, or stream a plain UTF-8 text file aloud with live progress. Pitch and speed default to 100. File mode submits bounded chunks through one continuous PicoTTS/audio session, completes paths with Tab, and remains responsive; press Esc or Ctrl+C to stop. Start speechd with a PicoTTS voice directory first.
+- [say command](commands.hardware.md) — Queue text for offline speech, or stream a plain UTF-8 text file aloud with live progress. Pitch and speed default to 100. File mode submits bounded chunks through one continuous PicoTTS/audio session, completes paths with Tab, and remains responsive; press Esc or Ctrl+C to stop. Start speechd with a PicoTTS voice directory first.
 - [sc2 command](commands.md) — Show this device's SC2 end-to-end identity (device ID, fingerprint, prekeys) and the service state. Creates the identity on first use. See man python.sc2.
 - [schedule command](commands.md) — List persistent alarms and scheduled shell scripts. Entries show their enabled state, trigger, and action.
 - [screen-keyboard command](commands.md) — Inspect or control the running screen-keyboard job. Touch or arrow keys select keys; Enter activates the selection.
@@ -120,18 +121,18 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [sh command](commands.md) — Run a simple SolarOS shell script from storage.
 - [shutdown command](commands.md) — Stop apps and jobs, flush storage, and power down. Only the physical power/KEY button, RESET, or a power cycle starts a fresh boot.
 - [sleep command](commands.md) — Enter explicit light sleep.
-- [spi command](commands.md) — Show every named SPI bus, or one selected bus.
+- [spi command](commands.hardware.md) — Show every named SPI bus, or one selected bus.
 - [sshkey command](commands.md) — Show default SSH key status.
 - [status command](commands.md) — Print a compact system summary, including the last foreground-app exit code.
 - [stream command](commands.md) — List dynamic typed stream endpoints.
 - [suspend command](commands.md) — Turn off the primary display and temporarily use the lowpower profile while services and jobs continue. Press KEY or a keyboard key to resume.
-- [temperature command](commands.md) — List temperature providers or read the default or named sensor.
-- [time command](commands.md) — Show or set the local time.
+- [temperature command](commands.hardware.md) — List temperature providers or read the default or named sensor.
+- [time command](commands.hardware.md) — Show or set the local time.
 - [top command](commands.md) — Print a one-shot cumulative FreeRTOS task snapshot. Use ltop for live interval CPU, memory, and stack monitoring.
-- [uart command](commands.md) — Show the default uart0 or a selected named UART bus.
+- [uart command](commands.hardware.md) — Show the default uart0 or a selected named UART bus.
 - [unzip command](commands.md) — List or extract a ZIP archive.
 - [uptime command](commands.md) — Print elapsed time since boot.
-- [usb command](commands.md) — USB modes and GPIO reuse.
+- [usb command](commands.hardware.md) — USB modes and GPIO reuse.
 - [version command](commands.md) — Print the SolarOS version and firmware flavor.
 - [wait command](commands.md) — Pause the calling shell or shell script for 0 through 86400 seconds.
 - [watch command](commands.md) — Repeat another shell command until Esc, q, or the app-exit key is pressed.

@@ -116,7 +116,7 @@ session focus
 ```
 
 See [Navigation and keys](navigation.md) for common shortcuts and target
-control mappings. See [Display commands](commands.md#hardware-and-time), [Sessions](sessions.apps.md), and
+control mappings. See [Display commands](commands.hardware.md), [Sessions](sessions.apps.md), and
 [Input and audio](media.input.md).
 
 ## Streams, parameters, and controls

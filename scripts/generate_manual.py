@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterator
 import hashlib
 import io
 import json
@@ -51,6 +52,7 @@ EMBEDDED_MANUAL_NOTICE = (
     "The downloaded manual also works offline while its storage is mounted.\n\n"
     "For the full manual on another device, visit https://solar-os.eu/.\n"
 )
+COMMAND_SOURCE_TOPICS = ("commands", "commands.hardware")
 COMMAND_GITHUB_HREFS = {
     "git": "git.md",
     "agent": "agent.md",
@@ -470,16 +472,8 @@ def split_table_row(line: str) -> list[str]:
     return cells
 
 
-def derive_command_pages(
-    source: Path,
-    pages: list[dict[str, object]],
-    known_packages: set[str],
-    conditions: dict[str, str],
-) -> list[dict[str, object]]:
-    path = source / "commands.md"
-    page = next(item for item in pages if item["id"] == "commands")
-    lines = str(page["markdown"]).splitlines()
-    commands: dict[str, list[tuple[str, str]]] = {}
+def command_rows(markdown: str) -> Iterator[tuple[str, str, str]]:
+    lines = markdown.splitlines()
     index = 0
     while index + 2 < len(lines):
         header = split_table_row(lines[index]) if lines[index].startswith("|") else []
@@ -491,15 +485,33 @@ def derive_command_pages(
             cells = split_table_row(lines[index])
             if len(cells) == 3:
                 command = strip_inline_markdown(cells[0]).split()[0]
-                usage = cells[1]
-                description = cells[2]
-                commands.setdefault(command, []).append((usage, description))
+                yield command, cells[1], cells[2]
             index += 1
+
+
+def derive_command_pages(
+    source: Path,
+    pages: list[dict[str, object]],
+    known_packages: set[str],
+    conditions: dict[str, str],
+) -> list[dict[str, object]]:
+    commands: dict[str, list[tuple[str, str]]] = {}
+    command_sources: dict[str, Path] = {}
+    pages_by_id = {page["id"]: page for page in pages}
+    for topic in COMMAND_SOURCE_TOPICS:
+        path = source / f"{topic}.md"
+        if topic not in pages_by_id:
+            raise ValueError(f"missing shell command source: {path}")
+        markdown = str(pages_by_id[topic]["markdown"])
+        for name, usage, description in command_rows(markdown):
+            if name not in conditions:
+                raise ValueError(f"{path.name} documents unregistered command {name}")
+            commands.setdefault(name, []).append((usage, description))
+            command_sources.setdefault(name, path)
 
     derived: list[dict[str, object]] = []
     for name, rows in commands.items():
-        if name not in conditions:
-            raise ValueError(f"commands.md documents unregistered command {name}")
+        path = command_sources[name]
         condition = conditions[name]
         summary = strip_inline_markdown(rows[0][1])
         table = [
@@ -523,13 +535,13 @@ def derive_command_pages(
                 markdown=body,
                 contract="\n".join(table),
                 source_path=path,
-                source_href=COMMAND_GITHUB_HREFS.get(name, "commands.md"),
+                source_href=COMMAND_GITHUB_HREFS.get(name, path.name),
                 condition=condition,
             )
         )
     missing = sorted(set(conditions) - set(commands))
     if missing:
-        raise ValueError(f"commands.md omits registered commands: {', '.join(missing)}")
+        raise ValueError(f"shell command sources omit registered commands: {', '.join(missing)}")
     return derived
 
 

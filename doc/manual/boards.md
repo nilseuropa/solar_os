@@ -1246,7 +1246,7 @@ the next presentation resets the controller and performs a full cleanup.
 For repeated native black/white recovery cycles, use `display relax display0`
 (60 seconds) or `display relax display0 3600` (one hour). The command restores
 the saved image and pulse settings when it finishes or is interrupted. See
-[Display commands](commands.md#hardware-and-time) for supported panels and cancellation.
+[Display commands](commands.hardware.md) for supported panels and cancellation.
 The pattern script `tests/hil/epd_pulse_pattern.py` exercises both transition
 directions and moves patches across both controller halves. Its printed
 messages mark queued presentations; `gfx.present()` returns before physical
