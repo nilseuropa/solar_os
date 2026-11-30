@@ -9,6 +9,7 @@
 #include "solar_os_shell_io.h"
 #include "solar_os_shell_launch.h"
 #include "solar_os_shell_line.h"
+#include "solar_os_shell_work.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -273,6 +274,7 @@ struct solar_os_shell_session {
     bool history_browsing;
     bool previous_key_was_tab;
     bool builtin_suppressed_prompt;
+    bool interactive_command;
     bool prompt_on_resume;
     bool clear_on_resume;
     bool watch_active;
@@ -288,6 +290,7 @@ struct solar_os_shell_session {
     uint32_t log_follow_last_sequence;
     solar_os_log_level_t log_follow_level;
     const solar_os_app_t *foreground_app;
+    solar_os_shell_work_t *work;
     char watch_command[SHELL_INPUT_MAX];
     char exit_message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
     solar_os_shell_io_t io;
@@ -4401,6 +4404,22 @@ static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx)
     return solar_os_shell_io_with_fallback(ctx, &session->io, true);
 }
 
+esp_err_t solar_os_shell_start_work(solar_os_context_t *ctx,
+                                    const solar_os_shell_work_ops_t *ops,
+                                    const void *state)
+{
+    solar_os_shell_session_t *session = shell_session(ctx);
+    if (!session->interactive_command || session->script_depth != 0U ||
+        session->watch_executing ||
+        solar_os_shell_io_kind(shell_io(ctx)) != SOLAR_OS_SHELL_IO_KIND_TERMINAL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (session->work != NULL) return ESP_ERR_INVALID_STATE;
+    const esp_err_t err = solar_os_shell_work_create(ops, state, &session->work);
+    if (err == ESP_OK) session->builtin_suppressed_prompt = true;
+    return err;
+}
+
 static void cmd_commands(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *io = shell_io(ctx);
@@ -4427,6 +4446,19 @@ static void cmd_echo(solar_os_context_t *ctx, int argc, char **argv)
         solar_os_shell_io_write(io, argv[i]);
     }
     solar_os_shell_io_newline(io);
+}
+
+static void wait_run(solar_os_shell_work_t *work, void *state)
+{
+    const TickType_t duration = pdMS_TO_TICKS(1000U) * *(const uint32_t *)state;
+    const TickType_t start = xTaskGetTickCount();
+    const TickType_t poll = pdMS_TO_TICKS(50U) ? pdMS_TO_TICKS(50U) : 1U;
+    while (!solar_os_shell_work_cancelled(work)) {
+        const TickType_t elapsed = xTaskGetTickCount() - start;
+        if (elapsed >= duration) break;
+        const TickType_t remaining = duration - elapsed;
+        vTaskDelay(remaining < poll ? remaining : poll);
+    }
 }
 
 static void cmd_wait(solar_os_context_t *ctx, int argc, char **argv)
@@ -4457,7 +4489,19 @@ static void cmd_wait(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    vTaskDelay(pdMS_TO_TICKS((uint32_t)seconds * 1000U));
+    if (seconds == 0U) return;
+    static const solar_os_shell_work_ops_t ops = {
+        .state_size = sizeof(uint32_t),
+        .run = wait_run,
+        .cancel_escape = true,
+    };
+    const uint32_t duration = (uint32_t)seconds;
+    const esp_err_t err = solar_os_shell_start_work(ctx, &ops, &duration);
+    if (err == ESP_ERR_NOT_SUPPORTED) {
+        vTaskDelay(pdMS_TO_TICKS(1000U) * duration);
+    } else if (err != ESP_OK) {
+        solar_os_shell_diag_esp(io, "wait", err, "could not start command worker", NULL);
+    }
 }
 
 static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
@@ -4746,7 +4790,7 @@ static void shell_render_input(solar_os_context_t *ctx)
 void solar_os_shell_session_redraw_prompt(solar_os_context_t *ctx,
                                          solar_os_shell_session_t *session)
 {
-    if (!ctx || !session || session->watch_active || session->log_follow_active ||
+    if (!ctx || !session || session->work || session->watch_active || session->log_follow_active ||
         session->foreground_app) return;
     solar_os_shell_io_t *io = shell_io(ctx);
     const size_t row = solar_os_shell_io_cursor_row(io);
@@ -10614,6 +10658,10 @@ void solar_os_shell_session_destroy(solar_os_shell_session_t *session)
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD
     solar_os_shell_speech_file_session_destroyed(session);
 #endif
+    if (session != NULL) {
+        solar_os_shell_work_release(session->work);
+        session->work = NULL;
+    }
     if (session != NULL && session != &shell_display_session) {
         solar_os_memory_free(session);
     }
@@ -11190,7 +11238,11 @@ static bool shell_execute_line(solar_os_context_t *ctx,
 
 static bool shell_execute(solar_os_context_t *ctx, const char *line)
 {
-    return shell_execute_line(ctx, line, true, NULL, 0);
+    solar_os_shell_session_t *session = shell_session(ctx);
+    session->interactive_command = true;
+    const bool should_prompt = shell_execute_line(ctx, line, true, NULL, 0);
+    session->interactive_command = false;
+    return should_prompt;
 }
 
 static bool shell_handle_watch_event(solar_os_context_t *ctx, const solar_os_event_t *event)
@@ -11367,6 +11419,9 @@ esp_err_t solar_os_shell_session_start(solar_os_context_t *ctx,
     solar_os_context_set_shell_session(ctx, session);
     solar_os_context_set_shell_io(ctx, io);
 
+    solar_os_shell_work_release(session->work);
+    session->work = NULL;
+    session->interactive_command = false;
     memset(session->input, 0, sizeof(session->input));
     memset(session->history, 0, sizeof(session->history));
     memset(session->history_draft, 0, sizeof(session->history_draft));
@@ -11417,6 +11472,21 @@ esp_err_t solar_os_shell_session_start(solar_os_context_t *ctx,
     return ESP_OK;
 }
 
+void solar_os_shell_session_poll_work(solar_os_context_t *ctx,
+                                      solar_os_shell_session_t *session)
+{
+    if (session == NULL) session = &shell_display_session;
+    if (session->work != NULL && solar_os_shell_work_poll(session->work, &session->io)) {
+        solar_os_shell_work_release(session->work);
+        session->work = NULL;
+        if (ctx != NULL) {
+            shell_prompt(ctx);
+        } else {
+            session->prompt_on_resume = true;
+        }
+    }
+}
+
 bool solar_os_shell_session_event(solar_os_context_t *ctx,
                                   solar_os_shell_session_t *session,
                                   const solar_os_event_t *event)
@@ -11427,6 +11497,15 @@ bool solar_os_shell_session_event(solar_os_context_t *ctx,
 
     solar_os_context_set_shell_session(ctx, session);
     solar_os_context_set_shell_io(ctx, &session->io);
+
+    if (session->work != NULL) {
+        if (event != NULL && event->type == SOLAR_OS_EVENT_CHAR) {
+            solar_os_shell_work_handle_key(session->work, (uint8_t)event->data.ch);
+        } else if (event != NULL && event->type == SOLAR_OS_EVENT_TICK) {
+            solar_os_shell_session_poll_work(ctx, session);
+        }
+        return true;
+    }
 
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD
     if (solar_os_shell_speech_file_event(ctx, event)) {
@@ -11459,7 +11538,7 @@ esp_err_t solar_os_shell_session_submit_command(solar_os_context_t *ctx,
     if (strlen(command) >= sizeof(session->input)) {
         return ESP_ERR_INVALID_SIZE;
     }
-    if (session->input_len != 0 || session->watch_active ||
+    if (session->work != NULL || session->input_len != 0 || session->watch_active ||
         session->log_follow_active || session->watch_executing
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD
         || solar_os_shell_speech_file_active(session)
@@ -11485,6 +11564,9 @@ esp_err_t solar_os_shell_execute_command(solar_os_context_t *ctx,
     }
     if (strlen(command) >= SHELL_INPUT_MAX) {
         return ESP_ERR_INVALID_SIZE;
+    }
+    if (shell_session(ctx)->work != NULL) {
+        return ESP_ERR_INVALID_STATE;
     }
     (void)shell_execute_line(ctx, command, false, NULL, 0U);
     return ESP_OK;
@@ -11542,6 +11624,7 @@ static void shell_resume(solar_os_context_t *ctx)
     solar_os_context_set_shell_session(ctx, session);
     solar_os_context_set_shell_io(ctx, io);
     const bool preserve_terminal = solar_os_context_take_terminal_preserve(ctx);
+    if (session->work != NULL) return;
     if (session->clear_on_resume && !preserve_terminal) {
         solar_os_shell_io_clear(io);
     } else if (preserve_terminal &&

@@ -1198,6 +1198,10 @@ mqtt subscribe <topic> [qos]
 `mqtt connect mqtts://host[:port] [username [password]]` save broker settings
 in NVS. Later `mqtt connect` reuses the saved settings.
 
+During an interactive display-shell `ping`, `netscan`, or `wait`, the device
+continues to process local input and update the screen keyboard. The app-exit
+key cancels the command. Escape and Ctrl+C also cancel `ping` and `wait`.
+
 `netscan` accepts a host, same-subnet range, or compact range form. Examples:
 
 ```text

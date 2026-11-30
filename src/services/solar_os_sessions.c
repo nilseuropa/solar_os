@@ -21,6 +21,7 @@
 #include "solar_os_queue.h"
 #include "solar_os_scheduler.h"
 #include "solar_os_shell.h"
+#include "solar_os_shell_work.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_keys.h"
 #include "solar_os_input.h"
@@ -3420,8 +3421,13 @@ void solar_os_sessions_dispatch_tick(uint32_t now_ms)
     for (size_t i = 0; i < SOLAR_OS_SESSION_MAX; i++) {
         solar_os_session_entry_t *session = &session_state.sessions[i];
         if (!session->used || session->app == NULL ||
-            session->suspended ||
             session == session_state.foreground_session) {
+            continue;
+        }
+        if (session->suspended) {
+            if (session->app == solar_os_shell_app()) {
+                solar_os_shell_session_poll_work(NULL, session->shell_session);
+            }
             continue;
         }
         dispatch_session_event(session, &event);

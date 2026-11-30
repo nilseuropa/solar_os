@@ -1300,6 +1300,7 @@ sources = [
   "shell/solar_os_shell_gesture_completion.c",
   "shell/solar_os_shell_rtspd_completion.c",
   "shell/solar_os_shell_io.c",
+  "shell/solar_os_shell_work.c",
   "shell/solar_os_shell_manual.c",
   "shell/solar_os_shell_line.c",
   "shell/solar_os_shell_setterm_tui.c",
