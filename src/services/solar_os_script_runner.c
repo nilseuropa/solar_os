@@ -54,6 +54,12 @@ void solar_os_script_run_output(solar_os_script_run_control_t *control,
 
     const solar_os_script_run_request_t *request = control->request;
     solar_os_script_run_result_t *result = control->result;
+    if (request->output_fn != NULL) {
+        if (request->output_fn(data, len, request->output_user) != ESP_OK) {
+            result->output_truncated = true;
+        }
+        return;
+    }
     const size_t capacity = request->output_size;
     if (request->output == NULL || capacity == 0) {
         result->output_truncated = true;

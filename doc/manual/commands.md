@@ -84,6 +84,10 @@ an SD-capable board, the paths are `/flash/.shell/startup` and
 first startup-enabled shell. Shell sessions created by that script do not run
 it again.
 
+Use `python --headless /path/setup.py` for a startup step that runs Python
+before the next shell command. A plain `python` launch opens the foreground
+application and ends that startup script invocation.
+
 The device user and hostname are stored in NVS and configured with `identity`.
 The user is also the default remote username used by `ssh` and `scp` when
 `user@host` is not supplied.

@@ -819,8 +819,9 @@ typedef struct {
     esp_err_t error;
 } ping_work_t;
 
-static void ping_finish(solar_os_shell_io_t *term, const void *state)
+static void ping_finish(solar_os_shell_io_t *term, const void *state, int *exit_code)
 {
+    (void)exit_code;
     const ping_work_t *ping = state;
     const esp_err_t err = ping->error;
     const solar_os_net_ping_result_t *result = &ping->result;
@@ -937,7 +938,7 @@ void solar_os_shell_cmd_ping(solar_os_context_t *ctx, int argc, char **argv)
     solar_os_shell_io_flush(term);
     ping.error = solar_os_net_ping(ping.host, &ping.options, ping_print_event, term,
                                     ping_read_stop_key, term, &ping.result);
-    ping_finish(term, &ping);
+    ping_finish(term, &ping, NULL);
 }
 
 static void netscan_print_usage(solar_os_shell_io_t *term)
@@ -1411,8 +1412,9 @@ static void netscan_present(solar_os_shell_io_t *term, const void *message)
     }
 }
 
-static void netscan_finish(solar_os_shell_io_t *term, const void *state)
+static void netscan_finish(solar_os_shell_io_t *term, const void *state, int *exit_code)
 {
+    (void)exit_code;
     const netscan_work_t *scan = state;
     switch (scan->target_error) {
     case ESP_ERR_NOT_FOUND:
@@ -1547,7 +1549,7 @@ void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv)
     const esp_err_t launch = solar_os_shell_start_work(ctx, &ops, &scan);
     if (launch == ESP_ERR_NOT_SUPPORTED) {
         netscan_execute(&scan, netscan_print_event, shell_read_app_exit_key, term);
-        netscan_finish(term, &scan);
+        netscan_finish(term, &scan, NULL);
     } else if (launch != ESP_OK) {
         solar_os_shell_diag_esp(term, "netscan", launch, "could not start command worker", NULL);
     }

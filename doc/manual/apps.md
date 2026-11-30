@@ -1913,7 +1913,12 @@ Usage:
 python
 python file.py [args...]
 python file.mpy [args...]
+python --headless file.py [args...]
 ```
+
+`--headless` runs the file without opening a foreground app. The calling shell
+receives the script's output and exit status. In a shell or startup script, the
+following line runs after Python exits.
 
 Controls:
 

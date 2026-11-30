@@ -69,6 +69,13 @@ static int report(solar_os_native_script_control_v1_t *control, void *user)
     return SOLAR_OS_NATIVE_OK;
 }
 
+static esp_err_t stream_output(const char *data, size_t length, void *user)
+{
+    unsigned *calls = user;
+    assert(length == 3 && !memcmp(data, "A\0B", length));
+    return ++*calls == 1U ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
 static void test_runner(void)
 {
     runner = solar_os_native_script_runner_get_service(SOLAR_OS_NATIVE_SCRIPT_RUNNER_SERVICE,
@@ -99,6 +106,14 @@ static void test_runner(void)
     solar_os_script_run_result_t raw_result;
     solar_os_script_run_control_t control;
     assert(solar_os_script_run_begin(&invalid, &raw_result, &control) == ESP_ERR_INVALID_ARG);
+
+    unsigned calls = 0;
+    const solar_os_script_run_request_t stream = {.output_fn = stream_output, .output_user = &calls};
+    assert(solar_os_script_control_begin(&stream, &raw_result, &control) == ESP_OK);
+    solar_os_script_run_output(&control, "A\0B", 3);
+    assert(calls == 1 && !raw_result.output_truncated);
+    solar_os_script_run_output(&control, "A\0B", 3);
+    assert(calls == 2 && raw_result.output_truncated);
 }
 
 int main(void)

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <errno.h>
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -9,6 +10,8 @@
 #include "freertos/FreeRTOS.h"
 #include "solar_os_keys.h"
 #include "solar_os_net.h"
+#include "solar_os_python.h"
+#include "solar_os_resource_limits.h"
 #include "solar_os_shell.h"
 #include "solar_os_shell_io_types_v1.h"
 #include "solar_os_shell_parse.h"
@@ -20,17 +23,32 @@
 #define SOLAR_OS_TASK_ROLE_FOREGROUND 0
 #define SOLAR_OS_MEMORY_EXTERNAL_PREFERRED 0
 #define SOLAR_OS_MEMORY_INTERNAL_CRITICAL 1
+#define SHELL_INPUT_MAX SOLAR_OS_SHELL_COMMAND_LINE_MAX
+#define SHELL_SCRIPT_MAX_DEPTH 3
+#define SHELL_NOINLINE
 
 struct solar_os_shell_io {
     solar_os_shell_io_kind_t kind;
     char output[320];
+    const char *diagnostic_source;
+    size_t diagnostic_line;
 };
+
+typedef struct shell_script_frame {
+    struct shell_script_frame *parent;
+    FILE *file;
+    size_t line_number;
+    char display_path[];
+} shell_script_frame_t;
 
 struct solar_os_shell_session {
     solar_os_shell_io_t io;
     solar_os_shell_work_t *work;
-    bool interactive_command, watch_executing, builtin_suppressed_prompt, prompt_on_resume;
+    bool interactive_command, watch_executing, watch_active, builtin_suppressed_prompt, prompt_on_resume;
     unsigned script_depth;
+    int last_exit_code;
+    shell_script_frame_t *script;
+    const solar_os_app_t *foreground_app;
 };
 
 typedef struct {
@@ -43,6 +61,7 @@ static solar_os_context_t context;
 static void (*pending_task)(void *);
 static void *pending_argument;
 static unsigned allocations, prompts, pings, commands;
+static unsigned python_runs;
 static bool in_worker, fail_task;
 static uint8_t cancel_key;
 static const solar_os_event_t tick = {.type = SOLAR_OS_EVENT_TICK};
@@ -121,6 +140,24 @@ static void run_task(void)
     in_worker = false;
 }
 
+void vTaskDelay(TickType_t ticks)
+{
+    assert(ticks != 0 && pending_task);
+    run_task();
+}
+
+void solar_os_context_init(solar_os_context_t *ctx, solar_os_terminal_t *term, solar_os_gfx_t *gfx)
+{
+    assert(term == NULL && gfx == NULL);
+    *ctx = (solar_os_context_t){0};
+}
+
+const solar_os_app_t *solar_os_shell_app(void)
+{
+    static const solar_os_app_t shell = {.name = "shell"};
+    return &shell;
+}
+
 void solar_os_context_set_shell_session(solar_os_context_t *ctx, solar_os_shell_session_t *session)
 { ctx->shell_session = session; }
 void solar_os_context_set_shell_io(solar_os_context_t *ctx, solar_os_shell_io_t *io)
@@ -128,6 +165,7 @@ void solar_os_context_set_shell_io(solar_os_context_t *ctx, solar_os_shell_io_t 
 
 static solar_os_shell_session_t *shell_session(solar_os_context_t *ctx) { return ctx->shell_session; }
 static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx) { return ctx->shell_io; }
+static solar_os_shell_io_t *terminal(solar_os_context_t *ctx) { return shell_io(ctx); }
 static solar_os_shell_io_kind_t solar_os_shell_io_kind(solar_os_shell_io_t *io) { return io->kind; }
 static void shell_prompt(solar_os_context_t *ctx) { assert(!in_worker && !ctx->shell_session->work); prompts++; }
 static void shell_handle_char(solar_os_context_t *ctx, char key) { (void)ctx; (void)key; commands++; }
@@ -135,6 +173,9 @@ static bool shell_handle_log_follow_event(solar_os_context_t *ctx, const solar_o
 { (void)ctx; (void)event; return false; }
 static bool shell_handle_watch_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 { (void)ctx; (void)event; return false; }
+static char *shell_trim_line(char *line) { return line; }
+static bool shell_execute_line(solar_os_context_t *ctx, const char *line, bool add_history,
+                               const char *source, size_t line_number);
 
 static void solar_os_shell_io_printf(solar_os_shell_io_t *io, const char *format, ...)
 {
@@ -148,6 +189,53 @@ static void solar_os_shell_io_printf(solar_os_shell_io_t *io, const char *format
 
 static void solar_os_shell_io_writeln(solar_os_shell_io_t *io, const char *text)
 { solar_os_shell_io_printf(io, "%s\n", text); }
+
+static void solar_os_shell_io_write_len(solar_os_shell_io_t *io, const char *data, size_t length)
+{ solar_os_shell_io_printf(io, "%.*s", (int)length, data); }
+
+size_t strlcpy(char *dest, const char *source, size_t size)
+{
+    const size_t length = strlen(source);
+    if (size != 0) {
+        const size_t copied = length < size - 1 ? length : size - 1;
+        memcpy(dest, source, copied);
+        dest[copied] = '\0';
+    }
+    return length;
+}
+
+bool solar_os_shell_resolve_path_for_command(solar_os_context_t *ctx, solar_os_shell_io_t *io,
+    const char *command, const char *arg, char *path, size_t capacity)
+{
+    (void)ctx; (void)io; (void)command;
+    assert(strcmp(arg, "setup.py") == 0);
+    return strlcpy(path, "/flash/setup.py", capacity) < capacity;
+}
+
+static void solar_os_shell_diag_set_source(solar_os_shell_io_t *io, const char *source, size_t line)
+{ io->diagnostic_source = source; io->diagnostic_line = line; }
+
+static void solar_os_shell_diag_esp(solar_os_shell_io_t *io, const char *command,
+    esp_err_t err, const char *detail, const char *usage)
+{
+    (void)usage;
+    solar_os_shell_io_printf(io, "%s %d %s\n", command, err, detail);
+}
+
+static void solar_os_shell_diag_problem(solar_os_shell_io_t *io, const char *command,
+    const char *problem, const char *usage, const char *detail)
+{
+    (void)usage; (void)detail;
+    solar_os_shell_io_printf(io, "%s %s\n", command, problem);
+}
+
+static void solar_os_shell_diag_unexpected(solar_os_shell_io_t *io, const char *command,
+    const char *argument, const char *usage)
+{ solar_os_shell_diag_problem(io, command, argument, usage, NULL); }
+
+static void solar_os_shell_diag_missing(solar_os_shell_io_t *io, const char *command,
+    const char *argument, const char *usage)
+{ solar_os_shell_diag_problem(io, command, argument, usage, NULL); }
 
 static const char *solar_os_shell_error_text(esp_err_t err) { (void)err; return "error"; }
 static void solar_os_shell_diag_invalid(solar_os_shell_io_t *io, const char *command,
@@ -187,8 +275,47 @@ esp_err_t solar_os_net_ping(const char *host, const solar_os_net_ping_options_t 
 
 #include "shell_work.inc"
 
-int main(void)
+esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
+    solar_os_script_run_result_t *result)
 {
+    assert(in_worker && request->context != &context && request->context->terminal == NULL
+        && request->context->gfx == NULL && request->context->shell_session == NULL);
+    assert(request->input_type == SOLAR_OS_SCRIPT_INPUT_FILE &&
+           strcmp(request->input, "/flash/setup.py") == 0);
+    assert(request->argc == 2 && strcmp(request->argv[0], request->input) == 0 &&
+           strcmp(request->argv[1], "argument") == 0);
+    python_runs++;
+    const char output[] = "python output\n";
+    assert(request->output_fn(output, strlen(output), request->output_user) == ESP_OK);
+    *result = (solar_os_script_run_result_t){.success = true, .exit_code = 7};
+    return ESP_OK;
+}
+
+static bool shell_execute_line(solar_os_context_t *ctx, const char *line, bool add_history,
+                               const char *source, size_t line_number)
+{
+    assert(!add_history);
+    ctx->shell_session->builtin_suppressed_prompt = false;
+    if (strncmp(line, "sh ", 3) == 0) {
+        (void)solar_os_shell_run_script(ctx, line + 3, line + 3, true);
+        return !ctx->shell_session->builtin_suppressed_prompt;
+    }
+    if (strcmp(line, "python --headless setup.py argument") == 0) {
+        char *argv[] = {"python", "--headless", "setup.py", "argument"};
+        return shell_python_headless(ctx, 4, argv, source, line_number);
+    }
+    if (strcmp(line, "python setup.py") == 0) return false;
+    assert(strncmp(line, "echo ", 5) == 0);
+    if (strcmp(line + 5, "before")) {
+        assert(ctx->shell_session->last_exit_code == 7);
+    }
+    solar_os_shell_io_writeln(ctx->shell_io, line + 5);
+    return true;
+}
+
+int main(int argc, char **argv)
+{
+    assert(argc == 3);
     static const solar_os_shell_work_ops_t ops = {
         .state_size = sizeof(ping_work_t),
         .message_size = sizeof(solar_os_net_ping_event_t),
@@ -244,4 +371,45 @@ int main(void)
     session.work = NULL;
     run_task();
     assert(!allocations && prompts == sizeof(keys) && pings == sizeof(keys) + 1U);
+
+    context.app = solar_os_shell_app();
+    session.io.output[0] = '\0';
+    session.interactive_command = false;
+    assert(!solar_os_shell_run_script(&context, argv[1], "startup", true));
+    assert(session.work && session.script_depth == 2 && python_runs == 0);
+    assert(strcmp(session.io.output, "before\n") == 0);
+    assert(solar_os_shell_session_event(&context, &session, &tick));
+    assert(prompts == sizeof(keys) && session.script_depth == 2);
+    run_task();
+    assert(solar_os_shell_session_event(&context, &session, &tick));
+    assert(strcmp(session.io.output, "before\npython output\nnested-after\nafter\n") == 0);
+    assert(!session.work && !session.script && session.script_depth == 0 && !allocations);
+    assert(prompts == sizeof(keys) + 1U && python_runs == 1);
+
+    static const solar_os_app_t closed_app = {.name = "closed"};
+    context.app = &closed_app;
+    session.io.kind = SOLAR_OS_SHELL_IO_KIND_PORT;
+    session.io.output[0] = '\0';
+    assert(!solar_os_shell_run_script(&context, argv[1], "port startup", true));
+    assert(session.work && session.script_depth == 2 && python_runs == 1);
+    run_task();
+    assert(solar_os_shell_session_event(&context, &session, &tick));
+    assert(strcmp(session.io.output, "before\npython output\nnested-after\nafter\n") == 0);
+    assert(!session.work && !session.script && session.script_depth == 0 && !allocations);
+
+    /* A shell script without an interactive owner uses the worker synchronously. */
+    context.app = NULL;
+    session.io.kind = SOLAR_OS_SHELL_IO_KIND_NONE;
+    session.io.output[0] = '\0';
+    assert(solar_os_shell_run_script(&context, argv[1], "scheduled", true));
+    assert(strcmp(session.io.output, "before\nnested-after\nafter\n") == 0);
+    assert(!session.work && !session.script && session.script_depth == 0 && !allocations);
+    assert(python_runs == 3);
+
+    context.app = solar_os_shell_app();
+    session.io.kind = SOLAR_OS_SHELL_IO_KIND_TERMINAL;
+    session.io.output[0] = '\0';
+    assert(!solar_os_shell_run_script(&context, argv[2], "foreground", true));
+    assert(strcmp(session.io.output, "before\n") == 0);
+    assert(!session.work && !session.script && session.script_depth == 0 && !allocations);
 }

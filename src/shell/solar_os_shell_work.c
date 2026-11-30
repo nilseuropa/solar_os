@@ -66,8 +66,9 @@ esp_err_t solar_os_shell_work_create(const solar_os_shell_work_ops_t *ops,
     }
     memcpy(work->state, state, ops->state_size);
     atomic_store(&work->references, 2U);
+    const uint32_t stack_bytes = ops->stack_bytes != 0U ? ops->stack_bytes : SHELL_WORK_STACK;
     if (solar_os_task_create_pinned_internal(shell_work_run, "shell-command",
-        SHELL_WORK_STACK, work, tskIDLE_PRIORITY + 1U, NULL, tskNO_AFFINITY,
+        stack_bytes, work, tskIDLE_PRIORITY + 1U, NULL, tskNO_AFFINITY,
         SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
         atomic_store(&work->references, 1U);
         shell_work_unref(work);
@@ -93,7 +94,8 @@ bool solar_os_shell_work_send(solar_os_shell_work_t *work, const void *message)
     return false;
 }
 
-bool solar_os_shell_work_poll(solar_os_shell_work_t *work, solar_os_shell_io_t *io)
+bool solar_os_shell_work_poll(solar_os_shell_work_t *work, solar_os_shell_io_t *io,
+                              int *exit_code)
 {
     if (work->messages != NULL) {
         for (size_t i = 0; i < SHELL_WORK_QUEUE_LENGTH; i++) {
@@ -105,7 +107,7 @@ bool solar_os_shell_work_poll(solar_os_shell_work_t *work, solar_os_shell_io_t *
         (work->messages != NULL && uxQueueMessagesWaiting(work->messages) != 0U)) {
         return false;
     }
-    if (work->ops->finish != NULL) work->ops->finish(io, work->state);
+    if (work->ops->finish != NULL) work->ops->finish(io, work->state, exit_code);
     return true;
 }
 

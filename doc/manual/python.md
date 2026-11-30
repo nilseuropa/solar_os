@@ -15,9 +15,16 @@ SolarOS embeds MicroPython as the `python` foreground application. It can run an
 ```text
 python
 python /apps/demo.py arg1 arg2
+python --headless /apps/setup.py arg1 arg2
 ```
 
 Scripts receive their arguments through `sys.argv`. Script output is drawn in the SolarOS terminal. The active shell's app-exit key exits the REPL or requests `KeyboardInterrupt` while code is running.
+
+`--headless` runs a `.py` or compatible `.mpy` file as a shell command, with
+no foreground session. The shell receives its output and exit status. A shell
+script, including the startup file, waits for it to finish before executing
+the next line. The runner shares the MicroPython runtime with the REPL and
+foreground Python apps, so one Python invocation can run at a time.
 
 The native module is called `solaros`:
 

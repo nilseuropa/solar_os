@@ -4706,43 +4706,43 @@ review = "7f5de9ed23823e086ce3c0ab8785e7c9fcd7e1d8de53fd06287d625bdb2819fa"
 
 [internal.solar_os_agent_init]
 reason = "Serializes the lazy load of persisted configuration and establishes the default registry state. Agent operations initialize the service as needed."
-review = "bf747f9f9296142d22e0fca514cd9a75ad77b3ed1c1885226cc0d0cfc4b1e90e"
+review = "32a6bb71b61def88cfa67ac706f83a88aecb25975042e99ecbba9a101ca26176"
 
 [internal.solar_os_agent_conversation_free_history]
 reason = "Releases the shared resume snapshot. The system ABI owns this allocation and releases it after the history visitor returns."
-review = "02c24855465761bbbad98bee864d3fdda5c7189486b34bb38bab4bf7839f4ab1"
+review = "d98ea63825ead8bc7321326bd4e49a4a231394227f3723734a5461bfaa878521"
 
 [internal.solar_os_agent_image_options]
 reason = "Parses the built-in Agent shell and chat command switches. The public run request takes the selected attachments directly."
-review = "7671847dce25bf2da9c55c9acc548443c13a10e7454ee64a3bc6861ba7091a52"
+review = "db2a3cd6751dfa4aa51477dece87a6f470439081743b0b5143b8b2c85f0215d7"
 
 [internal.solar_os_agent_input_content]
 reason = "Builds the OpenAI-compatible provider transport JSON, including its base64 representation. Running an Agent request invokes the provider internally."
-review = "d8b60c8c5d00f15dc0db1cb165a191f4e9afb9ea21db05f903805ba49931f9a6"
+review = "c964f788b83ca8d3df42964ca9825fc88a9497acb7b0a160e06695497b9e36db"
 
 [internal.solar_os_agent_image_content]
 reason = "Image-only compatibility helper for the OpenAI-compatible provider transport serializer."
-review = "72837984e9cc00076dc38368216eb3ead137bee385e1f7b9aacf7289a4ce31d6"
+review = "39b61ad8e3274dd0e5fb89b2ace5b3f3c5b165eb662872ddc624388aabbe1323"
 
 [internal.solar_os_script_agent_result_clear]
 reason = "Frees the built-in scripting adapter capture buffer. The system ABI captures into caller-owned storage."
-review = "bc81b127e045d1c1ef5e94a9b0db1d0ba84d86c7d6241e517a514a0bb0742d39"
+review = "e0077992ccc8f3459989f777b82a2b55ab52f97fdb24909c5dbf9247f3b8fbb8"
 
 [internal.solar_os_agent_tools_collect]
 reason = "Selects the initial tool descriptors for the provider transport from the current request and tool policy."
-review = "34ef82b25413729990efe720bcce4b687ccf4fa2b270c89a6ba6cc061e2a0926"
+review = "c531279db855fe59a31a1881c704a687366ff6f8bddb268954b8f9a21db41325"
 
 [internal.solar_os_agent_tools_collect_discovered]
 reason = "Adds tool descriptors during the provider continuation after a discovery response. The Agent engine maintains this set."
-review = "60c3c916284d8452da1a5801fc03cbb520b982d4006bd2a941b512884c3b98cb"
+review = "7c68132294214afaf8397c4934540bcf0d91f1f2ebbea7f3bc5d6fb50d5ee4e3"
 
 [internal.solar_os_agent_tools_activate]
 reason = "Updates the provider's active tool set during a continuation after validating demand and policy."
-review = "26665b5c3d611f2bf59fa2dbc46177a889884ef5d504b2c2c8a15f480a44230a"
+review = "1840311ded406181c9b165890c5b56934e5f7b84999ecea4a8664ee7be1c67a4"
 
 [internal.solar_os_agent_tools_is_discovery]
 reason = "Identifies the discovery command that updates provider tool descriptions during the run. Public callers can describe and invoke tools."
-review = "9299c10ae99b9ea77dbac2f94de23d557ad049b28f93a9db63f9a76bc9ca1adf"
+review = "67ef060872eccd19dee2c87f33db2c6dbf945034ebb551573236ca41222a8eb8"
 
 [internal.solar_os_buttons_set_long_press_handler]
 reason = "Boot binds the board-defined long-press actions for pairing, Escape, or application exit. Apps consume ordinary input events."

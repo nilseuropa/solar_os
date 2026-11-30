@@ -30,10 +30,13 @@ typedef struct {
     void *cancel_user;
     char *output;
     size_t output_size;
+    solar_os_context_output_fn output_fn;
+    void *output_user;
 } solar_os_script_run_request_t;
 
 typedef struct {
     esp_err_t status;
+    int exit_code;
     bool success;
     bool cancelled;
     bool timed_out;

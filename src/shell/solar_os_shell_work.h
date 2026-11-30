@@ -10,9 +10,10 @@ typedef struct solar_os_shell_work solar_os_shell_work_t;
 typedef struct {
     size_t state_size;
     size_t message_size;
+    uint32_t stack_bytes;
     void (*run)(solar_os_shell_work_t *work, void *state);
     void (*present)(solar_os_shell_io_t *io, const void *message);
-    void (*finish)(solar_os_shell_io_t *io, const void *state);
+    void (*finish)(solar_os_shell_io_t *io, const void *state, int *exit_code);
     bool cancel_escape;
 } solar_os_shell_work_ops_t;
 
@@ -28,6 +29,7 @@ esp_err_t solar_os_shell_work_create(const solar_os_shell_work_ops_t *ops,
                                      const void *state, solar_os_shell_work_t **out);
 bool solar_os_shell_work_cancelled(const solar_os_shell_work_t *work);
 bool solar_os_shell_work_send(solar_os_shell_work_t *work, const void *message);
-bool solar_os_shell_work_poll(solar_os_shell_work_t *work, solar_os_shell_io_t *io);
+bool solar_os_shell_work_poll(solar_os_shell_work_t *work, solar_os_shell_io_t *io,
+                              int *exit_code);
 void solar_os_shell_work_handle_key(solar_os_shell_work_t *work, uint8_t key);
 void solar_os_shell_work_release(solar_os_shell_work_t *work);
