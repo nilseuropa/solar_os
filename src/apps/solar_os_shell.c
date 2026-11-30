@@ -660,7 +660,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"gateway", "configure the gateway messaging provider", solar_os_shell_cmd_gateway},
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
-    {"email", "IMAP email client", solar_os_shell_cmd_email},
+    {"email", "IMAP and SMTP email client", solar_os_shell_cmd_email},
 #endif
 #if SOLAR_OS_PACKAGE_APP_RTSP
     {"rtsp-auth", "stored RTSP client accounts", solar_os_shell_cmd_rtsp_auth},
@@ -1506,6 +1506,7 @@ static const char * const path_sc2_room_invite[] = {"sc2", "room", "invite"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
 static const char * const email_subcommands[] = {"status", "configure", "sync", "forget"};
+static const char * const email_configure_subcommands[] = {"imap", "smtp"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_AGENT
 static const char * const agent_subcommands[] = {
@@ -2156,6 +2157,7 @@ static const char * const path_gateway[] = {"gateway"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
 static const char * const path_email[] = {"email"};
+static const char * const path_email_configure[] = {"email", "configure"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_AGENT
 static const char * const path_agent[] = {"agent"};
@@ -4020,6 +4022,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
     SHELL_COMPLETION_STATIC(path_email, email_subcommands),
+    SHELL_COMPLETION_STATIC(path_email_configure, email_configure_subcommands),
 #endif
 #if SOLAR_OS_PACKAGE_APP_PYTHON
     SHELL_COMPLETION_OPTIONS(path_python, python_options),

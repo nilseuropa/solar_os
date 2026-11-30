@@ -1404,33 +1404,45 @@ Controls:
 
 ## email
 
-Receive-only IMAPS client for the configured mailbox. The app shows the
-provider-specific message list while every newly synchronized message is also
-published to the universal inbox and its shared status-bar unread counter.
+Read and send email from the device display or a port terminal. New IMAP
+messages also appear in the universal inbox and count toward its unread badge.
 
-Configure and synchronize the account before opening the app:
+Configure the incoming and outgoing accounts and synchronize the mailbox:
 
 ```text
 wifi on
-email configure imaps://imap.example.com user@example.com app-password INBOX
+email configure imap imaps://imap.example.com user@example.com app-password INBOX
+email configure smtp smtps://smtp.example.com user@example.com app-password
 email sync
 email
 ```
 
-Controls:
+Use `smtp://smtp.example.com` for servers that require STARTTLS on port 587.
+`smtps://` uses implicit TLS on port 465. An optional final `from` address
+overrides the SMTP username as the sender address.
 
+- `Enter` or `Right` opens the highlighted message and marks its universal
+  inbox notification read. The reader fetches the body over IMAP and displays
+  the preview while it loads.
 - `Up`/`Down`, `Page Up`/`Page Down`, `Home`, and `End` navigate.
-- `Enter` or `Right` opens the selected message and marks its universal inbox
-  notification read.
-- `Left`, `Backspace`, or `Esc` returns from a message to the list.
-- `u` toggles the unread-only filter.
-- `m` toggles the selected message between read and unread.
-- `r` refreshes and `q` or the app-exit key exits.
+  `Left`, `Backspace`, or `Esc` returns to the list.
+- `u` filters unread mail, `m` toggles its local read state, and `r`
+  synchronizes the mailbox or reloads the open message.
+- `c` composes a plain-text message. Use `Tab` to switch fields and
+  `Ctrl+S` or `F2` to review the send prompt. Press `y` to submit.
+  Separate up to eight addresses with commas. `Esc` returns to the list
+  and keeps the draft until the app closes.
+- `q` or the app-exit key closes the reader and mailbox list.
 
-The account configuration persists in NVS. The local message list is volatile
-and keeps the newest 32 synchronized messages. This first version displays a
-best-effort text preview; MIME attachments, encoded headers, sending, and
-server-side read flags are not implemented yet.
+The reader decodes common MIME transfer encodings and renders HTML paragraphs,
+lists, tables and link destinations as text. Remote content is never loaded.
+The reader shows inline message text and skips attachments. It can fetch up
+to 256 KiB of message data on PSRAM builds or 32 KiB on other builds, and
+indicates when the visible body reaches that limit.
+
+The incoming and outgoing accounts persist in NVS. The newest 32 synchronized
+messages are indexed in memory. Full bodies are fetched when opened, so
+reading one requires a connection. Read state is local to SolarOS.
 
 ## io
 

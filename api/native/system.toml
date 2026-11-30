@@ -4262,7 +4262,7 @@ review = "ad8dea73502e31db8a23cc642aaa58222f8c62fcb73b6cba0051f1705d6ee119"
 
 [internal.solar_os_tls_write]
 reason = "Private one-record transport primitive used by Core to implement managed net sends and by libgit2's partial stream callback. The public byte channel takes responsibility for sending the entire buffer or retiring the channel on failure."
-review = "12978e1ca1361783bf06b91a60b56cd4de6ba8abcd443d58b93d83d9d4a2d495"
+review = "94c11199307ccd7302dc32188098d0045d018877a854c1d5872442924b44b80b"
 
 [internal.solar_os_jobs_register_dynamic]
 reason = "Core inserts private scheduler descriptors for the native job loader and Core-managed pipeline workers. Portable job packages use the versioned register_job lifecycle."
@@ -4698,7 +4698,7 @@ review = "d7b494eceb5ecb16e3c1c6908170a995d21365d43ccb9a78ec8f5f35ddf2a608"
 
 [internal.solar_os_email_init]
 reason = "Boot restores the saved mailbox and initializes the shared message store. Each public Email operation also ensures initialization before using it."
-review = "0c4918956b6d560774c2b13652e89c1753436060607378474bf5e0b3493ebe6a"
+review = "70f61273d1de2e440ba8dbc024878a41dbab3e4b119789ffe4d0c75648039ba7"
 
 [internal.solar_os_control_binding_note]
 reason = "Updates the mapper's pickup state and counters after evaluating its parameter or MIDI target. Shared binding passes own these transitions."
@@ -4762,11 +4762,11 @@ review = "40061846de0ef08865cdccac81de50fc72eb1cc190761ff501f69010be719417"
 
 [internal.solar_os_email_sync_begin]
 reason = "Core reserves the configured mailbox and snapshots credentials for its IMAP transport. The public fetch operation uses the credentials within Core."
-review = "9afa452f435a9be1588bfec275e4492be16cb5b31bc519fc7776ba9c04ac9759"
+review = "34a72f1106a13184744e0be8fcb4ecbb15ebcf8f5b0cd210be51dc362afb2f0a"
 
 [internal.solar_os_email_sync_finished]
 reason = "Core records the result and releases the account reservation on every fetch exit. Applications observe the resulting state through email.status."
-review = "2937f1ae5c60c4cedec0c2d96c3c097b1cdc23e00b9fa1361ad095e0bb1cbd08"
+review = "9393eeccc0a696078b71e6a78cfb4dd1ff61f4dd3819510d83c44ecf35c156e3"
 
 [internal.solar_os_jobs_check_generation]
 reason = "Core checks that a resource request still belongs to the live run before calling a port backend. The public claim operation verifies the same generation again before returning the port."
@@ -4823,3 +4823,55 @@ review = "834e85f7358d858306a2cf901166fdede7a36491b7576744936e5c8819f66657"
 [internal.solar_os_sc2_sync_prepare_shutdown]
 reason = "The Core shutdown sequence polls the relay worker before powering down network and storage services. The public stop operation requests the same worker shutdown and reports a timeout."
 review = "b3c786db2993b590418c5d0ae0cbe175a79f2f3a59a2a3b5493b98255559f27c"
+
+[internal.solar_os_email_get_body]
+reason = "Core Email fetches and renders a message using its mailbox UID and returns caller-owned display text."
+review = "d54890608e16a74d2c0b38aa1d78421084a4e98898fca675fac0f7a6c61f7e98"
+
+[internal.solar_os_email_configure_smtp]
+reason = "Core Email stores its SMTP submission credentials in the firmware account configuration."
+review = "fd82f8eec154d252991b531f0d6f7b9ceca252f8a76139af1639748fc17c7427"
+
+[internal.solar_os_email_smtp_status]
+reason = "Core Email copies the non-secret SMTP settings for its shell and foreground UI."
+review = "9263a7a495fea6de926e42faeb8da9c1e799c902094e5fcc43dd2071e6d50794"
+
+[internal.solar_os_email_send]
+reason = "Core Email submits the foreground draft using its saved account and reports the submission result to the app."
+review = "a2620cafb2d1e9bc8f279dc7f51d4ac7461e1fbd31082de3e86ce25d9c09c653"
+
+[internal.solar_os_email_mime_render]
+reason = "Email decodes a writable IMAP message buffer for its foreground reader."
+review = "bc8c9ff39be6efed1c001f9d563407d35156c48f7b4f1003ad4af7ce5fd5a00f"
+
+[internal.solar_os_email_header]
+reason = "Email decodes message headers while constructing its local message list."
+review = "5327492df84be1a4cf9727e657eb3f206326559a57b445426392bc31a3f7d841"
+
+[internal.solar_os_email_base64]
+reason = "Email encodes SMTP authentication and MIME data into its protocol buffers."
+review = "d69b4435e1ba42e986f98c7c8491a1c87b95ef49e7710cdbde643b78985ab8be"
+
+[internal.solar_os_email_parse_endpoint]
+reason = "Email resolves the configured IMAP and SMTP endpoint syntax into its internal connection record."
+review = "58d56b095f5b5aae2f1c4cf69564f14e6f5a79cf743149f5f5681f323c160650"
+
+[internal.solar_os_email_address_valid]
+reason = "Email checks bare envelope addresses before forming SMTP commands."
+review = "8f23ceb739d97122260ffb5b8500da0cbab6fa34dd0b4e4c7ed62c49b7f601ba"
+
+[internal.solar_os_email_smtp_account]
+reason = "Email copies the private SMTP credential record to the submission worker."
+review = "9747752289a8a4062e7aaf363956c5415c0c3b80a25d7cf4b447acb4d51e49ee"
+
+[internal.solar_os_email_message_account]
+reason = "Email takes the account and UID validity snapshot for fetching a local message."
+review = "438a292272bf1dcac58efb7e4823aac151a08d324cb140e08f29be3d2614a6e4"
+
+[internal.solar_os_email_mailbox_validity]
+reason = "Email applies the selected mailbox UID validity to its local message index under the store lock."
+review = "063c1da59ed343174d06528d30d5eebbd0e5d7ddd14cbf971c01390da29ccf5e"
+
+[internal.solar_os_tls_upgrade_socket]
+reason = "The firmware SMTP client transfers an owned raw socket to the TLS transport only after STARTTLS succeeds."
+review = "3b3d30ff6f826161b3f643cb76c0f30ff715f547215d0595f4084d388423f3cb"

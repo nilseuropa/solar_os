@@ -1047,7 +1047,7 @@ first:
 
 ```text
 wifi on
-email configure imaps://imap.example.com user@example.com app-password INBOX
+email configure imap imaps://imap.example.com user@example.com app-password INBOX
 job start email-sync 300
 ```
 
@@ -1067,8 +1067,8 @@ Notes:
 - The provider-local list keeps 32 messages in volatile memory. Universal inbox
   notifications use the mailbox as topic, the `From` header as sender, and the
   subject as title.
-- Body previews are best effort. Full MIME decoding, attachments, sending mail,
-  and synchronizing read state with the server are unsupported.
+- The job stores short previews. Open a message in `email` to fetch and
+  read its MIME-decoded body. The app handles outgoing mail separately.
 
 ## pocsag
 

@@ -3,6 +3,8 @@
 #include <limits.h>
 #include <string.h>
 #include "esp_crt_bundle.h"
+#include "esp_random.h"
+#include "mbedtls/net_sockets.h"
 #include "esp_timer.h"
 #include "esp_tls.h"
 #include "freertos/FreeRTOS.h"
@@ -15,9 +17,16 @@
 #define TLS_RETRY_MS 20U
 #define TLS_CONNECT_POLL_MAX_MS 1000U
 
+typedef struct {
+    mbedtls_net_context socket;
+    mbedtls_ssl_context ssl;
+    mbedtls_ssl_config config;
+} tls_upgraded_t;
+
 struct solar_os_tls_connection {
     esp_tls_t *tls;
     size_t record_bytes;
+    tls_upgraded_t *upgraded;
 };
 
 static void tls_wait(int64_t deadline)
@@ -35,6 +44,14 @@ static void tls_disconnect(solar_os_tls_connection_t *connection)
     if (connection->tls) {
         (void)esp_tls_conn_destroy(connection->tls);
         connection->tls = NULL;
+    }
+    if (connection->upgraded) {
+        tls_upgraded_t *upgraded = connection->upgraded;
+        mbedtls_ssl_free(&upgraded->ssl);
+        mbedtls_ssl_config_free(&upgraded->config);
+        mbedtls_net_free(&upgraded->socket);
+        solar_os_memory_free(upgraded);
+        connection->upgraded = NULL;
     }
 }
 
@@ -59,6 +76,7 @@ esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout
     solar_os_tls_connection_t *connection = solar_os_memory_alloc(sizeof(*connection),
         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "tls.connection");
     if (!connection) return ESP_ERR_NO_MEM;
+    *connection = (solar_os_tls_connection_t){0};
     connection->tls = esp_tls_init();
     if (!connection->tls) {
         solar_os_tls_close(connection);
@@ -104,6 +122,76 @@ esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout
     return error;
 }
 
+static int tls_random(void *user, unsigned char *bytes, size_t length)
+{
+    (void)user;
+    esp_fill_random(bytes, length);
+    return 0;
+}
+
+esp_err_t solar_os_tls_upgrade_socket(int fd, const char *host, uint32_t timeout_ms,
+    solar_os_tls_cancel_fn cancel, void *user, solar_os_tls_connection_t **out)
+{
+    mbedtls_net_context socket = {.fd = fd};
+    if (out) *out = NULL;
+    if (fd < 0 || !out || !host || !*host || strlen(host) > TLS_HOST_MAX ||
+        !timeout_ms || timeout_ms > TLS_TIMEOUT_MAX_MS) {
+        mbedtls_net_free(&socket);
+        return ESP_ERR_INVALID_ARG;
+    }
+    solar_os_tls_connection_t *connection = solar_os_memory_calloc(1U, sizeof(*connection),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "tls.connection");
+    tls_upgraded_t *upgraded = solar_os_memory_alloc(sizeof(*upgraded),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "tls.upgraded");
+    if (!connection || !upgraded) {
+        solar_os_memory_free(connection);
+        solar_os_memory_free(upgraded);
+        mbedtls_net_free(&socket);
+        return ESP_ERR_NO_MEM;
+    }
+    connection->upgraded = upgraded;
+    upgraded->socket = socket;
+    mbedtls_ssl_init(&upgraded->ssl);
+    mbedtls_ssl_config_init(&upgraded->config);
+
+    esp_err_t error = ESP_FAIL;
+    if (mbedtls_ssl_config_defaults(&upgraded->config, MBEDTLS_SSL_IS_CLIENT,
+        MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) == 0 &&
+        esp_crt_bundle_attach(&upgraded->config) == ESP_OK) {
+        mbedtls_ssl_conf_authmode(&upgraded->config, MBEDTLS_SSL_VERIFY_REQUIRED);
+        mbedtls_ssl_conf_rng(&upgraded->config, tls_random, NULL);
+        if (mbedtls_ssl_setup(&upgraded->ssl, &upgraded->config) == 0 &&
+            mbedtls_ssl_set_hostname(&upgraded->ssl, host) == 0) {
+            mbedtls_ssl_set_bio(&upgraded->ssl, &upgraded->socket,
+                                mbedtls_net_send, mbedtls_net_recv, NULL);
+            const int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
+            error = ESP_ERR_TIMEOUT;
+            while (esp_timer_get_time() < deadline) {
+                if (cancel && cancel(user)) {
+                    error = ESP_ERR_INVALID_STATE;
+                    break;
+                }
+                const int result = mbedtls_ssl_handshake(&upgraded->ssl);
+                if (!result) {
+                    const int record = mbedtls_ssl_get_max_out_record_payload(&upgraded->ssl);
+                    if (record > 0) {
+                        connection->record_bytes = (size_t)record;
+                        *out = connection;
+                        return ESP_OK;
+                    }
+                }
+                if (result != MBEDTLS_ERR_SSL_WANT_READ && result != MBEDTLS_ERR_SSL_WANT_WRITE) {
+                    error = ESP_FAIL;
+                    break;
+                }
+                tls_wait(deadline);
+            }
+        }
+    }
+    solar_os_tls_close(connection);
+    return error;
+}
+
 static esp_err_t tls_io(solar_os_tls_connection_t *connection, void *buffer, size_t size,
     uint32_t timeout_ms, bool write, solar_os_tls_cancel_fn cancel, void *user, size_t *transferred)
 {
@@ -111,7 +199,7 @@ static esp_err_t tls_io(solar_os_tls_connection_t *connection, void *buffer, siz
     *transferred = 0;
     if (!connection || (!buffer && size) || size > INT_MAX || timeout_ms > TLS_TIMEOUT_MAX_MS)
         return ESP_ERR_INVALID_ARG;
-    if (!connection->tls || (cancel && cancel(user))) return ESP_ERR_INVALID_STATE;
+    if ((!connection->tls && !connection->upgraded) || (cancel && cancel(user))) return ESP_ERR_INVALID_STATE;
     if (!size) return ESP_OK;
     /* Keep each write within one record so a positive result does not leave
      * a following record pending in the SDK. */
@@ -120,8 +208,11 @@ static esp_err_t tls_io(solar_os_tls_connection_t *connection, void *buffer, siz
     const int64_t deadline = esp_timer_get_time() + (int64_t)timeout_ms * 1000;
     esp_err_t error = ESP_ERR_TIMEOUT;
     do {
-        const ssize_t count = write ? esp_tls_conn_write(connection->tls, buffer, size) :
-            esp_tls_conn_read(connection->tls, buffer, size);
+        const ssize_t count = connection->upgraded ?
+            (write ? mbedtls_ssl_write(&connection->upgraded->ssl, buffer, size) :
+                     mbedtls_ssl_read(&connection->upgraded->ssl, buffer, size)) :
+            (write ? esp_tls_conn_write(connection->tls, buffer, size) :
+                     esp_tls_conn_read(connection->tls, buffer, size));
         if (count >= 0 && (!write || count > 0) && (size_t)count <= size) {
             *transferred = (size_t)count;
             return ESP_OK;

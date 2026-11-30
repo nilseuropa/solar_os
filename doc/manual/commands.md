@@ -176,11 +176,12 @@ The display-shell app exit chord is `CTRL+ALT+DEL`. Port shells use `Ctrl+]`.
 | `gateway` | `gateway disconnect` | Disable gateway synchronization. |
 | `gateway` | `gateway rooms` | List known and joined gateway rooms. |
 | `gateway` | `gateway join\|leave\|delete <room>` | Queue a gateway-specific room operation. |
-| `email` | `email` | Open the receive-only email app. |
-| `email` | `email status` | Show saved account, local message counts, and last sync error. |
-| `email` | `email configure <imaps://host[:port]> <user> <password> [mailbox]` | Save an IMAPS account; the default mailbox is `INBOX`. |
+| `email` | `email` | Open the IMAP and SMTP email app. |
+| `email` | `email status` | Show incoming and outgoing account settings, local message counts, and the last sync error. |
+| `email` | `email configure imap <imaps://host[:port]> <user> <password> [mailbox]` | Save an IMAPS account; the default mailbox is `INBOX`. |
+| `email` | `email configure smtp <smtps://host[:port]\|smtp://host[:port]> <user> <password> [from]` | Save a TLS SMTP submission account. The sender address defaults to the username. |
 | `email` | `email sync` | Start a one-shot mailbox synchronization. |
-| `email` | `email forget` | Remove the saved account and local email list. |
+| `email` | `email forget` | Remove both saved accounts and the local email list. |
 | `rtsp-auth` | `rtsp-auth` | List stored RTSP client accounts (host, port, username; never the password). |
 | `rtsp-auth` | `rtsp-auth set <host[:port]> <user> <password>` | Save a Basic/Digest account used when an `rtsp` URL has no inline userinfo. Four accounts. |
 | `rtsp-auth` | `rtsp-auth clear [host[:port]]` | Remove one stored account, or every account when the host is omitted. |
@@ -259,12 +260,11 @@ the 64 KB internal flash volume cannot grow the inbox without bound. Replayed
 mail and chat notifications retain their existing read state. The browser shows
 newest messages first; opening a message marks the shared entry read.
 
-Email configuration is saved in NVS and deliberately has no compiled remote
-server or account default. Only `imaps://` endpoints are accepted, with TLS
-certificate validation enabled. Use a provider-specific app password where
-available. The password is supplied as a shell argument and stored with the
-device configuration, so treat shell history and physical access to the device
-as sensitive. `email sync` performs one synchronization; use the `email-sync`
+Email account settings are saved in NVS. Incoming mail uses `imaps://`.
+Outgoing mail uses `smtps://` for implicit TLS or `smtp://` for mandatory
+STARTTLS. Both verify the server certificate. Use a provider-specific app
+password where available. The account setup commands are excluded from shell
+history. `email sync` performs one synchronization. Use the `email-sync`
 job for periodic polling.
 
 ## System And Diagnostics

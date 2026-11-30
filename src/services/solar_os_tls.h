@@ -21,3 +21,8 @@ esp_err_t solar_os_tls_read(solar_os_tls_connection_t *connection, void *buffer,
 esp_err_t solar_os_tls_write(solar_os_tls_connection_t *connection, const void *buffer,
     size_t size, uint32_t timeout_ms, solar_os_tls_cancel_fn cancel, void *user, size_t *transferred);
 void solar_os_tls_close(solar_os_tls_connection_t *connection);
+
+/* Upgrade an already connected nonblocking TCP socket. Takes ownership of fd,
+ * including on failure. The hostname is verified using the firmware bundle. */
+esp_err_t solar_os_tls_upgrade_socket(int fd, const char *host, uint32_t timeout_ms,
+    solar_os_tls_cancel_fn cancel, void *user, solar_os_tls_connection_t **connection);

@@ -1519,8 +1519,13 @@ capabilities = ["wifi"]
 
 [packages.service_mail]
 label = "network.mail"
-depends = ["service_inbox", "service_wifi", "service_script_net"]
-sources = ["services/solar_os_email.c", "services/solar_os_email_sync.c"]
+depends = ["service_inbox", "service_wifi", "service_script_net", "service_xml"]
+sources = [
+  "services/solar_os_email.c",
+  "services/solar_os_email_sync.c",
+  "services/solar_os_email_mime.c",
+  "services/solar_os_email_smtp.c",
+]
 requires = ["esp_timer", "heap", "nvs_flash"]
 capabilities = ["wifi"]
 
@@ -1695,13 +1700,16 @@ sources = [
 requires = ["esp_timer"]
 capabilities = ["psram"]
 
+[packages.service_xml]
+label = "service.xml"
+sources = ["services/solar_os_xml.c"]
+
 [packages.service_document]
 label = "media.document"
-depends = ["service_image"]
+depends = ["service_image", "service_xml"]
 sources = [
   "services/solar_os_doc.c",
   "services/solar_os_html.c",
-  "services/solar_os_xml.c",
 ]
 
 [packages.service_text_search]
