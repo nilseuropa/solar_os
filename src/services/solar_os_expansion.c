@@ -14,6 +14,7 @@
 #include "solar_os_pins.h"
 #include "solar_os_resources.h"
 #include "solar_os_stream.h"
+#include "solar_os_task.h"
 #include "soc/soc_caps.h"
 
 static const solar_os_expansion_driver_t manual_expansion_driver = {
@@ -688,7 +689,7 @@ static bool expansion_device_exists(const char *name)
     return exists;
 }
 
-static esp_err_t expansion_init_board_defaults(bool early)
+static esp_err_t expansion_init_board_defaults(bool early, bool background)
 {
     ESP_RETURN_ON_ERROR(ensure_registry_mutex(&devices_mutex, &devices_mutex_storage), "expansion", "device registry init failed");
     ESP_RETURN_ON_ERROR(solar_os_resources_init(), "expansion", "resource init failed");
@@ -703,7 +704,8 @@ static esp_err_t expansion_init_board_defaults(bool early)
         const bool detached = board_device_detached[i];
         devices_lock_give();
         const solar_os_expansion_driver_t *driver = find_driver(device->driver);
-        if (detached || driver == NULL || driver->early != early || expansion_device_exists(device->name)) {
+        if (detached || driver == NULL || driver->early != early ||
+            driver->background_attach != background || expansion_device_exists(device->name)) {
             continue;
         }
         const esp_err_t err = expansion_attach(device->driver,
@@ -725,22 +727,61 @@ static esp_err_t expansion_init_board_defaults(bool early)
             }
         }
     }
+#else
+    (void)early;
+    (void)background;
 #endif
     return first_error;
 }
 
 esp_err_t solar_os_expansion_init_early(void)
 {
-    return expansion_init_board_defaults(true);
+    return expansion_init_board_defaults(true, false);
 }
+
+#if SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICE_COUNT > 0
+static void expansion_background_attach(void *arg)
+{
+    (void)arg;
+    uint32_t delay_ms = EXPANSION_DEFAULT_RETRY_INITIAL_MS;
+    for (unsigned attempt = 0; ; attempt++) {
+        if (expansion_init_board_defaults(false, true) == ESP_OK) {
+            break;
+        }
+        if (attempt >= EXPANSION_DEFAULT_RETRY_LIMIT) {
+            ESP_LOGW("expansion", "Background board device retries exhausted");
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(delay_ms));
+        if (delay_ms < EXPANSION_DEFAULT_RETRY_MAX_MS) {
+            delay_ms *= 2U;
+        }
+    }
+    vTaskDelete(NULL);
+}
+#endif
 
 esp_err_t solar_os_expansion_init(void)
 {
-    const esp_err_t ret = expansion_init_board_defaults(false);
+    const esp_err_t ret = expansion_init_board_defaults(false, false);
     default_retry_pending = ret != ESP_OK;
     default_retry_scheduled = false;
     default_retry_attempts = 0U;
     default_retry_delay_ms = EXPANSION_DEFAULT_RETRY_INITIAL_MS;
+#if SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICE_COUNT > 0
+    for (size_t i = 0; i < SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICE_COUNT; i++) {
+        const solar_os_expansion_driver_t *driver = find_driver(board_default_devices[i].driver);
+        if (driver != NULL && driver->background_attach) {
+            if (solar_os_task_create_pinned_internal(
+                    expansion_background_attach, "board-attach", 6144U, NULL,
+                    tskIDLE_PRIORITY + 1U, NULL, tskNO_AFFINITY,
+                    SOLAR_OS_TASK_ROLE_BACKGROUND) != pdPASS) {
+                return ESP_ERR_NO_MEM;
+            }
+            break;
+        }
+    }
+#endif
     return ret;
 }
 
@@ -758,7 +799,7 @@ void solar_os_expansion_poll(uint32_t now_ms)
         return;
     }
 
-    const esp_err_t ret = expansion_init_board_defaults(false);
+    const esp_err_t ret = expansion_init_board_defaults(false, false);
     default_retry_attempts++;
     if (ret == ESP_OK) {
         default_retry_pending = false;

@@ -15,4 +15,5 @@ const solar_os_expansion_driver_t solar_os_sim7670_expansion_driver = {
     .binding_spec_count = sizeof(binding_specs) / sizeof(binding_specs[0]),
     .attach = solar_os_sim7670_attach,
     .detach = solar_os_sim7670_detach,
+    .background_attach = true,
 };

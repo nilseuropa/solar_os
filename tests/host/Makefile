@@ -1481,7 +1481,7 @@ expansion_registry_test: expansion_registry_test.c bound_driver_test.inc \
 		$(ROOT)/include/solar_os_native_expansion_abi.h \
 		$(ROOT)/include/solar_os_expansion_types_v1.h \
 		$(ROOT)/src/services/solar_os_memory.h \
-		expansion_stubs/solar_os_board.h expansion_stubs/solar_os_config.h \
+		expansion_stubs/solar_os_board.h expansion_stubs/solar_os_config.h expansion_stubs/solar_os_task.h \
 		expansion_stubs/driver/i2c_master.h \
 		expansion_stubs/driver/spi_master.h expansion_stubs/soc/soc_caps.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 -DSOLAR_OS_PACKAGE_SERVICE_SENSORS=1 \

@@ -14,6 +14,32 @@
 #include "solar_os_pins.h"
 #include "solar_os_resources.h"
 #include "solar_os_stream.h"
+#include "solar_os_task.h"
+
+#ifndef SOLAR_OS_TEST_BOUND_DRIVER
+void vTaskDelay(TickType_t ticks)
+{
+    (void)ticks;
+    assert(false);
+}
+#endif
+
+void vTaskDelete(void *handle)
+{
+    (void)handle;
+    assert(false);
+}
+
+int solar_os_task_create_pinned_internal(void (*task)(void *), const char *name,
+                                        uint32_t stack, void *args,
+                                        unsigned priority, void **handle,
+                                        int core, solar_os_task_role_t role)
+{
+    (void)task; (void)name; (void)stack; (void)args;
+    (void)priority; (void)handle; (void)core; (void)role;
+    assert(false); /* This fixture has only synchronous board defaults. */
+    return 0;
+}
 
 static size_t live_allocations;
 #ifdef SOLAR_OS_TEST_BOUND_DRIVER
