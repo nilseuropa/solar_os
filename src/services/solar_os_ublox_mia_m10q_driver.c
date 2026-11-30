@@ -10,6 +10,7 @@ const solar_os_expansion_driver_t solar_os_ublox_mia_m10q_expansion_driver = {
     .summary = "u-blox MIA-M10Q GNSS receiver",
     .required_capabilities = SOLAR_OS_BOARD_CAP_EXPANSION_UART,
     .probe_supported = false,
+    .background_attach = true,
     .binding_specs = binding_specs,
     .binding_spec_count = sizeof(binding_specs) / sizeof(binding_specs[0]),
     .attach = solar_os_ublox_mia_m10q_attach,

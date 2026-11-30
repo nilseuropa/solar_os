@@ -14,6 +14,7 @@
 #include "solar_os_pins.h"
 #include "solar_os_resources.h"
 #include "solar_os_stream.h"
+#include "solar_os_sync.h"
 #include "solar_os_task.h"
 #include "soc/soc_caps.h"
 
@@ -60,6 +61,8 @@ typedef struct expansion_device_node {
 static expansion_device_node_t *devices;
 static SemaphoreHandle_t devices_mutex;
 static StaticSemaphore_t devices_mutex_storage;
+/* Boot and interactive attachment can otherwise race for driver instance slots. */
+static solar_os_lifecycle_t background_driver_lifecycle;
 
 #define EXPANSION_DEFAULT_RETRY_INITIAL_MS 500U
 #define EXPANSION_DEFAULT_RETRY_MAX_MS 4000U
@@ -297,15 +300,16 @@ static esp_err_t driver_attach_callback(
     size_t binding_count,
     void **instance)
 {
-    if (driver->attach_with_user != NULL) {
-        return driver->attach_with_user(driver->callback_user,
-                                        name,
-                                        bindings,
-                                        binding_count,
-                                        instance);
+    if (driver->background_attach && !solar_os_lifecycle_enter(&background_driver_lifecycle)) {
+        return ESP_ERR_NO_MEM;
     }
-    return driver->attach != NULL ?
-        driver->attach(name, bindings, binding_count) : ESP_OK;
+    const esp_err_t ret = driver->attach_with_user != NULL
+        ? driver->attach_with_user(driver->callback_user, name, bindings, binding_count, instance)
+        : (driver->attach != NULL ? driver->attach(name, bindings, binding_count) : ESP_OK);
+    if (driver->background_attach) {
+        solar_os_lifecycle_leave(&background_driver_lifecycle);
+    }
+    return ret;
 }
 
 static esp_err_t driver_detach_callback(
@@ -313,10 +317,16 @@ static esp_err_t driver_detach_callback(
     const char *name,
     void *instance)
 {
-    if (driver->detach_with_user != NULL) {
-        return driver->detach_with_user(driver->callback_user, name, instance);
+    if (driver->background_attach && !solar_os_lifecycle_enter(&background_driver_lifecycle)) {
+        return ESP_ERR_NO_MEM;
     }
-    return driver->detach != NULL ? driver->detach(name) : ESP_OK;
+    const esp_err_t ret = driver->detach_with_user != NULL
+        ? driver->detach_with_user(driver->callback_user, name, instance)
+        : (driver->detach != NULL ? driver->detach(name) : ESP_OK);
+    if (driver->background_attach) {
+        solar_os_lifecycle_leave(&background_driver_lifecycle);
+    }
+    return ret;
 }
 
 static void set_binding_validation(solar_os_expansion_binding_validation_t *validation,

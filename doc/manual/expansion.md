@@ -89,7 +89,9 @@ attach` command and adds it once to the startup script selected by `setterm
 startup`. If the device uses a runtime bus, save that bus for startup from
 `io` first so its `expansion bus create` command appears earlier in the script.
 Compiled board devices already start automatically and do not need a saved
-command.
+command. Built-in IMUs and GNSS receivers attach in the background at boot.
+They appear in `imu list` or `gnss list` once attachment completes. On boards
+with separately switched GNSS power, use `gnss power on` after attachment.
 
 When an experimental wiring arrangement becomes permanent, export its hardware
 description instead of copying startup commands:
