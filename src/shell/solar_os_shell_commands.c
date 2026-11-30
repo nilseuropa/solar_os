@@ -1849,6 +1849,7 @@ static void setterm_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "  setterm foreground [#RRGGBB]");
     solar_os_shell_io_writeln(term, "  setterm background [#RRGGBB]");
     solar_os_shell_io_writeln(term, "  setterm statusbar [show|hide]");
+    solar_os_shell_io_writeln(term, "  setterm show_splash [default|on|off]");
     solar_os_shell_io_writeln(term, "  setterm brightness [0..100]");
     solar_os_shell_io_writeln(term, "  setterm backlight [0..100|follow]");
     solar_os_shell_io_writeln(term, "  setterm profile [vt100|ansi|dumb]");
@@ -2331,6 +2332,30 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_display_set_foreground_color(rgb888) :
             solar_os_display_set_background_color(rgb888);
         setterm_print_color_result(term, setting, rgb888, err);
+        return;
+    }
+
+    if (strcmp(argv[1], "show_splash") == 0) {
+        const char *usage = "setterm show_splash [default|on|off]";
+        if (argc > 3) {
+            solar_os_shell_diag_unexpected(term, "setterm show_splash", argv[3], usage);
+            return;
+        }
+        if (argc == 3) {
+            const esp_err_t err = solar_os_display_set_power_splash(argv[2]);
+            if (err == ESP_ERR_INVALID_ARG) {
+                solar_os_shell_diag_invalid(term, "setterm show_splash", "value", argv[2],
+                                            "default, on, or off", usage, false);
+                return;
+            }
+            if (err != ESP_OK) {
+                solar_os_shell_io_printf(term, "show_splash: save failed: %s\n",
+                                         solar_os_shell_error_text(err));
+                return;
+            }
+        }
+        solar_os_shell_io_printf(term, "show_splash: %s\n",
+                                 solar_os_display_power_splash_enabled() ? "on" : "off");
         return;
     }
 

@@ -28,6 +28,7 @@
 #define DISPLAY_NVS_BRIGHTNESS_KEY "brightness"
 #define DISPLAY_NVS_FOREGROUND_KEY "foreground"
 #define DISPLAY_NVS_BACKGROUND_KEY "background"
+#define DISPLAY_NVS_SHOW_SPLASH_KEY "show_splash"
 #define DISPLAY_DEFAULT_BRIGHTNESS 100U
 #define DISPLAY_DEFAULT_FOREGROUND_RGB888 0x000000U
 #define DISPLAY_DEFAULT_BACKGROUND_RGB888 0xffffffU
@@ -1698,6 +1699,48 @@ esp_err_t solar_os_display_set_foreground_color(uint32_t rgb888)
 esp_err_t solar_os_display_set_background_color(uint32_t rgb888)
 {
     return solar_os_display_set_theme_color(SOLAR_OS_DISPLAY_THEME_BACKGROUND, rgb888);
+}
+
+bool solar_os_display_power_splash_enabled(void)
+{
+    nvs_handle_t nvs;
+    if (nvs_open(DISPLAY_NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
+        uint8_t value;
+        const esp_err_t err = nvs_get_u8(nvs, DISPLAY_NVS_SHOW_SPLASH_KEY, &value);
+        nvs_close(nvs);
+        if (err == ESP_OK && value <= 1U) {
+            return value != 0U;
+        }
+    }
+
+#if SOLAR_OS_BOARD_HAS_DISPLAY
+    return display_handle != NULL && display_handle->epaper;
+#else
+    return false;
+#endif
+}
+
+esp_err_t solar_os_display_set_power_splash(const char *value)
+{
+    if (value == NULL) return ESP_ERR_INVALID_ARG;
+    const bool restore_default = strcmp(value, "default") == 0;
+    const bool enabled = strcmp(value, "on") == 0;
+    if (!restore_default && !enabled && strcmp(value, "off") != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    nvs_handle_t nvs;
+    esp_err_t err = nvs_open(DISPLAY_NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (err != ESP_OK) return err;
+    if (restore_default) {
+        err = nvs_erase_key(nvs, DISPLAY_NVS_SHOW_SPLASH_KEY);
+        if (err == ESP_ERR_NVS_NOT_FOUND) err = ESP_OK;
+    } else {
+        err = nvs_set_u8(nvs, DISPLAY_NVS_SHOW_SPLASH_KEY, enabled ? 1U : 0U);
+    }
+    if (err == ESP_OK) err = nvs_commit(nvs);
+    nvs_close(nvs);
+    return err;
 }
 
 esp_err_t solar_os_display_show_power_state(const char *status)

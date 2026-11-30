@@ -346,6 +346,7 @@ job for periodic polling.
 | `setterm` | `setterm palette [normal\|inverted]` | Show or set the logical terminal and shared-graphics palette. |
 | `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent RGB terminal theme colors. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
+| `setterm` | `setterm show_splash [default\|on\|off]` | Show or hide suspend, sleep, deep sleep, and power-off splashes. |
 | `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
 | `setterm` | `setterm backlight [0..100\|follow]` | Show or set auxiliary lighting, such as the keyboard backlight, independently or following display brightness. |
 | `setterm` | `setterm profile [vt100\|ansi\|dumb]`; `setterm charset [utf8\|ascii]` | Configure escape sequences and TUI glyph output for the current port shell. |
@@ -507,6 +508,7 @@ setterm palette [normal|inverted]
 setterm foreground [#RRGGBB]
 setterm background [#RRGGBB]
 setterm statusbar [show|hide]
+setterm show_splash [default|on|off]
 setterm brightness [0..100]
 setterm backlight [0..100|follow]
 setterm profile [vt100|ansi|dumb]
@@ -705,6 +707,12 @@ background roles.
 `setterm statusbar hide` removes the top status bar from graphical shell
 sessions and gives its space to the terminal. `show` restores it. The default is
 `show` when no value is stored in NVS.
+
+`setterm show_splash` shows the effective setting for the suspend, light sleep,
+deep sleep, and power-off splashes. Use `on` or `off` to save a preference that
+applies immediately and persists across reboots. `default` restores `on` for
+boards with a built-in e-paper display and `off` for other boards. The boot
+splash always appears on the built-in display.
 
 On BLE-capable builds, the status bar has a separate Bluetooth symbol: plain
 means enabled for the current boot, slashed means disabled, and a small search

@@ -851,6 +851,7 @@ static const char * const setterm_cursor_shapes[] = {"block", "underscore"};
 static const char * const setterm_cursor_modes[] = {"blink", "steady"};
 static const char * const setterm_palette_values[] = {"normal", "inverted"};
 static const char * const setterm_statusbar_values[] = {"show", "hide"};
+static const char * const setterm_show_splash_values[] = {"default", "on", "off"};
 static const char * const setterm_brightness_values[] = {"0", "25", "50", "75", "100"};
 static const char * const setterm_backlight_values[] = {"0", "25", "50", "75", "100", "follow"};
 static const char * const setterm_profile_values[] = {"vt100", "ansi", "dumb"};
@@ -2015,6 +2016,7 @@ static const char * const path_setterm_cursor[] = {"setterm", "cursor"};
 static const char * const path_setterm_cursor_mode[] = {"setterm", "cursor", SHELL_COMPLETION_ANY};
 static const char * const path_setterm_palette[] = {"setterm", "palette"};
 static const char * const path_setterm_statusbar[] = {"setterm", "statusbar"};
+static const char * const path_setterm_show_splash[] = {"setterm", "show_splash"};
 static const char * const path_setterm_brightness[] = {"setterm", "brightness"};
 static const char * const path_setterm_backlight[] = {"setterm", "backlight"};
 static const char * const path_setterm_profile[] = {"setterm", "profile"};
@@ -3580,6 +3582,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_setterm_cursor_mode, setterm_cursor_modes),
     SHELL_COMPLETION_STATIC(path_setterm_palette, setterm_palette_values),
     SHELL_COMPLETION_STATIC(path_setterm_statusbar, setterm_statusbar_values),
+    SHELL_COMPLETION_STATIC(path_setterm_show_splash, setterm_show_splash_values),
     SHELL_COMPLETION_STATIC(path_setterm_brightness, setterm_brightness_values),
     SHELL_COMPLETION_STATIC(path_setterm_backlight, setterm_backlight_values),
     SHELL_COMPLETION_STATIC(path_setterm_profile, setterm_profile_values),

@@ -57,6 +57,8 @@ static bool key_capability;
 static bool ext0_active;
 static bool display_suspended;
 static unsigned display_suspends;
+static bool show_splash = true;
+static unsigned splash_draws;
 static uint32_t button_held_until;
 static bool irq_latched, ack_failure, key_read_failure, display_irq, wake_button_held, wake_read_fails;
 static unsigned acknowledgements;
@@ -126,7 +128,9 @@ void solar_os_power_note_sleep_enter(uint32_t tick) { (void)tick; }
 void solar_os_power_note_sleep_exit(uint32_t tick, int cause, uint64_t mask, bool success)
 { (void)tick; (void)cause; assert(mask == (ext0_active ? 0 : wake_mask) && success); }
 esp_err_t solar_os_power_hold_automatic_light_sleep(uint32_t duration) { (void)duration; return ESP_OK; }
-static esp_err_t solar_os_display_show_power_state(const char *text) { assert(text[0]); return ESP_OK; }
+static bool solar_os_display_power_splash_enabled(void) { return show_splash; }
+static esp_err_t solar_os_display_show_power_state(const char *text)
+{ assert(text[0]); splash_draws++; return ESP_OK; }
 static esp_err_t solar_os_display_suspend_primary(void)
 { display_suspended=true;display_suspends++;if(display_irq)irq_latched=true;return ESP_OK; }
 static esp_err_t solar_os_display_resume_primary(void) { display_suspended=false;return ESP_OK; }
@@ -159,10 +163,16 @@ int main(void)
     key_capability = SOLAR_OS_BOARD_HAS_KEY;
     assert(key_button_configure_gpio()==ESP_OK);
     enter_suspend("shell");
-    assert(status.suspend_active && suspends == 1);
+    assert(status.suspend_active && suspends == 1 && splash_draws == 1);
     maybe_exit_suspend_for_input(); assert(status.suspend_active);
     input_generation++;
     maybe_exit_suspend_for_input(); assert(!status.suspend_active && wakes == 1);
+    show_splash = false;
+    enter_suspend("splash disabled");
+    assert(status.suspend_active && display_suspended && splash_draws == 1);
+    input_generation++;
+    maybe_exit_suspend_for_input();
+    assert(!status.suspend_active && !display_suspended);
     /* A wired keyboard supports suspend even with no physical KEY. */
     key_capability = false;
     enter_suspend("shell");
@@ -172,6 +182,7 @@ int main(void)
 
     enter_sleep("shell", false);
     assert(sleeps == 1 && resumes == 1 && ends == 1 && !status.explicit_sleep_active);
+    assert(splash_draws == 1);
     assert(display_suspends == suspends_before_light + SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY && !display_suspended);
     assert(configured_mask == SLEEP_WAKE_MASK && wake_mask == SLEEP_WAKE_MASK);
     assert(wake_mode == ESP_EXT1_WAKEUP_ANY_LOW);
@@ -181,6 +192,7 @@ int main(void)
     extra_rtc = -1;
     if (!setjmp(deep_return)) { enter_sleep("shell", true); assert(!"deep sleep returned"); }
     assert(deeps == 1 && sleeps == 2 && status.explicit_sleep_active);
+    assert(display_suspended && splash_draws == 1);
     status.explicit_sleep_active = false;
 
     const unsigned before = sleeps;

@@ -20,7 +20,7 @@ class SleepWakeTest(unittest.TestCase):
             "key_button_configure_gpio", "prepare_rtc_wake_gpio",
             "configure_rtc_wakeup",
             "sleep_wake_configure_gpio", "sleep_wake_restore_gpio",
-            "wait_sleep_wake_released_stable", "enter_suspend",
+            "wait_sleep_wake_released_stable", "show_power_splash", "enter_suspend",
             "maybe_exit_suspend_for_input", "enter_sleep",
         ))
         for board_id in ("cl_32", "solar_term", "seeed_sensecap_watcher"):
