@@ -133,6 +133,149 @@ kind = "gpio"
 hint = "gpio"
 role = "irq"
 
+[drivers.mcp23017-keyboard]
+keyboard = true
+summary = "Polled MCP23017 keyboard matrix"
+package = "expansion_mcp23017_keyboard"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+default_name = "keyboard0"
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x20..0x27"
+required = true
+min = 0x20
+max = 0x27
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row0"
+kind = "parameter"
+hint = "GPA 0..6"
+required = true
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row1"
+kind = "parameter"
+hint = "GPA 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row2"
+kind = "parameter"
+hint = "GPA 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row3"
+kind = "parameter"
+hint = "GPA 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row4"
+kind = "parameter"
+hint = "GPA 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row5"
+kind = "parameter"
+hint = "GPA 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "row6"
+kind = "parameter"
+hint = "GPA 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col0"
+kind = "parameter"
+hint = "GPB 0..6"
+required = true
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col1"
+kind = "parameter"
+hint = "GPB 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col2"
+kind = "parameter"
+hint = "GPB 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col3"
+kind = "parameter"
+hint = "GPB 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col4"
+kind = "parameter"
+hint = "GPB 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col5"
+kind = "parameter"
+hint = "GPB 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "col6"
+kind = "parameter"
+hint = "GPB 0..6"
+min = 0
+max = 6
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "drive"
+kind = "parameter"
+hint = "0=rows,1=columns"
+min = 0
+max = 1
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "diodes"
+kind = "parameter"
+hint = "0=absent,1=present"
+min = 0
+max = 1
+
+[[drivers.mcp23017-keyboard.bindings]]
+key = "debounce-ms"
+kind = "parameter"
+hint = "1..100"
+min = 1
+max = 100
+
 [drivers.gpio-matrix]
 keyboard = true
 summary = "Direct GPIO keyboard matrix"
@@ -3039,6 +3182,27 @@ required = true
 min = 1
 max = 256
 
+[drivers.pwm-backlight]
+summary = "Active-high PWM backlight"
+package = "expansion_pwm_backlight"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_pwm"]
+default_name = "backlight0"
+
+[[drivers.pwm-backlight.bindings]]
+key = "pwm"
+kind = "pwm"
+hint = "gpio"
+required = true
+
+[[drivers.pwm-backlight.bindings]]
+key = "frequency"
+kind = "parameter"
+hint = "1..40000 Hz"
+required = true
+min = 1
+max = 40000
+
 [drivers.audio-pwm]
 summary = "PWM mono audio"
 package = "expansion_audio_pwm"
@@ -4031,6 +4195,11 @@ kind = "gpio_line"
 hint = "gpio|controller:line"
 
 [[drivers.sx1262.bindings]]
+key = "rxen"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+
+[[drivers.sx1262.bindings]]
 key = "frequency"
 kind = "parameter"
 hint = "150000000..960000000"
@@ -4041,6 +4210,13 @@ max = 960000000
 key = "regulator"
 kind = "parameter"
 hint = "0=dcdc,1=ldo"
+min = 0
+max = 1
+
+[[drivers.sx1262.bindings]]
+key = "xtal"
+kind = "parameter"
+hint = "0=tcxo,1=crystal"
 min = 0
 max = 1
 
@@ -4437,6 +4613,14 @@ bindings = { panel = 1 }
 rotation = 0
 default = true
 
+[[drivers.uc8179.display_profiles]]
+name = "gdey075t7"
+label = "GDEY075T7 7.5in 800x480"
+width = 800
+height = 480
+bindings = { panel = 2 }
+rotation = 0
+
 [[drivers.uc8179.bindings]]
 key = "spi"
 kind = "spi_bus"
@@ -4494,10 +4678,10 @@ max = 3
 [[drivers.uc8179.bindings]]
 key = "panel"
 kind = "parameter"
-hint = "1: Xteink 800x480"
+hint = "1: Xteink 800x480, 2: GDEY075T7"
 role = "panel"
 required = true
-allowed = [1]
+allowed = [1, 2]
 
 [drivers.x4pro]
 summary = "Xteink X4 Pro display and frontlight"

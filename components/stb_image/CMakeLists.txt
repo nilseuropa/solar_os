@@ -5,6 +5,6 @@ endif()
 idf_component_register(
     SRCS "stb_image_port.c" "jpeg_fast.c" "jpeg_simd.c"
     INCLUDE_DIRS "include"
-    PRIV_INCLUDE_DIRS "../../src"
+    PRIV_INCLUDE_DIRS "../../src" "../../include"
     PRIV_REQUIRES ${jpeg_private_requires}
 )

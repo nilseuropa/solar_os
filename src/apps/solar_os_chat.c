@@ -39,10 +39,8 @@
 #define CHAT_APP_MESSAGE_COUNT 80
 #define CHAT_APP_INPUT_MAX SOLAR_OS_MESSAGING_BODY_MAX
 #define CHAT_APP_STATUS_MAX 96
-#define CHAT_APP_MIN_COLS 28
-#define CHAT_APP_MIN_ROWS 8
-#define CHAT_APP_TAB_ROWS 1
-#define CHAT_APP_INPUT_ROWS 3
+#define CHAT_APP_WIDE_COLS 28U
+#define CHAT_APP_WIDE_ROWS 8U
 #define CHAT_APP_DRAIN_EVENTS_PER_TICK 12
 #define CHAT_APP_HISTORY_COUNT 16
 #define CHAT_APP_LINE_MAX 256
@@ -1253,18 +1251,17 @@ static void chat_draw_tabs(size_t cols)
                           chat_app.tab == CHAT_APP_TAB_CHAT);
 }
 
-static void chat_draw_channels(size_t start_row,
-                               size_t width,
-                               size_t body_rows)
+static void chat_draw_channels(size_t start_row, size_t width,
+                               size_t list_rows, bool show_heading)
 {
-    const uint8_t header_attr = SOLAR_OS_TUI_ATTR_BOLD;
-
-    solar_os_tui_write_cell(&chat_app.tui, start_row, 0, width, "conversations", header_attr);
+    if (show_heading) {
+        solar_os_tui_write_cell(&chat_app.tui, start_row++, 0, width, "conversations",
+                                SOLAR_OS_TUI_ATTR_BOLD);
+    }
 
     const size_t row_count =
         chat_build_channel_rows(chat_app.channel_rows,
                                 CHAT_APP_CHANNEL_VIEW_COUNT);
-    const size_t list_rows = body_rows > 1 ? body_rows - 1 : 0;
     const size_t selected_row =
         chat_find_channel_row(chat_app.channel_rows,
                               row_count,
@@ -1310,14 +1307,15 @@ static void chat_draw_channels(size_t start_row,
             line[0] = '\0';
         }
 
-        solar_os_tui_write_cell(&chat_app.tui, start_row + row + 1U, 0, width, line, attr);
+        solar_os_tui_write_cell(&chat_app.tui, start_row + row, 0, width, line, attr);
     }
 }
 
 static void chat_draw_messages(size_t start_row,
                                size_t start_col,
                                size_t width,
-                               size_t body_rows)
+                               size_t text_rows,
+                               bool show_heading)
 {
     char header[128];
     const uint8_t header_attr = SOLAR_OS_TUI_ATTR_BOLD;
@@ -1336,12 +1334,12 @@ static void chat_draw_messages(size_t start_row,
                  label,
                  chat_provider_state_name(channel->provider));
     }
-    solar_os_tui_write_cell(&chat_app.tui, start_row, start_col, width, header, header_attr);
-
-    const size_t text_rows = body_rows > 1 ? body_rows - 1 : 0;
+    if (show_heading) {
+        solar_os_tui_write_cell(&chat_app.tui, start_row++, start_col, width, header, header_attr);
+    }
 
     for (size_t i = 0; i < text_rows; i++) {
-        solar_os_tui_write_cell(&chat_app.tui, start_row + 1U + i,
+        solar_os_tui_write_cell(&chat_app.tui, start_row + i,
                         start_col,
                         width,
                         "",
@@ -1374,7 +1372,7 @@ static void chat_draw_messages(size_t start_row,
     chat_draw_visual_ctx_t draw_ctx = {
         .start_col = start_col,
         .width = width,
-        .row = start_row + 1U + text_rows - visible_rows,
+        .row = start_row + text_rows - visible_rows,
         .first_visible = first_visible,
         .max_rows = visible_rows,
     };
@@ -1382,29 +1380,52 @@ static void chat_draw_messages(size_t start_row,
     (void)chat_emit_visual_rows(width, chat_draw_visual_line, &draw_ctx);
 }
 
-static void chat_draw_input(size_t rows, size_t cols)
+typedef struct {
+    size_t tabs;
+    size_t heading;
+    size_t transcript;
+    size_t separator;
+    size_t help;
+} chat_message_layout_t;
+
+static bool chat_compact(size_t rows, size_t cols)
 {
-    char error_text[CHAT_APP_STATUS_MAX];
-    const char *status = chat_status_text(chat_app.current_channel,
-                                          error_text, sizeof(error_text));
-    const size_t help_rows = solar_os_tui_screen_bottom_rows(&chat_app.tui, 1U);
-    const size_t input_rows = CHAT_APP_INPUT_ROWS - 1U + help_rows;
-    if (rows < input_rows) {
-        return;
+    return rows < CHAT_APP_WIDE_ROWS || cols < CHAT_APP_WIDE_COLS;
+}
+
+static chat_message_layout_t chat_message_layout(size_t rows, size_t cols, const char *status)
+{
+    chat_message_layout_t layout = {0};
+    if (chat_compact(rows, cols)) {
+        layout.separator = rows >= 3U && status[0] != '\0';
+        layout.heading = rows > 2U + layout.separator;
+    } else {
+        layout.tabs = 1U;
+        layout.heading = 1U;
+        layout.separator = 1U;
+        layout.help = solar_os_tui_screen_bottom_rows(&chat_app.tui, 1U);
     }
+    const size_t reserved = layout.tabs + layout.heading + layout.separator + layout.help + 1U;
+    layout.transcript = rows > reserved ? rows - reserved : 0U;
+    return layout;
+}
 
-    const size_t sep_row = rows - input_rows;
-    const size_t input_row = rows - 1U - help_rows;
-
+static void chat_draw_input(size_t rows, size_t cols, chat_message_layout_t layout,
+                            const char *status)
+{
+    const size_t input_row = rows - 1U - layout.help;
     solar_os_tui_set_cursor_visible(&chat_app.tui, false);
-    solar_os_tui_hline(&chat_app.tui, sep_row, 0, cols, 0, SOLAR_OS_TUI_ATTR_NORMAL);
-    if (solar_os_tui_screen_fullscreen(&chat_app.tui)) {
-        if (status[0] != '\0') {
+    if (layout.separator > 0U) {
+        const size_t sep_row = input_row - 1U;
+        if (layout.help == 0U && status[0] != '\0') {
             solar_os_tui_write_cell(&chat_app.tui, sep_row, 0U, cols,
                                     status,
                                     SOLAR_OS_TUI_ATTR_INVERSE);
+        } else {
+            solar_os_tui_hline(&chat_app.tui, sep_row, 0, cols, 0, SOLAR_OS_TUI_ATTR_NORMAL);
         }
-    } else {
+    }
+    if (layout.help > 0U) {
         solar_os_tui_draw_help(
             &chat_app.tui,
             status[0] != '\0' ? status :
@@ -1437,19 +1458,6 @@ static void chat_draw_input(size_t rows, size_t cols)
                       input_row,
                       cursor_col < cols ? cursor_col : cols - 1U);
     solar_os_tui_set_cursor_visible(&chat_app.tui, true);
-}
-
-static void chat_draw_channel_footer(size_t rows, size_t cols)
-{
-    if (rows == 0) {
-        return;
-    }
-    solar_os_tui_set_cursor_visible(&chat_app.tui, false);
-    char error_text[CHAT_APP_STATUS_MAX];
-    const char *status = chat_status_text(chat_app.selected_channel,
-                                          error_text, sizeof(error_text));
-    solar_os_tui_draw_footer(&chat_app.tui, status,
-                             "UP/DOWN select  ENTER join/open  TAB chat  ESC exits");
 }
 
 #if CHAT_SC2
@@ -1583,7 +1591,8 @@ static size_t chat_panel_lines(size_t width, size_t first, size_t max, size_t ro
 
 static void chat_draw_panel(size_t rows, size_t cols)
 {
-    const size_t footer = solar_os_tui_screen_bottom_rows(&chat_app.tui, 1U);
+    const size_t footer = rows > 2U && (chat_app.status[0] != '\0' ||
+        !solar_os_tui_screen_fullscreen(&chat_app.tui));
     const size_t body = rows > 1U + footer ? rows - 1U - footer : 0U;
     const size_t total = chat_panel_lines(cols, 0, 0, 0);
     const size_t max_scroll = total > body ? total - body : 0U;
@@ -1595,10 +1604,12 @@ static void chat_draw_panel(size_t rows, size_t cols)
                             chat_app.panel == CHAT_PANEL_SAFETY ? "safety number" : "public room",
                             SOLAR_OS_TUI_ATTR_INVERSE);
     (void)chat_panel_lines(cols, chat_app.panel_scroll, body, 1U);
-    solar_os_tui_draw_footer(&chat_app.tui, chat_app.status,
-                             chat_app.panel == CHAT_PANEL_SAFETY ?
-                                 "V verify  U unverify  UP/DOWN scroll  ENTER/ESC close" :
-                                 "UP/DOWN scroll  ENTER/ESC ok");
+    if (footer > 0U) {
+        solar_os_tui_draw_footer(&chat_app.tui, chat_app.status,
+                                 chat_app.panel == CHAT_PANEL_SAFETY ?
+                                     "V verify  U unverify  UP/DOWN scroll  ENTER/ESC close" :
+                                     "UP/DOWN scroll  ENTER/ESC ok");
+    }
 }
 
 /* Keys while a panel is up; every key is consumed. */
@@ -1640,41 +1651,50 @@ static void chat_render(void)
     const size_t rows = solar_os_tui_rows(&chat_app.tui);
     const size_t cols = solar_os_tui_cols(&chat_app.tui);
 
-    if (rows < CHAT_APP_MIN_ROWS || cols < CHAT_APP_MIN_COLS) {
-        solar_os_tui_clear(&chat_app.tui);
+    solar_os_tui_clear(&chat_app.tui);
+    chat_app.redraw = false;
+    if (rows < 2U || cols < 4U) {
         solar_os_tui_draw_too_small(&chat_app.tui, "chat");
         solar_os_tui_refresh(&chat_app.tui);
         return;
     }
 
-    solar_os_tui_clear(&chat_app.tui);
 #if CHAT_SC2
     if (chat_app.panel != CHAT_PANEL_NONE) {
         chat_draw_panel(rows, cols);
         solar_os_tui_refresh(&chat_app.tui);
-        chat_app.redraw = false;
         return;
     }
 #endif
 
-    chat_draw_tabs(cols);
-    if (chat_app.tab == CHAT_APP_TAB_CHANNELS) {
-        const size_t footer_rows = solar_os_tui_screen_bottom_rows(
-            &chat_app.tui, 1U);
-        const size_t body_rows = rows > CHAT_APP_TAB_ROWS + footer_rows ?
-            rows - CHAT_APP_TAB_ROWS - footer_rows : 0U;
-        chat_draw_channels(CHAT_APP_TAB_ROWS, cols, body_rows);
-        chat_draw_channel_footer(rows, cols);
+    const bool channels = chat_app.tab == CHAT_APP_TAB_CHANNELS;
+    const bool compact = chat_compact(rows, cols);
+    char error_text[CHAT_APP_STATUS_MAX];
+    const char *status = chat_status_text(channels ? chat_app.selected_channel : chat_app.current_channel,
+                                          error_text, sizeof(error_text));
+    if (!compact) {
+        chat_draw_tabs(cols);
+    }
+    if (channels) {
+        if (compact) {
+            solar_os_tui_write_cell(&chat_app.tui, 0, 0, cols,
+                                    cols >= 19U ? "Channels  Tab: chat" : "Chats [Tab]",
+                                    SOLAR_OS_TUI_ATTR_INVERSE);
+        }
+        const size_t footer = rows > 2U && (status[0] != '\0' ||
+            (!compact && !solar_os_tui_screen_fullscreen(&chat_app.tui)));
+        chat_draw_channels(1U, cols, rows - (compact ? 1U : 2U) - footer, !compact);
+        solar_os_tui_set_cursor_visible(&chat_app.tui, false);
+        if (footer > 0U) {
+            const char *hint = "UP/DOWN select  ENTER join/open  TAB chat  ESC exits";
+            solar_os_tui_draw_footer(&chat_app.tui, status, compact ? NULL : hint);
+        }
     } else {
-        const size_t input_rows = CHAT_APP_INPUT_ROWS - 1U +
-            solar_os_tui_screen_bottom_rows(&chat_app.tui, 1U);
-        const size_t body_rows = rows > CHAT_APP_TAB_ROWS + input_rows ?
-            rows - CHAT_APP_TAB_ROWS - input_rows : 0U;
-        chat_draw_messages(CHAT_APP_TAB_ROWS, 0, cols, body_rows);
-        chat_draw_input(rows, cols);
+        const chat_message_layout_t layout = chat_message_layout(rows, cols, status);
+        chat_draw_messages(layout.tabs, 0, cols, layout.transcript, layout.heading > 0U);
+        chat_draw_input(rows, cols, layout, status);
     }
     solar_os_tui_refresh(&chat_app.tui);
-    chat_app.redraw = false;
 }
 
 static bool chat_join_channel(const chat_app_channel_t *channel)
@@ -2125,12 +2145,11 @@ static void chat_delete(void)
 static size_t chat_message_scroll_step(void)
 {
     const size_t rows = solar_os_tui_rows(&chat_app.tui);
-    const size_t reserved_rows = CHAT_APP_TAB_ROWS + CHAT_APP_INPUT_ROWS - 1U +
-        solar_os_tui_screen_bottom_rows(&chat_app.tui, 1U);
-    const size_t body_rows = rows > reserved_rows ? rows - reserved_rows : rows;
-    const size_t text_rows = body_rows > 1U ? body_rows - 1U : 1U;
-
-    return text_rows > 1U ? text_rows - 1U : 1U;
+    const size_t cols = solar_os_tui_cols(&chat_app.tui);
+    char error_text[CHAT_APP_STATUS_MAX];
+    const char *status = chat_status_text(chat_app.current_channel, error_text, sizeof(error_text));
+    const chat_message_layout_t layout = chat_message_layout(rows, cols, status);
+    return layout.transcript > 1U ? layout.transcript - 1U : 1U;
 }
 
 static void chat_handle_message_key(solar_os_context_t *ctx, uint8_t ch)
@@ -2359,7 +2378,7 @@ static esp_err_t chat_start(solar_os_context_t *ctx)
         chat_app.tab = CHAT_APP_TAB_CHAT;
     }
 
-    const esp_err_t tui_err = solar_os_tui_screen_begin(&chat_app.tui, ctx);
+    const esp_err_t tui_err = solar_os_tui_screen_begin_minimum(&chat_app.tui, ctx, 4U, 2U);
     if (tui_err != ESP_OK) {
         chat_app_free_state();
         return tui_err;

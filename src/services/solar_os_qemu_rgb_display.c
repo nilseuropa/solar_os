@@ -351,6 +351,15 @@ static const solar_os_board_display_ops_t display_ops = {
     .prefers_mono = prefers_mono,
 };
 
+static const solar_os_board_display_ops_t mono_display_ops = {
+    .runtime_ready = runtime_ready,
+    .resume = resume,
+    .deinit = deinit,
+    .present_mono_xbm = display_present_mono,
+    .present_frame = present_frame,
+    .prefers_mono = prefers_mono,
+};
+
 static void release_panel(void)
 {
     if (device.panel != NULL) {
@@ -395,7 +404,7 @@ static esp_err_t attach_display(const char *name, const solar_os_expansion_bindi
     u8g2_ClearBuffer(&device.u8g2);
 
     device.display = (solar_os_board_display_t){
-        .ops = &display_ops,
+        .ops = mono ? &mono_display_ops : &display_ops,
         .driver = &device,
         .driver_name = mono ? "qemu-mono" : "qemu-rgb",
         .u8g2 = &device.u8g2,
@@ -436,9 +445,9 @@ static esp_err_t attach_display(const char *name, const solar_os_expansion_bindi
         if (!mono) {
             target.surface_context = &device;
             target.present_surface = target_present_surface;
+            target.set_colors = target_set_colors;
+            target.color_context = &device.display;
         }
-        target.set_colors = target_set_colors;
-        target.color_context = &device.display;
         ret = solar_os_display_register_target(&target);
     }
     if (ret != ESP_OK) {

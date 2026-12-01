@@ -53,6 +53,7 @@ static void gfx_mark_index8_all_dirty(solar_os_gfx_t *gfx);
 
 static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
 {
+    if (font == SOLAR_OS_GFX_FONT_BITMAP_5) return u8g2_font_solar_os_cg_pixel_3x5_tr;
     switch (font) {
     case SOLAR_OS_GFX_FONT_BITMAP_8:
         return u8g2_font_5x8_tf;

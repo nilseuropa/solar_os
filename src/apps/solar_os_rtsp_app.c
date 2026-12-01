@@ -8,6 +8,7 @@
 #include "solar_os_audio.h"
 #include "solar_os_display.h"
 #include "solar_os_gfx.h"
+#include "solar_os_fonts.h"
 #include "solar_os_keys.h"
 #include "solar_os_native_client.h"
 #include "solar_os_native_ui.h"
@@ -29,8 +30,6 @@
 #define RTSP_DECODE_STACK 24576U
 #define RTSP_IMAGE_PIXELS (640U * 480U)
 #define RTSP_VIDEO_SLOTS 2U
-#define RTSP_HEADER_HEIGHT 28
-#define RTSP_CONTROLS_HEIGHT 88
 #if !CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
 SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(RTSP_DECODE_STACK);
 #endif
@@ -116,7 +115,7 @@ static uint8_t *prepare_image(const uint8_t *source, uint32_t sw, uint32_t sh,
     const unsigned channels = rtsp.monochrome ? 1U : 3U;
     const size_t stride = (size_t)w * channels;
     uint8_t *pixels = solar_os_memory_alloc(stride * h,
-        SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "rtsp.image");
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "rtsp.image");
     if (!pixels) return NULL;
     uint32_t previous_sy = UINT32_MAX;
     for (uint32_t y = 0; y < h; y++) {
@@ -164,8 +163,8 @@ static void decode_worker(void *arg)
         uint8_t *pixels = NULL; uint32_t w = 0, h = 0;
         uint64_t decode_start = rtsp.diagnostics ? esp_timer_get_time() : 0;
         esp_err_t err = rtsp.monochrome ?
-            solar_os_stb_jpeg_decode_gray(frame.data, frame.length,
-                RTSP_IMAGE_PIXELS, &pixels, &w, &h) :
+            solar_os_stb_decode_jpeg_gray_scaled(frame.data, frame.length,
+                RTSP_IMAGE_PIXELS, output_width, output_height, &pixels, &w, &h) :
             rtsp.direct_rgb565 ?
             solar_os_stb_decode_jpeg_rgb565_scaled(frame.data, frame.length,
                 RTSP_IMAGE_PIXELS, output_width, output_height, &pixels, &w, &h) :
@@ -179,9 +178,8 @@ static void decode_worker(void *arg)
         uint64_t scale_start = rtsp.diagnostics ? esp_timer_get_time() : 0;
         uint32_t draw_w = w, draw_h = h;
         uint8_t *prepared;
-        if (rtsp.direct_rgb565) {
-            /* Retain the compact decoded raster, not an enlarged RGB888 copy.
-             * The display driver scales wire-order RGB565 into DMA bands. */
+        if (rtsp.direct_rgb565 || w == output_width || h == output_height) {
+            /* Keep fitted rasters as-is. The direct driver also scales RGB565. */
             prepared = pixels;
         } else {
             prepared = prepare_image(pixels, w, h, output_width, output_height, &draw_w, &draw_h);
@@ -346,18 +344,34 @@ static void draw_dialog(solar_os_context_t *ctx)
     rtsp.playlist_dirty = false;
 }
 
-static solar_os_display_rect_t rtsp_bounds(solar_os_gfx_t *gfx)
+static solar_os_display_rect_t video_bounds(solar_os_gfx_t *gfx)
 {
-    return rtsp.fullscreen ? solar_os_gfx_panel_bounds(gfx) : solar_os_gfx_canvas_bounds(gfx);
+    const solar_os_display_rect_t canvas = solar_os_gfx_canvas_bounds(gfx);
+    if (rtsp.fullscreen)
+        return canvas.height < 48 ? canvas : solar_os_gfx_panel_bounds(gfx);
+    solar_os_media_player_layout_t layout;
+    rtsp.media_ui->player_layout(canvas.width, canvas.height, false, &layout);
+    return (solar_os_display_rect_t){layout.view_x, layout.view_y, layout.view_width, layout.view_height};
+}
+
+static bool rtsp_needs_fullscreen(solar_os_gfx_t *gfx)
+{
+    solar_os_media_player_layout_t layout;
+    rtsp.media_ui->player_layout(solar_os_gfx_width(gfx), solar_os_gfx_height(gfx), false, &layout);
+    return layout.view_width < 2 || layout.view_height < 2 || layout.button_width < 8;
+}
+
+static bool show_frame_diagnostics(const solar_os_display_rect_t *video)
+{
+    return rtsp.frame_diagnostics && video->height >= 40 && video->width >= 120;
 }
 
 static void output_dimensions(solar_os_gfx_t *gfx)
 {
-    const solar_os_display_rect_t bounds = rtsp_bounds(gfx);
+    const solar_os_display_rect_t bounds = video_bounds(gfx);
     rtsp.output_width = bounds.width;
     rtsp.output_height = bounds.height -
-        (rtsp.fullscreen ? 0 : RTSP_HEADER_HEIGHT + RTSP_CONTROLS_HEIGHT) -
-        (rtsp.direct_rgb565 && rtsp.frame_diagnostics ? 16 : 0);
+        (rtsp.direct_rgb565 && show_frame_diagnostics(&bounds) ? 16 : 0);
 }
 
 static void render(solar_os_context_t *ctx, bool force)
@@ -393,23 +407,27 @@ static void render(solar_os_context_t *ctx, bool force)
     if ((status.video || rtsp.stopped) && !changed && !dirty && !force) return;
     uint64_t draw_start = rtsp.diagnostics ? esp_timer_get_time() : 0;
     solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
-    const solar_os_display_rect_t bounds = rtsp_bounds(gfx);
-    int w = bounds.width, h = bounds.height;
+    const solar_os_display_rect_t bounds = video_bounds(gfx);
+    int w = bounds.width;
+    int canvas_height = solar_os_gfx_height(gfx);
     const bool direct = rtsp.direct_rgb565 && status.video && !rtsp.stopped;
     if (direct && !rtsp.direct_started) { rtsp.layout_dirty = true; rtsp.direct_started = true; }
     const bool chrome = !direct || dirty || force || rtsp.layout_dirty;
     if (!direct || rtsp.layout_dirty) solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
     rtsp.layout_dirty = false;
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
-    if (chrome && !rtsp.fullscreen) draw_controls(gfx, w, h, &status);
+    if (chrome && !rtsp.fullscreen) draw_controls(gfx, solar_os_gfx_width(gfx), canvas_height, &status);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    int content_top = bounds.y + (rtsp.fullscreen ? 0 : RTSP_HEADER_HEIGHT);
-    int content_height = rtsp.fullscreen ? h : h - RTSP_HEADER_HEIGHT - RTSP_CONTROLS_HEIGHT;
+    solar_os_gfx_set_font(gfx, canvas_height < 48 ? SOLAR_OS_GFX_FONT_BITMAP_5 : SOLAR_OS_GFX_FONT_SMALL);
+    int content_top = bounds.y;
+    int content_height = bounds.height;
     const int diagnostics_top = content_top;
-    if (direct && rtsp.frame_diagnostics) { content_top += 16; content_height -= 16; }
+    const bool frame_diagnostics = show_frame_diagnostics(&bounds);
+    if (direct && frame_diagnostics) { content_top += 16; content_height -= 16; }
+    const int message_y = content_top + (content_height < 20 ? content_height - 1 : 20);
     if (rtsp.stopped) {
-        solar_os_gfx_text(gfx, bounds.x + 7, content_top + 20, rtsp.restart ? "Reconnecting..." : "Enter / tap Play to reconnect");
+        rtsp.ui_api->label(gfx, bounds.x, message_y, w,
+            rtsp.restart ? "Reconnecting..." : "Enter / tap Play to reconnect");
     } else if (status.video && !direct) {
         xSemaphoreTake(rtsp.image_mutex, portMAX_DELAY);
         if (rtsp.pixels) {
@@ -429,14 +447,12 @@ static void render(solar_os_context_t *ctx, bool force)
                 rtsp.blit_us += duration;
                 if (duration > rtsp.blit_max_us) rtsp.blit_max_us = duration;
             }
-        } else solar_os_gfx_text(gfx, bounds.x + 5, bounds.y + 40, "Waiting for JPEG video...");
+        } else rtsp.ui_api->label(gfx, bounds.x, message_y, w, "Waiting for JPEG video...");
         xSemaphoreGive(rtsp.image_mutex);
     } else if (!status.video && status.audio) {
-        const int margin = rtsp.fullscreen ? 0 : 3;
-        solar_os_signal_widget_draw(rtsp.scope, gfx, bounds.x + margin, content_top + margin,
-            w - 2 * margin, content_height - 2 * margin);
-    } else if (!status.video && chrome) solar_os_gfx_text(gfx, bounds.x + 5, bounds.y + 40, "Connecting...");
-    if (chrome && rtsp.frame_diagnostics && status.video && !rtsp.stopped) {
+        solar_os_signal_widget_draw(rtsp.scope, gfx, bounds.x, content_top, w, content_height);
+    } else if (!status.video && chrome) rtsp.ui_api->label(gfx, bounds.x, message_y, w, "Connecting...");
+    if (chrome && frame_diagnostics && status.video && !rtsp.stopped) {
         char frames[96];
         snprintf(frames, sizeof(frames), "RX %lu  SHOWN %lu  DROP %lu/%lu  %lu.%lu fps",
             (unsigned long)status.video_frames, (unsigned long)rtsp.displayed,
@@ -573,7 +589,8 @@ static esp_err_t start_playback(solar_os_context_t *ctx)
         return err;
     }
     rtsp.network_done = false;
-    if (solar_os_task_create_pinned_external(network_worker, "rtsp-net", RTSP_NETWORK_STACK, NULL,
+    /* Hostname lookup can read the hosts file from flash. */
+    if (solar_os_task_create_pinned_internal(network_worker, "rtsp-net", RTSP_NETWORK_STACK, NULL,
         tskIDLE_PRIORITY + 2, &rtsp.network_task, tskNO_AFFINITY, SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
         rtsp.network_done = true;
         solar_os_context_finish(ctx, 1, "RTSP: network worker could not start (stack/admission)");
@@ -596,7 +613,7 @@ static void reap_playback(void)
 {
     if (!rtsp.network_done || !rtsp.decode_done) return;
     if (rtsp.network_task) {
-        solar_os_task_delete_external(rtsp.network_task);
+        solar_os_task_delete_internal(rtsp.network_task);
         rtsp.network_task = NULL;
     }
     if (rtsp.decode_task) {
@@ -775,9 +792,10 @@ static esp_err_t start(solar_os_context_t *ctx)
         rtsp.direct_rgb565 = !rtsp.monochrome && solar_os_gfx_supports_frame_format(
             solar_os_context_gfx(ctx), SOLAR_OS_DISPLAY_FORMAT_RGB565);
         rtsp.layout_dirty = true;
-        int body_height = solar_os_gfx_height(solar_os_context_gfx(ctx)) - RTSP_HEADER_HEIGHT - RTSP_CONTROLS_HEIGHT;
-        if (body_height <= 0) return ESP_ERR_NOT_SUPPORTED;
-        output_dimensions(solar_os_context_gfx(ctx));
+        solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+        rtsp.fullscreen = rtsp_needs_fullscreen(gfx);
+        output_dimensions(gfx);
+        if (!rtsp.output_width || !rtsp.output_height) return ESP_ERR_NOT_SUPPORTED;
         SOLAR_OS_LOGI("rtsp", "video output %s viewport=%lux%lu",
             rtsp.monochrome ? "GRAY8" : rtsp.direct_rgb565 ? "RGB565 direct" : "RGB888",
             (unsigned long)rtsp.output_width, (unsigned long)rtsp.output_height);
@@ -916,7 +934,7 @@ static bool event(solar_os_context_t *ctx, const solar_os_event_t *event)
             rtsp.dirty = true;
         } else if (rtsp.graphical && (key == 'f' || key == 'F')) {
             xSemaphoreTake(rtsp.image_mutex, portMAX_DELAY);
-            rtsp.fullscreen = !rtsp.fullscreen;
+            rtsp.fullscreen = !rtsp.fullscreen || rtsp_needs_fullscreen(solar_os_context_gfx(ctx));
             output_dimensions(solar_os_context_gfx(ctx));
             rtsp.layout_generation++;
             solar_os_memory_free(rtsp.pixels); rtsp.pixels = NULL;

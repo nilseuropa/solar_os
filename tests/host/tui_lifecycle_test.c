@@ -28,7 +28,7 @@ int main(void)
     u8g2_SetupDisplay(&u,display,u8x8_dummy_cb,u8x8_dummy_cb,u8x8_dummy_cb);
     u8g2_SetupBuffer(&u,buffer,52,u8g2_ll_hvline_vertical_top_lsb,U8G2_R0);
     solar_os_display_geometry_t geometry;solar_os_display_geometry_init(&geometry,412,412,false);u8g2_SetUserPtr(&u,&geometry);
-    const solar_os_display_rect_t compact={0,0,412,100};
+    const solar_os_display_rect_t compact={0,0,412,180};
     assert(solar_os_display_geometry_set_canvas(&geometry,&compact));
     solar_os_terminal_t *terminal=calloc(1,sizeof(*terminal));assert(terminal);solar_os_terminal_init(terminal,&u);
     solar_os_shell_io_init_terminal(&io,terminal);ctx.terminal=terminal;
@@ -44,6 +44,7 @@ int main(void)
     assert(!solar_os_tui_screen_begin(&tui,&ctx));
     assert(allocations==before+4 && live_allocations==live_before+4);
     assert(!solar_os_terminal_status_bar_visible(terminal));
+    assert(!solar_os_tui_has_viewport(&tui));
     fail_at=allocations;
     assert(!solar_os_tui_addstr(&tui,0,0,"Local",SOLAR_OS_TUI_ATTR_NORMAL));
     assert(!solar_os_tui_box(&tui, 1, 1, 3, 8, SOLAR_OS_TUI_ATTR_NORMAL));

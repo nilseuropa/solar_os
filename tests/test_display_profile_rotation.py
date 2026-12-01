@@ -24,7 +24,7 @@ class DisplayProfileRotationTest(unittest.TestCase):
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
-typedef struct {bool watch_active,log_follow_active;void *foreground_app;
+typedef struct {bool watch_active,log_follow_active;void *work,*foreground_app;
     char input[80],history_draft[80];size_t input_len,input_cursor,input_row,input_col;
     int history_index;} solar_os_shell_session_t;
 typedef struct {size_t row,col;unsigned writes,clears,renders;char screen[80];} solar_os_shell_io_t;

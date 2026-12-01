@@ -1564,7 +1564,7 @@ static esp_err_t recorder_start(solar_os_context_t *ctx)
         }
     }
     const recorder_mode_t launch_mode =
-        !force_tui && recorder_graphical_session(ctx) ?
+        !force_tui && recorder_graphical_session(ctx) && !solar_os_tui_prefer_text(ctx) ?
             RECORDER_MODE_GRAPHICS : RECORDER_MODE_TUI;
     solar_os_context_set_app_class(
         ctx,

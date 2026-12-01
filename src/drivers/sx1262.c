@@ -219,27 +219,57 @@ static esp_err_t sx1262_read_buffer(sx1262_t *dev, uint8_t offset, uint8_t *data
     return ESP_OK;
 }
 
-static esp_err_t sx1262_set_standby(sx1262_t *dev)
+static esp_err_t sx1262_rx_enable(sx1262_t *dev, bool enabled)
 {
-    const uint8_t param = SX1262_STANDBY_RC;
-    return sx1262_transact(dev, SX1262_OP_SET_STANDBY, &param, 1, NULL, 0);
+    return dev->set_rx_enable ? dev->set_rx_enable(dev->rx_enable_ctx, enabled) : ESP_OK;
+}
+
+static esp_err_t sx1262_set_standby(sx1262_t *dev, uint8_t mode)
+{
+    esp_err_t err = sx1262_transact(dev, SX1262_OP_SET_STANDBY, &mode, 1, NULL, 0);
+    if (err != ESP_OK) return err;
+    dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
+    return sx1262_rx_enable(dev, false);
+}
+
+static esp_err_t sx1262_enter_rx(sx1262_t *dev)
+{
+    esp_err_t err = sx1262_rx_enable(dev, true);
+    if (err == ESP_OK) {
+        const uint8_t params[3] = {0xFFU, 0xFFU, 0xFFU};
+        err = sx1262_transact(dev, SX1262_OP_SET_RX, params, sizeof(params), NULL, 0);
+        if (err != ESP_OK) (void)sx1262_rx_enable(dev, false);
+    }
+    return err;
+}
+
+static esp_err_t sx1262_enter_tx(sx1262_t *dev)
+{
+    esp_err_t err = sx1262_rx_enable(dev, false);
+    if (err == ESP_OK && dev->set_antenna_tx != NULL) {
+        err = dev->set_antenna_tx(dev->antenna_ctx, true);
+    }
+    if (err == ESP_OK) {
+        const uint8_t params[3] = {0x00U, 0x00U, 0x00U}; /* No hardware timeout. */
+        err = sx1262_transact(dev, SX1262_OP_SET_TX, params, sizeof(params), NULL, 0);
+    }
+    if (err != ESP_OK && dev->set_rx_enable != NULL && dev->state == SOLAR_OS_RADIO_STATE_RX) {
+        /* RXEN is off and the failed command may have reached the radio. */
+        dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
+    }
+    return err;
 }
 
 static esp_err_t sx1262_start_rx(sx1262_t *dev)
 {
     /* RxGain is outside the default warm-sleep retention list. Restore it once
      * when arming RX, without interrupting subsequent nonblocking RX polls. */
-    esp_err_t err = sx1262_set_standby(dev);
+    esp_err_t err = sx1262_set_standby(dev, SX1262_STANDBY_RC);
     if (err == ESP_OK) {
-        dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
         const uint8_t gain = dev->config.rx_gain == SOLAR_OS_RADIO_RX_GAIN_BOOSTED ? 0x96U : 0x94U;
         err = sx1262_write_register(dev, SX1262_REG_RX_GAIN, &gain, 1);
     }
-    if (err == ESP_OK) {
-        const uint8_t params[3] = {0xFFU, 0xFFU, 0xFFU};
-        err = sx1262_transact(dev, SX1262_OP_SET_RX, params, sizeof(params), NULL, 0);
-    }
-    return err;
+    return err == ESP_OK ? sx1262_enter_rx(dev) : err;
 }
 
 static esp_err_t sx1262_get_irq_status(sx1262_t *dev, uint16_t *irq)
@@ -488,9 +518,8 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
 
     const bool lora = sx1262_is_lora(config);
 
-    err = sx1262_set_standby(dev);
+    err = sx1262_set_standby(dev, SX1262_STANDBY_RC);
     if (err == ESP_OK) {
-        dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
         const uint8_t gain = config->rx_gain == SOLAR_OS_RADIO_RX_GAIN_BOOSTED ? 0x96U : 0x94U;
         err = sx1262_write_register(dev, SX1262_REG_RX_GAIN, &gain, 1);
     }
@@ -499,7 +528,7 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
                                                        SX1262_REGULATOR_DC_DC;
         err = sx1262_transact(dev, SX1262_OP_SET_REGULATOR_MODE, &regulator, 1, NULL, 0);
     }
-    if (err == ESP_OK) {
+    if (err == ESP_OK && !dev->passive_crystal) {
         const uint8_t tcxo_params[4] = {
             SX1262_TCXO_VOLTAGE_3V0,
             (uint8_t)(SX1262_TCXO_DELAY_15625NS_UNITS >> 16),
@@ -659,18 +688,23 @@ esp_err_t sx1262_set_state(sx1262_t *dev, solar_os_radio_state_t state)
     }
 
     if (state == SOLAR_OS_RADIO_STATE_SLEEP && dev->state == state) {
+        err = sx1262_rx_enable(dev, false);
         sx1262_unlock(dev);
-        return ESP_OK;
+        return err;
     }
 
     switch (state) {
     case SOLAR_OS_RADIO_STATE_SLEEP: {
         const uint8_t param = 0x04U; /* warm start, retain config, no RTC wakeup */
         err = sx1262_transact(dev, SX1262_OP_SET_SLEEP, &param, 1, NULL, 0);
+        if (err == ESP_OK) {
+            dev->state = SOLAR_OS_RADIO_STATE_SLEEP;
+            err = sx1262_rx_enable(dev, false);
+        }
         break;
     }
     case SOLAR_OS_RADIO_STATE_STANDBY:
-        err = sx1262_set_standby(dev);
+        err = sx1262_set_standby(dev, SX1262_STANDBY_RC);
         break;
     case SOLAR_OS_RADIO_STATE_RX: {
         if (dev->set_antenna_tx != NULL) {
@@ -681,16 +715,9 @@ esp_err_t sx1262_set_state(sx1262_t *dev, solar_os_radio_state_t state)
         }
         break;
     }
-    case SOLAR_OS_RADIO_STATE_TX: {
-        const uint8_t params[3] = {0x00U, 0x00U, 0x00U}; /* no HW timeout */
-        if (dev->set_antenna_tx != NULL) {
-            err = dev->set_antenna_tx(dev->antenna_ctx, true);
-        }
-        if (err == ESP_OK) {
-            err = sx1262_transact(dev, SX1262_OP_SET_TX, params, sizeof(params), NULL, 0);
-        }
+    case SOLAR_OS_RADIO_STATE_TX:
+        err = sx1262_enter_tx(dev);
         break;
-    }
     case SOLAR_OS_RADIO_STATE_UNKNOWN:
     default:
         err = ESP_ERR_INVALID_ARG;
@@ -742,9 +769,7 @@ esp_err_t sx1262_tune_rx(sx1262_t *dev, uint32_t frequency_hz, uint32_t *settle_
         frequency_hz > dev->image_cal_max_hz - 1000000U;
     /* XOSC standby keeps the TCXO running between bins. RC standby and image
      * calibration are needed only when leaving the calibrated RF window. */
-    uint8_t standby = calibrate ? SX1262_STANDBY_RC : SX1262_STANDBY_XOSC;
-    err = sx1262_transact(dev, SX1262_OP_SET_STANDBY, &standby, 1, NULL, 0);
-    if (err == ESP_OK) dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
+    err = sx1262_set_standby(dev, calibrate ? SX1262_STANDBY_RC : SX1262_STANDBY_XOSC);
     if (err == ESP_OK && calibrate) {
         uint8_t params[2];
         sx1262_image_calibration_bytes(frequency_hz, &params[0], &params[1]);
@@ -752,8 +777,7 @@ esp_err_t sx1262_tune_rx(sx1262_t *dev, uint32_t frequency_hz, uint32_t *settle_
         if (err == ESP_OK) {
             dev->image_cal_min_hz = (uint32_t)params[0] * 4000000U;
             dev->image_cal_max_hz = (uint32_t)params[1] * 4000000U;
-            standby = SX1262_STANDBY_XOSC;
-            err = sx1262_transact(dev, SX1262_OP_SET_STANDBY, &standby, 1, NULL, 0);
+            err = sx1262_set_standby(dev, SX1262_STANDBY_XOSC);
         }
     }
     if (err == ESP_OK) {
@@ -765,10 +789,7 @@ esp_err_t sx1262_tune_rx(sx1262_t *dev, uint32_t frequency_hz, uint32_t *settle_
     if (err == ESP_OK && dev->set_antenna_tx != NULL) {
         err = dev->set_antenna_tx(dev->antenna_ctx, false);
     }
-    if (err == ESP_OK) {
-        const uint8_t params[3] = {0xff, 0xff, 0xff};
-        err = sx1262_transact(dev, SX1262_OP_SET_RX, params, 3, NULL, 0);
-    }
+    if (err == ESP_OK) err = sx1262_enter_rx(dev);
     if (err == ESP_OK) {
         dev->config.frequency_hz = frequency_hz;
         dev->state = SOLAR_OS_RADIO_STATE_RX;
@@ -839,13 +860,7 @@ esp_err_t sx1262_send(sx1262_t *dev, const solar_os_radio_packet_t *packet, uint
     if (err == ESP_OK) {
         err = sx1262_write_buffer(dev, 0x00U, packet->data, packet->len);
     }
-    if (err == ESP_OK && dev->set_antenna_tx != NULL) {
-        err = dev->set_antenna_tx(dev->antenna_ctx, true);
-    }
-    if (err == ESP_OK) {
-        const uint8_t params[3] = {0x00U, 0x00U, 0x00U};
-        err = sx1262_transact(dev, SX1262_OP_SET_TX, params, sizeof(params), NULL, 0);
-    }
+    if (err == ESP_OK) err = sx1262_enter_tx(dev);
     if (err == ESP_OK) {
         dev->state = SOLAR_OS_RADIO_STATE_TX;
         const int64_t start = esp_timer_get_time();
@@ -872,7 +887,7 @@ esp_err_t sx1262_send(sx1262_t *dev, const solar_os_radio_packet_t *packet, uint
             }
             vTaskDelay(pdMS_TO_TICKS(SX1262_POLL_INTERVAL_MS));
         }
-        (void)sx1262_set_standby(dev);
+        (void)sx1262_set_standby(dev, SX1262_STANDBY_RC);
         dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
     }
 

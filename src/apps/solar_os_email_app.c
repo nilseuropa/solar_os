@@ -733,7 +733,7 @@ static esp_err_t email_app_start(solar_os_context_t *ctx)
     if (email_app.messages == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    esp_err_t err = solar_os_tui_screen_begin(&email_app.tui, ctx);
+    esp_err_t err = solar_os_tui_screen_begin_minimum(&email_app.tui, ctx, 12U, 3U);
     if (err != ESP_OK) {
         solar_os_memory_free(email_app.messages);
         memset(&email_app, 0, sizeof(email_app));

@@ -38,6 +38,7 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_tui_apps.h"
+#include "solar_os_terminal.h"
 #include "solar_os_nvs_backup.h"
 
 static const char * const power_commands[] = {
@@ -1187,6 +1188,36 @@ void solar_os_shell_cmd_power(solar_os_context_t *ctx, int argc, char **argv)
                                    sizeof(power_commands) / sizeof(power_commands[0]));
 }
 
+static void status_print_brief(solar_os_shell_io_t *io)
+{
+    solar_os_terminal_t *display = solar_os_shell_io_terminal(io);
+    if (display == NULL) {
+        solar_os_shell_io_writeln(io, "status --brief requires a display shell");
+        return;
+    }
+
+    solar_os_status_bar_t status = {0};
+    solar_os_terminal_get_status_bar(display, &status);
+    if (status.time_valid) {
+        solar_os_shell_io_table_printf(io, "%02u:%02u",
+            (unsigned)status.hour, (unsigned)status.minute);
+    } else {
+        solar_os_shell_io_table_write(io, "--:--");
+    }
+    solar_os_shell_io_newline(io);
+    solar_os_shell_io_table_printf(io, "WiFi %s",
+        status.wifi_has_ip ? "online" : status.wifi_connected ? "link" :
+        status.wifi_started ? "idle" : "off");
+    solar_os_shell_io_newline(io);
+    if (status.battery_valid) {
+        solar_os_shell_io_table_printf(io, "Bat %u%%%s",
+            (unsigned)status.battery_percent, status.battery_external_power ? " +" : "");
+    } else {
+        solar_os_shell_io_table_write(io, "Bat --");
+    }
+    solar_os_shell_io_newline(io);
+}
+
 void solar_os_shell_cmd_status(solar_os_context_t *ctx, int argc, char **argv)
 {
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
@@ -1211,8 +1242,12 @@ void solar_os_shell_cmd_status(solar_os_context_t *ctx, int argc, char **argv)
 #endif
     solar_os_shell_io_t *term = terminal(ctx);
 
+    if (argc == 2 && strcmp(argv[1], "--brief") == 0) {
+        status_print_brief(term);
+        return;
+    }
     if (argc != 1) {
-        solar_os_shell_diag_unexpected(term, "status", argv[1], "status");
+        solar_os_shell_diag_unexpected(term, "status", argv[1], "status [--brief]");
         return;
     }
 

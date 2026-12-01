@@ -907,44 +907,34 @@ static void ftp_app_format_size(uint64_t size, char *out, size_t out_len)
     }
 }
 
-static void ftp_app_draw_pane(ftp_app_pane_t *pane,
+static void ftp_app_draw_list(ftp_app_pane_t *pane,
                               size_t index,
                               size_t row,
                               size_t col,
                               size_t height,
-                              size_t width)
+                              size_t width,
+                              bool show_size)
 {
-    const bool active = ftp_app.active == index;
-    const uint8_t title_attr = active ?
-        SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD : SOLAR_OS_TUI_ATTR_BOLD;
-    solar_os_tui_box(&ftp_app.tui, row, col, height, width, SOLAR_OS_TUI_ATTR_NORMAL);
-    solar_os_tui_fill(&ftp_app.tui, row, col + 1U, 1U, width - 2U, ' ', title_attr);
-    char title[SOLAR_OS_STORAGE_PATH_MAX + 32U];
-    const size_t selected = ftp_app_selection_count(pane);
-    if (selected > 0) {
-        snprintf(title, sizeof(title), "[%u selected] %s", (unsigned)selected, pane->path);
-    } else {
-        strlcpy(title, pane->path, sizeof(title));
+    if (height == 0U) {
+        return;
     }
-    solar_os_tui_write_cell(&ftp_app.tui, row, col + 2U, width - 4U,
-                            title, title_attr);
-    const size_t list_height = height - 2U;
+    const bool active = ftp_app.active == index;
     if (pane->cursor < pane->top) {
         pane->top = pane->cursor;
-    } else if (list_height > 0 && pane->cursor >= pane->top + list_height) {
-        pane->top = pane->cursor - list_height + 1U;
+    } else if (pane->cursor >= pane->top + height) {
+        pane->top = pane->cursor - height + 1U;
     }
-    for (size_t i = 0; i < list_height; i++) {
+    for (size_t i = 0; i < height; i++) {
         const size_t item_index = pane->top + i;
-        const size_t item_row = row + 1U + i;
-        const uint8_t attr = active && item_index == pane->cursor ?
+        const size_t item_row = row + i;
+        const uint8_t attr = active && item_index < pane->count && item_index == pane->cursor ?
             SOLAR_OS_TUI_ATTR_INVERSE : SOLAR_OS_TUI_ATTR_NORMAL;
-        solar_os_tui_fill(&ftp_app.tui, item_row, col + 1U, 1U, width - 2U, ' ', attr);
+        solar_os_tui_fill(&ftp_app.tui, item_row, col, 1U, width, ' ', attr);
         if (item_index >= pane->count) {
             continue;
         }
         const ftp_app_entry_t *entry = &pane->entries[item_index];
-        (void)solar_os_tui_putch(&ftp_app.tui, item_row, col + 1U,
+        (void)solar_os_tui_putch(&ftp_app.tui, item_row, col,
                                  entry->selected ? '*' : ' ', attr | SOLAR_OS_TUI_ATTR_BOLD);
         char name[SOLAR_OS_REMOTE_FILE_NAME_MAX + 2U];
         snprintf(name, sizeof(name), "%s%s", entry->name,
@@ -955,17 +945,37 @@ static void ftp_app_draw_pane(ftp_app_pane_t *pane,
         } else if (!entry->is_directory) {
             ftp_app_format_size(entry->size, size, sizeof(size));
         }
-        const size_t size_width = width >= 18U ? 8U : 0U;
-        const size_t name_width = size_width > 0 ? width - size_width - 3U : width - 2U;
-        solar_os_tui_write_cell(&ftp_app.tui, item_row, col + 2U,
-                                name_width - 1U, name,
+        const size_t name_width = show_size ? width - 10U : width - 1U;
+        solar_os_tui_write_cell(&ftp_app.tui, item_row, col + 1U,
+                                name_width, name,
                                 entry->is_directory ? attr | SOLAR_OS_TUI_ATTR_BOLD : attr);
-        if (size_width > 0) {
+        if (show_size) {
             solar_os_tui_write_cell(&ftp_app.tui, item_row,
-                                    col + width - size_width - 1U,
-                                    size_width, size, attr);
+                                    col + width - 8U, 8U, size, attr);
         }
     }
+}
+
+static void ftp_app_draw_pane(ftp_app_pane_t *pane,
+                              size_t index,
+                              size_t row,
+                              size_t col,
+                              size_t height,
+                              size_t width)
+{
+    const uint8_t title_attr = ftp_app.active == index ?
+        SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD : SOLAR_OS_TUI_ATTR_BOLD;
+    solar_os_tui_box(&ftp_app.tui, row, col, height, width, SOLAR_OS_TUI_ATTR_NORMAL);
+    solar_os_tui_fill(&ftp_app.tui, row, col + 1U, 1U, width - 2U, ' ', title_attr);
+    char title[SOLAR_OS_STORAGE_PATH_MAX + 32U];
+    const size_t selected = ftp_app_selection_count(pane);
+    if (selected > 0) {
+        snprintf(title, sizeof(title), "[%u selected] %s", (unsigned)selected, pane->path);
+    } else {
+        strlcpy(title, pane->path, sizeof(title));
+    }
+    solar_os_tui_write_cell(&ftp_app.tui, row, col + 2U, width - 4U, title, title_attr);
+    ftp_app_draw_list(pane, index, row + 1U, col + 1U, height - 2U, width - 2U, true);
 }
 
 static const char *ftp_app_progress_name(ftp_app_work_kind_t kind)
@@ -1086,10 +1096,30 @@ static void ftp_app_draw_connection(size_t rows, size_t cols)
         return;
     }
     if (rows < 8U || cols < 32U) {
-        char title[24];
-        snprintf(title, sizeof(title), "%s connection", ftp_app.transport->name);
         solar_os_tui_clear(&ftp_app.tui);
-        solar_os_tui_draw_too_small(&ftp_app.tui, title);
+        const ftp_app_connect_field_t field = ftp_app.connection.field;
+        size_t capacity = 0U;
+        const char *label = NULL;
+        bool masked = false;
+        const char *value = ftp_app_connection_value(field, &capacity, &label, &masked);
+        if (value == NULL) {
+            return;
+        }
+        char title[24];
+        snprintf(title, sizeof(title), "%u/%u %.*s", (unsigned)field + 1U,
+                 (unsigned)FTP_APP_CONNECT_FIELD_COUNT, (int)strcspn(label, ":"), label);
+        solar_os_tui_write_cell(&ftp_app.tui, 0, 0, cols, title, SOLAR_OS_TUI_ATTR_INVERSE);
+        if (rows >= 3U) {
+            const char *hint = cols >= 16U ? "Tab  Enter  Esc" : "Tab Enter";
+            solar_os_tui_write_cell(&ftp_app.tui, 2U, 0, cols,
+                                    rows == 3U && ftp_app.message[0] != '\0' ? ftp_app.message : hint,
+                                    SOLAR_OS_TUI_ATTR_BOLD);
+        }
+        if (rows >= 4U && ftp_app.message[0] != '\0') {
+            solar_os_tui_write_cell(&ftp_app.tui, 3U, 0, cols, ftp_app.message, SOLAR_OS_TUI_ATTR_BOLD);
+        }
+        (void)solar_os_tui_draw_input_ex(&ftp_app.tui, 1U, 0, cols, "", value,
+            &ftp_app.connection.input[field], SOLAR_OS_TUI_ATTR_NORMAL, masked);
         return;
     }
     const size_t width = cols > 62U ? 60U : cols - 2U;
@@ -1166,6 +1196,66 @@ static void ftp_app_draw_operation_help(size_t cols)
     }
 }
 
+static bool ftp_app_compact(size_t rows, size_t cols)
+{
+    return rows < 6U || cols < FTP_APP_PANEL_MIN_WIDTH * 2U;
+}
+
+static size_t ftp_app_list_rows(size_t rows, size_t cols)
+{
+    const bool input_active = ftp_app.input_mode != FTP_APP_INPUT_NONE;
+    size_t reserved = 5U;
+    if (ftp_app_compact(rows, cols)) {
+        reserved = 1U + (input_active || ftp_app.message[0] != '\0' || ftp_app.progress.active);
+    } else if (solar_os_tui_screen_fullscreen(&ftp_app.tui)) {
+        reserved = 3U + input_active;
+    }
+    return rows > reserved ? rows - reserved : 0U;
+}
+
+static void ftp_app_draw_message(size_t row, size_t cols, bool compact)
+{
+    if (ftp_app.input_mode == FTP_APP_INPUT_MKDIR || ftp_app.input_mode == FTP_APP_INPUT_SEARCH) {
+        const bool search = ftp_app.input_mode == FTP_APP_INPUT_SEARCH;
+        const char *label = search ? "search: " : "mkdir: ";
+        const char *value = search ? ftp_app.search[ftp_app.active].input : ftp_app.input;
+        solar_os_tui_input_state_t viewport = {.cursor = strlen(value)};
+        (void)solar_os_tui_draw_input(&ftp_app.tui, row, 0, cols, label, value, &viewport,
+                                      SOLAR_OS_TUI_ATTR_NORMAL);
+    } else if (compact && ftp_app.input_mode == FTP_APP_INPUT_DELETE) {
+        const size_t selected = ftp_app_selection_count(&ftp_app.panes[ftp_app.active]);
+        char prompt[24];
+        snprintf(prompt, sizeof(prompt), "y/N del %u?", (unsigned)(selected ? selected : 1U));
+        solar_os_tui_write_cell(&ftp_app.tui, row, 0, cols, prompt, SOLAR_OS_TUI_ATTR_BOLD);
+    } else if (compact && ftp_app.progress.active) {
+        solar_os_tui_progress_bar(&ftp_app.tui, row, 0, cols,
+            ftp_app_progress_name(ftp_app.progress.kind), ftp_app.progress.done,
+            ftp_app.progress.total, ftp_app.progress.total_known);
+    } else {
+        solar_os_tui_write_cell(&ftp_app.tui, row, 0, cols, ftp_app.message,
+                                ftp_app.input_mode == FTP_APP_INPUT_DELETE ?
+                                    SOLAR_OS_TUI_ATTR_BOLD : SOLAR_OS_TUI_ATTR_NORMAL);
+    }
+}
+
+static void ftp_app_draw_compact(size_t rows, size_t cols)
+{
+    const bool remote = ftp_app.active != 0U;
+    ftp_app_pane_t *pane = &ftp_app.panes[ftp_app.active];
+    char title[SOLAR_OS_STORAGE_PATH_MAX + 12U];
+    snprintf(title, sizeof(title), "%s %s", remote ? "Remote" : "Local",
+             remote && !ftp_app.connected ? "off" : pane->path);
+    const size_t visible = ftp_app_list_rows(rows, cols);
+    solar_os_tui_write_cell(&ftp_app.tui, 0, 0, cols, title, SOLAR_OS_TUI_ATTR_INVERSE);
+    ftp_app_draw_list(pane, ftp_app.active, 1U, 0, visible, cols, false);
+    if (1U + visible < rows) {
+        ftp_app_draw_message(rows - 1U, cols, true);
+    } else if (remote && !ftp_app.connected) {
+        solar_os_tui_write_cell(&ftp_app.tui, 1U, 0, cols, "F2 setup",
+                                SOLAR_OS_TUI_ATTR_NORMAL);
+    }
+}
+
 static void ftp_app_render(void)
 {
     const size_t rows = solar_os_tui_rows(&ftp_app.tui);
@@ -1175,8 +1265,17 @@ static void ftp_app_render(void)
                                         ftp_app.input_mode == FTP_APP_INPUT_CONNECT ||
                                         ftp_app.input_mode == FTP_APP_INPUT_SEARCH);
     solar_os_tui_clear(&ftp_app.tui);
-    if (rows < 6U || cols < FTP_APP_PANEL_MIN_WIDTH * 2U) {
+    if (rows < 2U || cols < 4U) {
         solar_os_tui_draw_too_small(&ftp_app.tui, ftp_app.transport->name);
+        solar_os_tui_refresh(&ftp_app.tui);
+        return;
+    }
+    if (ftp_app_compact(rows, cols)) {
+        if (ftp_app.input_mode == FTP_APP_INPUT_CONNECT) {
+            ftp_app_draw_connection(rows, cols);
+        } else {
+            ftp_app_draw_compact(rows, cols);
+        }
         solar_os_tui_refresh(&ftp_app.tui);
         return;
     }
@@ -1217,28 +1316,7 @@ static void ftp_app_render(void)
         solar_os_tui_refresh(&ftp_app.tui);
         return;
     }
-    solar_os_tui_fill(&ftp_app.tui, message_row, 0, 1, cols, ' ',
-                      SOLAR_OS_TUI_ATTR_NORMAL);
-    if (ftp_app.input_mode == FTP_APP_INPUT_MKDIR ||
-        ftp_app.input_mode == FTP_APP_INPUT_SEARCH) {
-        const bool search = ftp_app.input_mode == FTP_APP_INPUT_SEARCH;
-        const char *label = search ? "search: " : "mkdir: ";
-        const char *value = search ? ftp_app.search[ftp_app.active].input : ftp_app.input;
-        const size_t value_len = search ?
-            ftp_app.search[ftp_app.active].input_len : ftp_app.input_len;
-        char prompt[FTP_APP_INPUT_MAX + 12U];
-        snprintf(prompt, sizeof(prompt), "%s%s", label, value);
-        solar_os_tui_write_cell(&ftp_app.tui, message_row, 0, cols,
-                                prompt, SOLAR_OS_TUI_ATTR_NORMAL);
-        solar_os_tui_move(&ftp_app.tui,
-                          message_row,
-                          strlen(label) + value_len);
-    } else {
-        solar_os_tui_write_cell(&ftp_app.tui, message_row, 0, cols,
-                                ftp_app.message,
-                                ftp_app.input_mode == FTP_APP_INPUT_DELETE ?
-                                    SOLAR_OS_TUI_ATTR_BOLD : SOLAR_OS_TUI_ATTR_NORMAL);
-    }
+    ftp_app_draw_message(message_row, cols, false);
     ftp_app_draw_operation_help(cols);
     ftp_app_draw_progress(rows, cols);
     ftp_app_draw_connection(rows, cols);
@@ -1807,7 +1885,7 @@ static esp_err_t ftp_app_start(solar_os_context_t *ctx)
         return err != ESP_OK ? err : ESP_ERR_NOT_FOUND;
     }
     strlcpy(ftp_app.panes[1].path, remote_path, sizeof(ftp_app.panes[1].path));
-    err = solar_os_tui_screen_begin(&ftp_app.tui, ctx);
+    err = solar_os_tui_screen_begin_minimum(&ftp_app.tui, ctx, 4U, 2U);
     if (err != ESP_OK) {
         ftp_app_pane_clear(&ftp_app.panes[0]);
         return err;
@@ -1926,6 +2004,7 @@ static void ftp_app_begin_connection(void)
     }
     form->field = FTP_APP_CONNECT_HOST;
     ftp_app.input_mode = FTP_APP_INPUT_CONNECT;
+    ftp_app_set_message("");
 }
 
 static void ftp_app_connect_from_form(void)
@@ -2067,9 +2146,9 @@ static bool ftp_app_input_event(uint8_t ch)
 
 static void ftp_app_page(ftp_app_pane_t *pane, bool down)
 {
-    const size_t rows = solar_os_tui_rows(&ftp_app.tui);
-    const size_t reserved = solar_os_tui_screen_fullscreen(&ftp_app.tui) ? 3U : 5U;
-    const size_t page = rows > reserved ? rows - reserved : 1U;
+    const size_t visible = ftp_app_list_rows(solar_os_tui_rows(&ftp_app.tui),
+                                             solar_os_tui_cols(&ftp_app.tui));
+    const size_t page = visible > 0U ? visible : 1U;
     const size_t last = pane->count > 0 ? pane->count - 1U : 0;
     if (pane->cursor > last) {
         pane->cursor = last;

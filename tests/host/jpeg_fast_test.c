@@ -49,6 +49,9 @@ static void test_baseline(const char *path)
         assert(!memcmp(gray + ((size_t)y*gw + x)*3, rgb + source, 3));
     }
     solar_os_stb_image_free(gray); solar_os_stb_image_free(rgb);
+    assert(solar_os_stb_decode_jpeg_gray_scaled(data, length, 1000000,
+        16, 16, &gray, &gw, &gh) == ESP_OK && gw <= 16 && gh <= 16);
+    solar_os_stb_image_free(gray);
     for (unsigned scale = 1; scale <= 3; scale++) {
         assert(solar_os_jpeg_fast_decode(data, length, 1000000,
             w >> scale, h >> scale, SOLAR_OS_JPEG_RGB888, &rgb, &gw, &gh) == ESP_OK);
@@ -80,7 +83,12 @@ static void test_fallback(const char *path)
     assert(w && h); solar_os_stb_image_free(pixels);
     assert(solar_os_stb_decode_jpeg_rgb565_scaled(data, length, 1000000,
         48, 32, &pixels, &w, &h) == ESP_OK);
-    assert(w <= 48 && h <= 32); solar_os_stb_image_free(pixels); free(data);
+    assert(w <= 48 && h <= 32);
+    solar_os_stb_image_free(pixels);
+    assert(solar_os_stb_decode_jpeg_gray_scaled(data, length, 1000000,
+        48, 32, &pixels, &w, &h) == ESP_OK && w <= 48 && h <= 32);
+    solar_os_stb_image_free(pixels);
+    free(data);
 }
 
 int main(int argc, char **argv)

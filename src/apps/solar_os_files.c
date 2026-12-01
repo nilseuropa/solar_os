@@ -767,11 +767,12 @@ static void files_draw_entry(files_pane_t *pane,
                              size_t row,
                              size_t col,
                              size_t width,
-                             size_t index)
+                             size_t index,
+                             bool with_size)
 {
     const bool active = pane_index == files.active;
-    const bool current = active && index == pane->cursor;
     files_entry_t *entry = index < pane->count ? &pane->entries[index] : NULL;
+    const bool current = entry != NULL && active && index == pane->cursor;
     const bool marked = entry != NULL && entry->selected && !entry->parent;
     const uint8_t base_attr = current ? SOLAR_OS_TUI_ATTR_INVERSE : SOLAR_OS_TUI_ATTR_NORMAL;
 
@@ -796,7 +797,7 @@ static void files_draw_entry(files_pane_t *pane,
         files_format_size(entry->size, size_text, sizeof(size_text));
     }
 
-    const size_t size_width = width >= 18 ? 8U : 0U;
+    const size_t size_width = with_size && width >= 18 ? 8U : 0U;
     const size_t mark_width = width >= 8 ? 2U : 0U;
     const size_t content_col = col + mark_width;
     const size_t content_width = width - mark_width;
@@ -819,6 +820,28 @@ static void files_draw_entry(files_pane_t *pane,
     }
 }
 
+static void files_draw_list(files_pane_t *pane,
+                            size_t pane_index,
+                            size_t row,
+                            size_t col,
+                            size_t height,
+                            size_t width,
+                            bool with_size)
+{
+    if (height == 0U) {
+        return;
+    }
+    if (pane->cursor < pane->top) {
+        pane->top = pane->cursor;
+    } else if (pane->cursor >= pane->top + height) {
+        pane->top = pane->cursor - height + 1U;
+    }
+    for (size_t i = 0; i < height; i++) {
+        const size_t index = pane->top + i;
+        files_draw_entry(pane, pane_index, row + i, col, width, index, with_size);
+    }
+}
+
 static void files_draw_pane(files_pane_t *pane,
                             size_t pane_index,
                             size_t row,
@@ -836,35 +859,10 @@ static void files_draw_pane(files_pane_t *pane,
     solar_os_tui_box(&files.tui, row, col, height, width, SOLAR_OS_TUI_ATTR_NORMAL);
     solar_os_tui_fill(&files.tui, row, col + 1, 1, width - 2U, ' ', title_attr);
     solar_os_tui_write_cell(&files.tui, row, col + 2, width - 4U, pane->path, title_attr);
-
-    const size_t list_row = row + 1U;
-    const size_t list_col = col + 1U;
-    const size_t list_height = height - 2U;
-    const size_t list_width = width - 2U;
-
-    if (pane->cursor < pane->top) {
-        pane->top = pane->cursor;
-    } else if (pane->cursor >= pane->top + list_height && list_height > 0) {
-        pane->top = pane->cursor - list_height + 1U;
-    }
-
-    for (size_t i = 0; i < list_height; i++) {
-        const size_t index = pane->top + i;
-        if (index < pane->count) {
-            files_draw_entry(pane, pane_index, list_row + i, list_col, list_width, index);
-        } else {
-            solar_os_tui_fill(&files.tui,
-                              list_row + i,
-                              list_col,
-                              1,
-                              list_width,
-                              ' ',
-                              SOLAR_OS_TUI_ATTR_NORMAL);
-        }
-    }
+    files_draw_list(pane, pane_index, row + 1U, col + 1U, height - 2U, width - 2U, true);
 }
 
-static void files_draw_bottom(size_t rows, size_t cols)
+static void files_draw_bottom(size_t rows, size_t cols, bool compact)
 {
     static const char help[] =
         "F3 View F4 Edit F5 Copy F6 Move F7 mKdir F8 Delete F9 Zip Alt+S Search";
@@ -882,11 +880,11 @@ static void files_draw_bottom(size_t rows, size_t cols)
         {"Search", 0U},
     };
     const bool input_active = files.input_mode != FILES_INPUT_NONE;
-    if (solar_os_tui_screen_fullscreen(&files.tui) && !input_active) {
+    if (!compact && solar_os_tui_screen_fullscreen(&files.tui) && !input_active) {
         solar_os_tui_draw_footer(&files.tui, files.message, NULL);
         return;
     }
-    const size_t bottom_rows = solar_os_tui_screen_fullscreen(&files.tui) ? 1U : 2U;
+    const size_t bottom_rows = compact || solar_os_tui_screen_fullscreen(&files.tui) ? 1U : 2U;
     const size_t msg_row = rows >= bottom_rows ? rows - bottom_rows : 0U;
     solar_os_tui_fill(&files.tui, msg_row, 0, 1, cols, ' ', SOLAR_OS_TUI_ATTR_NORMAL);
     if (files.input_mode == FILES_INPUT_MKDIR ||
@@ -898,16 +896,32 @@ static void files_draw_bottom(size_t rows, size_t cols)
             files.search[files.active].input : files.input;
         const size_t value_len = files.input_mode == FILES_INPUT_SEARCH ?
             files.search[files.active].input_len : files.input_len;
-        char prompt[FILES_INPUT_MAX + 12];
-        snprintf(prompt, sizeof(prompt), "%s%s", label, value);
-        solar_os_tui_write_cell(&files.tui, msg_row, 0, cols, prompt, SOLAR_OS_TUI_ATTR_NORMAL);
-        solar_os_tui_move(&files.tui, msg_row, strlen(label) + value_len);
+        const size_t label_width = cols > strlen(label) + 1U ? strlen(label) : 0U;
+        const size_t value_width = cols - label_width;
+        const size_t offset = value_len >= value_width ? value_len - value_width + 1U : 0U;
+        if (label_width > 0U) {
+            solar_os_tui_write_cell(&files.tui, msg_row, 0, label_width, label,
+                                    SOLAR_OS_TUI_ATTR_NORMAL);
+        }
+        solar_os_tui_write_cell(&files.tui, msg_row, label_width, value_width, value + offset,
+                                SOLAR_OS_TUI_ATTR_NORMAL);
+        solar_os_tui_move(&files.tui, msg_row, label_width + value_len - offset);
     } else if (files.input_mode == FILES_INPUT_DELETE_CONFIRM) {
-        solar_os_tui_write_cell(&files.tui, msg_row, 0, cols, files.message, SOLAR_OS_TUI_ATTR_BOLD);
+        const char *message = files.message;
+        char prompt[32];
+        if (compact) {
+            const size_t selected = files_selection_count(files_active_pane());
+            snprintf(prompt, sizeof(prompt), "y/N del %u?", (unsigned)(selected ? selected : 1U));
+            message = prompt;
+        }
+        solar_os_tui_write_cell(&files.tui, msg_row, 0, cols, message, SOLAR_OS_TUI_ATTR_BOLD);
     } else {
         solar_os_tui_write_cell(&files.tui, msg_row, 0, cols, files.message, SOLAR_OS_TUI_ATTR_NORMAL);
     }
 
+    if (compact) {
+        return;
+    }
     solar_os_tui_draw_help(&files.tui, help);
     if (!solar_os_tui_screen_fullscreen(&files.tui)) {
         const size_t help_row = solar_os_tui_rows(&files.tui) - 1U;
@@ -929,6 +943,54 @@ static void files_draw_bottom(size_t rows, size_t cols)
     }
 }
 
+static size_t files_framed_rows(void)
+{
+    return files.launcher_mode ? 3U : 3U + solar_os_tui_screen_bottom_rows(&files.tui, 2U);
+}
+
+static bool files_use_compact_layout(size_t rows, size_t cols)
+{
+    const size_t width = FILES_PANEL_MIN_WIDTH * (files.launcher_mode ? 1U : 2U);
+    return cols < width || rows < files_framed_rows() + 2U;
+}
+
+static size_t files_compact_footer_rows(void)
+{
+    return files.input_mode != FILES_INPUT_NONE || files.message[0] != '\0' ||
+        files.transaction.active ? 1U : 0U;
+}
+
+static size_t files_compact_header_rows(size_t rows, size_t footer_rows)
+{
+    return rows > footer_rows + 1U ? 1U : 0U;
+}
+
+static void files_draw_compact(size_t rows, size_t cols)
+{
+    files_pane_t *pane = &files.panes[files.active];
+    const size_t footer_rows = files_compact_footer_rows();
+    const size_t header_rows = files_compact_header_rows(rows, footer_rows);
+    if (header_rows > 0U) {
+        char title[SOLAR_OS_STORAGE_PATH_MAX + 4];
+        if (files.launcher_mode) {
+            strlcpy(title, pane->path, sizeof(title));
+        } else {
+            snprintf(title, sizeof(title), "%u %s", (unsigned)(files.active + 1U), pane->path);
+        }
+        const uint8_t attr = SOLAR_OS_TUI_ATTR_BOLD | SOLAR_OS_TUI_ATTR_INVERSE;
+        solar_os_tui_fill(&files.tui, 0, 0, 1, cols, ' ', attr);
+        solar_os_tui_write_cell(&files.tui, 0, 0, cols, title, attr);
+    }
+    files_draw_list(pane, files.active, header_rows, 0, rows - header_rows - footer_rows, cols, false);
+    if (files.transaction.active) {
+        solar_os_tui_write_cell(&files.tui, rows - 1U, 0, cols,
+                                files.transaction.cancelling ? "Cancelling..." : "Esc: cancel",
+                                SOLAR_OS_TUI_ATTR_INVERSE);
+    } else if (footer_rows > 0U) {
+        files_draw_bottom(rows, cols, true);
+    }
+}
+
 static void files_render(solar_os_context_t *ctx)
 {
     (void)ctx;
@@ -938,10 +1000,7 @@ static void files_render(solar_os_context_t *ctx)
                                     files.input_mode == FILES_INPUT_SEARCH);
     const size_t rows = solar_os_tui_rows(&files.tui);
     const size_t cols = solar_os_tui_cols(&files.tui);
-    const size_t min_cols = files.launcher_mode ?
-        FILES_PANEL_MIN_WIDTH : FILES_PANEL_MIN_WIDTH * 2U;
-    const size_t min_rows = files.launcher_mode ? 4U : 6U;
-    if (rows < min_rows || cols < min_cols) {
+    if (rows == 0U || cols < 4U) {
         solar_os_tui_clear(&files.tui);
         solar_os_tui_draw_too_small(&files.tui, "files");
         solar_os_tui_refresh(&files.tui);
@@ -949,6 +1008,11 @@ static void files_render(solar_os_context_t *ctx)
     }
 
     solar_os_tui_clear(&files.tui);
+    if (files_use_compact_layout(rows, cols)) {
+        files_draw_compact(rows, cols);
+        solar_os_tui_refresh(&files.tui);
+        return;
+    }
     if (!files.launcher_mode) {
         solar_os_tui_fill(&files.tui,
                           0,
@@ -990,7 +1054,7 @@ static void files_render(solar_os_context_t *ctx)
     const size_t right_width = cols - left_width;
     files_draw_pane(&files.panes[0], 0, pane_row, 0, pane_height, left_width);
     files_draw_pane(&files.panes[1], 1, pane_row, left_width, pane_height, right_width);
-    files_draw_bottom(rows, cols);
+    files_draw_bottom(rows, cols, false);
     files_draw_transaction(rows, cols);
     solar_os_tui_refresh(&files.tui);
 }
@@ -1034,8 +1098,14 @@ static void files_move_cursor(files_pane_t *pane, int delta)
 static void files_page(files_pane_t *pane, bool down)
 {
     const size_t rows = solar_os_tui_rows(&files.tui);
-    const size_t reserved = files.launcher_mode ? 3U :
-        (solar_os_tui_screen_fullscreen(&files.tui) ? 4U : 6U);
+    size_t reserved = files_framed_rows();
+    if (files_use_compact_layout(rows, solar_os_tui_cols(&files.tui))) {
+        const size_t footer_rows = files_compact_footer_rows();
+        reserved = files_compact_header_rows(rows, footer_rows) + footer_rows;
+    } else if (!files.launcher_mode && solar_os_tui_screen_fullscreen(&files.tui) &&
+               files.input_mode != FILES_INPUT_NONE) {
+        reserved++;
+    }
     const size_t page = rows > reserved ? rows - reserved : 1U;
     files_move_cursor(pane, down ? (int)page : -(int)page);
 }
@@ -2115,7 +2185,7 @@ static esp_err_t files_start(solar_os_context_t *ctx)
         return ESP_ERR_INVALID_ARG;
     }
     files.show_hidden = !files.launcher_mode;
-    esp_err_t err = solar_os_tui_screen_begin(&files.tui, ctx);
+    esp_err_t err = solar_os_tui_screen_begin_minimum(&files.tui, ctx, 4U, 2U);
     if (err != ESP_OK) {
         return err;
     }

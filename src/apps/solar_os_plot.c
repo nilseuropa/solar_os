@@ -961,17 +961,18 @@ static void plot_render(solar_os_context_t *ctx)
 
     const int screen_w = (int)solar_os_gfx_width(gfx);
     const int screen_h = (int)solar_os_gfx_height(gfx);
-    const int left = 42;
-    const int top = 22;
+    const bool compact = screen_w < 128 || screen_h < 64;
+    const int left = compact ? 2 : 42;
+    const int top = compact ? 10 : 22;
     const int right_pad = 4;
-    const int bottom_pad = 22;
+    const int bottom_pad = compact ? 2 : 22;
     const int plot_w = screen_w - left - right_pad;
     const int plot_h = screen_h - top - bottom_pad;
 
     plot_apply_live_window();
 
     solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
-    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
+    solar_os_gfx_set_font(gfx, compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_SMALL);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
 
     char window[16] = "";
@@ -994,7 +995,8 @@ static void plot_render(solar_os_context_t *ctx)
                  plot.paused ? "paused " : "",
                  (unsigned)plot.count);
     }
-    solar_os_gfx_text(gfx, 2, 10, title);
+    solar_os_gfx_text(gfx, 2, compact ? 7 : 10,
+                      compact && plot.message[0] ? plot.message : title);
 
     if (plot.count == 0 || plot.series_count == 0 || plot_w <= 8 || plot_h <= 8) {
         solar_os_gfx_text(gfx, 2, screen_h / 2, plot.message[0] ? plot.message : "no data");
@@ -1009,11 +1011,13 @@ static void plot_render(solar_os_context_t *ctx)
     uint64_t max_x = 1;
     plot_visible_x_range(&min_x, &max_x);
 
-    char label[24];
-    plot_format_float(label, sizeof(label), max_v);
-    solar_os_gfx_text(gfx, 2, top + 8, label);
-    plot_format_float(label, sizeof(label), min_v);
-    solar_os_gfx_text(gfx, 2, top + plot_h - 2, label);
+    if (!compact) {
+        char label[24];
+        plot_format_float(label, sizeof(label), max_v);
+        solar_os_gfx_text(gfx, 2, top + 8, label);
+        plot_format_float(label, sizeof(label), min_v);
+        solar_os_gfx_text(gfx, 2, top + plot_h - 2, label);
+    }
 
     plot_draw_grid(gfx, left, top, plot_w, plot_h);
 
@@ -1023,6 +1027,10 @@ static void plot_render(solar_os_context_t *ctx)
 
     for (size_t s = 0; s < plot.series_count; s++) {
         plot_draw_series(gfx, s, left, top, plot_w, plot_h, min_v, max_v, min_x, max_x);
+    }
+    if (compact) {
+        solar_os_gfx_present(gfx);
+        return;
     }
 
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);

@@ -78,6 +78,27 @@ int main(void)
     assert(api->save_preference("lcd0",SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_FONT,0)==SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
     assert(api->save_preference(NULL,SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_PALETTE,2)==SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
     assert(commits==saved_count);
+
+    /* Exercise the tiny bitmap faces and their persisted selections at 120x32. */
+    solar_os_display_geometry_init(&geometry,120,32,false);
+    assert(!api->set_orientation_transient(terminal,0));
+    const struct { const char *alias, *name; size_t cols, rows; unsigned width; } tiny_fonts[] = {
+        {"5x3", "5", 28, 6, 3},
+        {"7x5", "7", 22, 4, 5},
+    };
+    for (size_t i = 0; i < sizeof(tiny_fonts) / sizeof(tiny_fonts[0]); ++i) {
+        solar_os_terminal_text_size_t size, alias;
+        assert(api->parse_text_size(tiny_fonts[i].name,&size));
+        assert(api->parse_text_size(tiny_fonts[i].alias,&alias) && alias==size);
+        assert(!strcmp(api->text_size_name(size),tiny_fonts[i].name));
+        assert(!api->set_text_size(terminal,size));
+        assert(api->cols(terminal)==tiny_fonts[i].cols && api->rows(terminal)==tiny_fonts[i].rows);
+        assert(u8g2_GetMaxCharWidth(&u)==tiny_fonts[i].width);
+        for (uint16_t ch = 32; ch <= 126; ++ch) assert(u8g2_IsGlyph(&u,ch));
+        api->load_saved_profile(&profile);
+        assert(profile.text_size==size && api->profile_valid(&profile));
+    }
+
     fail_commit=true;
     assert(api->set_cursor_preference(SOLAR_OS_TERMINAL_CURSOR_BLOCK,true)==SOLAR_OS_NATIVE_ERROR_FAILED);
     api->get_cursor_preference(&shape,&blink);assert(shape==SOLAR_OS_TERMINAL_CURSOR_UNDERSCORE && !blink);

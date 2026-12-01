@@ -5,11 +5,98 @@ import tomllib
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from test_shutdown_policy import run_c
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class BacklightTest(unittest.TestCase):
+    def test_pwm_expansion_reserves_channel_and_retries_detach(self):
+        run_c(r'''
+#define main standard_backlight_tests
+#include "backlight_test.c"
+#undef main
+#include "pwm_port.h"
+#include "solar_os_expansion.h"
+#include "solar_os_memory.h"
+
+extern const solar_os_expansion_driver_t solar_os_pwm_backlight_expansion_driver;
+static bool reserved, fail_write, fail_close;
+static uint8_t duty;
+
+size_t strlcpy(char *destination, const char *source, size_t capacity)
+{
+    const size_t length = strlen(source);
+    assert(length < capacity);
+    memcpy(destination, source, length + 1U);
+    return length;
+}
+
+void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t policy, const char *tag)
+{
+    (void)policy;
+    assert(!strcmp(tag, "pwm-backlight"));
+    return malloc(size);
+}
+
+esp_err_t pwm_port_open(gpio_num_t pin, uint32_t frequency, const char *owner)
+{
+    assert(pin == 3 && frequency == 500 && !strcmp(owner, "backlight0"));
+    if (reserved) return ESP_ERR_INVALID_STATE;
+    reserved = true;
+    return ESP_OK;
+}
+
+esp_err_t pwm_port_write_percent(gpio_num_t pin, const char *owner, uint8_t percent)
+{
+    assert(pin == 3 && reserved && !strcmp(owner, "backlight0"));
+    if (fail_write) {
+        fail_write = false;
+        return ESP_FAIL;
+    }
+    duty = percent;
+    return ESP_OK;
+}
+
+esp_err_t pwm_port_close(gpio_num_t pin, const char *owner)
+{
+    assert(pin == 3 && reserved && !strcmp(owner, "backlight0") && duty == 0);
+    if (fail_close) return ESP_FAIL;
+    reserved = false;
+    return ESP_OK;
+}
+
+int main(void)
+{
+    const solar_os_expansion_driver_t *driver = &solar_os_pwm_backlight_expansion_driver;
+    const solar_os_expansion_binding_t bindings[] = {
+        {.kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "frequency", .value = 500},
+        {.kind = SOLAR_OS_EXPANSION_BINDING_PWM, .role = "pwm", .value = 3},
+    };
+    void *light = NULL;
+    fail_write = true;
+    assert(driver->attach_with_user(NULL, "backlight0", bindings, 2, &light) == ESP_FAIL);
+    assert(!reserved && light == NULL);
+    assert(driver->attach_with_user(NULL, "backlight0", bindings, 2, &light) == ESP_OK);
+    assert(reserved && light && duty == 50);
+    assert(solar_os_backlight_set_brightness(75) == ESP_OK && duty == 75);
+    assert(solar_os_backlight_set_suspended(true) == ESP_OK && duty == 0);
+    assert(solar_os_backlight_set_suspended(false) == ESP_OK && duty == 75);
+    fail_close = true;
+    assert(driver->detach_with_user(NULL, "backlight0", light) == ESP_FAIL);
+    assert(reserved && duty == 0);
+    assert(solar_os_backlight_set_brightness(50) == ESP_ERR_NOT_SUPPORTED);
+    fail_close = false;
+    assert(driver->detach_with_user(NULL, "backlight0", light) == ESP_OK && !reserved);
+    return 0;
+}
+''', '-include', str(ROOT / 'tests/host/compat.h'),
+              '-I', str(ROOT / 'tests/host/pwm_stubs'), '-I', str(ROOT / 'tests/host/expansion_stubs'),
+              '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'), '-I', str(ROOT / 'src/drivers'),
+              '-fsanitize=address,undefined', '-no-pie',
+              str(ROOT / 'src/services/solar_os_backlight.c'),
+              str(ROOT / 'src/services/solar_os_pwm_backlight.c'))
+
     def test_power_policy_blanks_and_restores_lighting(self):
         source = r'''
 #define main service_tests

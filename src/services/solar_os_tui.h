@@ -36,6 +36,18 @@ typedef struct solar_os_tui {
     uint32_t *back_codepoints;
     uint8_t *front_attrs;
     uint8_t *back_attrs;
+    uint16_t minimum_cols;
+    uint16_t minimum_rows;
+    size_t view_row;
+    size_t view_col;
+    size_t presented_row;
+    size_t presented_col;
+    size_t presented_rows;
+    size_t presented_cols;
+    size_t presented_cursor_row;
+    size_t presented_cursor_col;
+    bool view_navigation;
+    bool presented_navigation;
 } solar_os_tui_t;
 
 esp_err_t solar_os_tui_begin(solar_os_tui_t *tui, solar_os_context_t *ctx);
@@ -46,6 +58,8 @@ size_t solar_os_tui_rows(const solar_os_tui_t *tui);
 size_t solar_os_tui_cols(const solar_os_tui_t *tui);
 void solar_os_tui_clear(solar_os_tui_t *tui);
 void solar_os_tui_refresh(solar_os_tui_t *tui);
+bool solar_os_tui_has_viewport(const solar_os_tui_t *tui);
+void solar_os_tui_pan(solar_os_tui_t *tui, int rows, int cols);
 esp_err_t solar_os_tui_move(solar_os_tui_t *tui, size_t row, size_t col);
 esp_err_t solar_os_tui_set_cursor_visible(solar_os_tui_t *tui, bool visible);
 esp_err_t solar_os_tui_write(solar_os_tui_t *tui, const char *text, uint8_t attr);

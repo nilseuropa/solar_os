@@ -3,21 +3,22 @@ id = "qemu"
 title = "Running SolarOS in QEMU"
 section = "build"
 summary = "Build and launch the qemu_esp32s3 boards in Espressif's QEMU, with native input, host storage, audio output, and networking"
-aliases = ["emulator", "qemu_esp32s3", "qemu_esp32s3_mono", "qemu_esp32s3_rgb"]
+aliases = ["emulator", "qemu_esp32s3", "qemu_esp32s3_mono", "qemu_esp32s3_mono_120x32", "qemu_esp32s3_rgb"]
 keywords = "qemu emulator virtual esp32s3 qemu_esp32s3 qemu_esp32s3_mono qemu_esp32s3_rgb monochrome color zoom open_eth esp_rgb sdl uart keyboard audio playback host storage"
 packages_any = []
 +++
 # Running SolarOS in QEMU
 
-Three board targets run SolarOS in Espressif's QEMU, without hardware:
+Build SolarOS for Espressif's QEMU with one of these targets:
 
 | Target | PlatformIO env | What you get |
 | --- | --- | --- |
 | `qemu_esp32s3` | `qemu_esp32s3` | Headless: the shell on UART0, exposed as a host serial device, host storage, and audio output. |
 | `qemu_esp32s3_mono` | `qemu_esp32s3_mono` | A 300x400 black-and-white, 1bpp display. Default desktop window: 600x800. |
+| `qemu_esp32s3_mono_120x32` | `qemu_esp32s3_mono_120x32` | Temporary small-screen test target with a 120x32 black-and-white, 1bpp display. Default desktop window: 480x128. |
 | `qemu_esp32s3_rgb` | `qemu_esp32s3_rgb` | A 480x320 RGB565 color display with indexed and monochrome graphics support. Default desktop window: 960x640. |
 
-Both graphical targets include native keyboard, touch or relative mouse input,
+The graphical targets include native keyboard, touch or relative mouse input,
 host storage, audio output, networking, and a separate UART0 console.
 
 ## Build and run
@@ -49,20 +50,20 @@ Espressif tool instead. Prebuilt tools are available for Linux and macOS on
 x86-64 and ARM64, and Windows on x86-64. Use WSL on Windows for the extended
 emulator, or configure an executable built with the SolarOS extensions.
 
-On Linux and macOS, UART0 is a host pseudo-terminal (PTY) on all three targets.
+On Linux and macOS, UART0 is a host pseudo-terminal (PTY) on all QEMU targets.
 The launcher prints its stable path, `.pio/build/<env>/uart0`, which points
 to the allocated host device, such as `/dev/pts/7`. Open it in a serial terminal
 or another program that uses serial ports. The launching terminal controls
 QEMU's monitor independently of UART0. Type `quit` there to stop QEMU, or
 `system_reset` to reboot the guest. The device link is removed when QEMU exits.
 
-On either graphical target, type into the QEMU window to control the display shell.
+On graphical targets, type into the QEMU window to control the display shell.
 Closing the display window also stops QEMU. **Ctrl+Alt+G** releases the mouse
 from the window.
 
 ### Desktop zoom
 
-The graphical targets open at 2x zoom with crisp pixel scaling. Set
+The 120x32 target opens at 4x zoom. The larger graphical targets open at 2x. Set
 `custom_qemu_zoom` to an integer from 1 to 4 in the target environment to
 change the initial window magnification:
 
@@ -117,7 +118,7 @@ shortcuts apply in the host console, independently of the graphical window.
 
 ## Host directory storage
 
-On Linux and macOS, all three targets expose the checkout's `qemu-storage` directory
+On Linux and macOS, all QEMU targets expose the checkout's `qemu-storage` directory
 at `/host` in SolarOS. The launcher creates the directory when needed and prints
 the host path. It is outside `.pio`, so cleaning or rebuilding firmware does not
 remove its files. Files saved under `/host` update the host directory directly;
@@ -153,7 +154,7 @@ are not block devices and cannot be formatted with `disk format`.
 
 ## Audio output
 
-On Linux and macOS, all three targets play audio through the host's default output
+On Linux and macOS, all QEMU targets play audio through the host's default output
 using SDL. SolarOS registers `audio0` with the playback stream `audio0.playback`.
 The existing audio player, tones, and Python/Lua audio APIs use it automatically.
 For example, in the SolarOS shell:
@@ -259,7 +260,7 @@ and the accompanying device sources and shared protocol headers.
 ## Network
 
 QEMU's ESP32-S3 machine has no Wi-Fi model, but an OpenCores Ethernet card.
-On both graphical targets the `qemu-eth` driver (`eth0`) brings it up with DHCP from
+On graphical targets the `qemu-eth` driver (`eth0`) brings it up with DHCP from
 QEMU's user network (`-nic user,model=open_eth`, no setup on the host). While it
 has an address, SolarOS reports it as a connected Wi-Fi station with the SSID
 `qemu-eth`, so `curl`, `ntp`, web, SSH, and Python networking work unchanged.
@@ -293,7 +294,7 @@ python scripts/qemu_pcap_dns.py .pio/build/qemu_esp32s3_rgb/net.pcap
   USB host have no peripheral to talk to. Sources: Espressif's
   [QEMU feature table](https://github.com/espressif/esp-toolchain-docs/blob/main/qemu/README.md)
   and `hw/xtensa/esp32s3.c` in the QEMU release above.
-- The monochrome target accepts 1bpp graphics; color applications use the RGB target.
+- Monochrome targets accept 1bpp graphics. Use the RGB target for color applications.
 - Wi-Fi commands (`wifi scan`, `wifi connect`) have no radio to work with; the
   network comes only from `eth0`.
 - No network on `qemu_esp32s3` (headless): it has no `eth0` device.

@@ -1843,7 +1843,7 @@ static void setterm_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "  setterm scale [1..4]");
     solar_os_shell_io_writeln(term, "  setterm orientation [0|90|180|270]");
     solar_os_shell_io_writeln(term, "  setterm font [mono|compact|load <pack>|unload <pack>]");
-    solar_os_shell_io_writeln(term, "  setterm textsize [8|10|12|14|16|18|20]");
+    solar_os_shell_io_writeln(term, "  setterm textsize [5|7|8|10|12|14|16|18|20]");
     solar_os_shell_io_writeln(term, "  setterm cursor [block|underscore] [blink|steady]");
     solar_os_shell_io_writeln(term, "  setterm palette [normal|inverted]");
     solar_os_shell_io_writeln(term, "  setterm foreground [#RRGGBB]");
@@ -2220,20 +2220,20 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
                     display_target != NULL ?
                         display_profile.text_size :
                         solar_os_terminal_text_size(display)));
-            solar_os_shell_io_writeln(term, "values: 10 12 14 16 18 20");
+            solar_os_shell_io_writeln(term, "values: 5 7 8 10 12 14 16 18 20");
             return;
         }
         if (argc != 3) {
             solar_os_shell_diag_unexpected(term, "setterm textsize", argv[3],
-                                           "setterm textsize [8|10|12|14|16|18|20]");
+                                           "setterm textsize [5|7|8|10|12|14|16|18|20]");
             return;
         }
 
         solar_os_terminal_text_size_t text_size;
         if (!solar_os_terminal_parse_text_size(argv[2], &text_size)) {
             solar_os_shell_diag_invalid(term, "setterm textsize", "size", argv[2],
-                                        "8, 10, 12, 14, 16, 18, or 20",
-                                        "setterm textsize [8|10|12|14|16|18|20]", false);
+                                        "5, 7, 8, 10, 12, 14, 16, 18, or 20",
+                                        "setterm textsize [5|7|8|10|12|14|16|18|20]", false);
             return;
         }
 
@@ -2295,12 +2295,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
         const bool foreground = strcmp(argv[1], "foreground") == 0;
         const char *setting = foreground ? "foreground" : "background";
         if (argc == 2) {
-            uint32_t foreground_rgb888 = 0;
-            uint32_t background_rgb888 = 0;
-            (void)solar_os_display_get_colors(&foreground_rgb888, &background_rgb888);
-            setterm_print_color(term,
-                                setting,
-                                foreground ? foreground_rgb888 : background_rgb888);
+            setterm_print_color(term, setting, solar_os_shell_setterm_get_color(ctx, foreground));
             return;
         }
         if (argc != 3) {
@@ -2328,10 +2323,9 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             return;
         }
 
-        const esp_err_t err = foreground ?
-            solar_os_display_set_foreground_color(rgb888) :
-            solar_os_display_set_background_color(rgb888);
-        setterm_print_color_result(term, setting, rgb888, err);
+        const esp_err_t err = solar_os_shell_setterm_set_color(ctx, foreground, rgb888);
+        setterm_print_color_result(term, setting,
+            err == ESP_OK ? solar_os_shell_setterm_get_color(ctx, foreground) : rgb888, err);
         return;
     }
 

@@ -306,7 +306,7 @@ job for periodic polling.
 | `gesture` | `gesture bindings` | Show listener state and list volatile gesture bindings, trigger counts, queue drops, cooldowns, and commands. |
 | `gesture` | `gesture unbind <id\|all>` | Remove one volatile gesture binding or all of them. |
 | `screen-keyboard` | `screen-keyboard [status]`; `screen-keyboard show\|hide\|toggle`; `screen-keyboard mode full\|symbols` | Inspect or control the running `screen-keyboard` job. Touch or arrow keys select keys; Enter activates the selection. |
-| `status` | `status` | Print a compact system summary, including the last foreground-app exit code. |
+| `status` | `status [--brief]` | Print a system summary, including the last foreground-app exit code. On a display shell, `--brief` shows the clock, Wi-Fi, and battery in three short lines. |
 | `uptime` | `uptime` | Print elapsed time since boot. |
 | `mem` | `mem [policy]` | Print heap and managed PSRAM status; `policy` also shows allocation-class counters, guarded fallback limits, and the last tagged failure. |
 | `mem` | `mem reclaim` | Ask registered owners to release rebuildable idle data, compact eligible buffers, and show recovered bytes and the largest free block before and after. |
@@ -346,7 +346,7 @@ job for periodic polling.
 | `setterm` | `setterm --display <target> [orientation\|scale\|font\|textsize\|palette\|statusbar] [value]` | Show or change a named display's profile; orientation and scale are persistent, other targeted settings are volatile. |
 | `setterm` | `setterm scale [1..4]` | Set and save scaling for the current display, or `display0` from a port shell. |
 | `setterm` | `setterm orientation [0\|90\|180\|270]` | Set and save orientation for the current display, or `display0` from a port shell. |
-| `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
+| `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [5\|7\|8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
 | `setterm` | `setterm palette [normal\|inverted]` | Show or set the logical terminal and shared-graphics palette. |
 | `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent RGB terminal theme colors. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
@@ -506,7 +506,7 @@ setterm --display <target> [orientation|scale|font|textsize|palette|statusbar] [
 setterm scale [1..4]
 setterm orientation [0|90|180|270]
 setterm font [mono|compact|load <pack>|unload <pack>]
-setterm textsize [8|10|12|14|16|18|20]
+setterm textsize [5|7|8|10|12|14|16|18|20]
 setterm cursor [block|underscore] [blink|steady]
 setterm palette [normal|inverted]
 setterm foreground [#RRGGBB]
@@ -614,8 +614,8 @@ once per press without saving. The status bar shows `US`, `UA`, etc.
 A single layout disables switching.
 
 `setterm font load <pack>` loads `fonts/<pack>.sfp` from the default volume
-and `unload` drops it. Text draws characters the built-in faces lack from a
-loaded pack, at every size. The set is saved and restored at boot. Without
+and `unload` drops it. Text sizes 8 to 20 draw missing characters from a
+loaded pack when it supplies the glyph. The set is saved and restored at boot. Without
 PSRAM only faces that fit in 24 KB load. `setterm font` lists the packs.
 
 `setterm profile` and `setterm charset` are runtime-only and apply to the
@@ -639,8 +639,15 @@ subsequently created terminal and graphic sessions inherit it.
 
 `setterm --display <target>` reads or changes the profile of
 a named runtime display target, even when a TUI application rather than a shell
-owns that display. The target profile uses global defaults and the scale saved
-for that display name. Orientation is relative to the
+owns that display. When a display registers, its default font size and status
+bar depend on the canvas size with its saved orientation and scale. The
+`7x5` font is the default when the canvas is at most 128 pixels wide or
+48 pixels high. The status bar starts hidden on canvases at most 32 pixels
+high or narrower than 80 pixels. Saved global `setterm` preferences take
+precedence. On narrow display shells the prompt shortens to `$ `. Use
+`status --brief` for the clock, Wi-Fi, and battery when the status bar is hidden.
+
+Orientation is relative to the
 target's native panel rotation, so `0` keeps every display in its normal
 mounting even when their drivers use different U8g2 rotations. Display-targeted
 absolute pointer coordinates follow this logical orientation. Orientation and
@@ -689,8 +696,15 @@ Text and graphical applications
 opened afterward use the new logical dimensions. Use `display scale display0 1` to
 return to native resolution. External VT100 terminal geometry is unchanged.
 
-Text size `8` selects a fixed bitmap face with 6×8 pixel cells for both font
-families. It uses the same upright glyphs for regular, bold, and italic text.
+Text sizes `5`, `7`, and `8` select fixed bitmap faces for both font families.
+They use the same upright glyphs for regular, bold, and italic text.
+
+| Text size | Cell width × height | Glyph coverage |
+| --- | --- | --- |
+| `5` (alias `5x3`) | 4×5 pixels | Printable ASCII |
+| `7` (alias `7x5`) | 5×7 pixels | Latin-1 |
+| `8` | 6×8 pixels | Latin-1 and font packs |
+
 On a 240×64 display, hiding the status bar gives 38 columns and eight rows:
 
 ```text
@@ -704,9 +718,9 @@ including text, backgrounds, borders, and intermediate shades. Explicit RGB
 image, canvas, and script colors remain literal. Use six hexadecimal digits,
 for example `setterm foreground '#d8e8ff'` and `setterm background '#102030'`;
 the leading `#` can be omitted. The defaults are `#000000` and `#ffffff`.
-These settings do not add a color framebuffer or affect monochrome-display
-rendering. `palette inverted` continues to exchange the foreground and
-background roles.
+On a 1-bit display shell, these commands round the selected color to black or
+white and set the other role to the opposite color. Black text on white is
+`palette normal`. White text on black is `palette inverted`.
 
 `setterm statusbar hide` removes the top status bar from graphical shell
 sessions and gives its space to the terminal. `show` restores it. The default is

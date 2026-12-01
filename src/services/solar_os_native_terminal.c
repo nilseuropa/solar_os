@@ -10,6 +10,8 @@
 #include "solar_os_terminal_preferences.h"
 static int terminal_set_status_bar_preference(bool visible)
 { return solar_os_native_result(solar_os_terminal_set_status_bar_preference(visible)); }
+static void terminal_load_saved_profile(solar_os_terminal_profile_t *profile)
+{ (void)solar_os_terminal_profile_load_preferences(profile); }
 static int terminal_set_status_bar_visible(solar_os_terminal_t *terminal, bool visible)
 { return solar_os_native_result(solar_os_terminal_set_status_bar_visible(terminal, visible)); }
 static int terminal_set_status_bar_visible_transient(solar_os_terminal_t *terminal, bool visible)
@@ -156,7 +158,7 @@ static const solar_os_native_terminal_api_v1_t terminal_api = {
     .columns_for_width = solar_os_terminal_columns_compute,
     .geometry_for_height = solar_os_terminal_geometry_compute,
     .profile_valid = solar_os_terminal_profile_is_valid,
-    .load_saved_profile = solar_os_terminal_profile_load_preferences,
+    .load_saved_profile = terminal_load_saved_profile,
     .load_display_preferences = terminal_load_display_preferences,
     .save_preference = terminal_save_preference,
     .cursor_preference_for_panel = solar_os_terminal_get_cursor_preference_for_panel,

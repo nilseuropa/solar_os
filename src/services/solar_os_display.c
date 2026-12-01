@@ -813,8 +813,10 @@ static esp_err_t display_register_board_target(solar_os_board_display_t *display
     target.max_stream_pixels_per_second =
         solar_os_board_display_max_stream_pixels_per_second(display);
     target.u8g2 = solar_os_board_display_u8g2(display);
-    target.set_colors = display_board_set_colors;
-    target.color_context = display;
+    if (display->ops->set_colors) {
+        target.set_colors = display_board_set_colors;
+        target.color_context = display;
+    }
     if (display->ops->present_canvas) {
         target.present_canvas = display_board_present_canvas;
         target.canvas_context = display;
@@ -928,7 +930,7 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
         }
     }
     solar_os_terminal_profile_t terminal_profile;
-    solar_os_terminal_profile_load_preferences(&terminal_profile);
+    const unsigned saved_preferences = solar_os_terminal_profile_load_preferences(&terminal_profile);
     terminal_profile.orientation_degrees = solar_os_terminal_profile_load_display_orientation(
         target->name, terminal_profile.orientation_degrees);
 
@@ -964,7 +966,6 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
     slot->target.role[sizeof(slot->target.role) - 1] = '\0';
     slot->target.owner[0] = '\0';
     slot->target.base_rotation = target->u8g2->cb;
-    slot->terminal_profile = terminal_profile;
     solar_os_display_scale_init(&slot->scale, target->u8g2);
     slot->scale.present_canvas = target->present_canvas;
     slot->scale.canvas_context = target->canvas_context;
@@ -972,7 +973,13 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
         slot->scale.physical_info->pixel_height, target->round);
     u8g2_SetUserPtr(target->u8g2, &slot->geometry);
     solar_os_display_geometry_sync_rotation(target->u8g2);
-    slot->terminal_profile.scale = 1;
+    solar_os_display_geometry_t terminal_geometry = slot->geometry;
+    const uint16_t rotation =
+        (terminal_geometry.rotation + terminal_profile.orientation_degrees) % 360U;
+    solar_os_display_geometry_update(&terminal_geometry, rotation, 1);
+    slot->terminal_profile = terminal_profile;
+    solar_os_terminal_profile_apply_canvas_defaults(&slot->terminal_profile, saved_preferences,
+        terminal_geometry.canvas.width, terminal_geometry.canvas.height);
     slot->palette_inverted = terminal_profile.palette_inverted;
     display_init_slot_gfx(slot);
     portEXIT_CRITICAL(&display_targets_lock);
@@ -980,6 +987,9 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
     const uint8_t saved_scale = solar_os_terminal_profile_load_scale(target->name);
     if (saved_scale > 1U && saved_scale <= SOLAR_OS_DISPLAY_SCALE_MAX) {
         terminal_profile.scale = saved_scale;
+        solar_os_display_geometry_update(&terminal_geometry, rotation, saved_scale);
+        solar_os_terminal_profile_apply_canvas_defaults(&terminal_profile, saved_preferences,
+            terminal_geometry.canvas.width, terminal_geometry.canvas.height);
         (void)solar_os_display_set_terminal_profile(target->name, &terminal_profile);
     }
     return ESP_OK;

@@ -998,7 +998,7 @@ gesture_completion_test: gesture_completion_test.c $(ROOT)/src/shell/solar_os_sh
 shell_diag_test: shell_diag_test.c $(ROOT)/src/shell/solar_os_shell_common.c $(ROOT)/src/shell/solar_os_shell_common.h $(ROOT)/src/shell/solar_os_shell_io.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections \
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
-		-I$(ROOT)/src/shell \
+		-I$(ROOT)/src/shell -I$(ROOT)/components/u8g2/src/clib \
 		shell_diag_test.c $(ROOT)/src/shell/solar_os_shell_common.c \
 		-Wl,--gc-sections -o $@
 

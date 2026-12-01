@@ -4138,23 +4138,23 @@ review = "a524478d2cec675774ba7d516538aeb3d494381ee09f5a97539a690ae42294db"
 
 [internal.solar_os_font_fallback]
 reason = "The graphics and terminal renderers retain a private U8g2 face while measuring or drawing a glyph. Portable clients draw and measure through gfx and terminal."
-review = "59d5025ad3e8609579685e20f1846a0a40e31499a3755c46431bf3ed0c2d4cb8"
+review = "d3e60cef17d7d2738592f76ad3e53e8bf3a34bfeea3cf4f320c9bda0a1334475"
 
 [internal.solar_os_font_face_release]
 reason = "The renderers retire the private face reference after restoring their built-in face."
-review = "2e44ad34a3b81b6ea637d2a771cb4dd84df35a41fb3e2c3521a9bed4aca45eb8"
+review = "17bb830ba0c4f3e0e4f4ed5f53624aaea8eb015b60bcd2f2f7a54d81bdff3437"
 
 [internal.solar_os_font_pack_face]
 reason = "The face registry resolves an internal size and style to a retained U8g2 pointer. This is the glyph backend for both portable text APIs."
-review = "454b7666d497146d0648a0ce5310eedc0384ed7f18d7a11fc49b2e4d7077c447"
+review = "eb3efcbd23a5c9e2bd70adfd83685ba075bf223d0f08cbf8ea1f6057c4e5536a"
 
 [internal.solar_os_font_face_valid]
 reason = "The font pack loader bounds-checks the private compressed U8g2 face before making it available to drawing."
-review = "190915d8b14ea0deb3d618f79487a1a9025d521af29b2a061a12d4b260c2b5f5"
+review = "e36180224b15acdb62111e429ee1df183b78992b4e21a7b2ff85de1ab444ccf1"
 
 [internal.solar_os_font_pack_restore_selection]
 reason = "Core restores the saved selection after default-volume startup. Clients can use display.fonts to read or change that selection and manage loaded packs."
-review = "7fffe479748a6b4cc793d22e4d066595f98187fb807370954d32b3d372877774"
+review = "b448fdb1633ac096ccd96a9e67c695bb69c32f5414d0a872e971bfd828680df4"
 
 [internal.solar_os_onewire_reset_configured]
 reason = "The 1-Wire bus registry pins its configured endpoint before asking this backend to issue a reset. Clients use bus.onewire_reset."
@@ -4290,7 +4290,7 @@ review = "b55a3eb5c106529f737639b91bfa871ba26719ff0d575e8e0fe52463dc966da7"
 
 [internal.solar_os_utf8_next]
 reason = "The retained firmware font renderer decodes its own glyph stream. Modules render through gfx and have the bounded Unicode helpers in the SDK."
-review = "31ce4aa611b3eac83e3ae14a114c30b20be013be4a1d51465600bf8a27e34fb5"
+review = "c4a952989642cdbbf02527caa30c72dc0c6ea94efe464e796dd5578c894fa6e7"
 
 [internal.solar_os_display_canvas_pack]
 reason = "The screen keyboard converts bits from its private u8g2 raster into the Core layer format. Portable layers accept the documented packed format without exposing the driver canvas."
@@ -4899,3 +4899,23 @@ review = "bb0219fffbf0c205b36ff07a1c96fa3cb39b1138ac1f304880023fa05075367a"
 [internal.solar_os_stream_write_s16le]
 reason = "Stream sinks and direct board playback use the same PCM filter dispatch."
 review = "82e70dd8feafbe6c6c62bf35f52be15c29a2b64bf54a1f427ab57cf388065e74"
+
+[internal.solar_os_terminal_profile_apply_canvas_defaults]
+reason = "Display registration resolves factory defaults from the logical canvas while preserving saved preferences. Modules access the resolved profile and explicit preferences through the terminal ABI."
+review = "1238149a08517496c722043492e16ed1f653091e8fa845575277cbc44a01a423"
+
+[internal.solar_os_tui_has_viewport]
+reason = "Core detects when a display can show a subset of the application screen."
+review = "8428613d6c8fcb50b8f4aae5da5f6edc44e70bca8f87a9b0a6f99e7cc8002972"
+
+[internal.solar_os_tui_pan]
+reason = "Core input moves the presented subset of the application screen."
+review = "e596fef738148752ab50c13564883e934580be0095aeef7ffdbbd60dd6148801"
+
+[internal.solar_os_tui_prefer_text]
+reason = "Built-in dual-mode apps choose their initial UI based on the display canvas."
+review = "319d4e8aec89dafe9692dabe5072b353d6aa66f42fe2daa9173330847d8c3c48"
+
+[internal.solar_os_tui_screen_begin_minimum]
+reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
+review = "fb3bd9cb49d27b9c90a4e4c6673cf9fa0764c9afec866d0f612135fcccbb1cbe"

@@ -404,7 +404,7 @@ static void docs_toggle_section(const docs_node_t *node, bool expand)
 static esp_err_t docs_app_start(solar_os_context_t *ctx)
 {
     memset(&docs_app, 0, sizeof(docs_app));
-    const esp_err_t err = solar_os_tui_screen_begin(&docs_app.tui, ctx);
+    const esp_err_t err = solar_os_tui_screen_begin_minimum(&docs_app.tui, ctx, 12U, 3U);
     if (err != ESP_OK) {
         return err;
     }

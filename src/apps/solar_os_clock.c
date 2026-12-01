@@ -330,6 +330,29 @@ static void clock_render_digits(solar_os_context_t *ctx,
         return;
     }
 
+    const int width = (int)solar_os_gfx_width(gfx);
+    const int height = (int)solar_os_gfx_height(gfx);
+    if (width <= 128 || height <= 48) {
+        char text[] = "--:--";
+        if (left_value >= 0 && left_value <= 99) {
+            text[0] = '0' + left_value / 10;
+            text[1] = '0' + left_value % 10;
+        }
+        if (right_value >= 0 && right_value <= 99) {
+            text[3] = '0' + right_value / 10;
+            text[4] = '0' + right_value % 10;
+        }
+        text[2] = colon_active ? ':' : ' ';
+        const bool large = height >= 24 && width >= 70;
+        solar_os_gfx_set_font(gfx, large ? SOLAR_OS_GFX_FONT_BOLD_20 : SOLAR_OS_GFX_FONT_BITMAP_8);
+        solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+        solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+        const int text_x = (width - (int)solar_os_gfx_text_width(gfx, text)) / 2;
+        solar_os_gfx_text(gfx, text_x > 0 ? text_x : 0, (height + (large ? 14 : 6)) / 2, text);
+        solar_os_gfx_present(gfx);
+        return;
+    }
+
     int digit_x;
     int digit_y;
     int digit_width;

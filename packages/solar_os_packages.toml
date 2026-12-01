@@ -184,6 +184,11 @@ label = "PWM"
 category = "Hardware interfaces"
 members = ["service_pwm", "driver_pwm_native"]
 
+[groups.pwm_backlight]
+label = "PWM backlight"
+category = "Expansion hardware"
+members = ["expansion_pwm_backlight"]
+
 [groups.servo]
 label = "Servo"
 category = "Hardware interfaces"
@@ -314,6 +319,11 @@ members = ["job_gpio_keys"]
 label = "GPIO keyboard matrix"
 category = "Hardware tools"
 members = ["expansion_gpio_matrix"]
+
+[groups.mcp23017_keyboard]
+label = "MCP23017 keyboard matrix"
+category = "Expansion hardware"
+members = ["expansion_mcp23017_keyboard"]
 
 [groups.handwriting_input]
 label = "Graffiti handwriting input"
@@ -2832,6 +2842,15 @@ sources = ["services/solar_os_gpio_matrix.c", "services/solar_os_gpio_matrix_dri
 requires = ["espressif__keyboard_button", "esp_driver_gpio"]
 capabilities = ["expansion_gpio"]
 
+[packages.expansion_mcp23017_keyboard]
+label = "expansion.mcp23017-keyboard"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_mcp23017_keyboard_expansion_driver"]
+depends = ["service_expansion", "service_i2c", "service_input_keymap"]
+sources = ["drivers/mcp23017_matrix.c", "services/solar_os_mcp23017_keyboard.c"]
+requires = ["esp_timer"]
+capabilities = ["expansion_i2c"]
+
 [packages.expansion_trackball]
 label = "expansion.trackball"
 expansion_drivers = ["solar_os_trackball_expansion_driver"]
@@ -3394,6 +3413,14 @@ label = "driver.pwm-port"
 targets = ["esp32", "esp32s3"]
 sources = ["drivers/pwm_port.c", "drivers/gpio_port.c"]
 requires = ["esp_driver_gpio", "esp_driver_ledc"]
+
+[packages.expansion_pwm_backlight]
+label = "expansion.pwm-backlight"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_pwm_backlight_expansion_driver"]
+depends = ["service_expansion", "driver_pwm_port"]
+sources = ["services/solar_os_pwm_backlight.c"]
+capabilities = ["expansion_pwm"]
 
 [packages.service_servo]
 label = "service.servo"

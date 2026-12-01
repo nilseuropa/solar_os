@@ -1,39 +1,29 @@
 #include "solar_os_stb_image.h"
 #include "jpeg_fast.h"
+#include "image_memory.h"
 
 #include <stdbool.h>
 #include <limits.h>
 #include <string.h>
 
-#include "esp_heap_caps.h"
-
 #define SOLAR_OS_STB_GIF_DEFAULT_DELAY_MS 100U
 #define SOLAR_OS_STB_GIF_MIN_DELAY_MS 20U
-
-static void *solar_os_stbi_malloc(size_t size)
-{
-    void *ptr = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (ptr == NULL) {
-        ptr = heap_caps_malloc(size, MALLOC_CAP_8BIT);
-    }
-    return ptr;
-}
 
 static void *solar_os_stbi_realloc_sized(void *ptr, size_t old_size, size_t new_size)
 {
     if (new_size == 0) {
-        heap_caps_free(ptr);
+        solar_os_image_free(ptr);
         return NULL;
     }
 
-    void *new_ptr = solar_os_stbi_malloc(new_size);
+    void *new_ptr = solar_os_image_alloc(new_size);
     if (new_ptr == NULL) {
         return NULL;
     }
-    if (new_ptr != NULL && ptr != NULL) {
+    if (ptr != NULL) {
         memcpy(new_ptr, ptr, old_size < new_size ? old_size : new_size);
     }
-    heap_caps_free(ptr);
+    solar_os_image_free(ptr);
     return new_ptr;
 }
 
@@ -44,9 +34,9 @@ static void *solar_os_stbi_realloc_sized(void *ptr, size_t old_size, size_t new_
 #define STBI_NO_LINEAR
 #define STBI_NO_HDR
 #define STBI_NO_THREAD_LOCALS
-#define STBI_MALLOC(sz) solar_os_stbi_malloc(sz)
+#define STBI_MALLOC(sz) solar_os_image_alloc(sz)
 #define STBI_REALLOC_SIZED(p, oldsz, newsz) solar_os_stbi_realloc_sized(p, oldsz, newsz)
-#define STBI_FREE(p) heap_caps_free(p)
+#define STBI_FREE(p) solar_os_image_free(p)
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
 
@@ -488,6 +478,12 @@ static esp_err_t solar_os_stbi_scan_gif(const uint8_t *data,
     return ESP_OK;
 }
 
+static esp_err_t stbi_load_error(void)
+{
+    const char *reason = stbi_failure_reason();
+    return reason && !strcmp(reason, "outofmem") ? ESP_ERR_NO_MEM : ESP_FAIL;
+}
+
 esp_err_t solar_os_stb_decode_gray(const uint8_t *data,
                                    size_t len,
                                    uint32_t max_pixels,
@@ -510,7 +506,7 @@ esp_err_t solar_os_stb_decode_gray(const uint8_t *data,
     int height = 0;
     int channels = 0;
     if (!stbi_info_from_memory(data, (int)len, &width, &height, &channels)) {
-        return ESP_FAIL;
+        return stbi_load_error();
     }
     if (width <= 0 || height <= 0) {
         return ESP_ERR_INVALID_SIZE;
@@ -526,7 +522,7 @@ esp_err_t solar_os_stb_decode_gray(const uint8_t *data,
     if (fast != ESP_ERR_NOT_SUPPORTED) return fast;
     uint8_t *gray = stbi_load_from_memory(data, (int)len, &width, &height, &channels, 1);
     if (gray == NULL) {
-        return ESP_FAIL;
+        return stbi_load_error();
     }
 
     *out_gray = gray;
@@ -570,7 +566,7 @@ esp_err_t solar_os_stb_decode_rgb(const uint8_t *data,
     uint8_t *rgb = stbi_load_from_memory(data, (int)len, &width, &height,
                                          &channels, 3);
     if (rgb == NULL) {
-        return ESP_FAIL;
+        return stbi_load_error();
     }
     *out_rgb = rgb;
     *out_width = (uint32_t)width;
@@ -725,8 +721,8 @@ static esp_err_t solar_os_stb_decode_gif(const uint8_t *data,
     }
 
     const size_t stored_bytes = (size_t)stored_pixels * channels;
-    uint8_t *pixels = solar_os_stbi_malloc(stored_bytes);
-    uint32_t *delays_ms = solar_os_stbi_malloc((size_t)stored_capacity * sizeof(uint32_t));
+    uint8_t *pixels = solar_os_image_alloc(stored_bytes);
+    uint32_t *delays_ms = solar_os_image_alloc((size_t)stored_capacity * sizeof(uint32_t));
     stbi__gif *gif = (stbi__gif *)stbi__malloc(sizeof(*gif));
     if (pixels == NULL || delays_ms == NULL || gif == NULL) {
         STBI_FREE(pixels);
@@ -897,26 +893,47 @@ esp_err_t solar_os_stb_decode_gif_rgb(const uint8_t *data,
                                    out_animation);
 }
 
-esp_err_t solar_os_stb_decode_jpeg_rgb565_scaled(const uint8_t *data, size_t len,
-    uint32_t max_pixels, uint32_t max_width, uint32_t max_height,
+static esp_err_t decode_jpeg_scaled(const uint8_t *data, size_t len,
+    uint32_t max_pixels, uint32_t max_width, uint32_t max_height, solar_os_jpeg_format_t format,
     uint8_t **pixels, uint32_t *width, uint32_t *height)
 {
     if (!data || !len || len > INT_MAX || !max_width || !max_height ||
         !pixels || !width || !height) return ESP_ERR_INVALID_ARG;
     *pixels = NULL; *width = *height = 0;
     esp_err_t error = solar_os_jpeg_fast_decode(data, len, max_pixels,
-        max_width, max_height, SOLAR_OS_JPEG_RGB565, pixels, width, height);
+        max_width, max_height, format, pixels, width, height);
     if (error != ESP_ERR_NOT_SUPPORTED) return error;
     error = solar_os_stb_decode_jpeg_rgb_scaled(data, len, max_pixels,
         max_width, max_height, pixels, width, height);
     if (error != ESP_OK) return error;
     for (size_t i = 0; i < (size_t)*width * *height; i++) {
         const uint8_t *rgb = *pixels + i * 3U;
-        uint16_t color = ((uint16_t)(rgb[0] & 0xf8U) << 8U) |
-            ((uint16_t)(rgb[1] & 0xfcU) << 3U) | (rgb[2] >> 3U);
-        (*pixels)[i * 2U] = color >> 8U; (*pixels)[i * 2U + 1U] = color;
+        if (format == SOLAR_OS_JPEG_GRAY8) {
+            (*pixels)[i] = solar_os_stbi_rgb_to_gray(rgb[0], rgb[1], rgb[2]);
+        } else {
+            uint16_t color = ((uint16_t)(rgb[0] & 0xf8U) << 8U) |
+                ((uint16_t)(rgb[1] & 0xfcU) << 3U) | (rgb[2] >> 3U);
+            (*pixels)[i * 2U] = color >> 8U;
+            (*pixels)[i * 2U + 1U] = color;
+        }
     }
     return ESP_OK;
+}
+
+esp_err_t solar_os_stb_decode_jpeg_gray_scaled(const uint8_t *data, size_t len,
+    uint32_t max_pixels, uint32_t max_width, uint32_t max_height,
+    uint8_t **pixels, uint32_t *width, uint32_t *height)
+{
+    return decode_jpeg_scaled(data, len, max_pixels, max_width, max_height,
+        SOLAR_OS_JPEG_GRAY8, pixels, width, height);
+}
+
+esp_err_t solar_os_stb_decode_jpeg_rgb565_scaled(const uint8_t *data, size_t len,
+    uint32_t max_pixels, uint32_t max_width, uint32_t max_height,
+    uint8_t **pixels, uint32_t *width, uint32_t *height)
+{
+    return decode_jpeg_scaled(data, len, max_pixels, max_width, max_height,
+        SOLAR_OS_JPEG_RGB565, pixels, width, height);
 }
 
 esp_err_t solar_os_stb_jpeg_decode_gray(const uint8_t *data,

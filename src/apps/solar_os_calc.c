@@ -14,6 +14,7 @@
 #include "solar_os_native_client.h"
 #include "solar_os_native_application.h"
 #include "solar_os_native_gfx.h"
+#include "solar_os_tui_widgets.h"
 #include "solar_os_keys.h"
 #include "solar_os_shell.h"
 #include "solar_os_shell_io.h"
@@ -920,7 +921,8 @@ static esp_err_t calc_start(solar_os_context_t *ctx)
     const bool port_shell =
         launch_io != NULL &&
         solar_os_shell_io_kind(launch_io) == SOLAR_OS_SHELL_IO_KIND_PORT;
-    if (!force_tui && !port_shell && calc->application_api->gfx() != NULL) {
+    if (!force_tui && !port_shell && calc->application_api->gfx() != NULL &&
+        !solar_os_tui_prefer_text(ctx)) {
         calc->mode = CALC_MODE_GRAPHICS;
         calc->application_api->set_app_class(SOLAR_OS_APP_CLASS_GUI);
         calc->application_api->set_graphics_active(true);

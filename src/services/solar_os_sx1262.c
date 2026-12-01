@@ -25,9 +25,11 @@ typedef struct {
     bool has_reset_line;
     bool has_power_line;
     bool has_ant_line;
+    bool has_rx_enable_line;
     solar_os_gpio_line_ref_t reset_line;
     solar_os_gpio_line_ref_t power_line;
     solar_os_gpio_line_ref_t ant_line;
+    solar_os_gpio_line_ref_t rx_enable_line;
     uint32_t frequency_hz;
     bool regulator_ldo;
     sx1262_t radio;
@@ -46,11 +48,14 @@ typedef struct {
     bool has_reset_line;
     bool has_power_line;
     bool has_ant_line;
+    bool has_rx_enable_line;
     solar_os_gpio_line_ref_t reset_line;
     solar_os_gpio_line_ref_t power_line;
     solar_os_gpio_line_ref_t ant_line;
+    solar_os_gpio_line_ref_t rx_enable_line;
     uint32_t frequency_hz;
     bool regulator_ldo;
+    bool passive_crystal;
 } sx1262_binding_config_t;
 
 static void copy_line(solar_os_gpio_line_ref_t *line, const solar_os_expansion_binding_t *binding)
@@ -65,6 +70,11 @@ static esp_err_t set_antenna_tx(void *ctx, bool tx)
     return solar_os_gpio_line_write(&device->ant_line, tx);
 }
 
+static esp_err_t set_rx_enable(void *ctx, bool enabled)
+{
+    solar_os_sx1262_device_t *device = ctx;
+    return solar_os_gpio_line_write(&device->rx_enable_line, enabled);
+}
 
 static bool binding_role_is(const solar_os_expansion_binding_t *binding, const char *role)
 {
@@ -185,6 +195,9 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             } else if (binding_role_is(binding, "ant") && !config->has_ant_line) {
                 copy_line(&config->ant_line, binding);
                 config->has_ant_line = true;
+            } else if (binding_role_is(binding, "rxen") && !config->has_rx_enable_line) {
+                copy_line(&config->rx_enable_line, binding);
+                config->has_rx_enable_line = true;
             } else {
                 return ESP_ERR_INVALID_ARG;
             }
@@ -196,6 +209,9 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             } else if (binding_role_is(binding, "regulator") &&
                        (binding->value == 0 || binding->value == 1)) {
                 config->regulator_ldo = binding->value == 1;
+            } else if (binding_role_is(binding, "xtal") &&
+                       (binding->value == 0 || binding->value == 1)) {
+                config->passive_crystal = binding->value == 1;
             } else {
                 return ESP_ERR_INVALID_ARG;
             }
@@ -307,11 +323,24 @@ esp_err_t solar_os_sx1262_attach(const char *name,
     device->reset_line = binding.reset_line;
     device->power_line = binding.power_line;
     device->ant_line = binding.ant_line;
+    device->rx_enable_line = binding.rx_enable_line;
     device->frequency_hz = binding.frequency_hz;
     device->regulator_ldo = binding.regulator_ldo;
     strlcpy(device->name, name, sizeof(device->name));
     strlcpy(device->spi_bus, binding.spi_bus, sizeof(device->spi_bus));
 
+    if (binding.has_rx_enable_line) {
+        esp_err_t line_ret = set_rx_enable(device, false);
+        if (line_ret == ESP_OK && !solar_os_gpio_line_is_native(&device->rx_enable_line)) {
+            line_ret = solar_os_gpio_line_configure(&device->rx_enable_line,
+                SOLAR_OS_GPIO_LINE_MODE_OUTPUT, SOLAR_OS_GPIO_LINE_PULL_NONE);
+        }
+        if (line_ret != ESP_OK) {
+            clear_device(device);
+            return line_ret;
+        }
+        device->has_rx_enable_line = true;
+    }
     if (device->has_power_line) {
         esp_err_t line_ret = solar_os_gpio_line_configure(&device->power_line,
             SOLAR_OS_GPIO_LINE_MODE_OUTPUT, SOLAR_OS_GPIO_LINE_PULL_NONE);
@@ -364,6 +393,11 @@ esp_err_t solar_os_sx1262_attach(const char *name,
     }
     if (ret == ESP_OK) {
         device->radio.regulator_ldo = device->regulator_ldo;
+        device->radio.passive_crystal = binding.passive_crystal;
+        if (device->has_rx_enable_line) {
+            device->radio.set_rx_enable = set_rx_enable;
+            device->radio.rx_enable_ctx = device;
+        }
     }
         uint8_t chip_mode = 0;
     if (ret == ESP_OK) {
@@ -430,6 +464,7 @@ esp_err_t solar_os_sx1262_detach(const char *name)
 
     ESP_RETURN_ON_ERROR(solar_os_radio_unregister(name), TAG, "radio is in use");
     (void)sx1262_set_state(&device->radio, SOLAR_OS_RADIO_STATE_SLEEP);
+    if (device->has_rx_enable_line) (void)set_rx_enable(device, false);
     clear_device(device);
     return ESP_OK;
 }

@@ -52,6 +52,11 @@ esp_err_t solar_os_stb_decode_jpeg_rgb_scaled(const uint8_t *data,
                                               uint32_t *out_width,
                                               uint32_t *out_height);
 /* Wire-order RGB565; aspect fit, no upscaling, owned by image_free. */
+/* Fit a JPEG into the output bounds without keeping a full-size gray raster. */
+esp_err_t solar_os_stb_decode_jpeg_gray_scaled(const uint8_t *data, size_t len,
+    uint32_t max_pixels, uint32_t max_width, uint32_t max_height,
+    uint8_t **pixels, uint32_t *width, uint32_t *height);
+
 esp_err_t solar_os_stb_decode_jpeg_rgb565_scaled(const uint8_t *data, size_t len,
     uint32_t max_pixels, uint32_t max_width, uint32_t max_height,
     uint8_t **pixels, uint32_t *width, uint32_t *height);

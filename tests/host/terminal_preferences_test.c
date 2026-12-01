@@ -6,6 +6,7 @@
 
 #include "nvs.h"
 #include "solar_os_terminal_preferences.h"
+#include "solar_os_terminal_text_sizes.h"
 
 #ifndef SOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE
 #define SOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE 1
@@ -155,7 +156,7 @@ int main(int argc, char **argv)
         return 0;
     }
     solar_os_terminal_profile_t profile;
-    solar_os_terminal_profile_load_preferences(&profile);
+    assert(solar_os_terminal_profile_load_preferences(&profile) == 0U);
     assert(profile.orientation_degrees == 0);
     assert(profile.font == SOLAR_OS_TERMINAL_FONT_COMPACT);
     assert(profile.text_size == SOLAR_OS_TERMINAL_TEXT_SIZE_16);
@@ -163,6 +164,15 @@ int main(int argc, char **argv)
     assert(profile.status_bar_visible);
     assert(profile.scale == 1);
     assert(solar_os_terminal_profile_is_valid(&profile));
+    solar_os_terminal_profile_apply_canvas_defaults(&profile, 0, 320, 240);
+    assert(profile.text_size == SOLAR_OS_TERMINAL_TEXT_SIZE_16 && profile.status_bar_visible);
+    solar_os_terminal_profile_apply_canvas_defaults(&profile, 0, 128, 64);
+    assert(profile.text_size == SOLAR_OS_TERMINAL_TEXT_SIZE_7 && profile.status_bar_visible);
+    solar_os_terminal_profile_apply_canvas_defaults(&profile, 0, 120, 32);
+    assert(profile.text_size == SOLAR_OS_TERMINAL_TEXT_SIZE_7 && !profile.status_bar_visible);
+    assert(solar_os_terminal_profile_load_preferences(&profile) == 0U);
+    solar_os_terminal_profile_apply_canvas_defaults(&profile, 0, 32, 120);
+    assert(profile.text_size == SOLAR_OS_TERMINAL_TEXT_SIZE_7 && !profile.status_bar_visible);
 
     solar_os_terminal_cursor_shape_t shape;
     bool blink;
@@ -181,15 +191,17 @@ int main(int argc, char **argv)
     assert(solar_os_terminal_profile_save_text_size(
                SOLAR_OS_TERMINAL_TEXT_SIZE_10) == ESP_OK);
     assert(solar_os_terminal_profile_save_palette(true) == ESP_OK);
-    assert(solar_os_terminal_profile_save_status_bar(false) == ESP_OK);
+    assert(solar_os_terminal_profile_save_status_bar(true) == ESP_OK);
     assert(commit_count == 5);
 
-    solar_os_terminal_profile_load_preferences(&profile);
+    const unsigned saved = solar_os_terminal_profile_load_preferences(&profile);
+    assert(saved == (SOLAR_OS_TERMINAL_SAVED_TEXT_SIZE | SOLAR_OS_TERMINAL_SAVED_STATUS_BAR));
+    solar_os_terminal_profile_apply_canvas_defaults(&profile, saved, 120, 32);
     assert(profile.orientation_degrees == 90);
     assert(profile.font == SOLAR_OS_TERMINAL_FONT_MONO);
     assert(profile.text_size == SOLAR_OS_TERMINAL_TEXT_SIZE_10);
     assert(profile.palette_inverted);
-    assert(!profile.status_bar_visible);
+    assert(profile.status_bar_visible);
 
     assert(solar_os_terminal_profile_save_text_size(
                SOLAR_OS_TERMINAL_TEXT_SIZE_8) == ESP_OK);

@@ -29,16 +29,16 @@ class RtspAppTest(unittest.TestCase):
         helpers += start.group()
         widgets = (ROOT / "src/services/solar_os_media_widgets.c").read_text()
         helpers = (
-            widgets[widgets.index("void solar_os_media_player_layout"):
+            widgets[widgets.index("static solar_os_gfx_font_t media_font"):
+                    widgets.index("static void media_transport_triangle")]
+            + widgets[widgets.index("void solar_os_media_player_layout"):
                     widgets.index("void solar_os_cassette_widget_reset")]
-            + widgets[widgets.index("void solar_os_media_playlist_draw"):
-                      widgets.index("static void media_transport_triangle")]
             + helpers
         )
         with tempfile.TemporaryDirectory(prefix="solaros-rtsp-ui-") as directory:
             tmp = Path(directory)
             (tmp / "rtsp_app_test_state.h").write_text(constants + "\n" + state)
-            (tmp / "rtsp_app_test_code.h").write_text(helpers)
+            (tmp / "rtsp_app_test_code.h").write_text('#include "solar_os_fonts.h"\n' + helpers)
             binary = tmp / "rtsp_app_ui_test"
             subprocess.run([
                 "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
@@ -108,7 +108,7 @@ class RtspAppTest(unittest.TestCase):
         self.assertIn("if (late < 0) break", APP)
         self.assertIn("if (late > 150000)", APP)
         self.assertIn("!changed && !dirty && !force", APP)
-        self.assertIn("SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, \"rtsp.image\"", APP)
+        self.assertIn("SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, \"rtsp.image\"", APP)
         self.assertIn("for (unsigned i = 0; i < rtsp.queued; i++) solar_os_memory_free", APP)
         self.assertIn("prepare_image(pixels", APP)
 
@@ -128,7 +128,7 @@ class RtspAppTest(unittest.TestCase):
         self.assertIn(", 1, 4)", entry)
 
     def test_monochrome_frames_stay_gray_and_color_retains_rgb(self):
-        self.assertIn("solar_os_stb_jpeg_decode_gray", APP)
+        self.assertIn("solar_os_stb_decode_jpeg_gray_scaled", APP)
         self.assertIn("solar_os_stb_decode_jpeg_rgb_scaled", APP)
         self.assertIn("SOLAR_OS_GFX_RASTER_GRAY8 : SOLAR_OS_GFX_RASTER_RGB888", APP)
         self.assertIn("sy == previous_sy", APP)
@@ -140,7 +140,7 @@ class RtspAppTest(unittest.TestCase):
         self.assertIn("if (chrome && !rtsp.fullscreen) draw_controls", APP)
         self.assertIn("media_ui->player_header_draw", APP)
         self.assertIn("media_ui->player_controls_draw", APP)
-        self.assertIn("h - RTSP_HEADER_HEIGHT - RTSP_CONTROLS_HEIGHT", APP)
+        self.assertIn("layout.view_x, layout.view_y, layout.view_width, layout.view_height", APP)
         self.assertIn("rtsp.paused ? SOLAR_OS_MEDIA_TRANSPORT_PAUSE : SOLAR_OS_MEDIA_TRANSPORT_STOP", APP)
         self.assertNotIn("RTSP_HELP_HEIGHT", APP)
         self.assertIn("rtsp.fullscreen = !rtsp.fullscreen", APP)
@@ -150,15 +150,14 @@ class RtspAppTest(unittest.TestCase):
         self.assertNotIn("volume %u%%  frames", APP)
 
     def test_scope_uses_the_entire_viewport_including_fullscreen(self):
-        self.assertIn("int content_height = rtsp.fullscreen ? h :", APP)
-        self.assertIn("const int margin = rtsp.fullscreen ? 0 : 3", APP)
-        self.assertIn("w - 2 * margin, content_height - 2 * margin", APP)
+        self.assertIn("int content_height = bounds.height", APP)
+        self.assertIn("rtsp.scope, gfx, bounds.x, content_top, w, content_height", APP)
         self.assertNotIn("content_height * 2 / 3", APP)
 
     def test_stop_reconnect_waits_for_both_workers_and_releases_owners(self):
         reap = APP.split("static void reap_playback(void)", 1)[1].split("static void stop_playback", 1)[0]
         self.assertIn("if (!rtsp.network_done || !rtsp.decode_done) return", reap)
-        self.assertIn("solar_os_task_delete_external(rtsp.network_task)", reap)
+        self.assertIn("solar_os_task_delete_internal(rtsp.network_task)", reap)
         self.assertIn("solar_os_task_delete_external(rtsp.decode_task)", reap)
         self.assertIn("solar_os_rtsp_client_destroy(rtsp.client)", reap)
         stop = APP.split("static void stop_playback", 1)[1].split("static void toggle_playback", 1)[0]

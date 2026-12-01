@@ -27,6 +27,7 @@
 #include "solar_os_input.h"
 #include "solar_os_terminal_internal.h"
 #include "solar_os_terminal_preferences.h"
+#include "solar_os_terminal_text_sizes.h"
 #include "solar_os_native_terminal_abi.h"
 #include "solar_os_tui_widgets.h"
 #include "freertos/FreeRTOS.h"
@@ -2074,6 +2075,23 @@ static bool switch_detached_display_session(solar_os_session_entry_t *current,
     return false;
 }
 
+static bool session_viewport_key(solar_os_tui_t *tui, const solar_os_event_t *event)
+{
+    if (event->type != SOLAR_OS_EVENT_KEY || !solar_os_tui_has_viewport(tui)) return false;
+    const solar_os_input_key_event_t *key = &event->data.key;
+    if (key->key == SOLAR_OS_KEY_APP_EXIT) return false;
+    const bool shortcut = (key->modifiers & SOLAR_OS_INPUT_MOD_LEFT_ALT) != 0 &&
+        (key->key == 'v' || key->key == 'V');
+    if (!shortcut && !tui->view_navigation) return false;
+    if (shortcut && key->action == SOLAR_OS_INPUT_KEY_PRESS) {
+        (void)solar_os_tui_screen_key(tui, SOLAR_OS_KEY_ALT_PREFIX);
+        (void)solar_os_tui_screen_key(tui, key->key);
+    } else if (!shortcut && key->action != SOLAR_OS_INPUT_KEY_RELEASE) {
+        (void)solar_os_tui_screen_key(tui, key->key);
+    }
+    return true;
+}
+
 static void dispatch_session_event(solar_os_session_entry_t *session,
                                    const solar_os_event_t *event)
 {
@@ -2082,6 +2100,7 @@ static void dispatch_session_event(solar_os_session_entry_t *session,
         return;
     }
 
+    if (session_viewport_key(session->tui, event)) return;
     bool tui_control_consumed = false;
     bool tui_alt_passthrough = false;
     if (event->type == SOLAR_OS_EVENT_CHAR && session->tui != NULL) {
@@ -2174,6 +2193,7 @@ static void dispatch_legacy_event(const solar_os_event_t *event)
     if (app == NULL || app->event == NULL || event == NULL) {
         return;
     }
+    if (session_viewport_key(session_state.legacy_tui, event)) return;
     if (session_state.legacy_tick_app != app) {
         session_state.legacy_tick_app = app;
         solar_os_tick_stats_reset(&session_state.legacy_tick_stats);
@@ -2268,6 +2288,10 @@ esp_err_t solar_os_sessions_init(solar_os_context_t *ctx,
         strlcpy(session_state.builtin_display_base_target,
                 session_state.builtin_display_target,
                 sizeof(session_state.builtin_display_base_target));
+        if (shell_terminal != NULL) {
+            (void)session_apply_registered_display_profile(
+                shell_terminal, session_state.builtin_display_target, display_u8g2);
+        }
     }
     session_set_gfx_palette_inverted(
         NULL,
@@ -2646,7 +2670,7 @@ static esp_err_t session_set_terminal_appearance(solar_os_terminal_t *term, uint
         return save ? solar_os_terminal_set_font(term, value) :
                       solar_os_terminal_set_font_transient(term, value);
     case SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_TEXT_SIZE:
-        if (value >= SOLAR_OS_TERMINAL_TEXT_SIZE_COUNT) return ESP_ERR_INVALID_ARG;
+        if (!solar_os_terminal_text_size_is_valid(value)) return ESP_ERR_INVALID_ARG;
         return save ? solar_os_terminal_set_text_size(term, value) :
                       solar_os_terminal_set_text_size_transient(term, value);
     case SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_PALETTE:

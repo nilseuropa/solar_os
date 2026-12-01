@@ -1288,6 +1288,42 @@ static size_t writer_dialog_action_width(solar_os_gfx_t *gfx,
     return key_width + solar_os_gfx_text_width(gfx, label);
 }
 
+static void writer_draw_compact_dialog(solar_os_gfx_t *gfx, int width)
+{
+    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BITMAP_8);
+    const char *prompt;
+    switch (writer.dialog) {
+    case WRITER_DIALOG_EXIT:
+    case WRITER_DIALOG_RECOVERY:
+        solar_os_gfx_text(gfx, 1, 7, writer.dialog == WRITER_DIALOG_EXIT ? "Unsaved" : "Recovery");
+        solar_os_gfx_text(gfx, 1, 15, writer.dialog == WRITER_DIALOG_EXIT ? "S Save" : "R Recover");
+        solar_os_gfx_text(gfx, 1, 23, "D Discard");
+        solar_os_gfx_text(gfx, 1, 31, "C Cancel");
+        return;
+    case WRITER_DIALOG_FORMAT:
+        solar_os_gfx_text(gfx, 1, 7, "1 code 2-5 headings");
+        solar_os_gfx_text(gfx, 1, 15, "6 list 7 numbered");
+        solar_os_gfx_text(gfx, 1, 23, "8 quote 9 fence");
+        solar_os_gfx_text(gfx, 1, 31, "0 rule");
+        return;
+    case WRITER_DIALOG_SAVE_AS: prompt = "Save as"; break;
+    case WRITER_DIALOG_FIND: prompt = "Find"; break;
+    case WRITER_DIALOG_REPLACE_FIND: prompt = "Find to replace"; break;
+    case WRITER_DIALOG_REPLACE_WITH: prompt = "Replace with"; break;
+    default: return;
+    }
+
+    char input[WRITER_DIALOG_INPUT_MAX + 2U];
+    snprintf(input, sizeof(input), "%s_", writer.dialog_input);
+    const size_t length = strlen(input);
+    const size_t offset = solar_os_gfx_text_tail(gfx, input, length, (size_t)(width - 1), NULL);
+    solar_os_gfx_text(gfx, 1, 7, prompt);
+    solar_os_gfx_text_span(gfx, 1, 17, input + offset, length - offset);
+    solar_os_gfx_text(gfx, 1, 27, width >= 98 ? "Enter OK Esc back" : "Enter Esc");
+}
+
 static void writer_draw_dialog(solar_os_gfx_t *gfx)
 {
     if (writer.dialog == WRITER_DIALOG_NONE) {
@@ -1295,6 +1331,10 @@ static void writer_draw_dialog(solar_os_gfx_t *gfx)
     }
     const int screen_w = (int)solar_os_gfx_width(gfx);
     const int screen_h = (int)solar_os_gfx_height(gfx);
+    if (screen_w > 1 && (screen_w < 128 || screen_h < 84)) {
+        writer_draw_compact_dialog(gfx, screen_w);
+        return;
+    }
     const bool choice_menu = writer.dialog == WRITER_DIALOG_EXIT ||
         writer.dialog == WRITER_DIALOG_RECOVERY;
     const bool recovery = writer.dialog == WRITER_DIALOG_RECOVERY;
