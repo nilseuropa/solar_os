@@ -15,6 +15,9 @@
   services through a shared system interface. Added a minimal Core firmware
   profile and a slimmer Classic profile that keeps Python. Fixed rendering
   in file browsers, popups, and the on-screen keyboard.
+- **4.18.5** — Added Seeed Studio reTerminal E1001 support
+  with its 7.5-inch monochrome e-paper display, microSD, microphone, buzzer,
+  battery and charger monitoring, RTC, and temperature/humidity sensor.
 - **4.18.4** — 2026-11-24 — Added `pkg update` and `pkg upgrade` for
   checking and updating installed native modules. Added ILI9488 SPI display
   and XPT2046 resistive touch support. Fixed expansion touch polling and
