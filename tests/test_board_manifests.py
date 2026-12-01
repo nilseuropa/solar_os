@@ -75,6 +75,7 @@ class BoardManifestTest(unittest.TestCase):
         for profile, driver, width, height in (
             ("qemu_esp32s3_rgb", "qemu-rgb", "480", "320"),
             ("qemu_esp32s3_mono", "qemu-mono", "300", "400"),
+            ("qemu_esp32s3_mono_120x32", "qemu-mono", "120", "32"),
         ):
             with self.subTest(profile=profile):
                 board = load_board_manifest(self.manifest_dir / f"{profile}.toml", self.manifest_dir)
