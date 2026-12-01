@@ -711,9 +711,9 @@ including text, backgrounds, borders, and intermediate shades. Explicit RGB
 image, canvas, and script colors remain literal. Use six hexadecimal digits,
 for example `setterm foreground '#d8e8ff'` and `setterm background '#102030'`;
 the leading `#` can be omitted. The defaults are `#000000` and `#ffffff`.
-These settings do not add a color framebuffer or affect monochrome-display
-rendering. `palette inverted` continues to exchange the foreground and
-background roles.
+On a 1-bit display shell, these commands round the selected color to black or
+white and set the other role to the opposite color. Black text on white is
+`palette normal`. White text on black is `palette inverted`.
 
 `setterm statusbar hide` removes the top status bar from graphical shell
 sessions and gives its space to the terminal. `show` restores it. The default is

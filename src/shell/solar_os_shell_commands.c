@@ -2295,12 +2295,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
         const bool foreground = strcmp(argv[1], "foreground") == 0;
         const char *setting = foreground ? "foreground" : "background";
         if (argc == 2) {
-            uint32_t foreground_rgb888 = 0;
-            uint32_t background_rgb888 = 0;
-            (void)solar_os_display_get_colors(&foreground_rgb888, &background_rgb888);
-            setterm_print_color(term,
-                                setting,
-                                foreground ? foreground_rgb888 : background_rgb888);
+            setterm_print_color(term, setting, solar_os_shell_setterm_get_color(ctx, foreground));
             return;
         }
         if (argc != 3) {
@@ -2328,10 +2323,9 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             return;
         }
 
-        const esp_err_t err = foreground ?
-            solar_os_display_set_foreground_color(rgb888) :
-            solar_os_display_set_background_color(rgb888);
-        setterm_print_color_result(term, setting, rgb888, err);
+        const esp_err_t err = solar_os_shell_setterm_set_color(ctx, foreground, rgb888);
+        setterm_print_color_result(term, setting,
+            err == ESP_OK ? solar_os_shell_setterm_get_color(ctx, foreground) : rgb888, err);
         return;
     }
 

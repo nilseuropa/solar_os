@@ -1,5 +1,8 @@
 #include "solar_os_shell_common.h"
 #include "solar_os_ble.h"
+#include "solar_os_display.h"
+#include "solar_os_gfx.h"
+#include "solar_os_sessions.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -17,6 +20,51 @@ solar_os_shell_io_t *solar_os_shell_command_io(solar_os_context_t *ctx)
 solar_os_terminal_t *solar_os_shell_display_terminal(solar_os_context_t *ctx)
 {
     return solar_os_context_terminal(ctx);
+}
+
+static solar_os_terminal_t *setterm_mono_terminal(solar_os_context_t *ctx)
+{
+    solar_os_terminal_t *terminal = solar_os_shell_display_terminal(ctx);
+    char name[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
+    solar_os_display_target_t target;
+    if (terminal &&
+        solar_os_gfx_display_target_name(solar_os_context_gfx(ctx), name, sizeof(name)) &&
+        solar_os_display_find_target(name, &target) && target.ready &&
+        !target.set_colors && !target.surface_formats &&
+        !(target.frame_formats & ~SOLAR_OS_DISPLAY_FORMAT_MONO1_BIT)) {
+        return terminal;
+    }
+    return NULL;
+}
+
+uint32_t solar_os_shell_setterm_get_color(solar_os_context_t *ctx, bool foreground)
+{
+    solar_os_terminal_t *terminal = setterm_mono_terminal(ctx);
+    if (terminal) {
+        const bool inverted = solar_os_terminal_palette_inverted(terminal);
+        return foreground == inverted ? 0xffffffU : 0U;
+    }
+
+    uint32_t color = 0;
+    (void)solar_os_display_get_colors(foreground ? &color : NULL,
+                                     foreground ? NULL : &color);
+    return color;
+}
+
+esp_err_t solar_os_shell_setterm_set_color(solar_os_context_t *ctx, bool foreground, uint32_t rgb888)
+{
+    if (rgb888 > 0xffffffU) return ESP_ERR_INVALID_ARG;
+    solar_os_terminal_t *terminal = setterm_mono_terminal(ctx);
+    if (terminal) {
+        const unsigned red = (rgb888 >> 16U) & 0xffU;
+        const unsigned green = (rgb888 >> 8U) & 0xffU;
+        const unsigned blue = rgb888 & 0xffU;
+        const bool white = 77U * red + 150U * green + 29U * blue >= 128U * 256U;
+        /* One bit has two contrasting roles. Select the same pair as palette. */
+        return solar_os_sessions_set_terminal_palette_inverted(terminal, foreground == white);
+    }
+    return foreground ? solar_os_display_set_foreground_color(rgb888) :
+                        solar_os_display_set_background_color(rgb888);
 }
 
 bool solar_os_shell_print_not_supported(solar_os_shell_io_t *term,

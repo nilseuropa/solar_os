@@ -180,16 +180,6 @@ static void display_deinit(solar_os_board_display_t *display)
     }
 }
 
-static esp_err_t display_set_colors(solar_os_board_display_t *display,
-                                    uint32_t foreground,
-                                    uint32_t background)
-{
-    (void)display;
-    (void)foreground;
-    (void)background;
-    return ESP_OK;
-}
-
 static const char *display_controller_mode(const solar_os_board_display_t *display)
 {
     return display != NULL ? epd_ultrachip_controller_mode(display->driver) : NULL;
@@ -221,7 +211,6 @@ static const solar_os_board_display_ops_t display_ops = {
     .runtime_ready = display_runtime_ready,
     .resume = display_resume,
     .deinit = display_deinit,
-    .set_colors = display_set_colors,
     .controller_mode = display_controller_mode,
     .controller_mode_values = display_controller_mode_values,
     .set_controller_mode = display_set_controller_mode,

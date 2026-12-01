@@ -806,8 +806,9 @@ static void funcgen_render_tui(void)
         const size_t i = funcgen.controls.top + row;
         char value[48];
         funcgen_control_value((funcgen_control_t)i, value, sizeof(value));
-        snprintf(line, sizeof(line), cols >= 32U ? "%-13s %s" : "%-6s %s",
-                 cols >= 32U ? funcgen_control_label((funcgen_control_t)i) : short_labels[i], value);
+        const char *label = cols >= 32U ? funcgen_control_label((funcgen_control_t)i) : short_labels[i];
+        snprintf(line, sizeof(line), cols >= 32U ? "%-13s %s" :
+                 (cols >= 16U ? "%-6s %s" : "%s %s"), label, value);
         (void)solar_os_tui_write_cell(&funcgen.tui, top + row, 0U, cols, line,
                                   funcgen.selected == (funcgen_control_t)i
                                       ? SOLAR_OS_TUI_ATTR_INVERSE
@@ -828,9 +829,9 @@ static void funcgen_render_tui(void)
                                       cols, line, SOLAR_OS_TUI_ATTR_NORMAL);
     }
     if (help_rows) {
-        const char *help = cols >= 44U ? "L/R select  U/D tune  Space output  Esc exit" :
-            (cols >= 32U ? "L/R U/D  Space on/off  Esc exit" :
-             (cols >= 16U ? "L/R U/D Spc Esc" : "L/R U/D"));
+        const char *help = cols >= 44U ? "U/D select  L/R tune  Space output  Esc exit" :
+            (cols >= 25U ? "U/D pick L/R tune Spc Esc" :
+             (cols >= 16U ? "U/D L/R Spc Esc" : "U/D L/R"));
         (void)solar_os_tui_write_cell(&funcgen.tui, rows - 1U, 0U, cols,
                                       help, SOLAR_OS_TUI_ATTR_INVERSE);
     }
@@ -928,6 +929,15 @@ static bool funcgen_handle_key(solar_os_context_t *ctx, uint8_t key)
         solar_os_context_finish(ctx, 0, NULL);
         return true;
     }
+    if (funcgen.mode == FUNCGEN_MODE_TUI) {
+        switch (key) {
+        case SOLAR_OS_KEY_UP: key = SOLAR_OS_KEY_LEFT; break;
+        case SOLAR_OS_KEY_DOWN: key = SOLAR_OS_KEY_RIGHT; break;
+        case SOLAR_OS_KEY_LEFT: key = SOLAR_OS_KEY_DOWN; break;
+        case SOLAR_OS_KEY_RIGHT: key = SOLAR_OS_KEY_UP; break;
+        default: break;
+        }
+    }
     switch (key) {
     case SOLAR_OS_KEY_LEFT:
         funcgen.selected = funcgen.selected == 0U
@@ -1003,6 +1013,7 @@ static esp_err_t funcgen_start(solar_os_context_t *ctx)
     esp_err_t err;
     if (funcgen.mode == FUNCGEN_MODE_TUI) {
         err = solar_os_tui_screen_begin(&funcgen.tui, ctx);
+        if (err == ESP_OK) solar_os_tui_set_cursor_visible(&funcgen.tui, false);
     } else {
         err = solar_os_signal_widget_create(SOLAR_OS_SIGNAL_WAVEFORM, FUNCGEN_SCOPE_SAMPLES,
                                                   &funcgen.scope);

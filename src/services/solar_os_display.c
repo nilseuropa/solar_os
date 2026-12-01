@@ -813,8 +813,10 @@ static esp_err_t display_register_board_target(solar_os_board_display_t *display
     target.max_stream_pixels_per_second =
         solar_os_board_display_max_stream_pixels_per_second(display);
     target.u8g2 = solar_os_board_display_u8g2(display);
-    target.set_colors = display_board_set_colors;
-    target.color_context = display;
+    if (display->ops->set_colors) {
+        target.set_colors = display_board_set_colors;
+        target.color_context = display;
+    }
     if (display->ops->present_canvas) {
         target.present_canvas = display_board_present_canvas;
         target.canvas_context = display;

@@ -526,8 +526,10 @@ names are clipped to the available width.
 
 Controls:
 
-- `Left`/`Right` selects a control.
-- `Up`/`Down`, `+`/`-`, or `Enter` adjusts the selected control.
+- In the TUI, `Up`/`Down` selects a setting and `Left`/`Right` changes its value.
+- In the graphical interface, `Left`/`Right` selects a control and
+  `Up`/`Down` changes its value.
+- `+`/`-` changes the selected value and `Enter` cycles through choices where available.
 - `Space` starts or stops output.
 - `Esc`, `Q`, or the app-exit key closes the application.
 

@@ -161,11 +161,8 @@ static void setterm_tui_current_value(setterm_tui_item_t item, char *buffer, siz
         break;
     case SETTERM_TUI_FOREGROUND:
     case SETTERM_TUI_BACKGROUND: {
-        uint32_t foreground_rgb888 = 0;
-        uint32_t background_rgb888 = 0;
-        (void)solar_os_display_get_colors(&foreground_rgb888, &background_rgb888);
-        const uint32_t color = item == SETTERM_TUI_FOREGROUND ?
-            foreground_rgb888 : background_rgb888;
+        const uint32_t color = solar_os_shell_setterm_get_color(
+            setterm_tui.ctx, item == SETTERM_TUI_FOREGROUND);
         snprintf(buffer, buffer_len, "#%06" PRIx32, color);
         break;
     }
@@ -589,9 +586,8 @@ static bool setterm_tui_apply_selected(void)
         if (!solar_os_shell_parse_rgb888(setterm_tui.edit_text, &rgb888)) {
             return false;
         }
-        return ((setterm_tui_item_t)setterm_tui.selected == SETTERM_TUI_FOREGROUND ?
-                    solar_os_display_set_foreground_color(rgb888) :
-                    solar_os_display_set_background_color(rgb888)) == ESP_OK;
+        return solar_os_shell_setterm_set_color(setterm_tui.ctx,
+            setterm_tui.selected == SETTERM_TUI_FOREGROUND, rgb888) == ESP_OK;
     }
     case SETTERM_TUI_STATUSBAR: {
         bool visible = false;

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "esp_err.h"
+#include "solar_os_keys.h"
 #include "solar_os_native_client_ui.h"
 
 #include "controls.inc"
@@ -20,6 +21,7 @@ typedef struct { solar_os_gfx_t *gfx; } solar_os_context_t;
 typedef struct { bool running; char playback_stream[48]; uint32_t sample_rate; } solar_os_synth_status_t;
 static struct {
     funcgen_control_t selected;
+    funcgen_mode_t mode;
     solar_os_tui_viewport_t controls;
     solar_os_tui_t tui;
     bool suspended, enabled, redraw;
@@ -121,8 +123,35 @@ static void solar_os_tui_draw_title(solar_os_tui_t *tui, const char *title, cons
 static void solar_os_synth_get_status(solar_os_synth_status_t *status)
 { *status = (solar_os_synth_status_t){.running = true, .sample_rate = 48000}; strlcpy(status->playback_stream, values[7], sizeof(status->playback_stream)); }
 static void solar_os_tui_refresh(solar_os_tui_t *tui) { (void)tui; }
+static int adjustment;
+static void funcgen_adjust_selected(int direction) { adjustment += direction; }
+static esp_err_t funcgen_set_enabled(bool enabled) { funcgen.enabled = enabled; return ESP_OK; }
+static void solar_os_context_finish(solar_os_context_t *ctx, int status, const char *reason)
+{ (void)ctx; (void)status; (void)reason; }
 
 #include "funcgen_layout.inc"
+
+static void test_arrow_keys(void)
+{
+    solar_os_gfx_t gfx = {.width = 320, .height = 240};
+    solar_os_context_t ctx = {.gfx = &gfx};
+    funcgen.tui = (solar_os_tui_t){8, 32};
+    funcgen.selected = FUNCGEN_CONTROL_WAVEFORM;
+    funcgen.mode = FUNCGEN_MODE_TUI;
+    assert(funcgen_handle_key(&ctx, SOLAR_OS_KEY_DOWN));
+    assert(funcgen.selected == FUNCGEN_CONTROL_FREQUENCY && adjustment == 0);
+    assert(funcgen_handle_key(&ctx, SOLAR_OS_KEY_RIGHT));
+    assert(funcgen.selected == FUNCGEN_CONTROL_FREQUENCY && adjustment == 1);
+    assert(funcgen_handle_key(&ctx, SOLAR_OS_KEY_LEFT));
+    assert(funcgen.selected == FUNCGEN_CONTROL_FREQUENCY && adjustment == 0);
+    assert(funcgen_handle_key(&ctx, SOLAR_OS_KEY_UP));
+    assert(funcgen.selected == FUNCGEN_CONTROL_WAVEFORM && adjustment == 0);
+    funcgen.mode = FUNCGEN_MODE_GRAPHICS;
+    assert(funcgen_handle_key(&ctx, SOLAR_OS_KEY_RIGHT));
+    assert(funcgen.selected == FUNCGEN_CONTROL_FREQUENCY && adjustment == 0);
+    assert(funcgen_handle_key(&ctx, SOLAR_OS_KEY_UP));
+    assert(funcgen.selected == FUNCGEN_CONTROL_FREQUENCY && adjustment == 1);
+}
 
 int main(int argc, char **argv)
 {
@@ -145,7 +174,8 @@ int main(int argc, char **argv)
             if (trace) { fclose(trace); trace = NULL; }
         }
     }
-    const size_t dimensions[][2] = {{24, 80}, {12, 44}, {8, 32}, {4, 20}, {3, 16}, {2, 16}, {1, 16}};
+    const size_t dimensions[][2] = {{24, 80}, {12, 44}, {8, 32}, {4, 20}, {3, 16},
+                                    {4, 12}, {2, 16}, {1, 16}};
     for (size_t size = 0; size < sizeof(dimensions) / sizeof(dimensions[0]); size++) {
         funcgen.tui = (solar_os_tui_t){dimensions[size][0], dimensions[size][1]};
         for (unsigned step = 0; step < 24; step++) {
@@ -158,9 +188,12 @@ int main(int argc, char **argv)
             if (funcgen.tui.cols >= 16) {
                 const char *expected = values[funcgen.selected];
                 assert(strstr(screen[row], funcgen.selected == FUNCGEN_CONTROL_OUTPUT ? "runtime" : expected));
+            } else if (funcgen.selected == FUNCGEN_CONTROL_FREQUENCY) {
+                assert(strstr(screen[row], "Freq 8000 Hz"));
             }
         }
     }
-    puts("Funcgen controls fit nine graphical sizes and seven terminal sizes");
+    test_arrow_keys();
+    puts("Funcgen controls fit nine graphical sizes and eight terminal sizes");
     return 0;
 }
