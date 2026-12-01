@@ -882,11 +882,12 @@ Use `input keymap keyboard0 load <path>` and `input keymap keyboard0 reset`
 to customize or restore the built-in map. This driver uses runtime keymaps;
 it is not a `SOLAR_OS_KEYMAP_PROFILE` desktop/build profile.
 
-The firmware has a 32-event FIFO and no overflow status flag. A detected full
-queue, malformed event, input queue failure, or I2C error releases tracked
+The firmware has a 32-event FIFO and no overflow status flag. The driver retries
+temporary errors when reading the keyboard mode or queue count. If clearing INT
+fails, fallback polling continues to read the queue. A detected full queue,
+malformed event, input queue failure, or unreliable FIFO read releases tracked
 keys and triggers reconfiguration with a cleared FIFO. Release and press keys
-again after recovery. A controller reset or an undetected dropped event cannot
-be reconstructed from the event-only protocol.
+again after recovery.
 
 Detach stops the worker and removes its GPIO handler, releases keys, and
 restores the previous keyboard mode and interrupt configuration. It leaves
