@@ -3182,6 +3182,27 @@ required = true
 min = 1
 max = 256
 
+[drivers.pwm-backlight]
+summary = "Active-high PWM backlight"
+package = "expansion_pwm_backlight"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_pwm"]
+default_name = "backlight0"
+
+[[drivers.pwm-backlight.bindings]]
+key = "pwm"
+kind = "pwm"
+hint = "gpio"
+required = true
+
+[[drivers.pwm-backlight.bindings]]
+key = "frequency"
+kind = "parameter"
+hint = "1..40000 Hz"
+required = true
+min = 1
+max = 40000
+
 [drivers.audio-pwm]
 summary = "PWM mono audio"
 package = "expansion_audio_pwm"

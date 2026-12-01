@@ -184,6 +184,11 @@ label = "PWM"
 category = "Hardware interfaces"
 members = ["service_pwm", "driver_pwm_native"]
 
+[groups.pwm_backlight]
+label = "PWM backlight"
+category = "Expansion hardware"
+members = ["expansion_pwm_backlight"]
+
 [groups.servo]
 label = "Servo"
 category = "Hardware interfaces"
@@ -3400,6 +3405,14 @@ label = "driver.pwm-port"
 targets = ["esp32", "esp32s3"]
 sources = ["drivers/pwm_port.c", "drivers/gpio_port.c"]
 requires = ["esp_driver_gpio", "esp_driver_ledc"]
+
+[packages.expansion_pwm_backlight]
+label = "expansion.pwm-backlight"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_pwm_backlight_expansion_driver"]
+depends = ["service_expansion", "driver_pwm_port"]
+sources = ["services/solar_os_pwm_backlight.c"]
+capabilities = ["expansion_pwm"]
 
 [packages.service_servo]
 label = "service.servo"

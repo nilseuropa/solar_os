@@ -246,5 +246,16 @@ int main(void)
     assert_claim(2, "native");
     assert(solar_os_pwm_close(2, "native") == ESP_OK);
     assert(solar_os_resource_claim_count() == 0);
+
+    assert(pwm_port_open(3, 5000, "backlight0") == ESP_OK);
+    assert(pwm_port_write_percent(3, "other", 60) == ESP_ERR_INVALID_STATE);
+    assert(pwm_port_write_percent(3, "backlight0", 101) == ESP_ERR_INVALID_ARG);
+    assert(pwm_port_write_percent(3, "backlight0", 60) == ESP_OK);
+    assert(pwm_port_get(3, &pwm) && pwm.reserved && pwm.duty_percent == 60);
+    fail_update = true;
+    assert(pwm_port_write_percent(3, "backlight0", 100) == ESP_FAIL);
+    assert(pwm_port_get(3, &pwm) && pwm.duty_percent == 60);
+    assert(pwm_port_write_percent(3, "backlight0", 0) == ESP_OK && duties[pwm.channel] == 0);
+    assert(pwm_port_close(3, "backlight0") == ESP_OK && pin_channels[3] == -1);
     puts("PWM and servo tests passed");
 }

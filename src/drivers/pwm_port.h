@@ -28,6 +28,7 @@ esp_err_t pwm_port_set(gpio_num_t pin, uint32_t freq_hz, uint8_t duty_percent);
 esp_err_t pwm_port_set_pulse(gpio_num_t pin, uint32_t freq_hz, uint32_t pulse_us);
 /* Reserved outputs start low and hold their channel/timer until closed. */
 esp_err_t pwm_port_open(gpio_num_t pin, uint32_t freq_hz, const char *owner);
+esp_err_t pwm_port_write_percent(gpio_num_t pin, const char *owner, uint8_t duty_percent);
 esp_err_t pwm_port_write_pulse(gpio_num_t pin, const char *owner, uint32_t pulse_us);
 esp_err_t pwm_port_disable(gpio_num_t pin, const char *owner);
 esp_err_t pwm_port_close(gpio_num_t pin, const char *owner);
