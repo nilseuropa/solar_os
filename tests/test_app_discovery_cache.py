@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class AppDiscoveryCacheTest(unittest.TestCase):
     def test_cached_enumeration_refresh_and_failure_recovery(self):
         source = (ROOT / "src/apps/solar_os_app_registry.c").read_text()
-        start = source.index("#if SOLAR_OS_NATIVE_FOREGROUND_ENABLED\ntypedef struct")
+        start = source.index("bool solar_os_app_registry_prefers_builtin(")
         end = source.index("const solar_os_app_registry_entry_t *solar_os_app_registry_find_by_app", start)
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "app_discovery.inc").write_text(source[start:end])

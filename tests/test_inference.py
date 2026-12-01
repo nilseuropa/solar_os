@@ -98,9 +98,10 @@ class InferenceIntegrationTest(unittest.TestCase):
                 for dependency in ("service_camera", "service_image", "service_vision"):
                     self.assertFalse(packages[dependency])
         for name in ("core", "classic", "writerdeck", "full"):
-            _, _, _, packages = flavors.load_flavor(ROOT / f"flavors/{name}.toml", catalog)
-            self.assertTrue(packages["service_inference"])
-            self.assertFalse(packages["backend_inference_espdl"])
+            with self.subTest(flavor=name):
+                _, _, _, packages = flavors.load_flavor(ROOT / f"flavors/{name}.toml", catalog)
+                self.assertEqual(packages["service_inference"], name == "full")
+                self.assertFalse(packages["backend_inference_espdl"])
 
     def test_builtin_backend_remains_selectable_for_custom_profiles(self):
         catalog = flavors.load_catalog(ROOT / "packages/solar_os_packages.toml")
