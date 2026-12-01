@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "solar_os_audio_output.h"
 #include "solar_os_stream.h"
 
 size_t strlcpy(char *dst, const char *src, size_t size)
@@ -128,9 +129,67 @@ static solar_os_stream_driver_t audio_driver(size_t *bytes)
     return driver;
 }
 
+static esp_err_t capture_playback(void *user,
+                                  solar_os_stream_handle_t *handle,
+                                  const void *data,
+                                  size_t len,
+                                  uint32_t timeout_ms,
+                                  size_t *written)
+{
+    (void)handle;
+    assert(timeout_ms == 25U);
+    memcpy(user, data, len);
+    *written = len;
+    return ESP_OK;
+}
+
+static esp_err_t boost_playback(solar_os_stream_write_fn write, void *user,
+                                solar_os_stream_handle_t *handle, const void *data,
+                                size_t len, uint32_t timeout_ms, size_t *written)
+{
+    int16_t output[6];
+    assert(len == sizeof(output));
+    solar_os_audio_s16_boost(data, output, len / sizeof(output[0]));
+    return write(user, handle, output, len, timeout_ms, written);
+}
+
+static void test_audio_boost(void)
+{
+    const int16_t samples[] = {0, 1000, -1000, 20000, -20000, INT16_MIN};
+    const int16_t boosted[] = {0, 2000, -2000, INT16_MAX, INT16_MIN, INT16_MIN};
+    int16_t playback[sizeof(samples) / sizeof(samples[0])];
+    uint8_t input[sizeof(samples) + 1U];
+    memcpy(input + 1U, samples, sizeof(samples));
+
+    solar_os_stream_driver_t audio = audio_driver(NULL);
+    audio.write = capture_playback;
+    audio.user = playback;
+    assert(solar_os_stream_register(&audio) == ESP_OK);
+    solar_os_stream_handle_t stream = SOLAR_OS_STREAM_HANDLE_INIT;
+    assert(solar_os_stream_open("audio0.playback", "boost-test", &stream) == ESP_OK);
+
+    size_t written = 0U;
+    assert(solar_os_stream_get_audio_write_filter() == NULL);
+    assert(solar_os_stream_write(&stream, input + 1U, sizeof(samples), 25U, &written) == ESP_OK);
+    assert(written == sizeof(samples) && memcmp(playback, samples, sizeof(samples)) == 0);
+
+    solar_os_stream_set_audio_write_filter(boost_playback);
+    assert(solar_os_stream_get_audio_write_filter() == boost_playback);
+    assert(solar_os_stream_write(&stream, input + 1U, sizeof(samples), 25U, &written) == ESP_OK);
+    assert(written == sizeof(samples) && memcmp(playback, boosted, sizeof(boosted)) == 0);
+    assert(memcmp(input + 1U, samples, sizeof(samples)) == 0);
+
+    solar_os_stream_set_audio_write_filter(NULL);
+    assert(solar_os_stream_write(&stream, input + 1U, sizeof(samples), 25U, &written) == ESP_OK);
+    assert(written == sizeof(samples) && memcmp(playback, samples, sizeof(samples)) == 0);
+    solar_os_stream_close(&stream);
+    assert(solar_os_stream_unregister("audio0.playback") == ESP_OK);
+}
+
 int main(void)
 {
     assert(solar_os_stream_init() == ESP_OK);
+    test_audio_boost();
     float scalar_value = 21.5f;
     solar_os_stream_driver_t scalar = scalar_driver(&scalar_value);
     assert(solar_os_stream_register(&scalar) == ESP_OK);

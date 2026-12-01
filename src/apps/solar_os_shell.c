@@ -1677,6 +1677,7 @@ static const char * const audio_subcommands[] = {
     "queue",
     "cancel",
     "level",
+    "boost",
     "mute",
     "mic",
     "loopback",
@@ -1686,6 +1687,7 @@ static const char * const audio_subcommands[] = {
 static const char * const audio_hz_values[] = {"440", "880", "1000"};
 static const char * const audio_ms_values[] = {"100", "500", "1000", "3000"};
 static const char * const audio_volume_values[] = {"0", "25", "50", "75", "100"};
+static const char * const audio_boost_values[] = {"enable", "disable"};
 
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD
 static const char * const say_options[] = {
@@ -2973,6 +2975,7 @@ static const char * const path_audio_tone_async_ms[] = {
     SHELL_COMPLETION_ANY,
 };
 static const char * const path_audio_level[] = {"audio", "level"};
+static const char * const path_audio_boost[] = {"audio", "boost"};
 static const char * const path_audio_mic[] = {"audio", "mic"};
 static const char * const path_audio_loopback[] = {"audio", "loopback"};
 static const char * const path_audio_loopback_ms[] = {"audio", "loopback", SHELL_COMPLETION_ANY};
@@ -4263,6 +4266,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_audio_tone_async_hz, audio_ms_values),
     SHELL_COMPLETION_STATIC(path_audio_tone_async_ms, audio_volume_values),
     SHELL_COMPLETION_STATIC(path_audio_level, audio_volume_values),
+    SHELL_COMPLETION_STATIC(path_audio_boost, audio_boost_values),
     SHELL_COMPLETION_STATIC(path_audio_mic, audio_ms_values),
     SHELL_COMPLETION_STATIC(path_audio_loopback, audio_ms_values),
     SHELL_COMPLETION_STATIC(path_audio_loopback_ms, audio_volume_values),

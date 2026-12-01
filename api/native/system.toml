@@ -3,7 +3,7 @@
 packages = ["core_runtime", "service_*"]
 exclude_packages = ["service_native_modules", "service_system_api"]
 exclude_paths = ["src/vendor/**"]
-extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h"]
+extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h", "src/services/solar_os_audio_output.h"]
 
 # These public operation(s) provide the named OS capability.
 [operation]
@@ -4875,3 +4875,27 @@ review = "063c1da59ed343174d06528d30d5eebbd0e5d7ddd14cbf971c01390da29ccf5e"
 [internal.solar_os_tls_upgrade_socket]
 reason = "The firmware SMTP client transfers an owned raw socket to the TLS transport only after STARTTLS succeeds."
 review = "3b3d30ff6f826161b3f643cb76c0f30ff715f547215d0595f4084d388423f3cb"
+
+[internal.solar_os_audio_set_boost]
+reason = "The audio shell command toggles the firmware-wide playback gain."
+review = "a573f4259688a55d428f26fcdb7b0c71d577654c4cd1ea8f5f97caa727261f5a"
+
+[internal.solar_os_audio_boost_enabled]
+reason = "The audio shell command reports the active playback gain setting."
+review = "045fcf14ba7b40c1326a3a19392fb06365830b7d51f74c4a9a338881a764c4f3"
+
+[internal.solar_os_audio_s16_boost]
+reason = "The playback filter applies fixed, saturating gain to its PCM buffer."
+review = "d25eceb234e203dca68db43bebaf08e6c1a24912e7ff93b7ae9bc7943be2a5fc"
+
+[internal.solar_os_stream_set_audio_write_filter]
+reason = "The audio service installs its playback filter at stream sink dispatch."
+review = "e5c8ca8c158d30868de737a68ea2a656113f27bb24539ca2be212f62dbfae78b"
+
+[internal.solar_os_stream_get_audio_write_filter]
+reason = "The stream and audio services inspect the firmware-owned playback filter."
+review = "bb0219fffbf0c205b36ff07a1c96fa3cb39b1138ac1f304880023fa05075367a"
+
+[internal.solar_os_stream_write_s16le]
+reason = "Stream sinks and direct board playback use the same PCM filter dispatch."
+review = "82e70dd8feafbe6c6c62bf35f52be15c29a2b64bf54a1f427ab57cf388065e74"

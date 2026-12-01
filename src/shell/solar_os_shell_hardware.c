@@ -17,6 +17,7 @@
 #include "solar_os_adc.h"
 #include "solar_os_adc_dpad.h"
 #include "solar_os_audio.h"
+#include "solar_os_audio_output.h"
 #include "solar_os_battery.h"
 #include "solar_os_ble_keyboard.h"
 #include "solar_os_ble.h"
@@ -58,7 +59,7 @@ static const char * const ble_subcommands[] = {
 };
 static const char * const ble_gatt_subcommands[] = {"status", "connect", "pair", "disconnect", "services", "chars", "read", "write", "write-nr"};
 static const char * const audio_subcommands[] = {
-    "status", "devices", "device", "default", "tone", "tone-async", "queue", "cancel", "level", "mute", "mic", "loopback", "off",
+    "status", "devices", "device", "default", "tone", "tone-async", "queue", "cancel", "level", "boost", "mute", "mic", "loopback", "off",
 };
 static const char * const uart_subcommands[] = {"status", "baud", "mode", "write", "read"};
 static const char * const led_subcommands[] = {"status", "on", "off", "toggle"};
@@ -1821,6 +1822,8 @@ static void audio_print_status(solar_os_shell_io_t *term)
                              (unsigned)status.channels,
                              (unsigned)status.bits_per_sample);
     solar_os_shell_io_printf(term, "Volume: %u\n", (unsigned)status.volume);
+    solar_os_shell_io_printf(term, "Boost: %s\n",
+                             solar_os_audio_boost_enabled() ? "enabled" : "disabled");
     solar_os_shell_io_write(term, "Mic gain: ");
     audio_print_gain(term, status.mic_gain_db);
     solar_os_shell_io_put_char(term, '\n');
@@ -1934,6 +1937,7 @@ static void audio_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "  audio queue");
     solar_os_shell_io_writeln(term, "  audio cancel <request-id>");
     solar_os_shell_io_writeln(term, "  audio level [volume]");
+    solar_os_shell_io_writeln(term, "  audio boost [enable|disable]");
     solar_os_shell_io_writeln(term, "  audio mute");
     solar_os_shell_io_writeln(term, "  audio mic [ms]");
     solar_os_shell_io_writeln(term, "  audio loopback [ms] [volume]");
@@ -2137,6 +2141,28 @@ static void audio_cmd_level(solar_os_shell_io_t *term, int argc, char **argv)
     solar_os_shell_io_printf(term, "speaker level: %u\n", (unsigned)volume);
 }
 
+static void audio_cmd_boost(solar_os_shell_io_t *term, int argc, char **argv)
+{
+    const char *usage = "audio boost [enable|disable]";
+    if (argc > 3) {
+        solar_os_shell_diag_unexpected(term, "audio boost", argv[3], usage);
+        return;
+    }
+    if (argc == 3) {
+        if (strcmp(argv[2], "enable") == 0) {
+            solar_os_audio_set_boost(true);
+        } else if (strcmp(argv[2], "disable") == 0) {
+            solar_os_audio_set_boost(false);
+        } else {
+            solar_os_shell_diag_invalid(term, "audio boost", "mode", argv[2],
+                                        "enable or disable", usage, false);
+            return;
+        }
+    }
+    solar_os_shell_io_printf(term, "Boost: %s\n",
+                             solar_os_audio_boost_enabled() ? "enabled" : "disabled");
+}
+
 static void audio_cmd_mic(solar_os_shell_io_t *term, int argc, char **argv)
 {
     uint32_t duration_ms = 1000;
@@ -2303,6 +2329,8 @@ void solar_os_shell_cmd_audio(solar_os_context_t *ctx, int argc, char **argv)
         audio_cmd_cancel(term, argc, argv);
     } else if (strcmp(argv[1], "level") == 0) {
         audio_cmd_level(term, argc, argv);
+    } else if (strcmp(argv[1], "boost") == 0) {
+        audio_cmd_boost(term, argc, argv);
     } else if (strcmp(argv[1], "mute") == 0) {
         if (argc > 2) {
             solar_os_shell_diag_unexpected(term, "audio mute", argv[2], "audio mute");
@@ -2346,7 +2374,7 @@ void solar_os_shell_cmd_audio(solar_os_context_t *ctx, int argc, char **argv)
         solar_os_shell_io_writeln(term, "audio: off");
     } else {
         solar_os_shell_diag_subcommand(term, "audio", argc, argv,
-                                       "audio [status|devices|device|default|tone|tone-async|queue|cancel|level|mute|mic|loopback|off] ...",
+                                       "audio [status|devices|device|default|tone|tone-async|queue|cancel|level|boost|mute|mic|loopback|off] ...",
                                        audio_subcommands,
                                        sizeof(audio_subcommands) / sizeof(audio_subcommands[0]));
     }

@@ -3,6 +3,7 @@
 #include <ctype.h>
 #include <inttypes.h>
 #include <math.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -10,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/portmacro.h"
+#include "solar_os_audio_output.h"
 #include "solar_os_time.h"
 
 #define STREAM_BYTE_READ_MAX 64U
@@ -31,6 +33,7 @@ static EXT_RAM_BSS_ATTR stream_entry_t streams[SOLAR_OS_STREAM_MAX];
 static SemaphoreHandle_t streams_mutex;
 static StaticSemaphore_t streams_mutex_storage;
 static portMUX_TYPE streams_init_lock = portMUX_INITIALIZER_UNLOCKED;
+static _Atomic(solar_os_stream_audio_write_filter_fn) audio_write_filter;
 
 static esp_err_t stream_ensure_init(void)
 {
@@ -714,6 +717,26 @@ esp_err_t solar_os_stream_read(solar_os_stream_handle_t *handle,
     return err;
 }
 
+void solar_os_stream_set_audio_write_filter(solar_os_stream_audio_write_filter_fn filter)
+{
+    atomic_store_explicit(&audio_write_filter, filter, memory_order_relaxed);
+}
+
+solar_os_stream_audio_write_filter_fn solar_os_stream_get_audio_write_filter(void)
+{
+    return atomic_load_explicit(&audio_write_filter, memory_order_relaxed);
+}
+
+esp_err_t solar_os_stream_write_s16le(
+    solar_os_stream_write_fn write, void *user, solar_os_stream_handle_t *handle,
+    const void *data, size_t len, uint32_t timeout_ms, size_t *written)
+{
+    const solar_os_stream_audio_write_filter_fn filter = solar_os_stream_get_audio_write_filter();
+    return filter != NULL && len % sizeof(int16_t) == 0U ?
+        filter(write, user, handle, data, len, timeout_ms, written) :
+        write(user, handle, data, len, timeout_ms, written);
+}
+
 esp_err_t solar_os_stream_write(solar_os_stream_handle_t *handle,
                                 const void *data,
                                 size_t len,
@@ -758,7 +781,13 @@ esp_err_t solar_os_stream_write(solar_os_stream_handle_t *handle,
     if (err != ESP_OK) {
         return err;
     }
-    err = write(user, handle, data, len, timeout_ms, written);
+    if (handle->type == SOLAR_OS_STREAM_TYPE_AUDIO &&
+        handle->audio.sample_format == SOLAR_OS_STREAM_AUDIO_S16_LE &&
+        handle->audio.bits_per_sample == 16U) {
+        err = solar_os_stream_write_s16le(write, user, handle, data, len, timeout_ms, written);
+    } else {
+        err = write(user, handle, data, len, timeout_ms, written);
+    }
     stream_lock();
     if (entry->registered && entry->generation == handle->generation) {
         if (err == ESP_OK) {

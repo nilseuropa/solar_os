@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
+#include "solar_os_audio_output.h"
 #include "solar_os_audio_player.h"
 #include "solar_os_audio_pcm.h"
 #include "solar_os_parameters.h"
@@ -1035,6 +1036,30 @@ esp_err_t solar_os_audio_toggle_mute(uint8_t *volume_after)
     return error;
 }
 
+static esp_err_t audio_write_boosted(
+    solar_os_stream_write_fn write, void *user, solar_os_stream_handle_t *handle,
+    const void *data, size_t len, uint32_t timeout_ms, size_t *written)
+{
+    void *boosted = solar_os_memory_alloc(len, SOLAR_OS_MEMORY_TRANSIENT, "audio.boost");
+    if (boosted == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    solar_os_audio_s16_boost(data, boosted, len / sizeof(int16_t));
+    const esp_err_t err = write(user, handle, boosted, len, timeout_ms, written);
+    solar_os_memory_free(boosted);
+    return err;
+}
+
+void solar_os_audio_set_boost(bool enabled)
+{
+    solar_os_stream_set_audio_write_filter(enabled ? audio_write_boosted : NULL);
+}
+
+bool solar_os_audio_boost_enabled(void)
+{
+    return solar_os_stream_get_audio_write_filter() == audio_write_boosted;
+}
+
 static esp_err_t audio_open_candidate(
     const solar_os_audio_device_info_t *candidate,
     solar_os_stream_direction_t direction,
@@ -1368,22 +1393,43 @@ esp_err_t solar_os_audio_stream_open(const char *owner,
 #endif
 }
 
+static esp_err_t audio_write_board_pcm(void *user, solar_os_stream_handle_t *handle,
+                                       const void *data, size_t len,
+                                       uint32_t timeout_ms, size_t *written)
+{
+    (void)user;
+    (void)handle;
+    (void)timeout_ms;
+    const esp_err_t err = solar_os_board_audio_write(data, len);
+    if (err == ESP_OK) {
+        *written = len;
+    }
+    return err;
+}
+
+static esp_err_t audio_write_board_with_boost(const void *data, size_t len)
+{
+    size_t written = 0U;
+    return solar_os_stream_write_s16le(audio_write_board_pcm, NULL, NULL, data, len, 0U, &written);
+}
+
+static bool audio_board_stream_owned(const solar_os_audio_stream_t *stream)
+{
+    return stream == &audio_output_stream && stream->active &&
+        stream->task == xTaskGetCurrentTaskHandle();
+}
+
 esp_err_t solar_os_audio_stream_write(solar_os_audio_stream_t *stream,
                                       const void *data,
                                       size_t len)
 {
-    if (stream == NULL || data == NULL || len == 0) {
+    if (stream == NULL || data == NULL || len == 0U) {
         return ESP_ERR_INVALID_ARG;
     }
-#if !SOLAR_OS_AUDIO_BACKEND_PACKAGE
-    return ESP_ERR_NOT_SUPPORTED;
-#else
-    if (stream != &audio_output_stream || !stream->active ||
-        stream->task != xTaskGetCurrentTaskHandle()) {
+    if (!audio_board_stream_owned(stream)) {
         return ESP_ERR_INVALID_STATE;
     }
-    return solar_os_board_audio_write(data, len);
-#endif
+    return audio_write_board_with_boost(data, len);
 }
 
 static esp_err_t audio_close_playback(solar_os_audio_stream_t *stream)
@@ -1570,13 +1616,10 @@ static esp_err_t audio_playback_stream_write(void *user,
                                              uint32_t timeout_ms,
                                              size_t *written)
 {
-    (void)user;
-    (void)timeout_ms;
-    const esp_err_t err = solar_os_audio_stream_write(handle->context, data, len);
-    if (err == ESP_OK) {
-        *written = len;
+    if (!audio_board_stream_owned(handle->context)) {
+        return ESP_ERR_INVALID_STATE;
     }
-    return err;
+    return audio_write_board_pcm(user, handle, data, len, timeout_ms, written);
 }
 
 static esp_err_t audio_capture_stream_open(
@@ -2442,7 +2485,7 @@ static esp_err_t audio_loopback_locked(uint32_t duration_ms, uint8_t volume)
         if (ret != ESP_OK) {
             break;
         }
-        ret = solar_os_board_audio_write(buffer, AUDIO_LOOPBACK_BUFFER_BYTES);
+        ret = audio_write_board_with_boost(buffer, AUDIO_LOOPBACK_BUFFER_BYTES);
         if (ret != ESP_OK) {
             break;
         }

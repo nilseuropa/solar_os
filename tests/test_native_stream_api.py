@@ -25,7 +25,7 @@ class NativeStreamApiTest(unittest.TestCase):
     def test_existing_registry_behavior_and_typed_open(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'registry'
-            self.compile('stream_test.c', ['solar_os_stream.c'], binary)
+            self.compile('stream_test.c', ['solar_os_stream.c', 'solar_os_audio_pcm.c'], binary)
             subprocess.run([str(binary)], check=True, timeout=20)
 
     def test_port_close_refusal_preserves_claims_until_retry(self):
