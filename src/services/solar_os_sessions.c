@@ -27,6 +27,7 @@
 #include "solar_os_input.h"
 #include "solar_os_terminal_internal.h"
 #include "solar_os_terminal_preferences.h"
+#include "solar_os_terminal_text_sizes.h"
 #include "solar_os_native_terminal_abi.h"
 #include "solar_os_tui_widgets.h"
 #include "freertos/FreeRTOS.h"
@@ -2646,7 +2647,7 @@ static esp_err_t session_set_terminal_appearance(solar_os_terminal_t *term, uint
         return save ? solar_os_terminal_set_font(term, value) :
                       solar_os_terminal_set_font_transient(term, value);
     case SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_TEXT_SIZE:
-        if (value >= SOLAR_OS_TERMINAL_TEXT_SIZE_COUNT) return ESP_ERR_INVALID_ARG;
+        if (!solar_os_terminal_text_size_is_valid(value)) return ESP_ERR_INVALID_ARG;
         return save ? solar_os_terminal_set_text_size(term, value) :
                       solar_os_terminal_set_text_size_transient(term, value);
     case SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_PALETTE:

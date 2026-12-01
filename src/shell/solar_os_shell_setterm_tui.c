@@ -392,7 +392,7 @@ static bool setterm_tui_cycle_selected(int direction)
     static const char * const orientation_values[] = {"0", "90", "180", "270"};
     static const char * const scale_values[] = {"1", "2", "3", "4"};
     static const char * const font_values[] = {"mono", "compact"};
-    static const char * const textsize_values[] = {"8", "10", "12", "14", "16", "18", "20"};
+    static const char * const textsize_values[] = {"5", "7", "8", "10", "12", "14", "16", "18", "20"};
     static const char * const cursor_values[] = {
         "block blink", "block steady", "underscore blink", "underscore steady",
     };

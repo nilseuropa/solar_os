@@ -1,7 +1,7 @@
 #pragma once
 #include "solar_os_application_types_v1.h"
 
-/* 792 px at the narrowest 5 px cell fits 156 columns inside the margins. */
+/* Bound the terminal grid and scrollback storage on large displays. */
 #define SOLAR_OS_TERMINAL_MAX_COLS 160
 #define SOLAR_OS_TERMINAL_MAX_ROWS 64
 

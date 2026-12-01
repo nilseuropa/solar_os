@@ -16,6 +16,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_syntax.h"
 #include "solar_os_terminal.h"
+#include "solar_os_terminal_text_sizes.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
@@ -63,6 +64,8 @@ static void *editor_state;
 #define editor (*(editor_state_t *)editor_state)
 
 static const solar_os_terminal_text_size_t editor_text_sizes[] = {
+    SOLAR_OS_TERMINAL_TEXT_SIZE_5,
+    SOLAR_OS_TERMINAL_TEXT_SIZE_7,
     SOLAR_OS_TERMINAL_TEXT_SIZE_8,
     SOLAR_OS_TERMINAL_TEXT_SIZE_10,
     SOLAR_OS_TERMINAL_TEXT_SIZE_12,

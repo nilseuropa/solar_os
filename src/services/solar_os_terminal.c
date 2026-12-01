@@ -15,6 +15,7 @@
 #include "solar_os_memory.h"
 #include "solar_os_terminal_geometry.h"
 #include "solar_os_terminal_preferences.h"
+#include "solar_os_terminal_text_sizes.h"
 
 #define TERM_MARGIN_X 4
 #define TERM_CURSOR_BLINK_MS 500U
@@ -59,7 +60,19 @@ static const terminal_font_family_t terminal_font_families[] = {
     },
 };
 
-static const terminal_text_size_profile_t terminal_text_sizes[SOLAR_OS_TERMINAL_TEXT_SIZE_COUNT] = {
+extern const uint8_t u8g2_font_solar_os_cg_pixel_3x5_tr[];
+
+static const terminal_text_size_profile_t terminal_text_sizes[] = {
+    [SOLAR_OS_TERMINAL_TEXT_SIZE_5] = {
+        .name = "5",
+        .regular_font = {u8g2_font_solar_os_cg_pixel_3x5_tr, u8g2_font_solar_os_cg_pixel_3x5_tr},
+        .cell_width = {4, 4},
+    },
+    [SOLAR_OS_TERMINAL_TEXT_SIZE_7] = {
+        .name = "7",
+        .regular_font = {u8g2_font_5x7_tf, u8g2_font_5x7_tf},
+        .cell_width = {5, 5},
+    },
     [SOLAR_OS_TERMINAL_TEXT_SIZE_8] = {
         .name = "8",
         .regular_font = {
@@ -337,8 +350,7 @@ static const uint8_t *terminal_selected_font(const solar_os_terminal_t *terminal
     if ((size_t)font >= sizeof(terminal_font_families) / sizeof(terminal_font_families[0])) {
         font = TERM_DEFAULT_FONT;
     }
-    if ((size_t)text_size >= sizeof(terminal_text_sizes) / sizeof(terminal_text_sizes[0]) ||
-        terminal_text_sizes[text_size].name == NULL) {
+    if (!solar_os_terminal_text_size_is_valid(text_size)) {
         text_size = TERM_DEFAULT_TEXT_SIZE;
     }
 
@@ -447,12 +459,6 @@ static bool terminal_orientation_is_valid(uint16_t degrees)
     return degrees == 0 || degrees == 90 || degrees == 180 || degrees == 270;
 }
 
-static bool terminal_text_size_is_valid(solar_os_terminal_text_size_t text_size)
-{
-    return (size_t)text_size < sizeof(terminal_text_sizes) / sizeof(terminal_text_sizes[0]) &&
-        terminal_text_sizes[text_size].name != NULL;
-}
-
 bool solar_os_terminal_palette_preference_inverted(void)
 {
     solar_os_terminal_profile_t profile;
@@ -525,7 +531,7 @@ static void terminal_apply_settings(solar_os_terminal_t *terminal, bool clear_sc
 
     int char_width = regular_width > bold_width ? regular_width : bold_width;
     const terminal_text_size_profile_t *profile =
-        terminal_text_size_is_valid(terminal->text_size) ?
+        solar_os_terminal_text_size_is_valid(terminal->text_size) ?
         &terminal_text_sizes[terminal->text_size] :
         &terminal_text_sizes[TERM_DEFAULT_TEXT_SIZE];
     if ((size_t)terminal->font < sizeof(profile->cell_width) / sizeof(profile->cell_width[0]) &&
@@ -950,7 +956,7 @@ void solar_os_terminal_inherit_text_profile(solar_os_terminal_t *terminal,
         return;
     }
     if ((size_t)source->font >= sizeof(terminal_font_families) / sizeof(terminal_font_families[0]) ||
-        !terminal_text_size_is_valid(source->text_size)) {
+        !solar_os_terminal_text_size_is_valid(source->text_size)) {
         return;
     }
 
@@ -1759,7 +1765,7 @@ solar_os_terminal_text_size_t solar_os_terminal_text_size(const solar_os_termina
 esp_err_t solar_os_terminal_set_text_size(solar_os_terminal_t *terminal,
                                           solar_os_terminal_text_size_t text_size)
 {
-    if (terminal == NULL || !terminal_text_size_is_valid(text_size)) {
+    if (terminal == NULL || !solar_os_terminal_text_size_is_valid(text_size)) {
         return ESP_ERR_INVALID_ARG;
     }
     if (terminal->text_size == text_size) {
@@ -1774,7 +1780,7 @@ esp_err_t solar_os_terminal_set_text_size(solar_os_terminal_t *terminal,
 esp_err_t solar_os_terminal_set_text_size_transient(solar_os_terminal_t *terminal,
                                                     solar_os_terminal_text_size_t text_size)
 {
-    if (terminal == NULL || !terminal_text_size_is_valid(text_size)) {
+    if (terminal == NULL || !solar_os_terminal_text_size_is_valid(text_size)) {
         return ESP_ERR_INVALID_ARG;
     }
     if (terminal->text_size == text_size) {
@@ -1788,7 +1794,7 @@ esp_err_t solar_os_terminal_set_text_size_transient(solar_os_terminal_t *termina
 
 const char *solar_os_terminal_text_size_name(solar_os_terminal_text_size_t text_size)
 {
-    if (!terminal_text_size_is_valid(text_size)) {
+    if (!solar_os_terminal_text_size_is_valid(text_size)) {
         return "unknown";
     }
 
@@ -1810,6 +1816,11 @@ bool solar_os_terminal_parse_text_size(const char *name, solar_os_terminal_text_
         return true;
     }
 
+    if (strcmp(name, "5x3") == 0) {
+        name = "5";
+    } else if (strcmp(name, "7x5") == 0) {
+        name = "7";
+    }
     for (size_t i = 0; i < sizeof(terminal_text_sizes) / sizeof(terminal_text_sizes[0]); i++) {
         if (terminal_text_sizes[i].name != NULL && strcmp(name, terminal_text_sizes[i].name) == 0) {
             *text_size = (solar_os_terminal_text_size_t)i;

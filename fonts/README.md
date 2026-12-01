@@ -34,16 +34,17 @@ Default generated C arrays are committed to the repository:
 
 - `fonts/build/u8g2/u8g2_font_solar_os_default_*_tf.c`
 
-Terminal text size `8` uses the public-domain U8g2 `5x8` bitmap face in
-`components/u8g2/src/fonts/u8g2_font_5x8_tf.c`, with a six-pixel cell advance.
-That fixed face is independent of the TTF generator and retains its source and
-copyright notice in the vendored file.
+Terminal sizes `7` and `8` use the public-domain U8g2 `5x7` and `5x8` bitmap
+faces, with five- and six-pixel advances respectively. Size `5` uses printable
+ASCII from CG pixel 3x5 mono by Ilmari Karonen (vyznev), released under CC0 1.0.
+It uses a four-pixel advance. These faces live in `components/u8g2/src/fonts/`.
+The source and license for each face are recorded in its C file.
 
 ## Font packs
 
-Built-in faces cover Latin-1. A font pack (`fonts/packs/<name>.sfp`) holds the
-glyphs of some extra code point ranges for every built-in face, in the same
-cells, and the device loads it from `<default volume>/fonts/` with
+The built-in faces at sizes 7 and up cover Latin-1. A font pack
+(`fonts/packs/<name>.sfp`) provides glyphs for extra code point ranges at sizes
+8 to 20, and the device loads it from `<default volume>/fonts/` with
 `setterm font load <name>`. Regenerate the packs in `fonts/packs/`:
 
 ```sh

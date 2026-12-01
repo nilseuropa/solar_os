@@ -80,6 +80,7 @@ int main(void) {
 #include <assert.h>
 #include "esp_err.h"
 #include "solar_os_native_terminal_abi.h"
+#include "solar_os_terminal_text_sizes.h"
 #define SOLAR_OS_SESSION_MAX 3
 #define SOLAR_OS_DISPLAY_TARGET_NAME_MAX 16
 struct solar_os_terminal { bool palette; };
@@ -149,7 +150,7 @@ int main(void) {
     return 0;
 }
 '''
-        run_c(harness, '-fsanitize=address,undefined', '-no-pie')
+        run_c(harness, '-I', str(ROOT / 'src/services'), '-fsanitize=address,undefined', '-no-pie')
 
     def test_display_is_temporary_and_setterm_is_persistent(self):
         source = r'''

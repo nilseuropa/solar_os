@@ -346,7 +346,7 @@ job for periodic polling.
 | `setterm` | `setterm --display <target> [orientation\|scale\|font\|textsize\|palette\|statusbar] [value]` | Show or change a named display's profile; orientation and scale are persistent, other targeted settings are volatile. |
 | `setterm` | `setterm scale [1..4]` | Set and save scaling for the current display, or `display0` from a port shell. |
 | `setterm` | `setterm orientation [0\|90\|180\|270]` | Set and save orientation for the current display, or `display0` from a port shell. |
-| `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
+| `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [5\|7\|8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
 | `setterm` | `setterm palette [normal\|inverted]` | Show or set the logical terminal and shared-graphics palette. |
 | `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent RGB terminal theme colors. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
@@ -506,7 +506,7 @@ setterm --display <target> [orientation|scale|font|textsize|palette|statusbar] [
 setterm scale [1..4]
 setterm orientation [0|90|180|270]
 setterm font [mono|compact|load <pack>|unload <pack>]
-setterm textsize [8|10|12|14|16|18|20]
+setterm textsize [5|7|8|10|12|14|16|18|20]
 setterm cursor [block|underscore] [blink|steady]
 setterm palette [normal|inverted]
 setterm foreground [#RRGGBB]
@@ -614,8 +614,8 @@ once per press without saving. The status bar shows `US`, `UA`, etc.
 A single layout disables switching.
 
 `setterm font load <pack>` loads `fonts/<pack>.sfp` from the default volume
-and `unload` drops it. Text draws characters the built-in faces lack from a
-loaded pack, at every size. The set is saved and restored at boot. Without
+and `unload` drops it. Text sizes 8 to 20 draw missing characters from a
+loaded pack when it supplies the glyph. The set is saved and restored at boot. Without
 PSRAM only faces that fit in 24 KB load. `setterm font` lists the packs.
 
 `setterm profile` and `setterm charset` are runtime-only and apply to the
@@ -689,8 +689,15 @@ Text and graphical applications
 opened afterward use the new logical dimensions. Use `display scale display0 1` to
 return to native resolution. External VT100 terminal geometry is unchanged.
 
-Text size `8` selects a fixed bitmap face with 6×8 pixel cells for both font
-families. It uses the same upright glyphs for regular, bold, and italic text.
+Text sizes `5`, `7`, and `8` select fixed bitmap faces for both font families.
+They use the same upright glyphs for regular, bold, and italic text.
+
+| Text size | Cell width × height | Glyph coverage |
+| --- | --- | --- |
+| `5` (alias `5x3`) | 4×5 pixels | Printable ASCII |
+| `7` (alias `7x5`) | 5×7 pixels | Latin-1 |
+| `8` | 6×8 pixels | Latin-1 and font packs |
+
 On a 240×64 display, hiding the status bar gives 38 columns and eight rows:
 
 ```text
