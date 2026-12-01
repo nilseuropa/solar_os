@@ -306,9 +306,9 @@ job for periodic polling.
 | `gesture` | `gesture bindings` | Show listener state and list volatile gesture bindings, trigger counts, queue drops, cooldowns, and commands. |
 | `gesture` | `gesture unbind <id\|all>` | Remove one volatile gesture binding or all of them. |
 | `screen-keyboard` | `screen-keyboard [status]`; `screen-keyboard show\|hide\|toggle`; `screen-keyboard mode full\|symbols` | Inspect or control the running `screen-keyboard` job. Touch or arrow keys select keys; Enter activates the selection. |
-| `status` | `status [--brief]` | Print a system summary, including the last foreground-app exit code. On a display shell, `--brief` shows the clock, Wi-Fi, and battery in three short lines. |
+| `status` | `status [--brief\|--full]` | Print a system summary, including the last foreground-app exit code. Display shells under 32 columns default to the three-line clock, Wi-Fi, and battery summary. Use `--full` for the detailed report or `--brief` to select the short summary on any display shell. |
 | `uptime` | `uptime` | Print elapsed time since boot. |
-| `mem` | `mem [policy]` | Print heap and managed PSRAM status; `policy` also shows allocation-class counters, guarded fallback limits, and the last tagged failure. |
+| `mem` | `mem [policy]` | Print heap and managed PSRAM status. Display shells under 32 columns show free SRAM, PSRAM, and DMA memory in three lines. Use `mem policy` for detailed heap status, allocation-class counters, guarded fallback limits, and the last tagged failure. |
 | `mem` | `mem reclaim` | Ask registered owners to release rebuildable idle data, compact eligible buffers, and show recovered bytes and the largest free block before and after. |
 | `mem` | `mem compact` | Compact unpinned movable buffers and show the largest free block before and after. Raw pointers, DMA and stacks stay fixed. |
 | `mem` | `mem owners` | Show managed-region bytes, allocation counts, movable bytes and largest object by owner tag. SDK-region totals remain in `mem policy`. |

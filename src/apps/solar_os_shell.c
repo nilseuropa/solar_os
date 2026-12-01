@@ -1849,7 +1849,7 @@ static const char * const files_options[] = {"--launcher"};
 static const char * const reader_options[] = {"--pager"};
 #endif
 
-static const char * const status_options[] = {"--brief"};
+static const char * const status_options[] = {"--brief", "--full"};
 static const char * const path_status[] = {"status"};
 static const char * const path_ls[] = {"ls"};
 static const char * const path_rm[] = {"rm"};
