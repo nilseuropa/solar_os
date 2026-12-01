@@ -57,10 +57,20 @@ const char *esp_err_to_name(esp_err_t error)
     }
 }
 
+static bool small_jpeg_buffer;
 void *solar_os_memory_alloc(size_t n, solar_os_memory_class_t kind, const char *tag)
 {
-    (void)kind; assert(!strncmp(tag, "rtsp.", 5));
-    if (atomic_fetch_add(&allocation_calls, 1) + 1 == atomic_load(&fail_allocation)) return NULL;
+    assert(!strncmp(tag, "rtsp.", 5));
+    if (small_jpeg_buffer && !strcmp(tag, "rtsp.jpeg")) {
+        if (kind == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED) return NULL;
+        assert(kind == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED && n < SOLAR_OS_MEDIA_VIDEO_FRAME_MAX);
+    }
+    const unsigned attempt = atomic_fetch_add(&allocation_calls, 1) + 1;
+    if (attempt == atomic_load(&fail_allocation)) {
+        if (kind == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED && !strcmp(tag, "rtsp.jpeg"))
+            atomic_store(&fail_allocation, attempt + 1); /* Exhaust the fallback too. */
+        return NULL;
+    }
     void *p = malloc(n); if (p) atomic_fetch_add(&allocations, 1); return p;
 }
 void *solar_os_memory_calloc(size_t n, size_t size, solar_os_memory_class_t kind, const char *tag)
@@ -812,6 +822,7 @@ int main(int argc, char **argv)
     test_digest_auth();
     test_reconnect();
     test_native_session();
+    small_jpeg_buffer = true;
     wifi_available = false;
     test_play(true, false, false, false); /* A non-Wi-Fi route still works. */
     assert(!atomic_load(&latency_leases));

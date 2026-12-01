@@ -15,6 +15,19 @@ static bool test_cursor_visible;
 static size_t test_status_bar_calls;
 static bool test_status_bar_visible;
 
+bool solar_os_tui_has_viewport(const solar_os_tui_t *tui)
+{
+    (void)tui;
+    return false;
+}
+
+void solar_os_tui_pan(solar_os_tui_t *tui, int rows, int cols)
+{
+    (void)tui;
+    (void)rows;
+    (void)cols;
+}
+
 esp_err_t solar_os_tui_enable_diff(solar_os_tui_t *tui, bool enabled)
 {
     tui->diff_enabled = enabled;

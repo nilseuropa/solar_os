@@ -45,6 +45,7 @@ typedef struct {
     uint32_t height;
     uint8_t *pixels;
     uint8_t channels;
+    bool decoded_for_fit;
     uint32_t frame_count;
     uint32_t frame_index;
     uint32_t next_frame_ms;
@@ -92,7 +93,7 @@ static int32_t view_read_le32s(const uint8_t *data)
 static uint8_t *view_alloc(size_t len)
 {
     return solar_os_memory_alloc(len,
-                                 SOLAR_OS_MEMORY_EXTERNAL_REQUIRED,
+                                 SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
                                  "view.image");
 }
 
@@ -125,6 +126,7 @@ static void view_free_image(view_image_t *image)
     solar_os_memory_free(image->frame_delays_ms);
     image->pixels = NULL;
     image->channels = 0;
+    image->decoded_for_fit = false;
     image->frame_delays_ms = NULL;
     image->width = 0;
     image->height = 0;
@@ -275,8 +277,10 @@ static esp_err_t view_decode_stb(FILE *file,
     uint8_t *pixels = NULL;
     uint32_t width = 0;
     uint32_t height = 0;
-    if (color && scale_jpeg) {
-        err = solar_os_stb_decode_jpeg_rgb_scaled(image_data,
+    const bool decode_for_fit = scale_jpeg && target_width && target_height;
+    if (decode_for_fit) {
+        err = (color ? solar_os_stb_decode_jpeg_rgb_scaled :
+                       solar_os_stb_decode_jpeg_gray_scaled)(image_data,
                                                   image_len,
                                                   VIEW_MAX_PIXELS,
                                                   target_width,
@@ -306,6 +310,7 @@ static esp_err_t view_decode_stb(FILE *file,
         image->height = height;
         image->pixels = pixels;
         image->channels = color ? 3U : 1U;
+        image->decoded_for_fit = decode_for_fit;
         image->frame_count = 1;
         SOLAR_OS_LOGI(TAG, "decoded %s %" PRIu32 "x%" PRIu32 " bytes=%u",
                  format != NULL ? format : "image",
@@ -1280,6 +1285,17 @@ static bool view_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         redraw = true;
         break;
     case '0':
+        if (view_state.image.decoded_for_fit) {
+            view_image_t actual = {0};
+            esp_err_t err = view_decode_file(view_state.path, &actual, 0, 0,
+                                             view_state.image.channels == 3U, false);
+            if (err != ESP_OK) {
+                SOLAR_OS_LOGW(TAG, "actual-size image unavailable: %s", esp_err_to_name(err));
+                break;
+            }
+            view_free_image(&view_state.image);
+            view_state.image = actual;
+        }
         view_state.mode = VIEW_MODE_ACTUAL;
         view_reset_pan(solar_os_context_gfx(ctx));
         redraw = true;

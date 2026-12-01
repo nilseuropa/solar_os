@@ -48,6 +48,7 @@ typedef struct {
     int canvas_y;
     int canvas_width;
     int canvas_height;
+    bool compact;
 } sketch_layout_t;
 
 typedef struct {
@@ -96,7 +97,14 @@ static sketch_layout_t sketch_layout(solar_os_gfx_t *gfx)
     sketch_layout_t layout = {
         .screen_width = width,
         .screen_height = height,
+        .compact = width < 200U || height < 200U,
     };
+    if (layout.compact) {
+        layout.canvas_y = 9;
+        layout.canvas_width = width;
+        layout.canvas_height = (int)height - layout.canvas_y;
+        return layout;
+    }
     const int side = layout.screen_width >= 200 ? SKETCH_SIDE_BAR : 42;
     const int bottom = layout.screen_height >= 120 ? SKETCH_BOTTOM_BAR : 22;
     const int button_height = (layout.screen_height - bottom - 4) / 9;
@@ -642,57 +650,87 @@ static void sketch_render_canvas(solar_os_gfx_t *gfx,
     }
 }
 
+static int sketch_browser_list_top(const sketch_layout_t *layout)
+{
+    return layout->compact ? 9 : 30;
+}
+
+static int sketch_browser_row_height(const sketch_layout_t *layout)
+{
+    return layout->compact ? 9 : SKETCH_BROWSER_ROW_HEIGHT;
+}
+
+static int sketch_browser_rows(const sketch_layout_t *layout)
+{
+    return (layout->screen_height - (layout->compact ? 9 : 66)) /
+        sketch_browser_row_height(layout);
+}
+
+static size_t sketch_browser_first(size_t count, size_t cursor, size_t rows)
+{
+    size_t first = cursor >= rows ? cursor - rows + 1U : 0U;
+    if (first + rows > count && count > rows) first = count - rows;
+    return first;
+}
+
 static void sketch_render_browser(solar_os_gfx_t *gfx,
                                   const sketch_layout_t *layout)
 {
-    const int x = 10;
-    const int y = 12;
-    const int width = layout->screen_width - 20;
-    const int height = layout->screen_height - 24;
+    const int x = layout->compact ? 0 : 10;
+    const int y = layout->compact ? 0 : 12;
+    const int width = layout->screen_width - 2 * x;
+    const int height = layout->screen_height - 2 * y;
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
     solar_os_gfx_fill_rect(gfx, x, y, width, height);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_rect(gfx, x, y, width, height);
-    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
-    solar_os_gfx_text(gfx, x + 5, y + 12,
+    if (!layout->compact) solar_os_gfx_rect(gfx, x, y, width, height);
+    solar_os_gfx_set_font(gfx, layout->compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_SMALL);
+    solar_os_gfx_text(gfx, x + (layout->compact ? 1 : 5), y + (layout->compact ? 7 : 12),
                       sketch.modal == SKETCH_MODAL_OPEN ? "Open PNG" :
                                                          "Import image");
     const char *path = solar_os_storage_browser_path(sketch.browser);
-    solar_os_gfx_text(gfx, x + 70, y + 12, path);
+    if (!layout->compact) solar_os_gfx_text(gfx, x + 70, y + 12, path);
 
-    const int list_top = y + 18;
-    const int rows = (height - 42) / SKETCH_BROWSER_ROW_HEIGHT;
+    const int list_top = sketch_browser_list_top(layout);
+    const int rows = sketch_browser_rows(layout);
+    const int row_height = sketch_browser_row_height(layout);
     const size_t count = solar_os_storage_browser_count(sketch.browser);
     const size_t cursor = solar_os_storage_browser_cursor(sketch.browser);
-    size_t first = cursor >= (size_t)rows ? cursor - (size_t)rows + 1U : 0U;
-    if (first + (size_t)rows > count && count > (size_t)rows) {
-        first = count - (size_t)rows;
-    }
+    const size_t first = sketch_browser_first(count, cursor, (size_t)rows);
     for (int row = 0; row < rows && first + (size_t)row < count; row++) {
         solar_os_storage_browser_entry_t entry = {0};
         if (!solar_os_storage_browser_entry(sketch.browser,
                                              first + (size_t)row, &entry)) {
             continue;
         }
-        const int row_y = list_top + row * SKETCH_BROWSER_ROW_HEIGHT;
+        const int row_y = list_top + row * row_height;
         if (first + (size_t)row == cursor) {
             solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_LIGHT);
             solar_os_gfx_fill_rect(gfx, x + 2, row_y, width - 4,
-                                   SKETCH_BROWSER_ROW_HEIGHT);
+                                   row_height);
         }
         solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
         char label[SOLAR_OS_STORAGE_BROWSER_NAME_MAX + 4U];
         snprintf(label, sizeof(label), "%s%s", entry.is_directory ? "> " : "  ",
                  entry.name);
-        solar_os_gfx_text(gfx, x + 5, row_y + 11, label);
+        solar_os_gfx_text(gfx, x + (layout->compact ? 1 : 5),
+                          row_y + (layout->compact ? 7 : 11), label);
     }
-    sketch_draw_button(gfx, x + width - 52, y + height - 20,
+    if (!layout->compact) sketch_draw_button(gfx, x + width - 52, y + height - 20,
                        46, 16, "Cancel", false);
 }
 
 static void sketch_render_popup(solar_os_gfx_t *gfx,
                                 const sketch_layout_t *layout)
 {
+    if (layout->compact) {
+        solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+        solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BITMAP_8);
+        solar_os_gfx_text(gfx, 1, 7, sketch.message);
+        solar_os_gfx_text(gfx, 1, 16, "Enter or Esc");
+        return;
+    }
     const int width = layout->screen_width > 300 ? 250 :
         layout->screen_width - 24;
     const int height = 78;
@@ -719,18 +757,19 @@ static void sketch_render_popup(solar_os_gfx_t *gfx,
                        34, 15, "OK", false);
 }
 
-static void sketch_render(solar_os_context_t *ctx)
+static void sketch_render_toolbar(solar_os_gfx_t *gfx, const sketch_layout_t layout)
 {
-    if (sketch.suspended) {
+    if (layout.compact) {
+        const char *const tools[] = {"Pen", "Line", "Box", "Oval", "Fill", "Erase"};
+        char title[32];
+        snprintf(title, sizeof(title), "%s%s %u",
+                 layout.screen_width >= 90 ? "S O I  " : "", tools[sketch.tool], sketch.weight);
+        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BITMAP_8);
+        solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+        solar_os_gfx_text(gfx, 1, 7, title);
+        solar_os_gfx_line(gfx, 0, 8, layout.screen_width - 1, 8);
         return;
     }
-    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
-    if (gfx == NULL) {
-        return;
-    }
-    const sketch_layout_t layout = sketch_layout(gfx);
-    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
-    sketch_render_canvas(gfx, &layout);
 
     const int menu_width = layout.canvas_x - 4;
     const int menu_step = menu_width + 2;
@@ -843,13 +882,24 @@ static void sketch_render(solar_os_context_t *ctx)
         }
     }
 
+}
+
+static void sketch_render(solar_os_context_t *ctx)
+{
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    if (sketch.suspended || gfx == NULL) return;
+    const sketch_layout_t layout = sketch_layout(gfx);
+    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    sketch_render_canvas(gfx, &layout);
+    sketch_render_toolbar(gfx, layout);
     if (sketch.modal == SKETCH_MODAL_OPEN ||
         sketch.modal == SKETCH_MODAL_IMPORT) {
         sketch_render_browser(gfx, &layout);
     } else if (sketch.modal != SKETCH_MODAL_NONE) {
         sketch_render_popup(gfx, &layout);
     }
-    if (sketch.pointer_relative && sketch_has_pointer()) {
+    if (sketch.pointer_relative && (layout.compact || sketch_has_pointer()) &&
+        sketch.modal == SKETCH_MODAL_NONE) {
         solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
         solar_os_gfx_fill_circle(gfx, sketch.pointer_x, sketch.pointer_y, 3);
         solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
@@ -1044,31 +1094,31 @@ static void sketch_browser_pointer(const sketch_layout_t *layout)
     const int box_y = 12;
     const int box_width = layout->screen_width - 20;
     const int box_height = layout->screen_height - 24;
-    if (sketch.pointer_y >= box_y + box_height - 22 &&
+    if (!layout->compact && sketch.pointer_y >= box_y + box_height - 22 &&
         sketch.pointer_x >= box_x + box_width - 58) {
         sketch_browser_close();
         return;
     }
-    const int list_top = box_y + 18;
-    const int rows = (box_height - 42) / SKETCH_BROWSER_ROW_HEIGHT;
+    const int list_top = sketch_browser_list_top(layout);
+    const int rows = sketch_browser_rows(layout);
+    const int row_height = sketch_browser_row_height(layout);
     if (sketch.pointer_y < list_top ||
-        sketch.pointer_y >= list_top + rows * SKETCH_BROWSER_ROW_HEIGHT) {
+        sketch.pointer_y >= list_top + rows * row_height) {
         return;
     }
     const size_t count = solar_os_storage_browser_count(sketch.browser);
     const size_t cursor = solar_os_storage_browser_cursor(sketch.browser);
-    size_t first = cursor >= (size_t)rows ? cursor - (size_t)rows + 1U : 0U;
-    if (first + (size_t)rows > count && count > (size_t)rows) {
-        first = count - (size_t)rows;
-    }
+    const size_t first = sketch_browser_first(count, cursor, (size_t)rows);
     const size_t selected = first +
-        (size_t)((sketch.pointer_y - list_top) / SKETCH_BROWSER_ROW_HEIGHT);
+        (size_t)((sketch.pointer_y - list_top) / row_height);
     if (selected < count) {
         solar_os_storage_browser_move(sketch.browser,
                                       (int)selected - (int)cursor);
         sketch_browser_activate();
     }
 }
+
+static bool sketch_char_event(solar_os_context_t *ctx, uint8_t ch);
 
 static bool sketch_pointer_event(solar_os_context_t *ctx,
                                  const solar_os_input_pointer_event_t *pointer)
@@ -1117,10 +1167,50 @@ static bool sketch_pointer_event(solar_os_context_t *ctx,
         (sketch.pointer_y < layout.canvas_y ||
          sketch.pointer_x < layout.canvas_x ||
          sketch.pointer_y >= layout.canvas_y + layout.canvas_height)) {
-        sketch_toolbar_pointer(&layout);
+        if (!layout.compact) {
+            sketch_toolbar_pointer(&layout);
+        } else if (layout.screen_width >= 90 && sketch.pointer_y < layout.canvas_y &&
+                   sketch.pointer_x < 36) {
+            static const char actions[] = "soi";
+            sketch_char_event(ctx, actions[sketch.pointer_x / 12]);
+        }
     } else {
         sketch_canvas_pointer(&layout, pointer);
     }
+    return true;
+}
+
+static bool sketch_compact_key(const sketch_layout_t *layout, uint8_t key)
+{
+    if (!layout->compact) return false;
+    if (key >= '1' && key <= '4') {
+        sketch.color = key - '1';
+    } else if (key == '[' || key == ']') {
+        if (key == '[' && sketch.weight > 1U) --sketch.weight;
+        if (key == ']' && sketch.weight < 8U) ++sketch.weight;
+    } else if (key == 't' || key == 'T') {
+        sketch.pattern = (sketch.pattern + 1U) % 4U;
+    } else {
+        const int dx = (key == SOLAR_OS_KEY_RIGHT) - (key == SOLAR_OS_KEY_LEFT);
+        const int dy = (key == SOLAR_OS_KEY_DOWN) - (key == SOLAR_OS_KEY_UP);
+        if (dx == 0 && dy == 0 && key != ' ') return false;
+        const sketch_layout_t view = sketch_canvas_viewport(layout);
+        sketch.pointer_x += dx;
+        sketch.pointer_y += dy;
+        if (sketch.pointer_x < view.canvas_x) sketch.pointer_x = view.canvas_x;
+        if (sketch.pointer_y < view.canvas_y) sketch.pointer_y = view.canvas_y;
+        if (sketch.pointer_x >= view.canvas_x + view.canvas_width)
+            sketch.pointer_x = view.canvas_x + view.canvas_width - 1;
+        if (sketch.pointer_y >= view.canvas_y + view.canvas_height)
+            sketch.pointer_y = view.canvas_y + view.canvas_height - 1;
+        const solar_os_input_pointer_event_t pointer = {
+            .action = key != ' ' ? SOLAR_OS_INPUT_POINTER_MOVE :
+                sketch.drawing ? SOLAR_OS_INPUT_POINTER_RELEASE : SOLAR_OS_INPUT_POINTER_PRESS,
+        };
+        sketch.pointer_relative = true;
+        sketch_canvas_pointer(layout, &pointer);
+    }
+    sketch.render_pending = true;
     return true;
 }
 
@@ -1149,6 +1239,11 @@ static bool sketch_char_event(solar_os_context_t *ctx, uint8_t ch)
             sketch_browser_activate();
         }
         return true;
+    }
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    if (gfx != NULL) {
+        const sketch_layout_t layout = sketch_layout(gfx);
+        if (sketch_compact_key(&layout, ch)) return true;
     }
     if (ch == SOLAR_OS_KEY_APP_EXIT || ch == SOLAR_OS_KEY_ESCAPE ||
         ch == 'q' || ch == 'Q') {
@@ -1192,10 +1287,6 @@ static esp_err_t sketch_start(solar_os_context_t *ctx)
     if (gfx == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (solar_os_gfx_width(gfx) < 200 || solar_os_gfx_height(gfx) < 200) {
-        solar_os_context_finish(ctx, 1, "sketch: display resolution is too low (minimum 200x200)");
-        return ESP_OK;
-    }
     memset(&sketch, 0, sizeof(sketch));
     const sketch_layout_t layout = sketch_layout(gfx);
     if (layout.canvas_width <= 0 || layout.canvas_height <= 0 ||
@@ -1238,7 +1329,8 @@ static esp_err_t sketch_start(solar_os_context_t *ctx)
     sketch.weight = 2U;
     sketch.pointer_x = layout.canvas_x + layout.canvas_width / 2;
     sketch.pointer_y = layout.canvas_y + layout.canvas_height / 2;
-    sketch.modal = sketch_has_pointer() ? SKETCH_MODAL_NONE :
+    sketch.pointer_relative = layout.compact;
+    sketch.modal = (layout.compact || sketch_has_pointer()) ? SKETCH_MODAL_NONE :
                                            SKETCH_MODAL_NO_POINTER;
     sketch.render_pending = true;
     solar_os_context_set_graphics_active(ctx, true);

@@ -1846,6 +1846,8 @@ static const char * const files_options[] = {"--launcher"};
 static const char * const reader_options[] = {"--pager"};
 #endif
 
+static const char * const status_options[] = {"--brief"};
+static const char * const path_status[] = {"status"};
 static const char * const path_ls[] = {"ls"};
 static const char * const path_rm[] = {"rm"};
 #if SOLAR_OS_PACKAGE_APP_APLAY
@@ -3558,6 +3560,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_PATH(path_files, false),
     SHELL_COMPLETION_PATH(path_files_launcher, false),
 #endif
+    SHELL_COMPLETION_OPTIONS(path_status, status_options),
 #if SOLAR_OS_PACKAGE_APP_LAUNCHER
     SHELL_COMPLETION_PATH(path_launcher, false),
 #endif
@@ -4673,12 +4676,14 @@ static void shell_write_prompt(solar_os_context_t *ctx)
     if (!shell_path_has_storage_prefix(shell_session(ctx)->cwd)) {
         shell_reset_cwd(shell_session(ctx));
     }
-    shell_format_display_path(shell_session(ctx)->cwd,
-                               display_path,
-                               sizeof(display_path),
-                               solar_os_shell_io_cols(io));
-    solar_os_identity_format(identity, sizeof(identity));
-    snprintf(prompt, sizeof(prompt), "%s:%s ", identity, display_path);
+    const size_t cols = solar_os_shell_io_cols(io);
+    if (solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL && cols > 0U && cols < 32U) {
+        strlcpy(prompt, cols > 2U ? "$ " : "$", sizeof(prompt));
+    } else {
+        shell_format_display_path(shell_session(ctx)->cwd, display_path, sizeof(display_path), cols);
+        solar_os_identity_format(identity, sizeof(identity));
+        snprintf(prompt, sizeof(prompt), "%s:%s ", identity, display_path);
+    }
     solar_os_shell_io_set_cursor_visible(io, true);
     solar_os_shell_io_write_bold(io, prompt);
     shell_session(ctx)->input_row = solar_os_shell_io_cursor_row(io);

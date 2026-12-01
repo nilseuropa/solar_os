@@ -15,6 +15,9 @@
 esp_err_t solar_os_tui_draw_form(solar_os_tui_t *tui, const solar_os_tui_form_t *form);
 
 esp_err_t solar_os_tui_screen_begin(solar_os_tui_t *tui, solar_os_context_t *ctx);
+esp_err_t solar_os_tui_screen_begin_minimum(solar_os_tui_t *tui, solar_os_context_t *ctx,
+                                           uint16_t cols, uint16_t rows);
+bool solar_os_tui_prefer_text(solar_os_context_t *ctx);
 bool solar_os_tui_screen_should_fullscreen(size_t rows);
 bool solar_os_tui_screen_fullscreen(const solar_os_tui_t *tui);
 size_t solar_os_tui_screen_bottom_rows(const solar_os_tui_t *tui,

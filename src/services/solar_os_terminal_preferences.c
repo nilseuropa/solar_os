@@ -54,10 +54,10 @@ bool solar_os_terminal_profile_is_valid(const solar_os_terminal_profile_t *profi
         profile->scale <= 4;
 }
 
-void solar_os_terminal_profile_load_preferences(solar_os_terminal_profile_t *profile)
+unsigned solar_os_terminal_profile_load_preferences(solar_os_terminal_profile_t *profile)
 {
     if (profile == NULL) {
-        return;
+        return 0;
     }
 
     *profile = (solar_os_terminal_profile_t) {
@@ -71,9 +71,10 @@ void solar_os_terminal_profile_load_preferences(solar_os_terminal_profile_t *pro
 
     nvs_handle_t nvs;
     if (nvs_open(TERM_NVS_NAMESPACE, NVS_READONLY, &nvs) != ESP_OK) {
-        return;
+        return 0;
     }
 
+    unsigned saved = 0;
     uint16_t value = 0;
     if (nvs_get_u16(nvs, TERM_NVS_ORIENTATION_KEY, &value) == ESP_OK &&
         orientation_is_valid(value)) {
@@ -86,15 +87,29 @@ void solar_os_terminal_profile_load_preferences(solar_os_terminal_profile_t *pro
     if (nvs_get_u16(nvs, TERM_NVS_TEXT_SIZE_KEY, &value) == ESP_OK &&
         solar_os_terminal_text_size_is_valid(value)) {
         profile->text_size = (solar_os_terminal_text_size_t)value;
+        saved |= SOLAR_OS_TERMINAL_SAVED_TEXT_SIZE;
     }
     if (nvs_get_u16(nvs, TERM_NVS_PALETTE_KEY, &value) == ESP_OK && value <= 1) {
         profile->palette_inverted = value != 0;
     }
     if (nvs_get_u16(nvs, TERM_NVS_STATUS_BAR_KEY, &value) == ESP_OK && value <= 1) {
         profile->status_bar_visible = value != 0;
+        saved |= SOLAR_OS_TERMINAL_SAVED_STATUS_BAR;
     }
 
     nvs_close(nvs);
+    return saved;
+}
+
+void solar_os_terminal_profile_apply_canvas_defaults(solar_os_terminal_profile_t *profile,
+    unsigned saved, unsigned width, unsigned height)
+{
+    if (!(saved & SOLAR_OS_TERMINAL_SAVED_TEXT_SIZE) && (width <= 128U || height <= 48U)) {
+        profile->text_size = SOLAR_OS_TERMINAL_TEXT_SIZE_7;
+    }
+    if (!(saved & SOLAR_OS_TERMINAL_SAVED_STATUS_BAR) && (height <= 32U || width < 80U)) {
+        profile->status_bar_visible = false;
+    }
 }
 
 static esp_err_t save_u16(const char *key, uint16_t value)

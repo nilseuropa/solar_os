@@ -569,7 +569,7 @@ static esp_err_t inbox_app_start(solar_os_context_t *ctx)
         return ESP_ERR_NO_MEM;
     }
 
-    const esp_err_t err = solar_os_tui_screen_begin(&inbox_app.tui, ctx);
+    const esp_err_t err = solar_os_tui_screen_begin_minimum(&inbox_app.tui, ctx, 12U, 3U);
     if (err != ESP_OK) {
         solar_os_memory_free(inbox_app.entries);
         memset(&inbox_app, 0, sizeof(inbox_app));

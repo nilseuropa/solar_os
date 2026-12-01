@@ -20,7 +20,7 @@ class VplayPlaylistTest(unittest.TestCase):
                        source.index("static esp_err_t vplay_start(")]
         functions = []
         functions.append(production_functions(source, (
-            "vplay_start", "vplay_restart", "vplay_neighbor", "vplay_playlist_entry", "vplay_draw_playlist",
+            "vplay_needs_fullscreen", "vplay_start", "vplay_restart", "vplay_neighbor", "vplay_playlist_entry", "vplay_draw_playlist",
             "vplay_file_filter", "vplay_begin_browser", "vplay_activate_browser", "vplay_remove_selected",
             "vplay_transport", "vplay_event")))
         with tempfile.TemporaryDirectory(prefix="solaros-vplay-list-") as directory:

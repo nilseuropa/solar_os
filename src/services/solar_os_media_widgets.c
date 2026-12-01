@@ -4,6 +4,13 @@
 #include <stdio.h>
 
 #include "solar_os_gfx_widgets.h"
+#include "solar_os_fonts.h"
+
+static solar_os_gfx_font_t media_font(int height, bool compact, solar_os_gfx_font_t regular)
+{
+    if (height < 48) return SOLAR_OS_GFX_FONT_BITMAP_5;
+    return compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : regular;
+}
 
 void solar_os_media_playlist_draw(solar_os_gfx_t *gfx, int width, int height,
                                    size_t count, size_t cursor, size_t active, size_t *top,
@@ -16,7 +23,7 @@ void solar_os_media_playlist_draw(solar_os_gfx_t *gfx, int width, int height,
     solar_os_ui_viewport_reconcile(&view, count, (size_t)layout.visible);
     cursor = view.cursor;
     *top = view.top;
-    solar_os_gfx_set_font(gfx, layout.compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_MONO_14);
+    solar_os_gfx_set_font(gfx, media_font(height, layout.compact, SOLAR_OS_GFX_FONT_MONO_14));
     for (int row = 0; row < layout.visible && (size_t)row < count - *top; row++) {
         size_t i = *top + (size_t)row;
         solar_os_m3u_entry_t entry;
@@ -34,7 +41,7 @@ void solar_os_media_playlist_draw(solar_os_gfx_t *gfx, int width, int height,
         solar_os_media_text_draw(gfx, 6, y + layout.baseline, width - 12, label);
     }
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_set_font(gfx, layout.compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_SMALL);
+    solar_os_gfx_set_font(gfx, media_font(height, layout.compact, SOLAR_OS_GFX_FONT_SMALL));
     if (!count) solar_os_media_text_draw(gfx, 6, layout.top + layout.baseline, width - 12, "Playlist is empty");
     solar_os_media_text_draw(gfx, 3, height - 2, width - 6, help);
 }
@@ -63,7 +70,7 @@ void solar_os_media_transport_button_draw(
     solar_os_media_transport_icon_t icon,
     bool active)
 {
-    if (gfx == NULL || width < 12 || height < 12) {
+    if (gfx == NULL || width < 8 || height < 8) {
         return;
     }
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
@@ -77,6 +84,7 @@ void solar_os_media_transport_button_draw(
     int size = height - 10;
     if (size > width - 12) size = width - 12;
     if (size < 6) size = 6;
+    if (width < 12 || height < 12) size = 4;
     const int cx = x + width / 2;
     const int cy = y + height / 2;
     const int left = cx - size / 2;
@@ -155,6 +163,16 @@ void solar_os_media_player_layout(int width, int height, bool seek,
         layout->view_width = width - 4;
         layout->view_height = layout->controls_y - layout->view_y - 2;
     }
+    if (height < 48) {
+        layout->header_height = 7;
+        layout->button_height = 8;
+        layout->button_gap = 1;
+        layout->button_y = height - 9;
+        layout->status_y = layout->button_y - 2;
+        layout->controls_y = layout->status_y - 6;
+        layout->view_y = layout->header_height;
+        layout->view_height = layout->controls_y - layout->view_y;
+    }
     if (layout->view_width < 0)
         layout->view_width = 0;
     if (layout->view_height < 0)
@@ -178,6 +196,12 @@ void solar_os_media_list_layout(int width, int height,
         .baseline = player.compact ? 7 : 17,
         .footer_height = player.compact ? 10 : 20,
     };
+    if (height < 48) {
+        l->top = player.header_height + 1;
+        l->row_height = 8;
+        l->baseline = 6;
+        l->footer_height = 7;
+    }
     l->visible = (height - l->footer_height - l->top) / l->row_height;
     if (l->visible < 0)
         l->visible = 0;
@@ -195,23 +219,21 @@ static void media_player_centered(solar_os_gfx_t *gfx, int width, int baseline,
 
 void solar_os_media_player_header_draw(solar_os_gfx_t *gfx, int width,
                                        const char *title, const char *tabs) {
+    const int height = (int)solar_os_gfx_height(gfx);
     solar_os_media_player_layout_t layout;
-    solar_os_media_player_layout(width, (int)solar_os_gfx_height(gfx), false,
-                                 &layout);
+    solar_os_media_player_layout(width, height, false, &layout);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
     solar_os_gfx_fill_rect(gfx, 0, 0, width, layout.header_height);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
-    solar_os_gfx_set_font(gfx, layout.compact ? SOLAR_OS_GFX_FONT_BITMAP_8
-                                              : SOLAR_OS_GFX_FONT_MONO_12);
+    solar_os_gfx_set_font(gfx, media_font(height, layout.compact, SOLAR_OS_GFX_FONT_MONO_12));
     int tab_width = tabs ? (int)solar_os_gfx_text_width(gfx, tabs) : 0;
     if (tab_width > width * 2 / 3)
         tab_width = width * 2 / 3;
     if (tab_width)
         solar_os_media_text_draw(gfx, width - tab_width - 3,
-                                 layout.compact ? 8 : 18, tab_width, tabs);
-    solar_os_gfx_set_font(gfx, layout.compact ? SOLAR_OS_GFX_FONT_BITMAP_8
-                                              : SOLAR_OS_GFX_FONT_BOLD_16);
-    solar_os_media_text_draw(gfx, 3, layout.compact ? 8 : 19,
+                                 layout.compact ? layout.header_height - 2 : 18, tab_width, tabs);
+    solar_os_gfx_set_font(gfx, media_font(height, layout.compact, SOLAR_OS_GFX_FONT_BOLD_16));
+    solar_os_media_text_draw(gfx, 3, layout.compact ? layout.header_height - 2 : 19,
                              width - tab_width - 9, title);
 }
 
@@ -222,11 +244,11 @@ void solar_os_media_player_status_draw(solar_os_gfx_t *gfx, int width,
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
     /* Cover the 12 px font's accents/descenders without erasing the tighter
      * title row above or the volume bar below. */
-    solar_os_gfx_fill_rect(gfx, 1, layout.status_y - (layout.compact ? 7 : 11),
-                           width - 2, layout.compact ? 9 : 15);
+    const int ascent = height < 48 ? 5 : layout.compact ? 7 : 11;
+    const int row_height = height < 48 ? 7 : layout.compact ? 9 : 15;
+    solar_os_gfx_fill_rect(gfx, 1, layout.status_y - ascent, width - 2, row_height);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_set_font(gfx, layout.compact ? SOLAR_OS_GFX_FONT_BITMAP_8
-                                              : SOLAR_OS_GFX_FONT_MONO_12);
+    solar_os_gfx_set_font(gfx, media_font(height, layout.compact, SOLAR_OS_GFX_FONT_MONO_12));
     media_player_centered(gfx, width, layout.status_y, status);
 }
 

@@ -620,10 +620,10 @@ Usage:
 player [--tui] [file.wav|file.mp3|playlist.m3u]
 ```
 
-Player selects its graphical interface on a graphical shell and its text
-interface on a port shell. `--tui` forces the text interface even when the
-launching shell has graphics. The graphical controls and lists
-adapt to small displays, including 240×64 and 128×64 targets.
+Player opens its graphical interface on the display shell. Port shells use the
+text interface, which is also available on the display with `--tui`. The
+graphical controls and playlists use a smaller font on short displays such as
+120×32.
 
 On a graphical session, `Tab` switches between Play and Playlist. The Play tab
 uses the space above the shared bottom controls for a cassette visualizer by
@@ -717,6 +717,9 @@ by named instance, including IRC, Gateway, MeshCore, and Link. Enter selects a c
 history on the Chat tab, which also contains the message/command input. The app
 opens and remains useful offline; network or radio transport jobs connect
 independently.
+
+On small displays, Tab switches between the channel list and the transcript.
+The composer uses one row, and PgUp and PgDn scroll the transcript.
 
 `/leave` removes the current channel or room from Chat's Channels tab and returns
 to that tab. Its local history is retained. Use `/join instance channel` to show
@@ -1097,6 +1100,9 @@ Icon names are the lowercase, hyphenated Open Iconic names, such as `book`,
 `browser`, `brush`, `calculator`, `clock`, `cog`, `document`, `folder`, `home`,
 `musical-note`, `pencil`, `tablet`, `terminal`, and `wifi`. Legacy numeric IDs
 from 0 through 222 remain accepted for existing configurations.
+On small displays, Launcher uses smaller bitmap labels.
+When the cells are too small for labels, Launcher shows a scrolling list in
+configuration order. Use the up and down arrows to select and Enter to launch.
 
 Commands use the normal SolarOS shell parser, so arguments, aliases, scripts,
 and application availability checks behave exactly as at the prompt. A launched
@@ -1108,6 +1114,8 @@ not open an application returns to the shell so its output remains visible.
 File manager inspired by Midnight Commander. Its normal mode provides two panes
 for copy, move, delete, and launch workflows on mounted storage. Launcher mode
 provides a minimal single-pane application menu suitable for a startup script.
+On small displays, normal mode shows one pane at a time. Use `Tab` to switch
+between the two locations.
 
 Usage:
 
@@ -1172,6 +1180,10 @@ Controls:
 Two-pane FTP file manager. The left pane is local mounted storage. The right
 pane is a remote FTP server. The app uses unencrypted IPv4 FTP and passive data
 connections.
+
+On small displays, FTP and SFTP show one pane at a time. Use Tab to switch
+between local and remote storage. The connection form shows one field at a
+time. Tab advances to the next field, Enter connects, and Esc cancels.
 
 Usage:
 
@@ -1577,6 +1589,10 @@ app session. With no argument the app selects the first attached radio.
 The `radio` configuration TUI also opens the scanner
 with `s` on a graphical display. From a text-only shell, use
 `session create rfscan display0 radio0` to open it on the device display.
+
+On small displays, RFScan keeps the plot and controls visible with abbreviated
+labels. The line above the plot shows the selected setting. Press `Tab` to
+switch modes, Left/Right to select a control, and Enter to open its editor.
 
 **Channel** plots live RSSI against time. **Time** cycles through 10 seconds,
 1 minute, 10 minutes and 1 hour. Sampling intervals increase with the time
@@ -2259,8 +2275,9 @@ Graphical image viewer. It supports the image formats compiled into the current
 firmware, including common PNG/JPEG/GIF/WebP paths and automatic animated GIF
 playback when the media package is enabled. Images are decoded as RGB on a
 negotiated indexed-color display and as grayscale on a one-bit display. In the
-default fit mode, JPEG color conversion writes display-sized output directly,
-so a large source photograph does not require a full-size RGB destination.
+default fit mode, JPEG decoding produces a display-sized raster for both
+color and monochrome displays. Actual size uses the full decoded raster and
+requires more memory.
 
 Usage:
 
@@ -2283,9 +2300,10 @@ The bottom controls show playback status and elapsed time above the volume bar;
 full screen hides the controls and time. The middle Stop/Play icon indicates
 pause while paused.
 
-The viewport and controls adapt to small targets, including 240×64 displays.
-Full screen uses the entire display for video. The minimum target size is
-84×48 pixels.
+The viewport and controls adapt to small targets, including 120×32 displays.
+If the controls leave too little room for video, playback uses the whole
+canvas and keyboard controls remain available. Video playback requires a
+canvas at least 8×8 pixels.
 
 Usage:
 
@@ -2353,13 +2371,15 @@ sketch
 sketch file.png
 ```
 
-Sketch requires at least 200×200 pixels. On smaller targets it reports that
-the display resolution is too low and returns to the shell.
+Below 200 pixels on either axis, Sketch uses a compact toolbar and keeps
+the rest of the display for the canvas. Use the arrow keys to move the
+cursor and Space to start or end a stroke. Keys `1` through `4` select
+the color, `T` cycles the pattern, and `[` and `]` change the brush width.
+`S` saves, `O` opens a PNG, and `I` imports an image.
 
-Sketch is intentionally not gated on a pointer hardware capability. If no ready
-absolute or relative pointer is registered when the app starts, a popup explains
-that a pointer can be attached at any time. Press Enter or Esc to dismiss it;
-the first attached pointer is accepted without restarting the app.
+In the full layout, Sketch shows a popup if a pointer is unavailable at
+startup. Press Enter or Esc to dismiss it. The app accepts an attached
+pointer without restarting.
 
 Controls:
 
@@ -2392,6 +2412,9 @@ Back, Forward, Reload/Stop, Go, pointer navigation, and text zoom. Embedded and
 direct PNG, JPEG, GIF, and WebP images retain color on indexed-color displays;
 one-bit displays use grayscale decoding and dithering. Direct MJPEG URLs are
 shown as live video.
+
+On short displays, Web keeps navigation and the address on one line to
+leave room for the page. Press `Ctrl+L` to edit the URL and Enter to open it.
 
 Usage:
 

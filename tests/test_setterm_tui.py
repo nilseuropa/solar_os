@@ -91,14 +91,17 @@ static struct {
     solar_os_tui_t tui;
     size_t selected, first_visible;
     bool editing;
+    char status[32];
 } setterm_tui;
-static size_t rows;
+static size_t rows, cols;
 static unsigned renders, edit_keys, finishes;
 size_t solar_os_tui_rows(const solar_os_tui_t *tui) { (void)tui; return rows; }
+size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return cols; }
 static void setterm_tui_set_status(const char *text) { assert(!*text); }
+''' + production_functions(source, ("setterm_tui_compact", "setterm_tui_visible_items")) + r'''
 static void setterm_tui_render(void) {
     renders++;
-    size_t visible = solar_os_tui_screen_content_rows(&setterm_tui.tui, 1, 1);
+    size_t visible = setterm_tui_visible_items();
     if (visible) {
         assert(setterm_tui.selected >= setterm_tui.first_visible);
         assert(setterm_tui.selected < setterm_tui.first_visible + visible);
@@ -120,6 +123,7 @@ int main(void) {
         setterm_tui.tui.screen_active = true;
         setterm_tui.tui.fullscreen = fullscreen;
         rows = 8;
+        cols = 80;
         size_t page = fullscreen ? 7 : 6;
         key(SOLAR_OS_KEY_PAGE_DOWN);
         assert(setterm_tui.selected == page);
@@ -151,13 +155,23 @@ int main(void) {
         key(SOLAR_OS_KEY_PAGE_DOWN);
         assert(setterm_tui.editing && setterm_tui.selected == selected && edit_keys == edits_before + 2);
         setterm_tui.editing = false;
-        rows = 1;
+        rows = 0;
         const unsigned renders_before = renders;
         key(SOLAR_OS_KEY_PAGE_DOWN);
         key(SOLAR_OS_KEY_PAGE_UP);
         assert(setterm_tui.selected == selected && renders == renders_before);
         key(SOLAR_OS_KEY_ESCAPE);
     }
+    memset(&setterm_tui, 0, sizeof(setterm_tui));
+    rows = 4;
+    cols = 22;
+    assert(setterm_tui_visible_items() == 4);
+    key(SOLAR_OS_KEY_PAGE_DOWN);
+    assert(setterm_tui.selected == 4);
+    strcpy(setterm_tui.status, "saved");
+    assert(setterm_tui_visible_items() == 3);
+    key(SOLAR_OS_KEY_PAGE_UP);
+    assert(setterm_tui.selected == 1);
     assert(finishes == 2);
     puts("setterm page navigation, boundaries, resize, fullscreen and edit isolation passed");
 }

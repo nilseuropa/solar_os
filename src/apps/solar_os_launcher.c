@@ -9,6 +9,7 @@
 #include <sys/stat.h>
 
 #include "solar_os_app_registry.h"
+#include "solar_os_fonts.h"
 #include "solar_os_gfx.h"
 #include "solar_os_json.h"
 #include "solar_os_keys.h"
@@ -18,6 +19,7 @@
 #include "solar_os_shell_launch.h"
 #include "solar_os_shell_parse.h"
 #include "solar_os_storage.h"
+#include "solar_os_tui_widgets.h"
 
 #define LAUNCHER_CONFIG_FILE "launcher.json"
 #define LAUNCHER_CONFIG_MAX_BYTES (16U * 1024U)
@@ -27,6 +29,8 @@
 #define LAUNCHER_ICON_NAME_MAX 32U
 #define LAUNCHER_COMMAND_MAX 192U
 #define LAUNCHER_TICK_MS 40U
+#define LAUNCHER_LIST_ROW_HEIGHT 10
+#define LAUNCHER_SHORT_ROW_HEIGHT 7
 
 typedef struct {
     solar_os_launcher_cell_t cell;
@@ -45,6 +49,7 @@ typedef struct {
 typedef struct {
     launcher_config_t config;
     size_t selected;
+    size_t list_top;
     int pointer_x;
     int pointer_y;
     bool pointer_relative;
@@ -118,12 +123,12 @@ static esp_err_t launcher_parse_icon(const solar_os_json_value_t *item,
     return ESP_ERR_INVALID_ARG;
 }
 
-static bool launcher_config_fits(const solar_os_gfx_t *gfx)
+static bool launcher_show_grid(const solar_os_gfx_t *gfx)
 {
     return gfx != NULL && launcher.config.columns != 0U &&
         launcher.config.rows != 0U &&
-        solar_os_gfx_width(gfx) / launcher.config.columns >= 10U &&
-        solar_os_gfx_height(gfx) / launcher.config.rows >= 10U;
+        solar_os_gfx_width(gfx) / launcher.config.columns >= 24U &&
+        solar_os_gfx_height(gfx) / launcher.config.rows >= 24U;
 }
 
 static solar_os_gfx_icon_size_t launcher_icon_size(int available, int maximum)
@@ -168,18 +173,44 @@ static void launcher_cell_bounds(size_t item,
     *y1 = ((int)cell->row + 1) * height / launcher.config.rows;
 }
 
-static void launcher_render(solar_os_context_t *ctx)
+static int launcher_list_row_height(int width, int height)
 {
-    if (launcher.suspended) {
-        return;
+    return height < 48 || width < 100 ? LAUNCHER_SHORT_ROW_HEIGHT : LAUNCHER_LIST_ROW_HEIGHT;
+}
+
+static size_t launcher_list_rows(int height, int row_height)
+{
+    return height >= row_height ? (size_t)(height / row_height) : 1U;
+}
+
+static void launcher_render_list(solar_os_gfx_t *gfx, int width, int height)
+{
+    const int row_height = launcher_list_row_height(width, height);
+    const bool short_rows = row_height == LAUNCHER_SHORT_ROW_HEIGHT;
+    const size_t rows = launcher_list_rows(height, row_height);
+    solar_os_tui_viewport_t viewport = {.cursor = launcher.selected, .top = launcher.list_top};
+    solar_os_tui_viewport_reconcile(&viewport, launcher.config.item_count, rows);
+    launcher.list_top = viewport.top;
+
+    solar_os_gfx_set_font(gfx, short_rows ? SOLAR_OS_GFX_FONT_BITMAP_5 : SOLAR_OS_GFX_FONT_BITMAP_8);
+    for (size_t row = 0; row < rows && launcher.list_top + row < launcher.config.item_count; row++) {
+        const size_t index = launcher.list_top + row;
+        const int y = (int)row * row_height;
+        const bool selected = index == launcher.selected;
+        if (selected) {
+            solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+            solar_os_gfx_fill_rect(gfx, 0, y, width, row_height);
+        }
+        solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_WHITE : SOLAR_OS_GFX_COLOR_BLACK);
+        char title[LAUNCHER_NAME_MAX];
+        launcher_fit_title(gfx, launcher.config.items[index].name,
+                           width > 4 ? width - 4 : 0, title, sizeof(title));
+        solar_os_gfx_text(gfx, 2, y + (short_rows ? 6 : 8), title);
     }
-    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
-    if (gfx == NULL) {
-        return;
-    }
-    const int width = (int)solar_os_gfx_width(gfx);
-    const int height = (int)solar_os_gfx_height(gfx);
-    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+}
+
+static void launcher_render_grid(solar_os_gfx_t *gfx, int width, int height)
+{
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
     solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DOTTED);
     solar_os_gfx_line(gfx, 0, 0, width - 1, 0);
@@ -206,16 +237,20 @@ static void launcher_render(solar_os_context_t *ctx)
         const int cell_width = x1 - x0;
         const int cell_height = y1 - y0;
         const bool selected = i == launcher.selected;
+        const bool compact_title = cell_width < 64 || cell_height < 48;
+        const bool invert = selected && compact_title;
         if (selected && cell_width > 5 && cell_height > 5) {
-            solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_LIGHT);
+            solar_os_gfx_set_color(gfx, invert ? SOLAR_OS_GFX_COLOR_BLACK : SOLAR_OS_GFX_COLOR_LIGHT);
             solar_os_gfx_fill_rect(gfx, x0 + 2, y0 + 2,
                                    cell_width - 4, cell_height - 4);
-            solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
         }
+        solar_os_gfx_set_color(gfx, invert ? SOLAR_OS_GFX_COLOR_WHITE : SOLAR_OS_GFX_COLOR_BLACK);
 
         const bool show_title = cell_width >= 24 && cell_height >= 24;
-        const bool large_title = selected && cell_height >= 56;
-        const int title_height = show_title ? (large_title ? 14 : 12) : 0;
+        const bool tiny_title = cell_width < 40 || cell_height < 32;
+        const bool large_title = selected && !compact_title && cell_height >= 56;
+        const int title_height = show_title ?
+            (tiny_title ? 6 : compact_title ? 8 : large_title ? 14 : 12) : 0;
         const int title_gap = show_title ? 3 : 0;
         int available = cell_width - 10;
         if (cell_height - title_height - title_gap - 6 < available) {
@@ -234,20 +269,37 @@ static void launcher_render(solar_os_context_t *ctx)
                           launcher.config.items[i].icon, icon_size);
 
         if (show_title) {
-            solar_os_gfx_set_font(gfx, large_title ?
-                SOLAR_OS_GFX_FONT_BOLD_14 : SOLAR_OS_GFX_FONT_SMALL);
+            solar_os_gfx_set_font(gfx, tiny_title ? SOLAR_OS_GFX_FONT_BITMAP_5 :
+                compact_title ? SOLAR_OS_GFX_FONT_BITMAP_8 :
+                large_title ? SOLAR_OS_GFX_FONT_BOLD_14 : SOLAR_OS_GFX_FONT_SMALL);
             char title[LAUNCHER_NAME_MAX];
             launcher_fit_title(gfx, launcher.config.items[i].name,
                                cell_width - 6, title, sizeof(title));
             const int title_width = (int)solar_os_gfx_text_width(gfx, title);
             const int title_x = x0 + (cell_width - title_width) / 2;
-            const int title_descent = large_title ? 3 : 2;
+            const int title_descent = compact_title ? 1 : large_title ? 3 : 2;
             const int title_y = icon_y + icon_pixels + title_gap +
                 title_height - title_descent;
             solar_os_gfx_text(gfx, title_x, title_y, title);
         }
     }
+}
 
+static void launcher_render(solar_os_context_t *ctx)
+{
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    if (launcher.suspended || gfx == NULL) {
+        return;
+    }
+
+    const int width = (int)solar_os_gfx_width(gfx);
+    const int height = (int)solar_os_gfx_height(gfx);
+    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    if (launcher_show_grid(gfx)) {
+        launcher_render_grid(gfx, width, height);
+    } else {
+        launcher_render_list(gfx, width, height);
+    }
     if (launcher.pointer_relative) {
         solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
         solar_os_gfx_fill_circle(gfx, launcher.pointer_x, launcher.pointer_y, 3);
@@ -582,10 +634,6 @@ static esp_err_t launcher_start(solar_os_context_t *ctx)
     if (gfx == NULL) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (!launcher_config_fits(gfx)) {
-        launcher_finish_error(ctx, "grid does not fit display", ESP_ERR_INVALID_SIZE);
-        return ESP_OK;
-    }
     launcher.pointer_x = (int)solar_os_gfx_width(gfx) / 2;
     launcher.pointer_y = (int)solar_os_gfx_height(gfx) / 2;
     launcher.render_pending = true;
@@ -611,10 +659,6 @@ static void launcher_resume(solar_os_context_t *ctx)
     const esp_err_t err = launcher_load_config();
     if (err != ESP_OK) {
         launcher_finish_error(ctx, "config reload failed", err);
-        return;
-    }
-    if (!launcher_config_fits(solar_os_context_gfx(ctx))) {
-        launcher_finish_error(ctx, "grid does not fit display", ESP_ERR_INVALID_SIZE);
         return;
     }
     launcher.render_pending = true;
@@ -645,12 +689,21 @@ static bool launcher_pointer_event(solar_os_context_t *ctx,
     if (launcher.pointer_x >= width) launcher.pointer_x = width - 1;
     if (launcher.pointer_y >= height) launcher.pointer_y = height - 1;
 
-    solar_os_launcher_cell_t cells[LAUNCHER_ITEM_MAX];
-    launcher_copy_cells(cells);
-    const size_t hit = solar_os_launcher_layout_hit(
-        cells, launcher.config.item_count,
-        launcher.config.columns, launcher.config.rows,
-        width, height, launcher.pointer_x, launcher.pointer_y);
+    size_t hit = SIZE_MAX;
+    if (launcher_show_grid(gfx)) {
+        solar_os_launcher_cell_t cells[LAUNCHER_ITEM_MAX];
+        launcher_copy_cells(cells);
+        hit = solar_os_launcher_layout_hit(cells, launcher.config.item_count,
+            launcher.config.columns, launcher.config.rows,
+            width, height, launcher.pointer_x, launcher.pointer_y);
+    } else {
+        const int row_height = launcher_list_row_height(width, height);
+        const size_t row = (size_t)(launcher.pointer_y / row_height);
+        const size_t index = launcher.list_top + row;
+        if (row < launcher_list_rows(height, row_height) && index < launcher.config.item_count) {
+            hit = index;
+        }
+    }
     if (hit != SIZE_MAX && hit != launcher.selected) {
         launcher.selected = hit;
         launcher.render_pending = true;
@@ -674,6 +727,23 @@ static bool launcher_char_event(solar_os_context_t *ctx, uint8_t key)
         solar_os_context_finish(ctx, 0, NULL);
         return true;
     }
+    if (key == '\r' || key == '\n' || key == SOLAR_OS_KEY_ENTER) {
+        launcher_activate(ctx);
+        return true;
+    }
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    if (gfx != NULL && !launcher_show_grid(gfx)) {
+        solar_os_tui_viewport_t viewport = {.cursor = launcher.selected, .top = launcher.list_top};
+        const int height = (int)solar_os_gfx_height(gfx);
+        const int row_height = launcher_list_row_height(solar_os_gfx_width(gfx), height);
+        if (solar_os_tui_viewport_key(&viewport, key, launcher.config.item_count,
+                                     launcher_list_rows(height, row_height), false)) {
+            launcher.selected = viewport.cursor;
+            launcher.list_top = viewport.top;
+            launcher.render_pending = true;
+        }
+        return true;
+    }
     int delta_column = 0;
     int delta_row = 0;
     if (key == SOLAR_OS_KEY_LEFT) delta_column = -1;
@@ -691,9 +761,6 @@ static bool launcher_char_event(solar_os_context_t *ctx, uint8_t key)
             launcher.render_pending = true;
         }
         return true;
-    }
-    if (key == '\r' || key == '\n' || key == SOLAR_OS_KEY_ENTER) {
-        launcher_activate(ctx);
     }
     return true;
 }

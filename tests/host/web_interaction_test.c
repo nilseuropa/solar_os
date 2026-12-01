@@ -79,7 +79,7 @@ void solar_os_gfx_icon(solar_os_gfx_t *gfx, int x, int y,
 }
 void solar_os_gfx_text(solar_os_gfx_t *gfx, int x, int y, const char *text)
 {
-    assert(current_font == SOLAR_OS_GFX_FONT_MONO_12);
+    assert(current_font == (gfx->height <= 64 ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_MONO_12));
     assert(x >= 0 && x + (int)strlen(text) * WEB_NAV_CHAR_WIDTH <= gfx->width);
     assert(y > 0 && y < WEB_HEADER_HEIGHT);
 }
@@ -367,11 +367,26 @@ static void test_zoom_and_focus(void)
     assert(strcmp(web.address, "http://old/") == 0);
 }
 
+static void test_short_display(void)
+{
+    reset();
+    canvas.width = 64;
+    canvas.height = 32;
+    icon_count = 0;
+    web_draw_toolbar(&canvas, 64);
+    assert(current_font == SOLAR_OS_GFX_FONT_BITMAP_8 && icon_count == 0);
+    assert(web_header_height(32) == 9 && web_footer_height(32) == 8);
+    assert(web_visible_line_height(0, 32) == 15);
+    pointer(38, 4, false, SOLAR_OS_INPUT_POINTER_PRESS);
+    assert(web.address_editing);
+}
+
 int main(void)
 {
     test_address();
     test_toolbar_and_links();
     test_stop_and_history();
     test_zoom_and_focus();
+    test_short_display();
     return 0;
 }

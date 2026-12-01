@@ -1769,7 +1769,7 @@ esp_err_t solar_os_terminal_set_text_size(solar_os_terminal_t *terminal,
         return ESP_ERR_INVALID_ARG;
     }
     if (terminal->text_size == text_size) {
-        return ESP_OK;
+        return solar_os_terminal_profile_save_text_size(text_size);
     }
 
     terminal->text_size = text_size;

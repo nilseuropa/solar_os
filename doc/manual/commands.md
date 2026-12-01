@@ -306,7 +306,7 @@ job for periodic polling.
 | `gesture` | `gesture bindings` | Show listener state and list volatile gesture bindings, trigger counts, queue drops, cooldowns, and commands. |
 | `gesture` | `gesture unbind <id\|all>` | Remove one volatile gesture binding or all of them. |
 | `screen-keyboard` | `screen-keyboard [status]`; `screen-keyboard show\|hide\|toggle`; `screen-keyboard mode full\|symbols` | Inspect or control the running `screen-keyboard` job. Touch or arrow keys select keys; Enter activates the selection. |
-| `status` | `status` | Print a compact system summary, including the last foreground-app exit code. |
+| `status` | `status [--brief]` | Print a system summary, including the last foreground-app exit code. On a display shell, `--brief` shows the clock, Wi-Fi, and battery in three short lines. |
 | `uptime` | `uptime` | Print elapsed time since boot. |
 | `mem` | `mem [policy]` | Print heap and managed PSRAM status; `policy` also shows allocation-class counters, guarded fallback limits, and the last tagged failure. |
 | `mem` | `mem reclaim` | Ask registered owners to release rebuildable idle data, compact eligible buffers, and show recovered bytes and the largest free block before and after. |
@@ -639,8 +639,15 @@ subsequently created terminal and graphic sessions inherit it.
 
 `setterm --display <target>` reads or changes the profile of
 a named runtime display target, even when a TUI application rather than a shell
-owns that display. The target profile uses global defaults and the scale saved
-for that display name. Orientation is relative to the
+owns that display. When a display registers, its default font size and status
+bar depend on the canvas size with its saved orientation and scale. The
+`7x5` font is the default when the canvas is at most 128 pixels wide or
+48 pixels high. The status bar starts hidden on canvases at most 32 pixels
+high or narrower than 80 pixels. Saved global `setterm` preferences take
+precedence. On narrow display shells the prompt shortens to `$ `. Use
+`status --brief` for the clock, Wi-Fi, and battery when the status bar is hidden.
+
+Orientation is relative to the
 target's native panel rotation, so `0` keeps every display in its normal
 mounting even when their drivers use different U8g2 rotations. Display-targeted
 absolute pointer coordinates follow this logical orientation. Orientation and

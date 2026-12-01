@@ -5,9 +5,16 @@
 #include <string.h>
 
 #include "solar_os_keys.h"
+#include "solar_os_gfx.h"
 #include "solar_os_terminal.h"
 
 #define SOLAR_OS_TUI_AUTO_FULLSCREEN_MAX_ROWS 10U
+
+bool solar_os_tui_prefer_text(solar_os_context_t *ctx)
+{
+    const solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    return gfx != NULL && (solar_os_gfx_width(gfx) <= 128U || solar_os_gfx_height(gfx) <= 48U);
+}
 
 static esp_err_t tui_screen_set_fullscreen(solar_os_tui_t *tui, bool fullscreen)
 {
@@ -31,6 +38,12 @@ static esp_err_t tui_screen_set_fullscreen(solar_os_tui_t *tui, bool fullscreen)
 
 esp_err_t solar_os_tui_screen_begin(solar_os_tui_t *tui, solar_os_context_t *ctx)
 {
+    return solar_os_tui_screen_begin_minimum(tui, ctx, 32U, 9U);
+}
+
+esp_err_t solar_os_tui_screen_begin_minimum(solar_os_tui_t *tui, solar_os_context_t *ctx,
+                                           uint16_t cols, uint16_t rows)
+{
     esp_err_t err = solar_os_tui_begin(tui, ctx);
     if (err != ESP_OK) return err;
     tui->screen_active = true;
@@ -40,6 +53,10 @@ esp_err_t solar_os_tui_screen_begin(solar_os_tui_t *tui, solar_os_context_t *ctx
         solar_os_tui_rows(tui));
     if (compact) {
         err = tui_screen_set_fullscreen(tui, true);
+    }
+    if (err == ESP_OK && tui->terminal != NULL) {
+        tui->minimum_cols = cols;
+        tui->minimum_rows = rows;
     }
     if (err == ESP_OK) {
         err = solar_os_tui_enable_diff(tui, true);
@@ -95,6 +112,22 @@ solar_os_tui_screen_key_action_t solar_os_tui_screen_key(solar_os_tui_t *tui,
     if (key == SOLAR_OS_KEY_ALT_PREFIX) {
         tui->alt_prefix_pending = true;
         return SOLAR_OS_TUI_SCREEN_KEY_CONSUMED;
+    }
+    if (solar_os_tui_has_viewport(tui)) {
+        if (tui->alt_prefix_pending && (key == 'v' || key == 'V')) {
+            tui->alt_prefix_pending = false;
+            tui->view_navigation = !tui->view_navigation;
+            solar_os_tui_pan(tui, 0, 0);
+            return SOLAR_OS_TUI_SCREEN_KEY_CONSUMED;
+        }
+        if (tui->view_navigation && key != SOLAR_OS_KEY_APP_EXIT) {
+            tui->alt_prefix_pending = false;
+            const int rows = (key == SOLAR_OS_KEY_DOWN) - (key == SOLAR_OS_KEY_UP);
+            const int cols = (key == SOLAR_OS_KEY_RIGHT) - (key == SOLAR_OS_KEY_LEFT);
+            if (key == SOLAR_OS_KEY_ESCAPE) tui->view_navigation = false;
+            solar_os_tui_pan(tui, rows, cols);
+            return SOLAR_OS_TUI_SCREEN_KEY_CONSUMED;
+        }
     }
     if (!tui->alt_prefix_pending) return SOLAR_OS_TUI_SCREEN_KEY_NONE;
 

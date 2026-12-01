@@ -3,8 +3,12 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+/* Built-in app font. Keep it outside the native v1 font IDs. */
+#define SOLAR_OS_GFX_FONT_BITMAP_5 ((solar_os_gfx_font_t)0x100)
+
 /* Public-domain fixed bitmap face; terminal uses a 6x8 cell. */
 extern const uint8_t u8g2_font_5x8_tf[];
+extern const uint8_t u8g2_font_solar_os_cg_pixel_3x5_tr[];
 extern const uint8_t u8g2_font_solar_os_default_r_10_tf[];
 extern const uint8_t u8g2_font_solar_os_default_b_10_tf[];
 extern const uint8_t u8g2_font_solar_os_default_i_10_tf[];

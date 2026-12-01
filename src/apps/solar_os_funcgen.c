@@ -990,7 +990,7 @@ static esp_err_t funcgen_start(solar_os_context_t *ctx)
         }
     }
     const funcgen_mode_t launch_mode =
-        !force_tui && funcgen_graphical_session(ctx) ?
+        !force_tui && funcgen_graphical_session(ctx) && !solar_os_tui_prefer_text(ctx) ?
             FUNCGEN_MODE_GRAPHICS : FUNCGEN_MODE_TUI;
     solar_os_context_set_app_class(
         ctx,
@@ -1012,7 +1012,7 @@ static esp_err_t funcgen_start(solar_os_context_t *ctx)
 
     esp_err_t err;
     if (funcgen.mode == FUNCGEN_MODE_TUI) {
-        err = solar_os_tui_screen_begin(&funcgen.tui, ctx);
+        err = solar_os_tui_screen_begin_minimum(&funcgen.tui, ctx, 4U, 2U);
         if (err == ESP_OK) solar_os_tui_set_cursor_visible(&funcgen.tui, false);
     } else {
         err = solar_os_signal_widget_create(SOLAR_OS_SIGNAL_WAVEFORM, FUNCGEN_SCOPE_SAMPLES,
