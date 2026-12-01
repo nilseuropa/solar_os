@@ -14,8 +14,10 @@ class DisplayColorsTest(unittest.TestCase):
     def test_theme_updates_wait_for_presentations_and_reach_expansion_targets(self):
         source = Path(os.environ.get("SOLAR_OS_TEST_DISPLAY_SOURCE",
             ROOT / "src/services/solar_os_display.c")).read_text()
-        names = ("display_release_slot_ref", "display_theme_snapshot", "display_colors_begin",
-                 "solar_os_display_get_theme", "display_apply_colors", "display_change_colors",
+        names = ("display_release_slot_ref", "display_theme_snapshot", "display_mono_is_white",
+                 "display_update_mono_theme", "display_colors_begin",
+                 "solar_os_display_get_theme", "solar_os_display_get_colors",
+                 "display_apply_colors", "display_change_colors",
                  "solar_os_display_set_theme_color", "solar_os_display_set_foreground_color",
                  "solar_os_display_set_background_color")
         # Also exercise the previous implementation when checking a regression.

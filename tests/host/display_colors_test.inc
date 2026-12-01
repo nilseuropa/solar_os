@@ -14,15 +14,18 @@ typedef pthread_mutex_t StaticSemaphore_t;
 typedef StaticSemaphore_t *SemaphoreHandle_t;
 typedef int solar_os_board_display_t;
 typedef struct {
+    bool ready;
+    uint32_t frame_formats, surface_formats;
+    esp_err_t (*set_colors)(void *,uint32_t,uint32_t);
+    void *color_context;
+} solar_os_display_target_t;
+typedef struct {
     bool active;
     uint32_t generation, terminal_epoch;
     size_t refs;
     SemaphoreHandle_t present_mutex;
-    struct {
-        bool ready;
-        esp_err_t (*set_colors)(void *,uint32_t,uint32_t);
-        void *color_context;
-    } target;
+    solar_os_display_target_t target;
+    struct { uint8_t mono_theme; } geometry;
 } display_target_slot_t;
 #define SOLAR_OS_DISPLAY_TARGET_MAX 5
 #define DISPLAY_NVS_FOREGROUND_KEY "foreground"
@@ -40,6 +43,7 @@ static solar_os_display_theme_v1_t display_theme = {0x123456, 0xffffff};
 #define display_foreground_rgb888 display_theme.foreground_rgb888
 #define display_background_rgb888 display_theme.background_rgb888
 static bool display_colors_loaded = true;
+static bool display_theme_configured;
 static SemaphoreHandle_t display_colors_mutex;
 static StaticSemaphore_t display_colors_storage;
 static SemaphoreHandle_t xSemaphoreCreateMutexStatic(StaticSemaphore_t *storage)
@@ -110,7 +114,9 @@ int main(void)
     display_targets[2].target.color_context=&board;
     display_targets[2].present_mutex=&present[2];
 #endif
-    display_targets[3].active=true; /* Monochrome target without a callback. */
+    display_targets[3].active=true;
+    display_targets[3].target.ready=true;
+    display_targets[3].target.frame_formats=SOLAR_OS_DISPLAY_FORMAT_MONO1_BIT;
     display_targets[4].target=display_targets[0].target; /* Detached target. */
     assert(!pthread_mutex_lock(&present[0]));
     pthread_t worker;assert(!pthread_create(&worker,NULL,change_theme,NULL));
@@ -125,6 +131,8 @@ int main(void)
     for(unsigned i=0;i<2;i++)assert(devices[i].foreground==0xff0000 && devices[i].background==0xffffff);
     assert(display_targets[0].terminal_epoch==1 && display_targets[2].terminal_epoch==1);
     assert(display_targets[3].terminal_epoch==1 && !display_targets[4].terminal_epoch);
+    assert(display_targets[3].geometry.mono_theme == 6U);
+    assert(display_targets[0].geometry.mono_theme == 0U);
     assert(solar_os_display_set_background_color(0x0000ff)==ESP_OK);idle();
     for(unsigned i=0;i<2;i++)assert(devices[i].foreground==0xff0000 && devices[i].background==0x0000ff);
     assert(saves==2 && !strcmp(saved_key,"background") && display_targets[0].terminal_epoch==2);
@@ -161,5 +169,14 @@ int main(void)
     assert(theme.foreground_rgb888 == 0xff0000 && theme.background_rgb888 == 0xabcdef);
     for (unsigned i = 0; i < 2; i++)
         assert(devices[i].foreground == theme.foreground_rgb888 && devices[i].background == theme.background_rgb888);
+    assert(solar_os_display_set_background_color(0) == ESP_OK);
+    assert(solar_os_display_get_colors(&theme.foreground_rgb888, &theme.background_rgb888) == ESP_OK);
+    assert(theme.foreground_rgb888 == 0xff0000U && theme.background_rgb888 == 0U);
+    assert(display_targets[3].geometry.mono_theme == 5U); /* Dark background with readable text. */
+    assert(solar_os_display_set_foreground_color(0xffffffU) == ESP_OK);
+    assert(solar_os_display_get_colors(&theme.foreground_rgb888, &theme.background_rgb888) == ESP_OK);
+    assert(theme.foreground_rgb888 == 0xffffffU && theme.background_rgb888 == 0U);
+    assert(display_targets[3].geometry.mono_theme == 5U);
+    assert(display_targets[0].geometry.mono_theme == 0U);
     puts("Display colors: expansion and primary themes, presentation locking, redraw, rollback and persistence passed");
 }

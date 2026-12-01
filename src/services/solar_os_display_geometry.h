@@ -13,6 +13,9 @@ typedef struct {
     uint16_t rotation;
     uint8_t scale;
     bool round;
+    /* Zero uses the legacy polarity. A configured 1bpp theme has bit 2 set
+     * and stores the foreground and background shades in bits 0 and 1. */
+    uint8_t mono_theme;
 } solar_os_display_geometry_t;
 
 #ifdef __cplusplus
@@ -33,6 +36,15 @@ bool solar_os_display_geometry_set_canvas(solar_os_display_geometry_t *geometry,
 static inline solar_os_display_geometry_t *solar_os_display_geometry_for(const u8g2_t *display)
 {
     return display ? (solar_os_display_geometry_t *)u8g2_GetUserPtr(display) : NULL;
+}
+
+static inline uint8_t solar_os_display_canvas_mono_bit(const u8g2_t *display,
+    bool black_is_one, bool inverted, uint8_t background)
+{
+    const solar_os_display_geometry_t *geometry = solar_os_display_geometry_for(display);
+    const uint8_t theme = geometry ? __atomic_load_n(&geometry->mono_theme, __ATOMIC_RELAXED) : 0U;
+    const uint8_t white = theme != 0U ? (theme >> background) & 1U : background ^ inverted;
+    return white ^ black_is_one;
 }
 
 static inline solar_os_display_rect_t solar_os_display_canvas_rect(const u8g2_t *display)

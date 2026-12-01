@@ -1839,13 +1839,12 @@ static void setterm_print_usage(solar_os_shell_io_t *term)
 {
     solar_os_shell_io_writeln(term, "usage:");
     solar_os_shell_io_writeln(term, "  setterm");
-    solar_os_shell_io_writeln(term, "  setterm --display <target> [orientation|scale|font|textsize|palette|statusbar] [value]");
+    solar_os_shell_io_writeln(term, "  setterm --display <target> [orientation|scale|font|textsize|statusbar] [value]");
     solar_os_shell_io_writeln(term, "  setterm scale [1..4]");
     solar_os_shell_io_writeln(term, "  setterm orientation [0|90|180|270]");
     solar_os_shell_io_writeln(term, "  setterm font [mono|compact|load <pack>|unload <pack>]");
     solar_os_shell_io_writeln(term, "  setterm textsize [5|7|8|10|12|14|16|18|20]");
     solar_os_shell_io_writeln(term, "  setterm cursor [block|underscore] [blink|steady]");
-    solar_os_shell_io_writeln(term, "  setterm palette [normal|inverted]");
     solar_os_shell_io_writeln(term, "  setterm foreground [#RRGGBB]");
     solar_os_shell_io_writeln(term, "  setterm background [#RRGGBB]");
     solar_os_shell_io_writeln(term, "  setterm statusbar [show|hide]");
@@ -2009,7 +2008,6 @@ static bool setterm_display_setting(const char *setting)
          strcmp(setting, "scale") == 0 ||
          strcmp(setting, "font") == 0 ||
          strcmp(setting, "textsize") == 0 ||
-         strcmp(setting, "palette") == 0 ||
          strcmp(setting, "statusbar") == 0);
 }
 
@@ -2027,8 +2025,6 @@ static void setterm_print_display_profile(
     solar_os_shell_io_printf(
         term, "textsize: %s\n",
         solar_os_terminal_text_size_name(profile->text_size));
-    solar_os_shell_io_printf(term, "palette: %s\n",
-                             profile->palette_inverted ? "inverted" : "normal");
     solar_os_shell_io_printf(term, "statusbar: %s\n",
                              profile->status_bar_visible ? "show" : "hide");
 }
@@ -2113,7 +2109,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_missing(term,
                                         "setterm --display",
                                         "display target",
-                                        "setterm --display <target> [orientation|scale|font|textsize|palette|statusbar] [value]");
+                                        "setterm --display <target> [orientation|scale|font|textsize|statusbar] [value]");
             return;
         }
         display_target = argv[2];
@@ -2144,7 +2140,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
                 argv[1]);
             solar_os_shell_io_writeln(
                 term,
-                "values: orientation scale font textsize palette statusbar");
+                "values: orientation scale font textsize statusbar");
             return;
         }
     }
@@ -2250,52 +2246,14 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    if (strcmp(argv[1], "palette") == 0) {
-        if (argc == 2) {
-            solar_os_shell_io_printf(
-                term,
-                "palette: %s\n",
-                (display_target != NULL ?
-                     display_profile.palette_inverted :
-                 display != NULL ?
-                     solar_os_terminal_palette_inverted(display) :
-                     solar_os_terminal_palette_preference_inverted()) ?
-                    "inverted" :
-                    "normal");
-            solar_os_shell_io_writeln(term, "values: normal inverted");
-            return;
-        }
-        if (argc != 3) {
-            solar_os_shell_diag_unexpected(term, "setterm palette", argv[3],
-                                           "setterm palette [normal|inverted]");
-            return;
-        }
-        if (strcmp(argv[2], "normal") != 0 && strcmp(argv[2], "inverted") != 0) {
-            solar_os_shell_diag_invalid(term, "setterm palette", "palette", argv[2],
-                                        "normal or inverted",
-                                        "setterm palette [normal|inverted]", false);
-            return;
-        }
-
-        const bool inverted = strcmp(argv[2], "inverted") == 0;
-        const esp_err_t err = display_target != NULL ?
-            (display_profile.palette_inverted = inverted,
-             solar_os_sessions_set_display_terminal_profile(display_target,
-                                                            &display_profile)) :
-            solar_os_sessions_set_terminal_palette_inverted(display, inverted);
-        if (display_target != NULL) {
-            setterm_print_display_result(term, display_target, "palette", argv[2], err);
-        } else {
-            setterm_print_save_result(term, "palette", argv[2], err);
-        }
-        return;
-    }
-
     if (strcmp(argv[1], "foreground") == 0 || strcmp(argv[1], "background") == 0) {
         const bool foreground = strcmp(argv[1], "foreground") == 0;
         const char *setting = foreground ? "foreground" : "background";
         if (argc == 2) {
-            setterm_print_color(term, setting, solar_os_shell_setterm_get_color(ctx, foreground));
+            uint32_t color = 0;
+            (void)solar_os_display_get_colors(foreground ? &color : NULL,
+                                             foreground ? NULL : &color);
+            setterm_print_color(term, setting, color);
             return;
         }
         if (argc != 3) {
@@ -2323,9 +2281,9 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             return;
         }
 
-        const esp_err_t err = solar_os_shell_setterm_set_color(ctx, foreground, rgb888);
-        setterm_print_color_result(term, setting,
-            err == ESP_OK ? solar_os_shell_setterm_get_color(ctx, foreground) : rgb888, err);
+        const esp_err_t err = foreground ? solar_os_display_set_foreground_color(rgb888) :
+                                           solar_os_display_set_background_color(rgb888);
+        setterm_print_color_result(term, setting, rgb888, err);
         return;
     }
 
@@ -2859,7 +2817,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
                                    "setterm",
                                    argc,
                                    argv,
-                                   "setterm orientation|scale|font|textsize|palette|foreground|background|statusbar|brightness|backlight|profile|charset|keyboard|ble|powerkey|keyrate|timezone|startup|otaurl",
+                                   "setterm orientation|scale|font|textsize|foreground|background|statusbar|brightness|backlight|profile|charset|keyboard|ble|powerkey|keyrate|timezone|startup|otaurl",
                                    setterm_commands,
                                    sizeof(setterm_commands) / sizeof(setterm_commands[0]));
 }

@@ -853,7 +853,7 @@ static bool shell_builtin_command_exists(const char *name)
 #define setterm_subcommands solar_os_shell_setterm_words
 
 static const char * const setterm_display_settings[] = {
-    "orientation", "scale", "font", "textsize", "palette", "statusbar",
+    "orientation", "scale", "font", "textsize", "statusbar",
 };
 
 static const char * const display_orientation_values[] = {"0", "90", "180", "270"};
@@ -864,7 +864,6 @@ static const char * const setterm_font_pack_values[] = {"mono", "compact", "load
 static const char * const setterm_textsize_values[] = {"5", "7", "8", "10", "12", "14", "16", "18", "20"};
 static const char * const setterm_cursor_shapes[] = {"block", "underscore"};
 static const char * const setterm_cursor_modes[] = {"blink", "steady"};
-static const char * const setterm_palette_values[] = {"normal", "inverted"};
 static const char * const setterm_statusbar_values[] = {"show", "hide"};
 static const char * const setterm_show_splash_values[] = {"default", "on", "off"};
 static const char * const setterm_brightness_values[] = {"0", "25", "50", "75", "100"};
@@ -2021,9 +2020,6 @@ static const char * const path_setterm_display_font[] = {
 static const char * const path_setterm_display_textsize[] = {
     "setterm", "--display", SHELL_COMPLETION_ANY, "textsize",
 };
-static const char * const path_setterm_display_palette[] = {
-    "setterm", "--display", SHELL_COMPLETION_ANY, "palette",
-};
 static const char * const path_setterm_display_statusbar[] = {
     "setterm", "--display", SHELL_COMPLETION_ANY, "statusbar",
 };
@@ -2034,7 +2030,6 @@ static const char * const path_setterm_font[] = {"setterm", "font"};
 static const char * const path_setterm_textsize[] = {"setterm", "textsize"};
 static const char * const path_setterm_cursor[] = {"setterm", "cursor"};
 static const char * const path_setterm_cursor_mode[] = {"setterm", "cursor", SHELL_COMPLETION_ANY};
-static const char * const path_setterm_palette[] = {"setterm", "palette"};
 static const char * const path_setterm_statusbar[] = {"setterm", "statusbar"};
 static const char * const path_setterm_show_splash[] = {"setterm", "show_splash"};
 static const char * const path_setterm_brightness[] = {"setterm", "brightness"};
@@ -3599,7 +3594,6 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_setterm_display_orientation, display_orientation_values),
     SHELL_COMPLETION_STATIC(path_setterm_display_font, setterm_font_values),
     SHELL_COMPLETION_STATIC(path_setterm_display_textsize, setterm_textsize_values),
-    SHELL_COMPLETION_STATIC(path_setterm_display_palette, setterm_palette_values),
     SHELL_COMPLETION_STATIC(path_setterm_display_statusbar, setterm_statusbar_values),
     SHELL_COMPLETION_STATIC(path_setterm_orientation, display_orientation_values),
     SHELL_COMPLETION_STATIC(path_setterm_scale, display_scale_values),
@@ -3608,7 +3602,6 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_setterm_textsize, setterm_textsize_values),
     SHELL_COMPLETION_STATIC(path_setterm_cursor, setterm_cursor_shapes),
     SHELL_COMPLETION_STATIC(path_setterm_cursor_mode, setterm_cursor_modes),
-    SHELL_COMPLETION_STATIC(path_setterm_palette, setterm_palette_values),
     SHELL_COMPLETION_STATIC(path_setterm_statusbar, setterm_statusbar_values),
     SHELL_COMPLETION_STATIC(path_setterm_show_splash, setterm_show_splash_values),
     SHELL_COMPLETION_STATIC(path_setterm_brightness, setterm_brightness_values),

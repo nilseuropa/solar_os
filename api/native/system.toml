@@ -2870,7 +2870,7 @@ review = "211cf222f4f2c37f18f03811efe76152876aa8c38e78e4d73427a2989c1f1c59"
 
 [internal.solar_os_display_restore_canvas]
 reason = "The session owner restores a previously captured native rectangle after a failed terminal reflow. Applications set a canvas through display.set_canvas."
-review = "63d44918a6fab8937c5ab0e788624c4070ebdd1278596db32a939b4c134d180a"
+review = "f003e8913f6880d67727a115a004908ddc0911bb600725b7134e89ed3c7d47c6"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
@@ -3014,15 +3014,15 @@ review = "f4a9df21c5854b45f297edb9cffb38cefa17f16ddd70e2da02a0b5ab12cf5255"
 
 [internal.solar_os_display_init]
 reason = "Boot registers the board display Driver and its Core presenter. Applications discover logical targets through display."
-review = "ebbb4876236b281bb16a773d383439acff8f92d664ceac5917a5110cd7aab303"
+review = "e5ff5cd5f661d15db06bb8c2890a6029a3c129a857925f69af3f2a40b3b66bf6"
 
 [internal.solar_os_display_shutdown]
 reason = "System shutdown stops the backlight and invokes the board display shutdown during final power-off."
-review = "6870e834e4e79458be83b8527282ff6c87462fefdb268e918e8d68f04a9abb6f"
+review = "28244c1f7640c4568ce32b75d5a137d0057df4e8f4ad3ac4d7f65e0892bb9fec"
 
 [internal.solar_os_display_geometry_init]
 reason = "The display registry initializes native panel geometry when attaching a target."
-review = "eabd7510fe34893ce8e75ca3717c1c91a6c0535fcb459fa9c386b9fef0921e05"
+review = "24a34e28f6e9af9ddb9f604fda321e54216a69604cefe29951cc6e1818379dc0"
 
 [internal.solar_os_display_scale_init]
 reason = "The display registry prepares the private U8g2 scaling adapter for an attached panel."
@@ -3198,11 +3198,11 @@ review = "dac4aee4be0ba94dafda73224a86c75df663c9a51c98c1e7217a4f6989bcfb2e"
 
 [internal.solar_os_display_geometry_update]
 reason = "The renderer recomputes an internal native-to-logical transform during rotation and scaling. Public geometry and profile operations use the resulting logical records."
-review = "64e73f8e8bfede0885003f290e402d476aeec8cf50ed4b263381ff8c47378c6c"
+review = "f4df0fd56afbb682d1684282f2f71c7a8d222e88d564be871a86d9033dba5bd4"
 
 [internal.solar_os_display_geometry_set_canvas]
 reason = "This helper validates and transforms a rectangle in a private renderer record. display.set_canvas applies the change and reflows terminals through the session owner."
-review = "5ae37fb8c99f090e65b58b55e6f1530738f4d7c2a6c140eb1acca2fd4e00ea38"
+review = "c689388ae19c76828e69c84e998e98ddf1ffc2cc7b7f4da8bf9696ca2eacc9be"
 
 [internal.solar_os_display_scale_destroy]
 reason = "Target removal frees the backend buffers and restores the private U8g2 driver callback."
@@ -3322,43 +3322,43 @@ review = "08ee83d5b0b9ba4fd3eb16094c3a5e362546b524ff5e176138159cc95c2becd6"
 
 [internal.solar_os_display_terminal_draw_state]
 reason = "The terminal renderer tests private presentation exclusion and an epoch that invalidates its retained cache."
-review = "e2f73284b588f85ff73563801a41b3b08a16b9447777ba3382508679e37872ae"
+review = "339ef3986a4aab4cc6457014f7f79963a394cc07b8d5ed144032bd9951382109"
 
 [internal.solar_os_display_power_splash_enabled]
 reason = "The power transitions and terminal settings read the saved preference for power-state splashes."
-review = "b8b9dfed0251f1aa4f74b521e9624c8a5ac614e90e98809ea4ef2a63a43da0ef"
+review = "477b86b9f859a2ded50f44af8fff14e169a892ddc04ef6fe73a154199574c579"
 
 [internal.solar_os_display_set_power_splash]
 reason = "The terminal settings save or reset the global preference for power-state splashes."
-review = "c063dc3e4a9232cb4f250cc4ec050114ed6580c23bee1d89483d9a3ce10567bb"
+review = "0bcf0bfcfe5c3b14bac18d38d2dc11b3a5dec3dfd7b01bea58f80abc051a5a6c"
 
 [internal.solar_os_display_show_power_state]
 reason = "The system power transition presents a protected splash and excludes ordinary presenters until resume."
-review = "726568fca8366439483c924003830e7afacb812532fae4e014c2e06ca287eda6"
+review = "67da27726335e1f63af2afcd81dc859bf623b7c72dc3f25b69550222ca357ab3"
 
 [internal.solar_os_display_clear_power_state]
 reason = "The system power transition restores normal presenters after clearing the protected splash."
-review = "879f6318abbfdb5f866d67090a3d410ee78cadc8956bdb47c6d428ff06cb8f09"
+review = "9432b13040596f9303608852bce6d9f95bd9f41bf403a88e7cca0659588903fb"
 
 [internal.solar_os_display_suspend_primary]
 reason = "The system power transition places the physical primary display driver in power-save."
-review = "b935ec4658137bb96c215f6fed86548ea5d2ef750aff9571add1113a3ff811a5"
+review = "186cb885eb51f565c16171cc06296f2c2cdf429d3c5038173996db74aa508f85"
 
 [internal.solar_os_display_resume_primary]
 reason = "The system power transition wakes the physical primary display driver before resuming rendering."
-review = "5e03ad33b496e6e329b34165a158bcf92c4773b5c7bc8a85dcee9c13f452aacb"
+review = "55af131ff6337ef81bbcb5f586de2a35d809c48381f10068bd44218ff09ba65e"
 
 [internal.solar_os_display_primary_suspended]
 reason = "The shutdown coordinator inspects the physical display state while sequencing the system power transition."
-review = "7c4b02070053cb0546eb4daa72782bb7d317841be8d75609c4af1ce6ebeeb8e5"
+review = "65fc8db332db9b38001af66e2a2ce2bf0000d632e840621373f5bdb4a11d51b8"
 
 [internal.solar_os_display_present_overlay]
 reason = "The Core session switcher schedules its temporary focus overlay against the private framebuffer."
-review = "1b3ab6882b851d79706d38598f75c1d6a5a69e80860cec690e752ded734e2c22"
+review = "0217f8579ddfda55c8297032045cb7edb3662f8d81a20ff97800b5b1051e7ba8"
 
 [internal.solar_os_display_set_overlay_active]
 reason = "The Core session switcher releases its temporary overlay and invalidates the underlying terminal frame."
-review = "61d5306f43776c66951391abe2c99fea646669ece1318e76e6eb87baf8923580"
+review = "f47b24822dd9d80a177853f6864493c5d9a8634ed72ca3b1e9b8f7ea4b9e2f7c"
 
 [internal.solar_os_buses_init]
 reason = "The bus registry installs board wiring and rolls back reserved resources on initialization failure. Bus discovery and transfers ensure initialization."

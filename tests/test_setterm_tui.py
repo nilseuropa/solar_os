@@ -10,57 +10,41 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class SettermTuiTest(unittest.TestCase):
-    def test_monochrome_color_edits_use_the_visible_palette(self):
-        source = (ROOT / "src/shell/solar_os_shell_common.c").read_text()
+    def test_monochrome_renderers_use_the_configured_foreground_and_background(self):
+        terminal = (ROOT / "src/services/solar_os_terminal.c").read_text()
+        gfx = (ROOT / "src/services/solar_os_gfx.c").read_text()
         harness = r'''
 #include <assert.h>
-#include <string.h>
-#include "solar_os_shell_common.h"
-#include "solar_os_display.h"
+#include "solar_os_display_geometry.h"
 
-struct solar_os_terminal { bool inverted; };
-static solar_os_terminal_t terminal;
-static solar_os_context_t context = {.terminal = &terminal};
-static solar_os_display_target_t target = {.ready = true};
-static uint32_t fg = 0x112233U, bg = 0x445566U;
-static unsigned palette_writes;
-
-solar_os_terminal_t *solar_os_context_terminal(solar_os_context_t *ctx) { return ctx->terminal; }
-solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
-bool solar_os_gfx_display_target_name(const solar_os_gfx_t *gfx, char *name, size_t capacity)
-{ (void)gfx; assert(capacity >= sizeof("mono")); memcpy(name, "mono", sizeof("mono")); return true; }
-bool solar_os_display_find_target(const char *name, solar_os_display_target_t *out)
-{ assert(!strcmp(name, "mono")); *out = target; return true; }
-bool solar_os_terminal_palette_inverted(const solar_os_terminal_t *term) { return term->inverted; }
-esp_err_t solar_os_sessions_set_terminal_palette_inverted(solar_os_terminal_t *term, bool inverted)
-{ term->inverted = inverted; palette_writes++; return ESP_OK; }
-esp_err_t solar_os_display_get_colors(uint32_t *foreground, uint32_t *background)
-{ if (foreground) *foreground = fg; if (background) *background = bg; return ESP_OK; }
-esp_err_t solar_os_display_set_foreground_color(uint32_t color) { fg = color; return ESP_OK; }
-esp_err_t solar_os_display_set_background_color(uint32_t color) { bg = color; return ESP_OK; }
-static esp_err_t set_rgb_palette(void *ctx, uint32_t fg, uint32_t bg)
-{ (void)ctx; (void)fg; (void)bg; return ESP_OK; }
-''' + production_functions(source, (
-            "solar_os_shell_display_terminal", "setterm_mono_terminal",
-            "solar_os_shell_setterm_get_color", "solar_os_shell_setterm_set_color",
-        )) + r'''
+typedef struct { u8g2_t *u8g2; bool black_is_one, palette_inverted; } solar_os_terminal_t;
+typedef solar_os_terminal_t solar_os_gfx_t;
+''' + production_functions(terminal, ("terminal_apply_polarity",)) \
+    + production_functions(gfx, ("gfx_apply_polarity",)) + r'''
 int main(void)
 {
-    terminal.inverted = true;
-    assert(solar_os_shell_setterm_get_color(&context, true) == 0xffffffU);
-    assert(solar_os_shell_setterm_set_color(&context, true, 0) == ESP_OK && !terminal.inverted);
-    assert(solar_os_shell_setterm_get_color(&context, false) == 0xffffffU);
-    assert(solar_os_shell_setterm_set_color(&context, false, 0) == ESP_OK && terminal.inverted);
-    assert(solar_os_shell_setterm_set_color(&context, false, 0xffffffU) == ESP_OK && !terminal.inverted);
-    assert(solar_os_shell_setterm_set_color(&context, true, 0xff0000U) == ESP_OK && !terminal.inverted);
-    assert(solar_os_shell_setterm_set_color(&context, true, 0x00ff00U) == ESP_OK && terminal.inverted);
-    assert(fg == 0x112233U && bg == 0x445566U && palette_writes == 5);
-
-    /* A color monitor can use a one-bit canvas and still have RGB theme colors. */
-    target.frame_formats = SOLAR_OS_DISPLAY_FORMAT_MONO1_BIT;
-    target.set_colors = set_rgb_palette;
-    assert(solar_os_shell_setterm_set_color(&context, true, 0x556677U) == ESP_OK);
-    assert(solar_os_shell_setterm_get_color(&context, true) == 0x556677U && palette_writes == 5);
+    u8g2_t canvas = {0};
+    solar_os_display_geometry_t geometry = {0};
+    u8g2_SetUserPtr(&canvas, &geometry);
+    for (unsigned black_is_one = 0; black_is_one <= 1; ++black_is_one) {
+        solar_os_terminal_t terminal = {.u8g2 = &canvas, .black_is_one = black_is_one};
+        for (unsigned inverted = 0; inverted <= 1; ++inverted) {
+            terminal.palette_inverted = inverted;
+            geometry.mono_theme = 0U;
+            assert(terminal_apply_polarity(&terminal, 0) == (black_is_one ^ inverted));
+            assert(gfx_apply_polarity(&terminal, 1) == (1U ^ black_is_one ^ inverted));
+            geometry.mono_theme = 5U; /* White foreground, black background. */
+            assert(terminal_apply_polarity(&terminal, 0) == (1U ^ black_is_one));
+            assert(terminal_apply_polarity(&terminal, 1) == black_is_one);
+            assert(gfx_apply_polarity(&terminal, 0) == (1U ^ black_is_one));
+            assert(gfx_apply_polarity(&terminal, 1) == black_is_one);
+            geometry.mono_theme = 6U; /* Black foreground, white background. */
+            assert(terminal_apply_polarity(&terminal, 0) == black_is_one);
+            assert(terminal_apply_polarity(&terminal, 1) == (1U ^ black_is_one));
+            assert(gfx_apply_polarity(&terminal, 0) == black_is_one);
+            assert(gfx_apply_polarity(&terminal, 1) == (1U ^ black_is_one));
+        }
+    }
 }
 '''
         with tempfile.TemporaryDirectory() as directory:

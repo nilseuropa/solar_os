@@ -2116,10 +2116,8 @@ static bool terminal_draw_block_cell(u8g2_t *u8g2,
 
 static uint8_t terminal_apply_polarity(const solar_os_terminal_t *terminal, uint8_t white_bit)
 {
-    return terminal != NULL &&
-        (terminal->black_is_one != terminal->palette_inverted) ?
-        (uint8_t)!white_bit :
-        white_bit;
+    return terminal != NULL ? solar_os_display_canvas_mono_bit(terminal->u8g2,
+        terminal->black_is_one, terminal->palette_inverted, white_bit) : white_bit;
 }
 
 static void terminal_set_draw_color(const solar_os_terminal_t *terminal,

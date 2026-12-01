@@ -343,12 +343,11 @@ job for periodic polling.
 | `schedule` | `schedule stop [name]` | Stop the active ringing alarm, optionally only when its name matches. |
 | `setterm` | `setterm` | Display-shell settings: arrows select, PgUp/PgDn page, Enter edits, Esc exits. |
 | `setterm` | `setterm cursor [block\|underscore] [blink\|steady]` | Save the global cursor style. Default: `block steady` on e-paper, `block blink` otherwise. |
-| `setterm` | `setterm --display <target> [orientation\|scale\|font\|textsize\|palette\|statusbar] [value]` | Show or change a named display's profile; orientation and scale are persistent, other targeted settings are volatile. |
+| `setterm` | `setterm --display <target> [orientation\|scale\|font\|textsize\|statusbar] [value]` | Show or change a named display's profile; orientation and scale are persistent, other targeted settings are volatile. |
 | `setterm` | `setterm scale [1..4]` | Set and save scaling for the current display, or `display0` from a port shell. |
 | `setterm` | `setterm orientation [0\|90\|180\|270]` | Set and save orientation for the current display, or `display0` from a port shell. |
 | `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [5\|7\|8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
-| `setterm` | `setterm palette [normal\|inverted]` | Show or set the logical terminal and shared-graphics palette. |
-| `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent RGB terminal theme colors. |
+| `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent terminal and shared-graphics theme colors, including black or white on 1-bit displays. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
 | `setterm` | `setterm show_splash [default\|on\|off]` | Show or hide suspend, sleep, deep sleep, and power-off splashes. |
 | `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
@@ -502,13 +501,12 @@ off.
 
 ```text
 setterm
-setterm --display <target> [orientation|scale|font|textsize|palette|statusbar] [value]
+setterm --display <target> [orientation|scale|font|textsize|statusbar] [value]
 setterm scale [1..4]
 setterm orientation [0|90|180|270]
 setterm font [mono|compact|load <pack>|unload <pack>]
 setterm textsize [5|7|8|10|12|14|16|18|20]
 setterm cursor [block|underscore] [blink|steady]
-setterm palette [normal|inverted]
 setterm foreground [#RRGGBB]
 setterm background [#RRGGBB]
 setterm statusbar [show|hide]
@@ -624,18 +622,12 @@ them from a port shell. `profile` controls terminal escape sequences;
 `charset` controls TUI glyph output. The default `utf8` mode uses Unicode box
 drawing. Select `ascii` for DOS and other legacy serial terminals; TUI borders,
 blocks, arrows, and punctuation are replaced with readable ASCII characters.
-Terminal settings (`font`, `textsize`, `palette`, and
+Terminal settings (`font`, `textsize`, and
 `statusbar`) apply
 to the current display and its app sessions. Settings on the primary display
 are persistent; settings on secondary or virtual displays such as `web0` are
 runtime-only. When no saved values exist, the font defaults to `compact` and
-the text size defaults to `16`. `palette` exchanges logical black and white in
-terminal content
-and in the shared graphics palette; dithered shades are reversed as well. It
-remains independent of hardware inversion modes exposed by `display mode`, and
-does not rewrite an existing framebuffer. On a headless board, a port shell can
-set or query the persistent palette before an expansion-display session exists;
-subsequently created terminal and graphic sessions inherit it.
+the text size defaults to `16`.
 
 `setterm --display <target>` reads or changes the profile of
 a named runtime display target, even when a TUI application rather than a shell
@@ -658,7 +650,6 @@ the command prints the target's complete profile. For example:
 ```text
 setterm --display oled0 statusbar hide
 setterm --display oled0 textsize 10
-setterm --display oled0 palette inverted
 ```
 
 `display orientation display0 90` rotates the shell, running graphical apps
@@ -712,15 +703,17 @@ setterm --display lcd1 textsize 8
 setterm --display lcd1 statusbar hide
 ```
 
-`foreground` and `background` select the persistent RGB theme colors for the
-built-in color display. They color terminal scanout and semantic GUI elements,
+`foreground` and `background` select the persistent display theme colors.
+They color terminal scanout and semantic GUI elements,
 including text, backgrounds, borders, and intermediate shades. Explicit RGB
 image, canvas, and script colors remain literal. Use six hexadecimal digits,
 for example `setterm foreground '#d8e8ff'` and `setterm background '#102030'`;
 the leading `#` can be omitted. The defaults are `#000000` and `#ffffff`.
-On a 1-bit display shell, these commands round the selected color to black or
-white and set the other role to the opposite color. Black text on white is
-`palette normal`. White text on black is `palette inverted`.
+On a 1-bit display, each color is rounded to black or white. If both round to
+the same shade, the foreground uses the opposite shade to keep text readable.
+For white text on a black screen, set `setterm background 0x000000` and
+`setterm foreground 0xffffff`. These theme settings are also available from a
+port shell.
 
 `setterm statusbar hide` removes the top status bar from graphical shell
 sessions and gives its space to the terminal. `show` restores it. The default is

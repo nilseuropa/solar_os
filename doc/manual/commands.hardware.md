@@ -323,7 +323,7 @@ inversion, `lpm-hz=<0.25|0.5|1|2|4|8>` changes the controller's LPM frame-rate
 field, and `hpm-hz=<16|25.5|32|51>` changes the controller's HPM frame-rate
 field. These driver values are stored in NVS when changed. The ST7305
 `inverted=` setting controls panel polarity and remains independent of the
-terminal palette selected with `setterm palette`.
+theme colors selected with `setterm foreground` and `setterm background`.
 On SSD1683 board and expansion targets, `refresh=auto` starts with a full
 waveform and skips unchanged frames. Waveshare V2 expansion targets use the
 changed framebuffer rectangle and the controller's partial-window waveform,

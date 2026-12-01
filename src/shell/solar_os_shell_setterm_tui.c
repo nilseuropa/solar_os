@@ -46,7 +46,6 @@ typedef enum {
     SETTERM_TUI_FONT,
     SETTERM_TUI_TEXTSIZE,
     SETTERM_TUI_CURSOR,
-    SETTERM_TUI_PALETTE,
     SETTERM_TUI_FOREGROUND,
     SETTERM_TUI_BACKGROUND,
     SETTERM_TUI_STATUSBAR,
@@ -92,7 +91,6 @@ static const setterm_tui_item_def_t setterm_tui_items[] = {
     [SETTERM_TUI_FONT] = {.label = "font"},
     [SETTERM_TUI_TEXTSIZE] = {.label = "textsize"},
     [SETTERM_TUI_CURSOR] = {.label = "cursor"},
-    [SETTERM_TUI_PALETTE] = {.label = "palette"},
     [SETTERM_TUI_FOREGROUND] = {.label = "foreground"},
     [SETTERM_TUI_BACKGROUND] = {.label = "background"},
     [SETTERM_TUI_STATUSBAR] = {.label = "statusbar"},
@@ -154,15 +152,12 @@ static void setterm_tui_current_value(setterm_tui_item_t item, char *buffer, siz
                  solar_os_terminal_cursor_shape_name(shape), blink ? "blink" : "steady");
         break;
     }
-    case SETTERM_TUI_PALETTE:
-        strlcpy(buffer,
-                solar_os_terminal_palette_inverted(term) ? "inverted" : "normal",
-                buffer_len);
-        break;
     case SETTERM_TUI_FOREGROUND:
     case SETTERM_TUI_BACKGROUND: {
-        const uint32_t color = solar_os_shell_setterm_get_color(
-            setterm_tui.ctx, item == SETTERM_TUI_FOREGROUND);
+        const bool foreground = item == SETTERM_TUI_FOREGROUND;
+        uint32_t color = 0;
+        (void)solar_os_display_get_colors(foreground ? &color : NULL,
+                                         foreground ? NULL : &color);
         snprintf(buffer, buffer_len, "#%06" PRIx32, color);
         break;
     }
@@ -444,7 +439,6 @@ static bool setterm_tui_cycle_selected(int direction)
     static const char * const cursor_values[] = {
         "block blink", "block steady", "underscore blink", "underscore steady",
     };
-    static const char * const palette_values[] = {"normal", "inverted"};
     static const char * const statusbar_values[] = {"show", "hide"};
     static const char * const show_splash_values[] = {"default", "on", "off"};
     static const char * const brightness_values[] = {"0", "25", "50", "75", "100"};
@@ -476,10 +470,6 @@ static bool setterm_tui_cycle_selected(int direction)
     case SETTERM_TUI_CURSOR:
         return setterm_tui_cycle_value(cursor_values,
                                        sizeof(cursor_values) / sizeof(cursor_values[0]),
-                                       direction);
-    case SETTERM_TUI_PALETTE:
-        return setterm_tui_cycle_value(palette_values,
-                                       sizeof(palette_values) / sizeof(palette_values[0]),
                                        direction);
     case SETTERM_TUI_STATUSBAR:
         return setterm_tui_cycle_value(statusbar_values,
@@ -623,22 +613,15 @@ static bool setterm_tui_apply_selected(void)
         }
         return solar_os_terminal_set_cursor_preference(shape, blink) == ESP_OK;
     }
-    case SETTERM_TUI_PALETTE:
-        if (strcmp(setterm_tui.edit_text, "normal") == 0) {
-            return solar_os_sessions_set_terminal_palette_inverted(term, false) == ESP_OK;
-        }
-        if (strcmp(setterm_tui.edit_text, "inverted") == 0) {
-            return solar_os_sessions_set_terminal_palette_inverted(term, true) == ESP_OK;
-        }
-        return false;
     case SETTERM_TUI_FOREGROUND:
     case SETTERM_TUI_BACKGROUND: {
         uint32_t rgb888 = 0;
         if (!solar_os_shell_parse_rgb888(setterm_tui.edit_text, &rgb888)) {
             return false;
         }
-        return solar_os_shell_setterm_set_color(setterm_tui.ctx,
-            setterm_tui.selected == SETTERM_TUI_FOREGROUND, rgb888) == ESP_OK;
+        return (setterm_tui.selected == SETTERM_TUI_FOREGROUND ?
+            solar_os_display_set_foreground_color(rgb888) :
+            solar_os_display_set_background_color(rgb888)) == ESP_OK;
     }
     case SETTERM_TUI_STATUSBAR: {
         bool visible = false;

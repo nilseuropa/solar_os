@@ -92,6 +92,7 @@ static solar_os_display_theme_v1_t display_theme = {
     .background_rgb888 = DISPLAY_DEFAULT_BACKGROUND_RGB888,
 };
 static bool display_colors_loaded;
+static bool display_theme_configured;
 static SemaphoreHandle_t display_colors_mutex;
 static StaticSemaphore_t display_colors_storage;
 
@@ -471,21 +472,51 @@ static esp_err_t display_save_color(const char *key, uint32_t rgb888)
     return ret;
 }
 
+static bool display_mono_is_white(uint32_t rgb888)
+{
+    const unsigned red = (rgb888 >> 16U) & 0xffU;
+    const unsigned green = (rgb888 >> 8U) & 0xffU;
+    const unsigned blue = rgb888 & 0xffU;
+    return 77U * red + 150U * green + 29U * blue >= 128U * 256U;
+}
+
+/* Accessed with display_targets_lock held. Color scanout already interprets
+ * the canvas bits using its RGB palette. */
+static void display_update_mono_theme(display_target_slot_t *slot)
+{
+    const solar_os_display_target_t *target = &slot->target;
+    if (!display_theme_configured || target->set_colors || target->surface_formats ||
+        (target->frame_formats & ~SOLAR_OS_DISPLAY_FORMAT_MONO1_BIT)) return;
+
+    const bool background = display_mono_is_white(display_theme.background_rgb888);
+    bool foreground = display_mono_is_white(display_theme.foreground_rgb888);
+    /* Keep text legible while either role is being edited. */
+    if (foreground == background) foreground = !background;
+    const uint8_t theme = 4U | ((uint8_t)background << 1U) | (uint8_t)foreground;
+    __atomic_store_n(&slot->geometry.mono_theme, theme, __ATOMIC_RELAXED);
+}
+
 static void display_load_colors(void)
 {
     if (display_colors_loaded) return;
     solar_os_display_theme_v1_t theme = display_theme_snapshot();
+    bool configured = false;
     nvs_handle_t nvs;
     if (nvs_open(DISPLAY_NVS_NAMESPACE, NVS_READONLY, &nvs) == ESP_OK) {
         uint32_t color;
-        if (nvs_get_u32(nvs, DISPLAY_NVS_FOREGROUND_KEY, &color) == ESP_OK && color <= 0xffffffU)
+        if (nvs_get_u32(nvs, DISPLAY_NVS_FOREGROUND_KEY, &color) == ESP_OK && color <= 0xffffffU) {
             theme.foreground_rgb888 = color;
-        if (nvs_get_u32(nvs, DISPLAY_NVS_BACKGROUND_KEY, &color) == ESP_OK && color <= 0xffffffU)
+            configured = true;
+        }
+        if (nvs_get_u32(nvs, DISPLAY_NVS_BACKGROUND_KEY, &color) == ESP_OK && color <= 0xffffffU) {
             theme.background_rgb888 = color;
+            configured = true;
+        }
         nvs_close(nvs);
     }
     portENTER_CRITICAL(&display_targets_lock);
     display_theme = theme;
+    display_theme_configured = configured;
     display_colors_loaded = true;
     portEXIT_CRITICAL(&display_targets_lock);
 }
@@ -971,6 +1002,7 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
     slot->scale.canvas_context = target->canvas_context;
     solar_os_display_geometry_init(&slot->geometry, slot->scale.physical_info->pixel_width,
         slot->scale.physical_info->pixel_height, target->round);
+    display_update_mono_theme(slot);
     u8g2_SetUserPtr(target->u8g2, &slot->geometry);
     solar_os_display_geometry_sync_rotation(target->u8g2);
     solar_os_display_geometry_t terminal_geometry = slot->geometry;
@@ -1666,17 +1698,28 @@ static esp_err_t display_apply_colors(uint32_t foreground, uint32_t background)
 static esp_err_t display_change_colors(const solar_os_display_theme_v1_t *previous,
                                        const solar_os_display_theme_v1_t *next)
 {
-    if (previous->foreground_rgb888 == next->foreground_rgb888 &&
-        previous->background_rgb888 == next->background_rgb888) return ESP_OK;
-    const esp_err_t error = display_apply_colors(next->foreground_rgb888, next->background_rgb888);
-    if (error != ESP_OK)
-        (void)display_apply_colors(previous->foreground_rgb888, previous->background_rgb888);
+    const bool changed = previous->foreground_rgb888 != next->foreground_rgb888 ||
+        previous->background_rgb888 != next->background_rgb888;
+    if (!changed && display_theme_configured) return ESP_OK;
+    esp_err_t error = ESP_OK;
+    if (changed) {
+        error = display_apply_colors(next->foreground_rgb888, next->background_rgb888);
+        if (error != ESP_OK)
+            (void)display_apply_colors(previous->foreground_rgb888, previous->background_rgb888);
+    }
 
     /* Repaint unchanged glyphs in the new theme, or restore their old colors. */
     portENTER_CRITICAL(&display_targets_lock);
-    if (error == ESP_OK) display_theme = *next;
-    for (size_t i = 0; i < SOLAR_OS_DISPLAY_TARGET_MAX; i++)
-        if (display_targets[i].active) display_targets[i].terminal_epoch++;
+    if (error == ESP_OK) {
+        display_theme = *next;
+        display_theme_configured = true;
+    }
+    for (size_t i = 0; i < SOLAR_OS_DISPLAY_TARGET_MAX; i++) {
+        display_target_slot_t *slot = &display_targets[i];
+        if (!slot->active) continue;
+        if (error == ESP_OK) display_update_mono_theme(slot);
+        slot->terminal_epoch++;
+    }
     portEXIT_CRITICAL(&display_targets_lock);
     return error;
 }
