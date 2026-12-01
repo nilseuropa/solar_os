@@ -1,4 +1,6 @@
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 
@@ -24,6 +26,19 @@ PACKAGES = (ROOT / "packages/solar_os_packages.toml").read_text(
 
 
 class WireGuardUplinkTest(unittest.TestCase):
+    def test_dns_follows_link_policy_independently_of_default_routing(self):
+        start = WIREGUARD.index("static void wireguard_dns_apply(")
+        end = WIREGUARD.index("static void wireguard_routes_configure(", start)
+        with tempfile.TemporaryDirectory() as workdir:
+            path = Path(workdir)
+            (path / "wireguard_link_policy.inc").write_text(WIREGUARD[start:end], encoding="utf-8")
+            test = path / "wireguard_link_policy_test"
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", workdir,
+                str(ROOT / "tests/host/wireguard_link_policy_test.c"), "-o", str(test),
+            ], check=True)
+            subprocess.run([str(test)], check=True)
+
     def test_runtime_uses_preferred_network_path(self):
         self.assertIn("solar_os_network_path_get_preferred", WIREGUARD)
         self.assertIn("SOLAR_OS_NETWORK_EVENT_PATHS_CHANGED", WIREGUARD)

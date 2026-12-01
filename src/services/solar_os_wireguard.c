@@ -858,19 +858,24 @@ static esp_err_t wireguard_enforce_fail_closed(struct netif *underlay_netif)
 static void wireguard_dns_apply(const wireguard_profile_store_t *profile)
 {
     LWIP_ASSERT_CORE_LOCKED();
-    if (profile->dns_valid == 0U || wireguard_service.dns_overridden) {
+    if (profile->dns_valid == 0U) {
         return;
     }
     const ip_addr_t *current = dns_getserver(0U);
-    if (current != NULL) {
-        wireguard_service.saved_dns = *current;
-    } else {
-        ip_addr_set_zero(&wireguard_service.saved_dns);
+    if (!wireguard_service.dns_overridden) {
+        if (current != NULL) {
+            wireguard_service.saved_dns = *current;
+        } else {
+            ip_addr_set_zero(&wireguard_service.saved_dns);
+        }
+        wireguard_service.dns_overridden = true;
     }
     ip_addr_t dns;
     ip_addr_set_ip4_u32(&dns, profile->dns);
-    dns_setserver(0U, &dns);
-    wireguard_service.dns_overridden = true;
+    /* A DHCP or PPP update can replace the global resolver while the tunnel is active. */
+    if (current == NULL || !ip_addr_cmp(current, &dns)) {
+        dns_setserver(0U, &dns);
+    }
 }
 
 static void wireguard_dns_restore(void)
@@ -892,27 +897,25 @@ static void wireguard_apply_link_policy(bool peer_up)
         return;
     }
 
-    if (wireguard_service.policy == SOLAR_OS_WIREGUARD_POLICY_FAIL_CLOSED) {
+    const bool fail_closed =
+        wireguard_service.policy == SOLAR_OS_WIREGUARD_POLICY_FAIL_CLOSED;
+    const bool use_tunnel = peer_up || fail_closed;
+    if (fail_closed) {
         wireguard_filter_install(wireguard_service.bound_netif);
     } else {
         wireguard_filter_restore();
     }
-    if (!wireguard_service.full_tunnel) {
-        return;
-    }
-
-    if (wireguard_service.policy == SOLAR_OS_WIREGUARD_POLICY_FAIL_CLOSED) {
-        netif_set_default(&wireguard_service.wg_netif);
-        wireguard_dns_apply(&wireguard_service.summary);
-    } else if (peer_up) {
-        wireguard_filter_restore();
-        netif_set_default(&wireguard_service.wg_netif);
-        wireguard_dns_apply(&wireguard_service.summary);
-    } else {
-        wireguard_filter_restore();
-        if (wireguard_service.bound_netif != NULL) {
+    if (wireguard_service.full_tunnel) {
+        if (use_tunnel) {
+            netif_set_default(&wireguard_service.wg_netif);
+        } else if (wireguard_service.bound_netif != NULL) {
             netif_set_default(wireguard_service.bound_netif);
         }
+    }
+
+    if (use_tunnel) {
+        wireguard_dns_apply(&wireguard_service.summary);
+    } else {
         wireguard_dns_restore();
     }
 }
