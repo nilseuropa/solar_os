@@ -266,12 +266,12 @@ expansion = "GPIO, ADC, PWM, SPI, and I2S on available pins with CAM off; GPIO15
 notes = "Set DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. The modem UART belongs exclusively to PPP while connected; disconnect PPP before AT or GNSS use."
 
 [devices.waveshare_esp32_s3_sim7670g_4g_epaper]
-display = "Fixed external 400×300 SSD1683 e-paper display on SPI2."
-keyboard = "Fixed external M5Stack TAB5 I2C keyboard at address `0x6d`, with interrupt on GPIO41."
+display = "Fixed external 400×300 SSD1683 e-paper display on SPI2 with Fastwave pulse refresh by default."
+keyboard = "Fixed external M5Stack TAB5 I2C keyboard at address `0x6d`, with interrupt on GPIO14. Rotary switch with Up on GPIO41, Down on GPIO40, and KEY on GPIO39."
 sound = "No board audio configured."
 storage = "microSD over one-bit SDMMC."
 connectivity = "Wi-Fi, BLE, CH343 USB-to-UART console, and SIM7670G AT/IPv4 PPP access over UART1."
 power = "MAX17048 battery gauge; software-controlled modem VBAT rail."
 sensors = "SIM7670G GNSS. Camera support is not included."
-expansion = "GPIO40 remains available; the display occupies GPIO3/GPIO7 through GPIO12."
+expansion = "GPIO3 and GPIO7 through GPIO12 are reserved for the display. GPIO14 and GPIO39 through GPIO41 are reserved for input."
 notes = "Workbench configuration requiring the listed external display and keyboard. Set DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. Disconnect PPP before AT or GNSS use."

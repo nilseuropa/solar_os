@@ -13,4 +13,5 @@ const solar_os_expansion_driver_t solar_os_mpu6050_expansion_driver = {
     .summary="MPU6050 six-axis IMU", .required_capabilities=SOLAR_OS_BOARD_CAP_I2C,
     .probe_supported=true, .binding_specs=specs, .binding_spec_count=3,
     .attach=solar_os_mpu6050_attach, .detach=solar_os_mpu6050_detach,
+    .background_attach = true,
 };

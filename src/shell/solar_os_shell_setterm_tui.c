@@ -50,6 +50,7 @@ typedef enum {
     SETTERM_TUI_FOREGROUND,
     SETTERM_TUI_BACKGROUND,
     SETTERM_TUI_STATUSBAR,
+    SETTERM_TUI_SHOW_SPLASH,
     SETTERM_TUI_BRIGHTNESS,
     SETTERM_TUI_BACKLIGHT,
     SETTERM_TUI_KEYBOARD,
@@ -95,6 +96,7 @@ static const setterm_tui_item_def_t setterm_tui_items[] = {
     [SETTERM_TUI_FOREGROUND] = {.label = "foreground"},
     [SETTERM_TUI_BACKGROUND] = {.label = "background"},
     [SETTERM_TUI_STATUSBAR] = {.label = "statusbar"},
+    [SETTERM_TUI_SHOW_SPLASH] = {.label = "show_splash"},
     [SETTERM_TUI_BRIGHTNESS] = {.label = "brightness"},
     [SETTERM_TUI_BACKLIGHT] = {.label = "backlight"},
     [SETTERM_TUI_KEYBOARD] = {.label = "keyboard"},
@@ -177,6 +179,9 @@ static void setterm_tui_current_value(setterm_tui_item_t item, char *buffer, siz
                 buffer_len);
         break;
     }
+    case SETTERM_TUI_SHOW_SPLASH:
+        strlcpy(buffer, solar_os_display_power_splash_enabled() ? "on" : "off", buffer_len);
+        break;
     case SETTERM_TUI_BRIGHTNESS: {
         uint8_t percent = 0;
         const esp_err_t err = solar_os_display_get_brightness(&percent);
@@ -393,6 +398,7 @@ static bool setterm_tui_cycle_selected(int direction)
     };
     static const char * const palette_values[] = {"normal", "inverted"};
     static const char * const statusbar_values[] = {"show", "hide"};
+    static const char * const show_splash_values[] = {"default", "on", "off"};
     static const char * const brightness_values[] = {"0", "25", "50", "75", "100"};
     static const char * const backlight_values[] = {"0", "25", "50", "75", "100", "follow"};
     static const char * const keyboard_values[] = {"us", "de", "ua", "fr", "ro", "us,ua"};
@@ -430,6 +436,10 @@ static bool setterm_tui_cycle_selected(int direction)
     case SETTERM_TUI_STATUSBAR:
         return setterm_tui_cycle_value(statusbar_values,
                                        sizeof(statusbar_values) / sizeof(statusbar_values[0]),
+                                       direction);
+    case SETTERM_TUI_SHOW_SPLASH:
+        return setterm_tui_cycle_value(show_splash_values,
+                                       sizeof(show_splash_values) / sizeof(show_splash_values[0]),
                                        direction);
     case SETTERM_TUI_BRIGHTNESS:
         return setterm_tui_cycle_value(brightness_values,
@@ -599,6 +609,8 @@ static bool setterm_tui_apply_selected(void)
         }
         return true;
     }
+    case SETTERM_TUI_SHOW_SPLASH:
+        return solar_os_display_set_power_splash(setterm_tui.edit_text) == ESP_OK;
     case SETTERM_TUI_BRIGHTNESS: {
         size_t percent = 0;
         return parse_size_arg(setterm_tui.edit_text, 0, 100, &percent) &&

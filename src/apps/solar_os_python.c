@@ -53,8 +53,6 @@
 #if SOLAR_OS_PACKAGE_SERVICE_DLP_CLIENT
 #include "solar_os_display_link.h"
 #endif
-#include "solar_os_tcp_stream.h"
-#include "solar_os_ble_stream.h"
 #include "solar_os_script_media.h"
 #if SOLAR_OS_PACKAGE_SERVICE_CAMERA
 #include "solar_os_camera.h"
@@ -77,8 +75,9 @@
 #if SOLAR_OS_PACKAGE_SERVICE_ROBOT
 #include "solar_os_robot.h"
 #endif
-#if SOLAR_OS_PACKAGE_SERVICE_DSP
-#include "solar_os_dsp.h"
+#if SOLAR_OS_PACKAGE_SERVICE_DSP || SOLAR_OS_PACKAGE_SERVICE_BLE || SOLAR_OS_PACKAGE_SERVICE_HID || SOLAR_OS_PACKAGE_SERVICE_TCP_STREAM
+#include "solar_os_native_client.h"
+#include "solar_os_script_service_query.h"
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_AUDIO
 #include "solar_os_audio.h"
@@ -92,10 +91,6 @@
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_BATTERY
 #include "solar_os_battery.h"
-#endif
-#if SOLAR_OS_PACKAGE_SERVICE_BLE
-#include "solar_os_ble_keyboard.h"
-#include "solar_os_hid.h"
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_RESOURCES
 #include "solar_os_buses.h"
@@ -123,7 +118,6 @@
 #include "solar_os_sc2.h"
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_HID
-#include "solar_os_hid.h"
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_I2C
 #include "solar_os_i2c.h"
@@ -322,6 +316,7 @@ typedef struct {
     solar_os_gfx_t *session_gfx;
     solar_os_tui_t tui;
     bool tui_active;
+    bool tui_frame_pending; /* Owned by the Python task. */
     volatile bool stop_requested;
     volatile bool task_done;
     volatile bool vm_active;
@@ -471,13 +466,7 @@ static bool python_set_tick_interval_ms(uint32_t interval_ms)
 
 static solar_os_shell_io_t *python_io(solar_os_context_t *ctx)
 {
-    solar_os_shell_io_t *io = solar_os_context_shell_io(ctx);
-    if (io == NULL || solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_NONE) {
-        solar_os_shell_io_init_terminal(&python_fallback_io, solar_os_context_terminal(ctx));
-        solar_os_context_set_shell_io(ctx, &python_fallback_io);
-        io = &python_fallback_io;
-    }
-    return io;
+    return solar_os_shell_io_with_fallback(ctx, &python_fallback_io, true);
 }
 
 static solar_os_shell_io_t *python_current_io(void)
@@ -1118,7 +1107,7 @@ static mp_obj_t python_mqtt_status_to_dict(const solar_os_mqtt_status_t *status)
     python_dict_store_cstr(dict, "username", status->username);
     python_dict_store_cstr(dict, "client_id", status->client_id);
     python_dict_store_cstr(dict, "last_error", status->last_error);
-    python_dict_store_int(dict, "last_esp_error", status->last_esp_error);
+    python_dict_store_int(dict, "last_esp_error", status->error);
     python_dict_store_int(dict, "last_msg_id", status->last_msg_id);
     python_dict_store_uint(dict, "rx_count", status->rx_count);
     python_dict_store_uint(dict, "tx_count", status->tx_count);
@@ -1227,7 +1216,11 @@ static mp_obj_t solaros_write(mp_obj_t text_obj)
 {
     size_t len = 0;
     const char *text = mp_obj_str_get_data(text_obj, &len);
-    (void)python_send_output(text, len);
+    if (python_runner_control != NULL) {
+        solar_os_script_run_output(python_runner_control, text, len);
+    } else {
+        (void)python_send_output(text, len);
+    }
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_1(solaros_write_obj, solaros_write);
@@ -1261,7 +1254,7 @@ MP_DEFINE_CONST_FUN_OBJ_0(solaros_board_info_obj, solaros_board_info);
 
 static mp_obj_t solaros_should_exit(void)
 {
-    return mp_obj_new_bool(python_app.stop_requested);
+    return mp_obj_new_bool(solar_os_micropython_stop_requested());
 }
 MP_DEFINE_CONST_FUN_OBJ_0(solaros_should_exit_obj, solaros_should_exit);
 
@@ -4598,8 +4591,8 @@ static mp_obj_t solaros_expansion_drivers(void)
 {
     mp_obj_t list = mp_obj_new_list(0, NULL);
     for (size_t i = 0; i < solar_os_expansion_driver_count(); i++) {
-        solar_os_expansion_driver_t driver;
-        if (!solar_os_expansion_get_driver(i, &driver)) {
+        solar_os_expansion_driver_info_t driver;
+        if (solar_os_expansion_get_driver_info(i, &driver) != ESP_OK) {
             continue;
         }
         mp_obj_t item = mp_obj_new_dict(6);
@@ -5948,178 +5941,11 @@ MP_DEFINE_CONST_FUN_OBJ_0(solaros_synth_stop_obj, solaros_synth_stop);
 #endif
 
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
-static mp_obj_t solaros_ble_status(void)
-{
-    char status[96];
-    solar_os_ble_keyboard_get_status(status, sizeof(status));
-    return mp_obj_new_str_from_cstr(status);
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_ble_status_obj, solaros_ble_status);
-
-static mp_obj_t solaros_ble_connected(void)
-{
-    return mp_obj_new_bool(solar_os_ble_keyboard_is_connected());
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_ble_connected_obj, solaros_ble_connected);
-
-static mp_obj_t solaros_ble_pair(void)
-{
-    python_check_esp(solar_os_ble_keyboard_start_pairing());
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_ble_pair_obj, solaros_ble_pair);
-
-static mp_obj_t solaros_ble_forget(void)
-{
-    python_check_esp(solar_os_ble_keyboard_forget());
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_ble_forget_obj, solaros_ble_forget);
-
-static mp_obj_t solaros_ble_layout(size_t n_args, const mp_obj_t *args)
-{
-    if (n_args == 0) {
-        return mp_obj_new_str_from_cstr(
-            solar_os_ble_keyboard_layout_name(solar_os_ble_keyboard_layout()));
-    }
-
-    solar_os_ble_keyboard_layout_t layout;
-    if (!solar_os_ble_keyboard_parse_layout(mp_obj_str_get_str(args[0]), &layout)) {
-        mp_raise_ValueError(MP_ERROR_TEXT("expected us, de, ua, fr or ro"));
-    }
-    python_check_esp(solar_os_ble_keyboard_set_layout(layout));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_ble_layout_obj, 0, 1, solaros_ble_layout);
-
-static mp_obj_t solaros_ble_read(size_t n_args, const mp_obj_t *args)
-{
-    uint32_t len = python_optional_u32(n_args, args, 0, 64);
-    if (len == 0 || len > 256) {
-        mp_raise_ValueError(MP_ERROR_TEXT("expected length 1..256"));
-    }
-
-    char buffer[256];
-    const size_t read_len = solar_os_ble_keyboard_read_chars(buffer, len);
-    return mp_obj_new_bytes((const byte *)buffer, read_len);
-}
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_ble_read_obj, 0, 1, solaros_ble_read);
 #include "solar_os_python_ble.inc"
 #endif
 
 #if SOLAR_OS_PACKAGE_SERVICE_HID
-static mp_obj_t solaros_hid_status(void)
-{
-    solar_os_hid_status_t status;
-    solar_os_hid_get_status(&status);
-    mp_obj_t result = mp_obj_new_dict(2);
-    python_dict_store_bool(result, "initialized", status.initialized);
-    python_dict_store_bool(result, "connected", status.connected);
-    return result;
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_hid_status_obj, solaros_hid_status);
-
-static size_t python_hid_keys(size_t n_args,
-                              const mp_obj_t *args,
-                              uint16_t *keys,
-                              size_t capacity)
-{
-    if (n_args == 0 || n_args > capacity) {
-        mp_raise_ValueError(MP_ERROR_TEXT("expected 1..8 keys"));
-    }
-    for (size_t index = 0; index < n_args; index++) {
-        const mp_int_t value = mp_obj_get_int(args[index]);
-        if (value < 0 || value > UINT16_MAX) {
-            mp_raise_ValueError(MP_ERROR_TEXT("invalid HID key"));
-        }
-        keys[index] = (uint16_t)value;
-    }
-    return n_args;
-}
-
-static mp_obj_t solaros_hid_keyboard_press(size_t n_args, const mp_obj_t *args)
-{
-    uint16_t keys[8];
-    python_check_esp(solar_os_hid_keyboard_press(
-        keys, python_hid_keys(n_args, args, keys, 8)));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_hid_keyboard_press_obj,
-                                    1,
-                                    8,
-                                    solaros_hid_keyboard_press);
-
-static mp_obj_t solaros_hid_keyboard_release(size_t n_args, const mp_obj_t *args)
-{
-    uint16_t keys[8];
-    python_check_esp(solar_os_hid_keyboard_release(
-        keys, python_hid_keys(n_args, args, keys, 8)));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_hid_keyboard_release_obj,
-                                    1,
-                                    8,
-                                    solaros_hid_keyboard_release);
-
-static mp_obj_t solaros_hid_keyboard_release_all(void)
-{
-    python_check_esp(solar_os_hid_keyboard_release_all());
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_hid_keyboard_release_all_obj,
-                          solaros_hid_keyboard_release_all);
-
-static mp_obj_t solaros_hid_mouse_move(mp_obj_t x_obj, mp_obj_t y_obj)
-{
-    python_check_esp(solar_os_hid_mouse_move(python_i32_from_obj(x_obj),
-                                              python_i32_from_obj(y_obj)));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_2(solaros_hid_mouse_move_obj, solaros_hid_mouse_move);
-
-static mp_obj_t solaros_hid_mouse_button(mp_obj_t button_obj, mp_obj_t pressed_obj)
-{
-    python_check_esp(solar_os_hid_mouse_button(python_u8_from_obj(button_obj),
-                                                mp_obj_is_true(pressed_obj)));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_2(solaros_hid_mouse_button_obj, solaros_hid_mouse_button);
-
-static mp_obj_t solaros_hid_gamepad_axis(mp_obj_t axis_obj, mp_obj_t value_obj)
-{
-    const mp_int_t axis = mp_obj_get_int(axis_obj);
-    const mp_int_t value = mp_obj_get_int(value_obj);
-    if (value < INT16_MIN || value > INT16_MAX) {
-        mp_raise_ValueError(MP_ERROR_TEXT("expected axis value -32768..32767"));
-    }
-    python_check_esp(solar_os_hid_gamepad_axis((solar_os_hid_axis_t)axis,
-                                                (int16_t)value));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_2(solaros_hid_gamepad_axis_obj, solaros_hid_gamepad_axis);
-
-static mp_obj_t solaros_hid_gamepad_button(mp_obj_t button_obj, mp_obj_t pressed_obj)
-{
-    python_check_esp(solar_os_hid_gamepad_button(python_u8_from_obj(button_obj),
-                                                  mp_obj_is_true(pressed_obj)));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_2(solaros_hid_gamepad_button_obj, solaros_hid_gamepad_button);
-
-static mp_obj_t solaros_hid_gamepad_hat(mp_obj_t hat_obj)
-{
-    python_check_esp(solar_os_hid_gamepad_hat(
-        (solar_os_hid_hat_t)mp_obj_get_int(hat_obj)));
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_1(solaros_hid_gamepad_hat_obj, solaros_hid_gamepad_hat);
-
-static mp_obj_t solaros_hid_gamepad_send(void)
-{
-    python_check_esp(solar_os_hid_gamepad_send());
-    return mp_const_none;
-}
-MP_DEFINE_CONST_FUN_OBJ_0(solaros_hid_gamepad_send_obj, solaros_hid_gamepad_send);
+#include "solar_os_python_hid.inc"
 #endif
 
 static mp_obj_t solaros_clipboard_set(mp_obj_t data_obj)
@@ -7566,6 +7392,7 @@ static void python_ui_send_event(const python_event_t *event)
 static void python_tui_send_event(const python_event_t *event)
 {
     python_ui_send_event(event);
+    python_app.tui_frame_pending = event->type != PYTHON_EVENT_TUI_REFRESH;
 }
 
 static void python_tui_send_simple(python_event_type_t type)
@@ -7950,9 +7777,8 @@ static mp_obj_t solaros_tui_input(size_t n_args, const mp_obj_t *args)
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_tui_input_obj, 7, 9, solaros_tui_input);
 
-static mp_obj_t solaros_tui_getch(size_t n_args, const mp_obj_t *args)
+static mp_obj_t python_read_key(uint32_t timeout_ms)
 {
-    const uint32_t timeout_ms = python_optional_u32(n_args, args, 0, 0);
     if (python_app.key_input == NULL) {
         return mp_const_none;
     }
@@ -7976,7 +7802,23 @@ static mp_obj_t solaros_tui_getch(size_t n_args, const mp_obj_t *args)
 
     return mp_const_none;
 }
+
+static mp_obj_t solaros_tui_getch(size_t n_args, const mp_obj_t *args)
+{
+    const uint32_t timeout_ms = python_optional_u32(n_args, args, 0, 0);
+    if (timeout_ms != 0U && python_app.key_input != NULL &&
+        python_app.tui_frame_pending && !python_app.stop_requested) {
+        python_tui_send_simple(PYTHON_EVENT_TUI_REFRESH);
+    }
+    return python_read_key(timeout_ms);
+}
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_tui_getch_obj, 0, 1, solaros_tui_getch);
+
+static mp_obj_t solaros_gfx_getch(size_t n_args, const mp_obj_t *args)
+{
+    return python_read_key(python_optional_u32(n_args, args, 0, 0));
+}
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_gfx_getch_obj, 0, 1, solaros_gfx_getch);
 
 static void python_gfx_send_event(const python_event_t *event)
 {
@@ -8672,29 +8514,43 @@ static bool python_exec_repl_source(const char *source)
     return true;
 }
 
+/* The caller supplies the MicroPython exception handler. */
+static void python_exec_file_data(const char *source, size_t source_len,
+                                  const char *source_name, bool is_mpy)
+{
+    mp_obj_t function;
+    if (is_mpy) {
+        mp_module_context_t *module_ctx = m_new_obj(mp_module_context_t);
+        module_ctx->module.globals = mp_globals_get();
+        mp_compiled_module_t compiled;
+        compiled.context = module_ctx;
+        mp_raw_code_load_mem((const uint8_t *)source, source_len, &compiled);
+        function = mp_make_function_from_proto_fun(compiled.rc, module_ctx, MP_OBJ_NULL);
+    } else {
+        const qstr name = qstr_from_str(source_name);
+        mp_lexer_t *lexer = mp_lexer_new_from_str_len(name, source, source_len, 0);
+        mp_parse_tree_t parse_tree = mp_parse(lexer, MP_PARSE_FILE_INPUT);
+        function = mp_compile(&parse_tree, name, true);
+    }
+    mp_call_function_0(function);
+}
+
 static bool python_exec_runner_source(const char *source,
                                       size_t source_len,
                                       const char *source_name,
+                                      bool is_mpy,
                                       solar_os_script_run_control_t *control)
 {
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        const qstr name = qstr_from_str(source_name != NULL
-                                           ? source_name
-                                           : "<script>");
-        mp_lexer_t *lex = mp_lexer_new_from_str_len(name,
-                                                    source,
-                                                    source_len,
-                                                    0);
-        mp_parse_tree_t parse_tree = mp_parse(lex, MP_PARSE_FILE_INPUT);
-        mp_obj_t module_fun = mp_compile(&parse_tree, name, true);
-        mp_call_function_0(module_fun);
+        python_exec_file_data(source, source_len, source_name, is_mpy);
         nlr_pop();
         return true;
     }
 
     const mp_obj_t exception = (mp_obj_t)nlr.ret_val;
     if (mp_obj_exception_match(exception, MP_OBJ_FROM_PTR(&mp_type_SystemExit))) {
+        control->result->exit_code = python_system_exit_code(exception);
         return true;
     }
 
@@ -8755,11 +8611,13 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
 
     const char *source = request->input;
     size_t source_len = request->input_len;
+    const bool is_mpy = request->input_type == SOLAR_OS_SCRIPT_INPUT_FILE &&
+        python_path_has_suffix(request->input, ".mpy");
     if (request->input_type == SOLAR_OS_SCRIPT_INPUT_FILE) {
         err = python_load_file(request->input,
                                &loaded_source,
                                &source_len,
-                               true);
+                               !is_mpy);
         if (err != ESP_OK) {
             solar_os_script_run_error(&control, err, "Python file load failed");
             goto cleanup;
@@ -8810,6 +8668,7 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
                                          request->source_name != NULL
                                              ? request->source_name
                                              : request->input,
+                                         is_mpy,
                                          &control)) {
         result->success = true;
         result->status = ESP_OK;
@@ -8823,6 +8682,12 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
     python_ble_destroy();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_BLE_STREAM
+    python_ble_stream_cleanup();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_TCP_STREAM
+    python_tcp_stream_cleanup();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NET
     python_net_destroy();
@@ -8850,7 +8715,7 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
 
 cleanup:
 #if SOLAR_OS_PACKAGE_SERVICE_HID
-    solar_os_hid_release_all();
+    python_hid_cleanup();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_IMAGE
     if (python_runtime_state != NULL) {
@@ -8966,23 +8831,7 @@ static bool python_run_script(void)
 
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        if (is_mpy) {
-            mp_module_context_t *module_ctx = m_new_obj(mp_module_context_t);
-            module_ctx->module.globals = mp_globals_get();
-            mp_compiled_module_t compiled;
-            compiled.context = module_ctx;
-            mp_raw_code_load_mem(script, script_len, &compiled);
-            mp_obj_t function = mp_make_function_from_proto_fun(
-                compiled.rc, module_ctx, MP_OBJ_NULL);
-            mp_call_function_0(function);
-        } else {
-            const qstr source_name = qstr_from_str(python_app.path);
-            mp_lexer_t *lexer = mp_lexer_new_from_str_len(
-                source_name, (const char *)script, script_len, 0);
-            mp_parse_tree_t parse_tree = mp_parse(lexer, MP_PARSE_FILE_INPUT);
-            mp_obj_t function = mp_compile(&parse_tree, source_name, true);
-            mp_call_function_0(function);
-        }
+        python_exec_file_data((const char *)script, script_len, python_app.path, is_mpy);
         nlr_pop();
         success = !python_app.stop_requested;
     } else {
@@ -9039,7 +8888,7 @@ static void python_task(void *arg)
     if (python_app.vm_active) {
         solar_os_input_release_keyboard(&python_app);
 #if SOLAR_OS_PACKAGE_SERVICE_HID
-        solar_os_hid_release_all();
+        python_hid_cleanup();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_SYNTH
         (void)solar_os_synth_voice_stop(PYTHON_SYNTH_OWNER);
@@ -9049,6 +8898,12 @@ static void python_task(void *arg)
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
         python_ble_destroy();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_BLE_STREAM
+        python_ble_stream_cleanup();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_TCP_STREAM
+        python_tcp_stream_cleanup();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NET
         python_net_destroy();
@@ -9581,13 +9436,19 @@ static void python_stop(solar_os_context_t *ctx)
     (void)solar_os_synth_voice_stop(PYTHON_SYNTH_OWNER);
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_HID
-    solar_os_hid_release_all();
+    python_hid_cleanup();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_MIDI
     python_midi_destroy();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
     python_ble_destroy();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_BLE_STREAM
+    python_ble_stream_cleanup();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_TCP_STREAM
+    python_tcp_stream_cleanup();
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NET
     python_net_destroy();

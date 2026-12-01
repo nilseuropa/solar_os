@@ -20,6 +20,7 @@ const solar_os_expansion_driver_t solar_os_lsm6ds3trc_expansion_driver = {
     .summary = "LSM6DS3TR-C six-axis IMU",
     .required_capabilities = SOLAR_OS_BOARD_CAP_I2C,
     .probe_supported = true,
+    .background_attach = true,
     .binding_specs = binding_specs,
     .binding_spec_count = sizeof(binding_specs) / sizeof(binding_specs[0]),
     .attach = solar_os_lsm6ds3trc_attach,

@@ -15,9 +15,16 @@ SolarOS embeds MicroPython as the `python` foreground application. It can run an
 ```text
 python
 python /apps/demo.py arg1 arg2
+python --headless /apps/setup.py arg1 arg2
 ```
 
 Scripts receive their arguments through `sys.argv`. Script output is drawn in the SolarOS terminal. The active shell's app-exit key exits the REPL or requests `KeyboardInterrupt` while code is running.
+
+`--headless` runs a `.py` or compatible `.mpy` file as a shell command, with
+no foreground session. The shell receives its output and exit status. A shell
+script, including the startup file, waits for it to finish before executing
+the next line. The runner shares the MicroPython runtime with the REPL and
+foreground Python apps, so one Python invocation can run at a time.
 
 The native module is called `solaros`:
 
@@ -43,6 +50,7 @@ Open a topic below, or use its ID with `man` on the device, for example
 | [Buses and expansion](python.buses.md) | `solaros.buses`, `solaros.expansion` |
 | [Audio and control](python.audio.md) | `solaros.audio`, `solaros.speech`, `solaros.synth`, `solaros.dsp`, `solaros.controls`, `solaros.parameters`, `solaros.midi`, `solaros.osc` |
 | [Emotion engine](emotion.md) | `solaros.emotion` facial animation and reaction sounds |
+| [Robot joints](robot.md) | `solaros.robot` calibrated servo and motor joints |
 | [Jet 3D renderer](jet.md) | `solaros.jet` scenes, meshes, lighting and presentation |
 | [Input and clipboard](python.input.md) | `solaros.input`, `solaros.hid`, `solaros.clipboard` |
 | [Board, apps, jobs, and identity](python.system.md) | `solaros.board`, `solaros.identity`, `solaros.jobs`, `solaros.sessions`, `solaros.apps` |

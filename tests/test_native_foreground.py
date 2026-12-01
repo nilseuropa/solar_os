@@ -23,7 +23,8 @@ class NativeForegroundTest(unittest.TestCase):
             binary = Path(tmp, "cache-race")
             subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
-                            "-I", tmp, "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
+                            "-I", tmp, "-I", str(ROOT / "include"),
+                            "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
                             str(ROOT / "tests/host/native_cache_race_test.c"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
@@ -76,7 +77,9 @@ class NativeForegroundTest(unittest.TestCase):
         names = ("foreground_current", "foreground_context_state", "foreground_caller",
                  "foreground_result", "foreground_video_dimensions", "foreground_enable_suspend", "foreground_suspend_requested",
                  "foreground_cache_reclaim", "foreground_cache_close", "foreground_set_memory_reclaimer",
-                 "foreground_guest_suspend", "foreground_get_service", "foreground_worker_cleanup",
+                 "foreground_guest_suspend", "foreground_console_gfx",
+                 "foreground_console_gfx_acquire", "foreground_console_gfx_release",
+                 "foreground_get_service", "foreground_worker_cleanup",
                  "solar_os_native_foreground_entry", "solar_os_native_foreground_owner",
                  "solar_os_native_foreground_claim", "solar_os_native_foreground_release",
                  "foreground_admit", "foreground_request_stop", "foreground_stop", "foreground_suspend", "foreground_resume",
@@ -90,5 +93,6 @@ class NativeForegroundTest(unittest.TestCase):
                             "-I", str(ROOT / "tests/host"),
                             str(ROOT / "tests/host/native_foreground_test.c"),
                             "-I", str(ROOT / "src"),
+                            "-I", str(ROOT / "src/services"),
                             "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

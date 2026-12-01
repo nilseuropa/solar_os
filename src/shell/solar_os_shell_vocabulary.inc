@@ -22,7 +22,7 @@ SOLAR_OS_SHELL_WORDS(display,
 SOLAR_OS_SHELL_WORDS(job, "status", "start", "stop")
 SOLAR_OS_SHELL_WORDS(setterm,
     "--display", "orientation", "scale", "font", "textsize", "cursor", "palette",
-    "foreground", "background", "statusbar", "brightness", "backlight",
+    "foreground", "background", "statusbar", "show_splash", "brightness", "backlight",
     "profile", "charset", "keyboard", "keymap", "powerkey", "key", "keyrate",
     "typerate", SOLAR_OS_SHELL_BLE_WORD "repeat", "timezone", "startup", "otaurl", "ota")
 SOLAR_OS_SHELL_WORDS(stream,

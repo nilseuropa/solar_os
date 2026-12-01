@@ -93,13 +93,14 @@ class WatcherBoardTest(unittest.TestCase):
 #define SOLAR_OS_BOARD_CAP_EXPANSION_GPIO 1
 #define SOLAR_OS_BOARD_CAP_PSRAM 2
 #define SOLAR_OS_EXPANSION_ORIGIN_BOARD 1
-#define SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICE_COUNT 3
+#define SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICE_COUNT 4
 #define ESP_LOGW(...) ((void)0)
 #define ESP_RETURN_ON_ERROR(expr,...) do { int err_ = (expr); if (err_) return err_; } while (0)
 typedef struct {
     const char *name, *summary;
     int category, required_capabilities;
     bool early;
+    bool background_attach;
     const void *binding_specs;
     size_t binding_spec_count;
     esp_err_t (*attach)(const char *, const void *, size_t);
@@ -107,7 +108,7 @@ typedef struct {
 } solar_os_expansion_driver_t;
 typedef struct { const char *driver, *name; const void *bindings; size_t binding_count; bool detachable; } solar_os_expansion_default_device_t;
 static const int specs[1] = {0};
-static bool power_ready, display_ready, service_ready, touch_ready;
+static bool power_ready, display_ready, service_ready, touch_ready, modem_ready;
 static int order;
 static esp_err_t attach(const char *name, const void *bindings, size_t count) {
     (void)bindings; (void)count; assert(!strcmp(name, "display0"));
@@ -117,13 +118,19 @@ static esp_err_t detach(const char *name) { (void)name; return ESP_OK; }
 ''' + descriptor + r'''
 static const solar_os_expansion_driver_t power = {.name = "pca9535", .early = true};
 static const solar_os_expansion_driver_t touch = {.name = "spd2010-touch"};
+static const solar_os_expansion_driver_t modem = {.name = "sim7670", .background_attach = true};
 static const solar_os_expansion_default_device_t board_default_devices[] = {
     {.driver = "pca9535", .name = "gpiox0"},
     {.driver = "spd2010", .name = "display0"},
     {.driver = "spd2010-touch", .name = "touch0"},
+    {.driver = "sim7670", .name = "modem0"},
 };
-static bool board_device_detached[3];
-static esp_err_t ensure_devices_mutex(void) { return ESP_OK; }
+static bool board_device_detached[SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICE_COUNT];
+static int devices_mutex, devices_mutex_storage;
+static esp_err_t ensure_registry_mutex(int *mutex, int *storage) {
+    assert(mutex == &devices_mutex && storage == &devices_mutex_storage);
+    return ESP_OK;
+}
 static esp_err_t solar_os_resources_init(void) { return ESP_OK; }
 static esp_err_t solar_os_buses_init(void) { return ESP_OK; }
 static bool devices_lock_take(void) { return true; }
@@ -131,9 +138,11 @@ static void devices_lock_give(void) { }
 static const solar_os_expansion_driver_t *find_driver(const char *name) {
     if (!strcmp(name, power.name)) return &power;
     if (!strcmp(name, touch.name)) return &touch;
+    if (!strcmp(name, modem.name)) return &modem;
     assert(!strcmp(name, "spd2010")); return &solar_os_spd2010_expansion_driver;
 }
 static bool expansion_device_exists(const char *name) {
+    if (!strcmp(name, "modem0")) return modem_ready;
     return !strcmp(name, "gpiox0") ? power_ready : !strcmp(name, "display0") ? display_ready : touch_ready;
 }
 static esp_err_t expansion_attach(const char *driver, const char *name, const void *bindings,
@@ -143,6 +152,8 @@ static esp_err_t expansion_attach(const char *driver, const char *name, const vo
         assert(order++ == 0); power_ready = true;
     } else if (!strcmp(driver, "spd2010")) {
         return solar_os_spd2010_expansion_driver.attach(name, bindings, count);
+    } else if (!strcmp(driver, "sim7670")) {
+        assert(touch_ready && order++ == 3); modem_ready = true;
     } else {
         assert(service_ready && display_ready && order++ == 2); touch_ready = true;
     }
@@ -150,11 +161,13 @@ static esp_err_t expansion_attach(const char *driver, const char *name, const vo
 }
 ''' + dispatcher + r'''
 int main(void) {
-    assert(expansion_init_board_defaults(true) == ESP_OK);
-    assert(power_ready && display_ready && !touch_ready);
+    assert(expansion_init_board_defaults(true, false) == ESP_OK);
+    assert(power_ready && display_ready && !touch_ready && !modem_ready);
     service_ready = true;
-    assert(expansion_init_board_defaults(false) == ESP_OK && touch_ready);
+    assert(expansion_init_board_defaults(false, false) == ESP_OK && touch_ready && !modem_ready);
     assert(order == 3);
+    assert(expansion_init_board_defaults(false, true) == ESP_OK && modem_ready);
+    assert(order == 4);
 }
 ''')
 

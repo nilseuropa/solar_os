@@ -9,6 +9,78 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class NetworkBootTest(unittest.TestCase):
+    def test_uplink_changes_update_default_interface_and_dns(self):
+        network = (ROOT / "src/services/solar_os_network.c").read_text()
+        harness = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include "esp_err.h"
+#define SOLAR_OS_NETWORK_PATH_MAX 2
+#define SOLAR_OS_NETWORK_EVENT 1
+#define SOLAR_OS_NETWORK_EVENT_PATHS_CHANGED 2
+#define ESP_LOGW(...) ((void)0)
+#define portMAX_DELAY 0
+struct netif { int dns; };
+typedef struct netif esp_netif_t;
+typedef struct { const char *name; bool ready; int route_priority; esp_netif_t *netif; }
+    solar_os_network_path_info_t;
+typedef struct { bool registered; solar_os_network_path_info_t info; } network_path_entry_t;
+static network_path_entry_t network_paths[SOLAR_OS_NETWORK_PATH_MAX];
+static struct netif *network_preferred_lwip, *sdk_default;
+static bool network_mutex;
+static int active_dns, switches;
+static void xSemaphoreTake(bool ignored, int ticks) {
+    (void)ignored; (void)ticks; assert(!network_mutex); network_mutex = true;
+}
+static void xSemaphoreGive(bool ignored) {
+    (void)ignored; assert(network_mutex); network_mutex = false;
+}
+static esp_netif_t *esp_netif_get_default_netif(void) { return sdk_default; }
+static esp_err_t esp_netif_set_default_netif(esp_netif_t *netif) {
+    sdk_default = netif;
+    active_dns = netif->dns;
+    ++switches;
+    return ESP_OK;
+}
+static struct netif *esp_netif_get_netif_impl(esp_netif_t *netif) { return netif; }
+static esp_err_t esp_event_post(int base, int id, const solar_os_network_path_info_t *preferred,
+                                size_t size, int ticks) {
+    (void)base; (void)id; (void)size; (void)ticks;
+    assert(!network_mutex && preferred->netif == network_preferred_lwip);
+    if (preferred->netif) assert(preferred->netif == sdk_default);
+    return ESP_OK;
+}
+'''
+        harness += production_functions(network, ("select_preferred_locked", "post_paths_changed"))
+        harness += r'''
+int main(void) {
+    struct netif wifi = {.dns = 1}, modem = {.dns = 2};
+    network_paths[0] = (network_path_entry_t){true, {"wifi-sta", true, 100, &wifi}};
+    network_paths[1] = (network_path_entry_t){true, {"modem0", true, 110, &modem}};
+    sdk_default = &modem;
+    active_dns = modem.dns;
+    post_paths_changed();
+    assert(network_preferred_lwip == &modem && switches == 0);
+
+    network_paths[0].info.route_priority = 120;
+    post_paths_changed();
+    assert(network_preferred_lwip == &wifi && active_dns == wifi.dns && switches == 1);
+
+    active_dns = 3;  /* A tunnel DNS override survives an unrelated path event. */
+    post_paths_changed();
+    assert(active_dns == 3 && switches == 1);
+
+    network_paths[0].info.ready = false;
+    post_paths_changed();
+    assert(network_preferred_lwip == &modem && active_dns == modem.dns && switches == 2);
+    network_paths[1].info.ready = false;
+    post_paths_changed();
+    assert(network_preferred_lwip == NULL && switches == 2);
+}
+'''
+        run_c(harness)
+
     def test_stack_is_ready_without_wifi_and_initialization_errors_stop_boot(self):
         network = (ROOT / "src/services/solar_os_network.c").read_text()
         boot = (ROOT / "src/services/solar_os_boot_services.c").read_text()
@@ -23,6 +95,7 @@ class NetworkBootTest(unittest.TestCase):
 #define ESP_ERR_NOT_ALLOWED 0x10D
 #define SOLAR_OS_BOARD_CAP_CDC 1
 #define SOLAR_OS_BOARD_CAP_WIFI 2
+#define SOLAR_OS_BOARD_USB_DEFAULT_OFF 0
 #define SOLAR_OS_LOGW(...) ((void)0)
 #define SOLAR_OS_LOGI(...) ((void)0)
 #define ESP_ERROR_CHECK(expr) do { \

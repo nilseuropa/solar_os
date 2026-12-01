@@ -498,7 +498,7 @@ class BoardManifestTest(unittest.TestCase):
         self.assertEqual(keyboard["bindings"]["backlight"], 46)
         self.assertIn('.driver = "lilygo-pager-keyboard"', generate_header(pager, self.drivers))
 
-    def test_4g_epaper_initializes_tab5_on_board_bus(self) -> None:
+    def test_4g_epaper_uses_fixed_switch_inputs_and_fastwave(self) -> None:
         board = load_board_manifest(
             self.manifest_dir / "waveshare_esp32_s3_sim7670g_4g_epaper.toml",
             self.manifest_dir)
@@ -506,9 +506,24 @@ class BoardManifestTest(unittest.TestCase):
                         if device["name"] == "keyboard0")
         self.assertEqual(keyboard["driver"], "tab5-keyboard")
         self.assertEqual(keyboard["bindings"],
-                         {"i2c": "i2c0", "addr": 0x6d, "irq": 41})
+                         {"i2c": "i2c0", "addr": 0x6d, "irq": 14})
+        display = next(device for device in board["devices"] if device["name"] == "display0")
+        self.assertEqual(display["bindings"]["startup-pulse"], 1)
+        self.assertIn("buttons", board["build"]["capabilities"])
+        self.assertIn("solar_os_buttons.h", board["header"]["includes"])
+        defines = board["defines"]
+        self.assertEqual(defines["SOLAR_OS_BOARD_PIN_KEY"], "GPIO_NUM_39")
+        self.assertEqual(defines["SOLAR_OS_BOARD_PIN_KEY_WAKE"], "GPIO_NUM_0")
+        self.assertEqual(defines["SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL"], "0")
+        self.assertEqual(defines["SOLAR_OS_BOARD_KEY_PULL_UP"], "1")
+        buttons = defines["SOLAR_OS_BOARD_BUTTONS"]
+        self.assertIn('.pin = GPIO_NUM_41, .name = "ROTARY-UP", .key = SOLAR_OS_KEY_UP', buttons)
+        self.assertIn('.pin = GPIO_NUM_40, .name = "ROTARY-DOWN", .key = SOLAR_OS_KEY_DOWN', buttons)
+        pins = {pin["gpio"]: pin for pin in board["pins"]}
+        for gpio in (14, 39, 40, 41):
+            self.assertEqual(pins[gpio]["policy"], "fixed")
+            self.assertFalse(pins[gpio]["user"])
         self.assertIn("expansion_tab5_keyboard", required_packages(board, self.drivers))
-        self.assertEqual(next(pin for pin in board["pins"] if pin["gpio"] == 40)["policy"], "free")
         self.assertNotIn("expansion_cardkb", required_packages(board, self.drivers))
         validate_board(board, self.drivers)
 
@@ -881,6 +896,7 @@ bindings = { gpio = 7 }
             1,
         )[1].split("#define SOLAR_OS_BOARD_CONNECTOR_LAYOUT_TITLE", 1)[0]
         self.assertNotIn("}}}},", device_section)
+        self.assertEqual(device_section.count(".bindings = (const solar_os_expansion_binding_t[])"), 3)
         self.assertIn("storage_expansion.cmake", cmake)
         self.assertIn("expansion_sdspi", required_packages(board, self.drivers))
 

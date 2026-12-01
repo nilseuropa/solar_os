@@ -29,7 +29,8 @@ Run `network` for the interactive view:
 - **Status** shows connections, addresses, the default route, VPN routes, and
   downstream links. It also shows whether NAT is active for clients.
 - **Settings** opens Wi-Fi or modem controls, sets uplink priorities, and toggles
-  Wi-Fi AP routing. Higher priority wins; saved priorities survive reboot.
+  Wi-Fi AP routing. The highest-priority connected uplink becomes the default
+  immediately, including its DNS servers. Saved priorities survive reboot.
 
 Use Tab to switch views, arrows to select, Left/Right to change priority, and
 Enter to open a transport or toggle routing. SLIP and PPP jobs manage their

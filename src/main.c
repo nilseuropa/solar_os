@@ -69,6 +69,9 @@
 #include "solar_os_port_shell.h"
 #include "solar_os_power.h"
 #include "solar_os_shutdown.h"
+#if SOLAR_OS_PACKAGE_SERVICE_SC2_RELAY
+#include "solar_os_sc2_sync.h"
+#endif
 #if SOLAR_OS_PACKAGE_SERVICE_GNSS
 #include "solar_os_gnss.h"
 #endif
@@ -633,6 +636,12 @@ static void dispatch_app_resume(uint32_t now_ms)
     solar_os_sessions_dispatch_resume(now_ms);
 }
 
+static esp_err_t show_power_splash(const char *status)
+{
+    return solar_os_display_power_splash_enabled() ?
+        solar_os_display_show_power_state(status) : ESP_OK;
+}
+
 static void resume_display_after_sleep(uint32_t now_ms)
 {
     solar_os_display_clear_power_state();
@@ -693,7 +702,7 @@ static void enter_suspend(const char *reason)
         return;
     }
 
-    err = solar_os_display_show_power_state("Suspended");
+    err = show_power_splash("Suspended");
     if (err == ESP_OK) err = solar_os_display_suspend_primary();
     if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
         SOLAR_OS_LOGW(TAG, "%s: display suspend failed: %s",
@@ -970,6 +979,10 @@ static esp_err_t shutdown_step(solar_os_shutdown_stage_t stage, void *user)
         return solar_os_jobs_prepare_shutdown(&os_ctx);
     case SOLAR_OS_SHUTDOWN_RADIOS: {
         esp_err_t err = ESP_OK;
+#if SOLAR_OS_PACKAGE_SERVICE_SC2_RELAY
+        err = solar_os_sc2_sync_prepare_shutdown();
+        if (err != ESP_OK) return err;
+#endif
 #if SOLAR_OS_PACKAGE_SERVICE_USB_HOST
         err = solar_os_usb_prepare_sleep();
         if (err != ESP_OK) return err;
@@ -1019,7 +1032,9 @@ static esp_err_t shutdown_step(solar_os_shutdown_stage_t stage, void *user)
             if (err != ESP_OK) return err;
         }
 #endif
+#if SOLAR_OS_PACKAGE_SERVICE_AUDIO
         solar_os_audio_deinit();
+#endif
 #if SOLAR_OS_PACKAGE_SERVICE_GNSS
         for (size_t i = 0; i < solar_os_gnss_count(); i++) {
             solar_os_gnss_info_t info;
@@ -1046,7 +1061,7 @@ static esp_err_t shutdown_step(solar_os_shutdown_stage_t stage, void *user)
             const esp_err_t err = solar_os_display_resume_primary();
             if (err != ESP_OK) return err;
         }
-        const esp_err_t err = solar_os_display_show_power_state("Powered off");
+        const esp_err_t err = show_power_splash("Powered off");
         if (err != ESP_OK) return err;
         const esp_err_t display_err = solar_os_display_shutdown();
         if (display_err != ESP_OK) return display_err;
@@ -1268,7 +1283,7 @@ static void enter_sleep(const char *reason, bool deep_sleep)
     }
 #endif
 
-    const esp_err_t splash_err = solar_os_display_show_power_state("Sleeping");
+    const esp_err_t splash_err = show_power_splash("Sleeping");
     if (splash_err != ESP_OK) {
         SOLAR_OS_LOGW(TAG, "sleep splash failed: %s", esp_err_to_name(splash_err));
     }

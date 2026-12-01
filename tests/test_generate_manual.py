@@ -181,6 +181,17 @@ class ManualReleaseLimitTest(unittest.TestCase):
         for command in ("battery", "rtc", "schedule", "time"):
             self.assertEqual(aliases[command], f"command.{command}")
 
+    def test_command_references_include_rows_from_both_source_pages(self):
+        pages = generate_manual.load_pages(
+            REPOSITORY / "doc/manual",
+            REPOSITORY / "packages/solar_os_packages.toml",
+        )
+        by_id = {page["id"]: page for page in pages}
+        pocsag = by_id["command.pocsag"]["contract"]
+        self.assertIn("Show POCSAG receiver configuration", pocsag)
+        self.assertIn("Show detailed status for the POCSAG background receiver", pocsag)
+        self.assertEqual(by_id["command.time"]["github_href"], "commands.hardware.md")
+
     def test_derived_pages_use_runtime_registry_gates(self):
         pages = generate_manual.load_pages(
             REPOSITORY / "doc/manual",
@@ -263,7 +274,7 @@ class ManualReleaseLimitTest(unittest.TestCase):
 
     def test_cached_manual_survives_firmware_version_change(self):
         docs_header = (
-            REPOSITORY / "src/services/solar_os_docs.h"
+            REPOSITORY / "include/solar_os_native_docs_abi.h"
         ).read_text(encoding="utf-8")
         self.assertIn("char manual_version[32];", docs_header)
         self.assertNotIn("char version[32];", docs_header)

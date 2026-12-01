@@ -22,7 +22,7 @@ class PingCancelKeysTest(unittest.TestCase):
         self.assertIn("return shell_read_stop_key(user, true);", NETWORK)
         self.assertIn("return shell_read_stop_key(user, false);", NETWORK)
         self.assertIn("ping_read_stop_key,", NETWORK)
-        self.assertIn("if (shell_read_app_exit_key(term))", NETWORK)
+        self.assertIn("netscan_execute(&scan, netscan_print_event, shell_read_app_exit_key, term);", NETWORK)
 
     def test_ping_prompts_list_the_common_stop_keys(self):
         self.assertEqual(NETWORK.count("Esc, Ctrl+C, or %s"), 2)

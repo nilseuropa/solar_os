@@ -1,3 +1,7 @@
+#include "solar_os_config.h"
+
+#if SOLAR_OS_PACKAGE_SERVICE_WIFI
+
 #include "solar_os_shell_tui_apps.h"
 #include "solar_os_shell_common.h"
 
@@ -321,7 +325,7 @@ static void wifi_tui_render_station_password(void)
     solar_os_tui_refresh(tui);
 }
 
-static void wifi_tui_render_main(void)
+static void wifi_tui_draw_main(bool show_divider)
 {
     solar_os_tui_t *tui = &wifi_tui.tui;
     const size_t rows = solar_os_tui_rows(tui);
@@ -343,22 +347,24 @@ static void wifi_tui_render_main(void)
         split = cols > 2 ? cols / 2 : 1;
     }
 
+    const size_t value_col = split + 1;
+    const size_t value_width = wifi_tui_visible_width(cols, value_col);
     solar_os_tui_write_cell(&wifi_tui.tui, 0,
                         0,
                         split,
                         "wifi",
                         SOLAR_OS_TUI_ATTR_BOLD | SOLAR_OS_TUI_ATTR_INVERSE);
-    if (cols > split) {
-        solar_os_tui_vrule(tui, 0, split, rows, 1, SOLAR_OS_TUI_ATTR_NORMAL);
+    if (value_width > 0) {
+        if (show_divider) {
+            solar_os_tui_vrule(tui, 0, split, rows, 1, SOLAR_OS_TUI_ATTR_NORMAL);
+        }
         solar_os_tui_write_cell(&wifi_tui.tui, 0,
-                            split + 1,
-                            wifi_tui_visible_width(cols, split + 1),
+                            value_col,
+                            value_width,
                             "value",
                             SOLAR_OS_TUI_ATTR_BOLD | SOLAR_OS_TUI_ATTR_INVERSE);
     }
 
-    const size_t value_col = split + 1;
-    const size_t value_width = wifi_tui_visible_width(cols, value_col);
     for (size_t i = 0; i < WIFI_TUI_ITEM_COUNT && i + 1 < rows; i++) {
         char value[WIFI_TUI_STATUS_MAX];
         uint8_t label_attr = SOLAR_OS_TUI_ATTR_NORMAL;
@@ -382,7 +388,6 @@ static void wifi_tui_render_main(void)
     }
 
     solar_os_tui_set_cursor_visible(tui, false);
-    solar_os_tui_refresh(tui);
 }
 
 static solar_os_tui_rect_t wifi_tui_popup_bounds(size_t rows, size_t cols)
@@ -556,7 +561,7 @@ static void wifi_tui_render_scan_progress(void)
     const size_t rows = solar_os_tui_rows(tui);
     const size_t cols = solar_os_tui_cols(tui);
 
-    wifi_tui_render_main();
+    wifi_tui_draw_main(false);
     const solar_os_tui_rect_t bounds = wifi_tui_popup_bounds(rows, cols);
     (void)solar_os_tui_text_popup(tui,
                                   &bounds,
@@ -593,7 +598,8 @@ static void wifi_tui_render(void)
         break;
     case WIFI_TUI_VIEW_MAIN:
     default:
-        wifi_tui_render_main();
+        wifi_tui_draw_main(true);
+        solar_os_tui_refresh(&wifi_tui.tui);
         break;
     }
 }
@@ -843,6 +849,7 @@ static void wifi_tui_start_radio(void)
 
     solar_os_wifi_get_status(&status);
     if (status.connected || status.state == SOLAR_OS_WIFI_STATE_CONNECTING ||
+        status.state == SOLAR_OS_WIFI_STATE_SCANNING ||
         !status.has_saved_config) {
         wifi_tui_set_status("radio on");
         return;
@@ -851,6 +858,10 @@ static void wifi_tui_start_radio(void)
     err = solar_os_wifi_connect_saved();
     if (err == ESP_OK) {
         solar_os_wifi_get_status(&status);
+        if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+            wifi_tui_set_status("scanning for saved networks");
+            return;
+        }
         char message[WIFI_TUI_STATUS_MAX];
         snprintf(message,
                  sizeof(message),
@@ -884,11 +895,15 @@ static void wifi_tui_apply_selected(void)
         const esp_err_t err = solar_os_wifi_connect_saved();
         if (err == ESP_OK) {
             solar_os_wifi_get_status(&status);
+            if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
+                wifi_tui_set_status("scanning for saved networks");
+                break;
+            }
             char message[WIFI_TUI_STATUS_MAX];
             snprintf(message,
                      sizeof(message),
                      "connecting %s",
-                     status.saved_ssid[0] != '\0' ? status.saved_ssid : status.ssid);
+                     status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
             wifi_tui_set_status(message);
         } else if (err == ESP_ERR_NOT_FOUND) {
             wifi_tui_set_status("no saved station");
@@ -1228,3 +1243,5 @@ esp_err_t solar_os_shell_launch_wifi_tui_ex(
                                               NULL,
                                               policy);
 }
+
+#endif /* SOLAR_OS_PACKAGE_SERVICE_WIFI */

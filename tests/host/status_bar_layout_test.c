@@ -14,6 +14,8 @@
 static uint8_t pixels[400 * 2];
 static int layout_x;
 static unsigned labels;
+static int lte_x;
+static unsigned lte_labels;
 static u8x8_display_info_t info = {.tile_height = 2, .pixel_height = 16};
 static uint8_t display(u8x8_t *u, uint8_t msg, uint8_t arg, void *ptr)
 {
@@ -29,10 +31,17 @@ static u8g2_uint_t track_string(u8g2_t *u, u8g2_uint_t x, u8g2_uint_t y, const c
         labels++; layout_x = (int)x;
         assert(x >= 4 && (int)x + (int)u8g2_GetStrWidth(u, text) < (int)info.pixel_width - 4);
     }
+    if (strcmp(text, "LTE") == 0) {
+        lte_labels++;
+        lte_x = (int)x;
+        assert(x >= 4 && (int)x + (int)u8g2_GetStrWidth(u, text) < (int)info.pixel_width - 4);
+    }
     return u8g2_DrawStr(u, x, y, text);
 }
 #define u8g2_DrawStr track_string
+#define solar_os_canvas_str track_string
 #include "status_bar_layout.inc"
+#undef solar_os_canvas_str
 #undef u8g2_DrawStr
 
 int main(int argc, char **argv)
@@ -54,14 +63,17 @@ int main(int argc, char **argv)
             .sd_mounted = true, .radio_attached = true, .link_running = true,
         };
         uint8_t us[sizeof(pixels)], frame[sizeof(pixels)];
+        for (unsigned lte = 0; lte < 2; lte++)
         for (unsigned time = 0; time < 2; time++) for (unsigned inbox = 0; inbox < 2; inbox++) {
+            terminal.status_lte_connected = lte;
             terminal.status_bar.time_valid = time;
             terminal.status_bar.inbox_unread = inbox ? 123 : 0;
             for (unsigned layout = 0; layout < 2; layout++) {
                 strcpy(terminal.status_bar.keyboard_layout, layout ? "UA" : "US");
-                labels = 0;
+                labels = lte_labels = 0;
                 terminal_draw_status_bar(&terminal, &u);
                 assert(labels == 1);
+                if (!lte || widths[w] >= 128) assert(lte_labels == lte);
                 memcpy(frame, pixels, sizeof(pixels));
                 if (!layout) memcpy(us, pixels, sizeof(pixels));
                 else assert(memcmp(us, pixels, widths[w] * 2U) != 0);
@@ -74,9 +86,22 @@ int main(int argc, char **argv)
                 for (unsigned row = 0; row < 2; row++)
                     for (int x = layout_x; x < layout_x + label_width; x++)
                         assert(frame[row * widths[w] + x] == pixels[row * widths[w] + x]);
+                if (lte_labels) {
+                    const int lte_width = (int)u8g2_GetStrWidth(&u, "LTE");
+                    assert(lte_x + lte_width < layout_x);
+                    if (widths[w] == 400) {
+                        /* Battery, keyboard, Bluetooth and Wi-Fi precede LTE. */
+                        assert(lte_x == 4 + 28 + 26 + 18 + 22);
+                    }
+                    u8g2_DrawStr(&u, lte_x, 13, "LTE");
+                    for (unsigned row = 0; row < 2; row++)
+                        for (int x = lte_x; x < lte_x + lte_width; x++)
+                            assert(frame[row * widths[w] + x] == pixels[row * widths[w] + x]);
+                }
                 if (argc == 2 && time && inbox) {
                     char path[512];
-                    snprintf(path, sizeof(path), "%s/%u-%s.pbm", argv[1], widths[w], terminal.status_bar.keyboard_layout);
+                    snprintf(path, sizeof(path), "%s/%u-%s%s.pbm", argv[1], widths[w],
+                             terminal.status_bar.keyboard_layout, lte ? "-lte" : "");
                     FILE *f = fopen(path, "wb"); assert(f);
                     fprintf(f, "P1\n%u 16\n", widths[w]);
                     for (unsigned y = 0; y < 16; y++) {
@@ -94,7 +119,10 @@ int main(int argc, char **argv)
         const uint32_t before = terminal_render_status_hash(&terminal);
         terminal.status_bar = other;
         assert(before != terminal_render_status_hash(&terminal));
+        const uint32_t connected = terminal_render_status_hash(&terminal);
+        terminal.status_lte_connected = false;
+        assert(connected != terminal_render_status_hash(&terminal));
     }
-    puts("US/UA status text, invalidation and icon spacing passed at widths 80..400");
+    puts("Status text, LTE invalidation and icon spacing passed at widths 80..400");
     return 0;
 }
