@@ -62,6 +62,7 @@ bridge = true
 daq = true
 gpio_keys = true
 gpio_matrix = true
+mcp23017_keyboard = true
 handwriting_input = true
 ps2_keyboard = true
 midi = true
