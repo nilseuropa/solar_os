@@ -29,6 +29,10 @@ typedef struct {
     SemaphoreHandle_t mutex;
     esp_err_t (*set_antenna_tx)(void *ctx, bool tx);
     void *antenna_ctx;
+    esp_err_t (*set_rx_enable)(void *ctx, bool enabled);
+    void *rx_enable_ctx;
+    /* A passive crystal uses XTA/XTB without DIO3 TCXO power. */
+    bool passive_crystal;
     /* Modules without the DC-DC inductor run the internal regulator in
      * LDO mode (SetRegulatorMode 0). Default is DC-DC. */
     bool regulator_ldo;

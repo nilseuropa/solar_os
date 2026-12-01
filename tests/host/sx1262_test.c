@@ -26,6 +26,8 @@ static uint8_t lora_ldro = 0xff;
 static int regulator = -1;
 static bool antenna_tx, fail_antenna;
 static unsigned antenna_calls;
+static bool uses_rx_enable, rx_enabled, fail_rx_enable;
+static unsigned tcxo_commands;
 
 static esp_err_t set_antenna(void *ctx, bool tx)
 {
@@ -33,6 +35,14 @@ static esp_err_t set_antenna(void *ctx, bool tx)
     antenna_calls++;
     if (fail_antenna) return ESP_FAIL;
     antenna_tx = tx;
+    return ESP_OK;
+}
+
+static esp_err_t set_rx_enable(void *ctx, bool enabled)
+{
+    assert(ctx == &rx_enabled);
+    if (enabled && fail_rx_enable) return ESP_FAIL;
+    rx_enabled = enabled;
     return ESP_OK;
 }
 
@@ -61,6 +71,7 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
         return ESP_OK;
     }
     assert(!asleep && !stuck_busy);
+    if (tx[0] == SX1262_OP_SET_DIO3_AS_TCXO_CTRL) tcxo_commands++;
     if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 9) gfsk_bw = tx[5];
     if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 5) lora_ldro = tx[4];
     if (tx[0] == SX1262_OP_SET_REGULATOR_MODE) { assert(len == 2); regulator = tx[1]; }
@@ -77,7 +88,9 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
     if (tx[0] == SX1262_OP_SET_RX) {
         assert(rx_gain == 0x94 || rx_gain == 0x96);
         assert(!antenna_tx);
+        assert(!uses_rx_enable || rx_enabled);
     }
+    if (tx[0] == SX1262_OP_SET_TX) assert(!rx_enabled);
     if (tx[0] == SX1262_OP_SET_SLEEP) {
         assert(len == 2);
         retained = (tx[1] & 0x04U) != 0U;
@@ -148,6 +161,7 @@ int main(void)
     solar_os_radio_config_t config = dev.config;
     config.frequency_hz = 915000000;
     assert(sx1262_configure(&dev, &config) == ESP_OK);
+    assert(tcxo_commands == 1);
     assert(!asleep && dev.state == SOLAR_OS_RADIO_STATE_STANDBY);
     assert(dev.config.frequency_hz == 915000000);
     assert(regulator == SX1262_REGULATOR_DC_DC); /* Default: DC-DC. */
@@ -260,6 +274,32 @@ int main(void)
     fail_antenna = false;
     assert(sx1262_tune_rx(&dev, scan_frequency + 125000U, &settle_ms) == ESP_OK);
     assert(!antenna_tx && dev.state == SOLAR_OS_RADIO_STATE_RX);
+
+    dev.set_antenna_tx = NULL;
+    dev.set_rx_enable = set_rx_enable;
+    dev.rx_enable_ctx = &rx_enabled;
+    dev.passive_crystal = true;
+    uses_rx_enable = true;
+    config = dev.config;
+    config.modulation = SOLAR_OS_RADIO_MODULATION_LORA;
+    config.rx_bandwidth_hz = 125000;
+    const unsigned before_tcxo = tcxo_commands;
+    assert(sx1262_configure(&dev, &config) == ESP_OK);
+    assert(tcxo_commands == before_tcxo && !rx_enabled);
+    fail_rx_enable = true;
+    before = transfers;
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_FAIL);
+    for (unsigned i = before; i < transfers; i++) assert(opcodes[i] != SX1262_OP_SET_RX);
+    fail_rx_enable = false;
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK && rx_enabled);
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_OK && !rx_enabled);
+    assert(sx1262_tune_rx(&dev, config.frequency_hz + 125000U, &settle_ms) == ESP_OK && rx_enabled);
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_STANDBY) == ESP_OK && !rx_enabled);
+    assert(sx1262_receive(&dev, &packet, 0) == ESP_ERR_TIMEOUT && rx_enabled);
+    sleep_radio(&dev);
+    assert(!rx_enabled);
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK && rx_enabled);
+
     /* Ordinary BUSY waits still apply when the radio is already awake. */
     stuck_busy = true;
     before = transfers;

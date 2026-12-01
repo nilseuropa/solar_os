@@ -4031,6 +4031,11 @@ kind = "gpio_line"
 hint = "gpio|controller:line"
 
 [[drivers.sx1262.bindings]]
+key = "rxen"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+
+[[drivers.sx1262.bindings]]
 key = "frequency"
 kind = "parameter"
 hint = "150000000..960000000"
@@ -4041,6 +4046,13 @@ max = 960000000
 key = "regulator"
 kind = "parameter"
 hint = "0=dcdc,1=ldo"
+min = 0
+max = 1
+
+[[drivers.sx1262.bindings]]
+key = "xtal"
+kind = "parameter"
+hint = "0=tcxo,1=crystal"
 min = 0
 max = 1
 
