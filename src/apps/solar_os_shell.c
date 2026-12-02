@@ -826,7 +826,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"mkdir", "create directories", solar_os_shell_cmd_mkdir},
     {"rm", "remove files or directories", solar_os_shell_cmd_rm},
     {"mv", "rename or move a file", solar_os_shell_cmd_mv},
-    {"cp", "copy a file", solar_os_shell_cmd_cp},
+    {"cp", "copy files or folders with -r", solar_os_shell_cmd_cp},
     {"zip", "create ZIP archives", solar_os_shell_cmd_zip},
     {"unzip", "list or extract ZIP archives", solar_os_shell_cmd_unzip},
 #endif
@@ -1746,6 +1746,7 @@ static const char * const netscan_port_values[] = {"22", "80", "443", "22,80,443
 static const char * const ntp_server_values[] = {"pool.ntp.org", "time.google.com"};
 #endif
 static const char * const ls_options[] = {"-a", "-h", "--"};
+static const char * const cp_options[] = {"-r", "--"};
 static const char * const rm_options[] = {"-f", "-rf"};
 static const char * const zip_options[] = {"-0", "--"};
 static const char * const unzip_options[] = {"-l", "--"};
@@ -1851,6 +1852,7 @@ static const char * const reader_options[] = {"--pager"};
 static const char * const status_options[] = {"--brief", "--full"};
 static const char * const path_status[] = {"status"};
 static const char * const path_ls[] = {"ls"};
+static const char * const path_cp[] = {"cp"};
 static const char * const path_rm[] = {"rm"};
 #if SOLAR_OS_PACKAGE_APP_APLAY
 static const char * const path_aplay[] = {"aplay"};
@@ -3443,6 +3445,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_MANUAL(path_man, man_options),
     SHELL_COMPLETION_MANUAL(path_help, help_subcommands),
     SHELL_COMPLETION_OPTIONS(path_ls, ls_options),
+    SHELL_COMPLETION_OPTIONS(path_cp, cp_options),
     SHELL_COMPLETION_OPTIONS(path_rm, rm_options),
 #if SOLAR_OS_PACKAGE_APP_APLAY
     SHELL_COMPLETION_OPTIONS(path_aplay, aplay_options),

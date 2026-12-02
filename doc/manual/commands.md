@@ -858,7 +858,7 @@ same job again stops the previous instance and starts it with the new arguments.
 | `mkdir` | `mkdir <path> [path...]` | Create directories. |
 | `rm` | `rm [-f\|-rf] <path\|pattern> [path\|pattern...]` | Remove files. `-f` allows directories; `-rf` removes directories recursively. |
 | `mv` | `mv <source\|pattern> <dest>` | Rename or move a file or matched set. |
-| `cp` | `cp <source\|pattern> <dest>` | Copy a file or matched set. |
+| `cp` | `cp [-r] [--] <source\|pattern> <dest>` | Copy a file or matched set. Use `-r` to copy directories, including nested files and empty subdirectories. |
 | `zip` | `zip [-0] <archive.zip> <path\|pattern> [path\|pattern...]` | Create a ZIP archive. `-0` stores without compression. |
 | `unzip` | `unzip [-l] <archive.zip> [dest]` | List or extract a ZIP archive. |
 
@@ -867,6 +867,7 @@ Examples:
 ```text
 ls -ah /.ssh
 cp *.txt /backup
+cp -r /photos /backup
 rm -rf /tmp/old
 disk mount sd0p2 /mnt
 ramfs mount /tmp 1m
@@ -875,6 +876,12 @@ ramfs unmount /tmp
 zip /books/archive.zip /books/*.txt
 unzip -l /books/archive.zip
 ```
+
+If `/backup` exists as a directory, `cp -r /photos /backup` copies into
+`/backup/photos`. If `/backup` does not exist, it becomes the copy of `/photos`.
+When a pattern matches several sources, use an existing directory as the
+destination. Ctrl+C or the app-exit key stops a recursive copy. Completed files
+and directories stay at the destination.
 
 ## Streams, Logs, Ports, And Transfers
 
