@@ -4058,7 +4058,7 @@ static esp_err_t web_start(solar_os_context_t *ctx)
 
     const char *url = NULL;
     if (!web_parse_args(ctx, &url)) {
-        solar_os_context_finish(ctx, 2, "usage: web [http://host/]");
+        solar_os_context_finish(ctx, 2, "usage: web [URL]");
         return ESP_OK;
     }
 
