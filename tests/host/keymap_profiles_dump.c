@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "solar_os_est900_keyboard_profile.h"
 #include "solar_os_input_keymap_json.h"
 #include "solar_os_inputronic_keyboard_profile.h"
 #include "solar_os_lilygo_pager_keyboard.h"
@@ -14,6 +15,8 @@ int main(int argc, char **argv)
     else if (strcmp(argv[1], "lilygo-pager-keyboard") == 0) solar_os_lilygo_pager_keyboard_map(&map);
     else if (strcmp(argv[1], "tca8418") == 0) {
         if (solar_os_matrix_keyboard_default_map(&map, 8, 10) != ESP_OK) return 2;
+    } else if (strcmp(argv[1], "est900-keyboard") == 0) {
+        if (solar_os_est900_keyboard_map(&map) != ESP_OK) return 2;
     } else return 2;
     if (argc == 3) {
         FILE *file = fopen(argv[2], "rb");

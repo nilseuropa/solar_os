@@ -311,7 +311,8 @@ class NativeKeymapParityTest(unittest.TestCase):
         sources = [host / "keymap_profiles_dump.c", host / "keymap_memory_stub.c"]
         sources += [ROOT / "src/services" / (name + ".c") for name in (
             "solar_os_input_keymap_mapper", "solar_os_input_keymap_json", "solar_os_matrix_keyboard",
-            "solar_os_inputronic_keyboard_profile", "solar_os_lilygo_pager_keyboard")]
+            "solar_os_inputronic_keyboard_profile", "solar_os_lilygo_pager_keyboard",
+            "solar_os_est900_keyboard_profile")]
         command = [os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
                    "-ffunction-sections", "-fdata-sections", "-include", str(host / "compat.h")]
         for include in (directory, host / "inputronic_stubs", host / "expansion_stubs", host,
@@ -333,6 +334,7 @@ class NativeKeymapParityTest(unittest.TestCase):
             code, result = self.dump(self.standard, name)
             self.assertEqual(code, 0)
             self.assertEqual((result["rows"], result["cols"]), (profile.rows, profile.cols))
+            self.assertEqual((result["first"], result["stride"]), (profile.first, profile.stride))
             for layer, physical, usage, key, shift, flags, target in result["keys"]:
                 entry = profile.layers[layer].get(physical, {})
                 expected_flags = (1 if entry.get("raw") else

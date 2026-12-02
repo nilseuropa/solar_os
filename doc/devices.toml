@@ -23,6 +23,15 @@ power = "Battery voltage monitoring through ADC."
 sensors = "PCF85063 RTC; SHTC3 temperature and humidity sensor."
 expansion = "I2C, SPI, UART, GPIO, ADC, PWM, and I2S; runtime SPI3 routing on GPIO1/GPIO2/GPIO3/GPIO17."
 
+[devices.est900]
+display = "120×32 monochrome parallel LCD with an on/off EL backlight. The backlight defaults to off."
+keyboard = "36-key MCP23017 keyboard and a side/BOOT button. Hold LOCK for the printed alternate characters."
+sound = "Onboard piezo buzzer driven by PWM."
+storage = "16 MB flash with internal FAT storage."
+connectivity = "Wi-Fi, BLE, native USB CDC, UART, and an onboard SX1262 LoRa radio."
+power = "Battery voltage monitoring through ADC."
+expansion = "FIT1 shares I2C on GPIO17 (SDA) and GPIO18 (SCL). FIT2 provides ground. FIT3 exposes UART on GPIO46 (TX) and GPIO45 (RX), ground, and raw battery voltage."
+
 [devices.solar_writer]
 display = "792×272 dual-SSD1683 e-paper."
 keyboard = "Rotary, menu, and exit controls; attach an external keyboard for typing."

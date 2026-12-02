@@ -1,0 +1,391 @@
+schema = 1
+
+[board]
+id = "est900"
+name = "EST900"
+vendor = "Custom"
+module = "ESP32-S3-WROOM-1-N16R8"
+
+[target]
+mcu = "esp32s3"
+platformio_board = "esp32-s3-devkitc1-n16r8"
+
+[build]
+drivers = [
+  "cdc_usb_serial_jtag", "uart_esp_idf", "display_est900", "i2c_esp_idf",
+  "spi_esp_idf", "gpio_esp_idf", "battery_adc", "audio_expansion", "pwm_esp_idf",
+]
+capabilities = [
+  "psram", "simd", "display", "gfx", "streaming_display", "display_brightness",
+  "cdc", "uart", "i2c", "spi", "gpio", "adc", "battery", "audio", "wifi", "ble", "key",
+  "expansion_i2c", "expansion_uart", "pwm", "expansion_pwm",
+]
+psram_bytes = 8388608
+
+[defines]
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"EST900-LCD"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "120"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "32"
+SOLAR_OS_BOARD_DISPLAY_DEFAULT_BRIGHTNESS = "0"
+SOLAR_OS_BOARD_LCD_DATA_PINS = "{GPIO_NUM_4, GPIO_NUM_5, GPIO_NUM_6, GPIO_NUM_15, GPIO_NUM_16, GPIO_NUM_42, GPIO_NUM_41, GPIO_NUM_40}"
+SOLAR_OS_BOARD_PIN_LCD_DC = "GPIO_NUM_38"
+SOLAR_OS_BOARD_PIN_LCD_WR = "GPIO_NUM_39"
+SOLAR_OS_BOARD_PIN_LCD_STROBE = "GPIO_NUM_48"
+SOLAR_OS_BOARD_PIN_LCD_CONTACT17 = "GPIO_NUM_47"
+SOLAR_OS_BOARD_PIN_LCD_BL = "GPIO_NUM_3"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_0"
+SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
+SOLAR_OS_BOARD_PIN_BATTERY_ADC = "GPIO_NUM_1"
+SOLAR_OS_BOARD_BATTERY_ADC_DIVIDER_RATIO = "2.0f"
+SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_0"
+SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_17"
+SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_18"
+SOLAR_OS_BOARD_UART_PORT = "UART_NUM_0"
+SOLAR_OS_BOARD_PIN_UART_TX = "GPIO_NUM_46"
+SOLAR_OS_BOARD_PIN_UART_RX = "GPIO_NUM_45"
+
+[[buses]]
+name = "i2c0"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_0"
+sda = 17
+scl = 18
+speed_hz = "100000"
+
+[[buses]]
+name = "uart0"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_0"
+tx = 46
+rx = 45
+baud_rate = "SOLAR_OS_BUS_UART_DEFAULT_BAUD_RATE"
+
+[[buses]]
+name = "spi0"
+protocol = "spi"
+sharing = "shared"
+host = "SPI2_HOST"
+sclk = 9
+mosi = 10
+miso = 11
+cs = [8]
+
+[[devices]]
+driver = "est900-lcd"
+name = "display0"
+bindings = {}
+
+[[devices]]
+driver = "mcp23017-keyboard"
+name = "keyboard0"
+bindings = { i2c = "i2c0", addr = 0x20, row0 = 5, row1 = 4, row2 = 3, row3 = 2, row4 = 1, row5 = 0, col0 = 0, col1 = 1, col2 = 2, col3 = 3, col4 = 4, col5 = 5, debounce-ms = 20, layout = 1 }
+
+[[devices]]
+driver = "sx1262"
+name = "radio0"
+# E22-900MM22S (non-T): crystal, DIO2 drives TXEN directly.
+bindings = { spi = "spi0", cs = 8, reset = 12, busy = 13, irq = 14, rxen = 7, xtal = 1, frequency = 915000000 }
+
+[[devices]]
+driver = "audio-pwm"
+name = "audio0"
+bindings = { pwm = 21 }
+
+[[devices]]
+driver = "battery-adc"
+name = "battery0"
+bindings = { adc = 1, divider = 2000 }
+
+[connector]
+title = "FIT expansion sockets"
+view = "Main-board sockets, pins 1–4 in each row; UART directions from the main board"
+rows = 3
+columns = 4
+
+[[connectors]]
+connector = "FIT1"
+position = 1
+row = 0
+column = 0
+kind = "gpio"
+label = "SDA"
+gpio = 17
+
+[[connectors]]
+connector = "FIT1"
+position = 2
+row = 0
+column = 1
+kind = "gpio"
+label = "SCL"
+gpio = 18
+
+[[connectors]]
+connector = "FIT1"
+position = 3
+row = 0
+column = 2
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "FIT1"
+position = 4
+row = 0
+column = 3
+kind = "power"
+label = "SYS_RAW"
+
+[[connectors]]
+connector = "FIT2"
+position = 1
+row = 1
+column = 0
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "FIT2"
+position = 2
+row = 1
+column = 1
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "FIT2"
+position = 3
+row = 1
+column = 2
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "FIT2"
+position = 4
+row = 1
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "FIT3"
+position = 1
+row = 2
+column = 0
+kind = "gpio"
+label = "TX"
+gpio = 46
+
+[[connectors]]
+connector = "FIT3"
+position = 2
+row = 2
+column = 1
+kind = "gpio"
+label = "RX"
+gpio = 45
+
+[[connectors]]
+connector = "FIT3"
+position = 3
+row = 2
+column = 2
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "FIT3"
+position = 4
+row = 2
+column = 3
+kind = "power"
+label = "BAT_POS"
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "Side button / BOOT"
+
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "Battery voltage ADC"
+
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "Lid Hall sensor (active low)"
+
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "EL backlight enable"
+
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "LCD D0"
+
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "LCD D1"
+
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "LCD D2"
+
+[[pins]]
+gpio = 7
+policy = "fixed"
+role = "LoRa RXEN"
+
+[[pins]]
+gpio = 8
+policy = "fixed"
+role = "LoRa NSS"
+
+[[pins]]
+gpio = 9
+policy = "fixed"
+role = "LoRa SCK"
+
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "LoRa MOSI"
+
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "LoRa MISO"
+
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "LoRa reset"
+
+[[pins]]
+gpio = 13
+policy = "fixed"
+role = "LoRa BUSY"
+
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "LoRa DIO1"
+
+[[pins]]
+gpio = 15
+policy = "fixed"
+role = "LCD D3"
+
+[[pins]]
+gpio = 16
+policy = "fixed"
+role = "LCD D4"
+
+[[pins]]
+gpio = 17
+policy = "fixed"
+role = "Keyboard and FIT1 I2C SDA"
+expansion = true
+
+[[pins]]
+gpio = 18
+policy = "fixed"
+role = "Keyboard and FIT1 I2C SCL"
+expansion = true
+
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "Native USB D-"
+
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "Native USB D+"
+
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "Piezo buzzer"
+
+[[pins]]
+gpio = 35
+policy = "fixed"
+role = "Octal PSRAM"
+
+[[pins]]
+gpio = 36
+policy = "fixed"
+role = "Octal PSRAM"
+
+[[pins]]
+gpio = 37
+policy = "fixed"
+role = "Octal PSRAM"
+
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "LCD D/C"
+
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "LCD WR"
+
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "LCD D7"
+
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "LCD D6"
+
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "LCD D5"
+
+[[pins]]
+gpio = 43
+policy = "fixed"
+role = "Notification LED"
+
+[[pins]]
+gpio = 44
+policy = "fixed"
+role = "Vibration motor"
+
+[[pins]]
+gpio = 45
+policy = "releasable"
+role = "FIT3 UART RX"
+expansion = true
+
+[[pins]]
+gpio = 46
+policy = "releasable"
+role = "FIT3 UART TX"
+expansion = true
+
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "LCD contact 17 control"
+
+[[pins]]
+gpio = 48
+policy = "fixed"
+role = "LCD strobe"

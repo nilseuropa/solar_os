@@ -45,10 +45,18 @@ layers (base, symbols, and fn). Omitting `show` also displays the map. `load`
 validates a file before applying it; `reset` restores the source's built-in
 profile.
 
-`gpio-matrix`, `tca8418`, `inputronic-keyboard`, and `lilygo-pager-keyboard` register physical
+`gpio-matrix`, `mcp23017-keyboard`, `tca8418`, `inputronic-keyboard`, and
+`lilygo-pager-keyboard` register physical
 mapping profiles with modifier, layer, and tap/hold support. Other drivers
 currently appear as `unsupported` until they register a profile. A character
 tap alone does not identify a physical key or provide a real held state.
+
+The EST900 registers its MCP23017 keyboard as `keyboard0`. CAPS toggles
+uppercase. Hold LOCK for the printed alternate characters, Delete on
+CLEAR_DEL, Tab on Enter, or app exit on Escape. Tap MENU_SPACE for a space or
+hold it for the Fn layer, which adds shell punctuation and Ctrl on CAPS.
+Run `python3 scripts/keymap.py show --profile est900-keyboard` to see all
+three layers and the physical IDs.
 
 ## Mapping files
 
@@ -215,7 +223,8 @@ pio run -e waveshare_esp32_s3_sim7670g_4g
 ```
 
 The supported profiles are `inputronic-keyboard`, `lilygo-pager-keyboard`,
-and `tca8418`. Profile definitions in `keymaps/profiles/` supply shared key
+and `tca8418`, as well as `est900-keyboard` for the packed 6x6 MCP23017
+matrix. Profile definitions in `keymaps/profiles/` supply shared key
 names and standard mappings to the desktop tool and firmware generator.
 Custom files replace their listed entries in the standard profile. The
 resulting tables are compiled into firmware; a device-side JSON file is not

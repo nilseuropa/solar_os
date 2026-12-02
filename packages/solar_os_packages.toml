@@ -865,6 +865,11 @@ label = "ESP32 DAC audio output"
 category = "Expansion hardware"
 members = ["driver_audio_esp32_dac"]
 
+[groups.est900_display]
+label = "EST900 integrated display"
+hidden = true
+members = ["driver_display_est900"]
+
 [groups.st7305]
 label = "ST7305 display"
 category = "Expansion hardware"
@@ -2847,7 +2852,11 @@ label = "expansion.mcp23017-keyboard"
 targets = ["esp32", "esp32s3"]
 expansion_drivers = ["solar_os_mcp23017_keyboard_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_input_keymap"]
-sources = ["drivers/mcp23017_matrix.c", "services/solar_os_mcp23017_keyboard.c"]
+sources = [
+  "drivers/mcp23017_matrix.c",
+  "services/solar_os_mcp23017_keyboard.c",
+  "services/solar_os_est900_keyboard_profile.c",
+]
 requires = ["esp_timer"]
 capabilities = ["expansion_i2c"]
 
@@ -3040,6 +3049,19 @@ sources = [
 ]
 requires = ["esp_driver_dac", "esp_driver_gpio"]
 capabilities = ["expansion_gpio"]
+
+[packages.driver_display_est900]
+label = "driver.display-est900"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_est900_lcd_expansion_driver"]
+depends = ["service_expansion"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/est900_lcd.c",
+  "services/solar_os_est900_display.c",
+]
+requires = ["esp_driver_gpio", "u8g2"]
+capabilities = ["display", "gfx"]
 
 [packages.driver_display_st7305]
 label = "driver.display-st7305"

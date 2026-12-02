@@ -7,6 +7,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "mcp23017_matrix.h"
+#include "solar_os_est900_keyboard_profile.h"
 #include "solar_os_expansion.h"
 #include "solar_os_input.h"
 #include "solar_os_input_keymap.h"
@@ -21,6 +22,7 @@ typedef struct {
     char name[SOLAR_OS_INPUT_SOURCE_NAME_MAX];
     mcp23017_matrix_t matrix;
     bool diodes;
+    bool est900_layout;
     uint8_t debounce_ms;
     bool recovering;
     bool stopping;
@@ -99,7 +101,7 @@ static esp_err_t parse_bindings(keyboard_t *keyboard, const solar_os_expansion_b
     memset(matrix->row_pin, 0xFF, sizeof(matrix->row_pin));
     memset(matrix->col_pin, 0xFF, sizeof(matrix->col_pin));
     keyboard->debounce_ms = 10;
-    bool drive_seen = false, diodes_seen = false, debounce_seen = false;
+    bool drive_seen = false, diodes_seen = false, debounce_seen = false, layout_seen = false;
     for (size_t i = 0; i < count; ++i) {
         const solar_os_expansion_binding_t *binding = &bindings[i];
         const char *role = binding->role;
@@ -120,6 +122,9 @@ static esp_err_t parse_bindings(keyboard_t *keyboard, const solar_os_expansion_b
         } else if (strcmp(role, "debounce-ms") == 0 && !debounce_seen && value >= 1 && value <= 100) {
             keyboard->debounce_ms = value;
             debounce_seen = true;
+        } else if (strcmp(role, "layout") == 0 && !layout_seen && (value == 0 || value == 1)) {
+            keyboard->est900_layout = value == 1;
+            layout_seen = true;
         } else {
             if (value < 0 || value >= (int)MCP23017_MATRIX_BANK_PINS || strlen(role) != 4 ||
                 role[3] < '0' || role[3] > '6') return ESP_ERR_INVALID_ARG;
@@ -237,12 +242,20 @@ static esp_err_t start_keyboard(keyboard_t *keyboard)
     solar_os_input_keymap_t *map = solar_os_memory_alloc(sizeof(*map),
         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "mcp23017-map");
     if (map == NULL) return ESP_ERR_NO_MEM;
-    esp_err_t err = solar_os_input_keymap_init_matrix(map, keyboard->matrix.rows,
-        keyboard->matrix.cols, 1, keyboard->matrix.cols);
-    if (err == ESP_OK) {
-        for (unsigned key = 1; key <= map->slot_count; ++key) map->keys[0][key].flags = SOLAR_OS_INPUT_KEYMAP_RAW;
-        err = solar_os_input_keyboard_source_open(keyboard->name, true, &keyboard->source);
+    esp_err_t err;
+    if (keyboard->est900_layout) {
+        err = solar_os_est900_keyboard_map(map);
+        if (err == ESP_OK && (map->rows != keyboard->matrix.rows || map->cols != keyboard->matrix.cols)) {
+            err = ESP_ERR_INVALID_ARG;
+        }
+    } else {
+        err = solar_os_input_keymap_init_matrix(map, keyboard->matrix.rows,
+            keyboard->matrix.cols, 1, keyboard->matrix.cols);
+        if (err == ESP_OK) {
+            for (unsigned key = 1; key <= map->slot_count; ++key) map->keys[0][key].flags = SOLAR_OS_INPUT_KEYMAP_RAW;
+        }
     }
+    if (err == ESP_OK) err = solar_os_input_keyboard_source_open(keyboard->name, true, &keyboard->source);
     if (err == ESP_OK) {
         const solar_os_input_keymap_ops_t ops = {
             .lock = keymap_lock, .unlock = keymap_unlock, .prepare = keymap_prepare, .context = keyboard,
@@ -332,6 +345,8 @@ static const solar_os_expansion_binding_spec_t bindings[] = {
      .has_value_range = true, .min_value = 0, .max_value = 1},
     {.key = "debounce-ms", .role = "debounce-ms", .value_hint = "1..100", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER,
      .has_value_range = true, .min_value = 1, .max_value = 100},
+    {.key = "layout", .role = "layout", .value_hint = "0=raw,1=EST900", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER,
+     .has_value_range = true, .min_value = 0, .max_value = 1},
 };
 
 const solar_os_expansion_driver_t solar_os_mcp23017_keyboard_expansion_driver = {

@@ -71,6 +71,23 @@ class BoardManifestTest(unittest.TestCase):
         for pin in board["pins"]:
             if pin["gpio"] in (17, 18): self.assertEqual(pin["policy"], "free")
 
+    def test_est900_fixed_devices_match_pcb_wiring(self):
+        board = load_board_manifest(self.manifest_dir / "est900.toml", self.manifest_dir)
+        validate_board(board, self.drivers)
+        devices = {d["name"]: d for d in board["devices"]}
+        buses = {b["name"]: b for b in board["buses"]}
+        keyboard = devices["keyboard0"]["bindings"]
+        self.assertEqual([keyboard[f"row{i}"] for i in range(6)], [5, 4, 3, 2, 1, 0])
+        self.assertEqual([keyboard[f"col{i}"] for i in range(6)], [0, 1, 2, 3, 4, 5])
+        self.assertEqual((keyboard["i2c"], keyboard["addr"], keyboard["layout"]), ("i2c0", 0x20, 1))
+        self.assertEqual((buses["i2c0"]["sda"], buses["i2c0"]["scl"]), (17, 18))
+        self.assertEqual((buses["uart0"]["tx"], buses["uart0"]["rx"]), (46, 45))
+        self.assertEqual(devices["battery0"]["bindings"], {"adc": 1, "divider": 2000})
+        self.assertEqual(devices["radio0"]["bindings"]["xtal"], 1)
+        self.assertEqual(devices["radio0"]["bindings"]["rxen"], 7)
+        packages = set(required_packages(board, self.drivers))
+        self.assertTrue({"driver_display_est900", "expansion_mcp23017_keyboard", "sx1262"} <= packages)
+
     def test_qemu_display_profiles_have_native_geometry_and_separate_drivers(self):
         for profile, driver, width, height in (
             ("qemu_esp32s3_rgb", "qemu-rgb", "480", "320"),

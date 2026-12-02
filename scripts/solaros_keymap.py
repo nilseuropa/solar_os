@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "keymaps" / "profiles"
-PROFILE_IDS = ("tca8418", "inputronic-keyboard", "lilygo-pager-keyboard")
+PROFILE_IDS = ("tca8418", "inputronic-keyboard", "lilygo-pager-keyboard", "est900-keyboard")
 FILE_MAX = 16384
 OUTPUT_FIELDS = {"usage", "key", "shift_key", "raw", "layer_tap", "alt_block", "layer"}
 ENTRY_FIELDS = OUTPUT_FIELDS | {"physical", "row", "col"}
@@ -184,12 +184,13 @@ def load_profile(name: str, directory: Path = PROFILE_DIR, *, rows=None, cols=No
         raise KeymapError("profile identity/schema mismatch")
     matrix = document.get("matrix")
     fields(matrix, {"rows", "cols", "first", "stride"}, "matrix")
-    rows = integer(matrix.get("rows"), 8, "rows")
-    cols = integer(matrix.get("cols"), 10, "cols")
+    packed = name == "est900-keyboard"
+    rows = integer(matrix.get("rows"), 7 if packed else 8, "rows")
+    cols = integer(matrix.get("cols"), 7 if packed else 10, "cols")
     first = integer(matrix.get("first"), 65535, "first")
     stride = integer(matrix.get("stride"), 65535, "stride")
-    if not rows or not cols or first != 1 or stride != 10:
-        raise KeymapError("TCA8418 profiles require first=1, stride=10 and nonzero geometry")
+    if not rows or not cols or first != 1 or stride != (cols if packed else 10):
+        raise KeymapError(f"{name}: invalid matrix geometry or physical ID numbering")
     if not isinstance(document.get("label"), str) or not document["label"]:
         raise KeymapError("profile requires a nonempty label")
     if not isinstance(document.get("keys"), list) or len(document["keys"]) > 256:
