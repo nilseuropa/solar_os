@@ -185,7 +185,7 @@ Notes:
   before the voltage trend is ready. External power does not imply charging;
   use `charger status` to inspect the charger state and faults.
 - Without hardware charging status, charging is estimated from voltage movement
-  and marked `estimated`. A rise of at least 20 mV between monitor samples no
+  and marked `estimated`. A rise of at least 50 mV between monitor samples no
   more than two minutes apart detects charging before the five-minute trend
   is ready. This fast path uses raw voltage, so smoothing and interactive status
   reads do not delay detection. A matching fall clears the estimate promptly.
