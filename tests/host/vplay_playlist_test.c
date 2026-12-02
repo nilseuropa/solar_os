@@ -57,6 +57,11 @@ size_t solar_os_gfx_height(const solar_os_gfx_t *gfx) { (void)gfx; return 240; }
 void solar_os_gfx_clear(solar_os_gfx_t *gfx, solar_os_gfx_color_t color) { (void)gfx; (void)color; }
 void solar_os_gfx_present(solar_os_gfx_t *gfx) { (void)gfx; }
 void solar_os_audio_get_status(solar_os_audio_status_t *status) { status->volume = 50; }
+static void player_layout(int w, int h, bool seek, solar_os_media_player_layout_t *layout)
+{
+    (void)seek;
+    *layout = (solar_os_media_player_layout_t){.view_width = w, .view_height = h, .button_width = 16};
+}
 void solar_os_media_player_controls_draw(solar_os_gfx_t *gfx, int w, int h, const char *title,
     const char *status, uint8_t volume, bool seek, solar_os_media_transport_icon_t icon)
 { (void)gfx; (void)w; (void)h; (void)title; (void)status; (void)volume; (void)seek; (void)icon; }
@@ -73,6 +78,7 @@ static const solar_os_native_media_widgets_api_v1_t media_ui = {
     .abi_version = SOLAR_OS_NATIVE_MEDIA_WIDGETS_ABI,
     .struct_size = sizeof(media_ui),
     .playlist_draw = solar_os_media_playlist_draw,
+    .player_layout = player_layout,
     .player_header_draw = solar_os_media_player_header_draw,
     .player_controls_draw = solar_os_media_player_controls_draw,
 };

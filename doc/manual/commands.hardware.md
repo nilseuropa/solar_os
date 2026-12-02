@@ -22,7 +22,7 @@ command reference](commands.md) for shell conventions and other commands.
 | `battery` | `battery runtime [hours]` | Show or set expected runtime from full charge to the minimum voltage. Decimal hours are accepted and rounded to minutes; `0` clears the starting estimate. Saved across reboots. |
 | `battery` | `battery min_voltage [V\|mV]` | Show or set low-voltage threshold. |
 | `battery` | `battery max_voltage [V\|mV]` | Show or set the full-charge voltage used for estimated charge, current, and configured-runtime estimates. |
-| `audio` | `audio status` | Show audio state, global speaker level, tone queue, and active synth telemetry. |
+| `audio` | `audio status` | Show audio state, global speaker level, boost setting, tone queue, and active synth telemetry. |
 | `audio` | `audio devices` | List registered audio devices and their capture/playback streams. |
 | `audio` | `audio device <id>` | Show one audio device and its native PCM format. |
 | `audio` | `audio default [auto\|<id>]` | Show or select the preferred playback device. `auto` restores first-compatible-device selection. |
@@ -31,6 +31,7 @@ command reference](commands.md) for shell conventions and other commands.
 | `audio` | `audio queue` | Show asynchronous tone queue state and counters. |
 | `audio` | `audio cancel <request-id>` | Cancel a queued or playing asynchronous tone request. |
 | `audio` | `audio level [volume]` | Show or set global speaker level. |
+| `audio` | `audio boost [enable\|disable]` | Show or toggle 2× gain on 16-bit PCM playback before it reaches the output driver. Samples that exceed the 16-bit range clip at its limits. Boost starts disabled at boot. |
 | `audio` | `audio mute` | Set global speaker level to zero while playback continues. Restore sound with `audio level <1-100>`. |
 | `audio` | `audio mic [ms]` | Sample microphone level. |
 | `audio` | `audio loopback [ms] [volume]` | Run microphone-to-speaker loopback. |
@@ -322,7 +323,7 @@ inversion, `lpm-hz=<0.25|0.5|1|2|4|8>` changes the controller's LPM frame-rate
 field, and `hpm-hz=<16|25.5|32|51>` changes the controller's HPM frame-rate
 field. These driver values are stored in NVS when changed. The ST7305
 `inverted=` setting controls panel polarity and remains independent of the
-terminal palette selected with `setterm palette`.
+theme colors selected with `setterm foreground` and `setterm background`.
 On SSD1683 board and expansion targets, `refresh=auto` starts with a full
 waveform and skips unchanged frames. Waveshare V2 expansion targets use the
 changed framebuffer rectangle and the controller's partial-window waveform,

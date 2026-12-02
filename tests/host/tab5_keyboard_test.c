@@ -6,6 +6,7 @@
 /* Exercise the actual producer and lifecycle with the common keymap service. */
 #define portENTER_CRITICAL_ISR(lock) ((void)(lock))
 #define portEXIT_CRITICAL_ISR(lock) ((void)(lock))
+#define ESP_LOGD(tag, format, ...) ((void)(tag))
 #include "../../src/services/solar_os_tab5_keyboard.c"
 #include "../../src/services/solar_os_tab5_keyboard_driver.c"
 #include "solar_os_keys.h"
@@ -15,7 +16,9 @@ static unsigned fifo_count, read_events, event_count, opened, closed, released;
 static unsigned notifications, irq_notifications, pin_resets, worker_ticks;
 static unsigned allocations, fail_allocation;
 static unsigned ready_ups;
-static int fail_write = -1, fail_read = -1, fail_gpio_step, gpio_step;
+static int fail_write = -1, fail_gpio_step, gpio_step;
+static int transient_write = -1, transient_read = -1;
+static unsigned transient_read_after_events;
 static esp_err_t bus_error, input_error;
 static bool task_failure, wait_timeout, source_failure, ready, empty_race, refill;
 static unsigned worker_limit, last_wait;
@@ -111,7 +114,10 @@ esp_err_t solar_os_bus_i2c_read_reg(const char *name, uint8_t address, uint8_t r
 {
     assert(name != NULL && address >= 8U && len == 1U);
     if (bus_error != ESP_OK) return bus_error;
-    if (reg == fail_read) return ESP_FAIL;
+    if (reg == transient_read && read_events >= transient_read_after_events) {
+        transient_read = -1;
+        return ESP_ERR_INVALID_STATE;
+    }
     if (reg == SOLAR_OS_TAB5_KEYBOARD_REG_COUNT) *data = (uint8_t)fifo_count;
     else if (reg == SOLAR_OS_TAB5_KEYBOARD_REG_EVENT) {
         read_events++;
@@ -129,6 +135,7 @@ esp_err_t solar_os_bus_i2c_write_reg(const char *name, uint8_t address, uint8_t 
 {
     assert(name != NULL && address >= 8U && len == 1U);
     if (bus_error != ESP_OK) return bus_error;
+    if (reg == transient_write) { transient_write = -1; return ESP_ERR_TIMEOUT; }
     if (reg == fail_write) return ESP_FAIL;
     regs[reg] = *data;
     if (reg == SOLAR_OS_TAB5_KEYBOARD_REG_COUNT && *data == 0U) fifo_count = 0;
@@ -243,18 +250,32 @@ int main(void)
     refill = true; push(0xa1); unsigned before = read_events; poll_ok(dev);
     assert(read_events - before == 32U); refill = false;
     detach();
-    /* Saturation, malformed events, read/ack failures publish no staged keys. */
+    /* A transient control error or a failed IRQ acknowledgement preserves events. */
     attach(2); dev = find_device("keyboard0"); unsigned prior = event_count;
+    push(0xa1); push(0x21);
+    transient_read = SOLAR_OS_TAB5_KEYBOARD_REG_MODE;
+    transient_write = SOLAR_OS_TAB5_KEYBOARD_REG_INT_STAT;
+    poll_ok(dev);
+    assert(event_count == prior + 2U && transient_read == -1 && transient_write == -1);
+    prior = event_count;
+    push(0xa1); push(0x21);
+    transient_read = SOLAR_OS_TAB5_KEYBOARD_REG_COUNT;
+    transient_read_after_events = read_events + 1U;
+    fail_write = SOLAR_OS_TAB5_KEYBOARD_REG_INT_STAT;
+    poll_ok(dev);
+    fail_write = -1;
+    assert(event_count == prior + 2U && transient_read == -1);
+    prior = event_count;
+    /* Saturation, malformed events and ambiguous FIFO reads still require recovery. */
     for (unsigned i = 0; i < 32U; i++) push(0xa1);
     assert(poll_once(dev) == ESP_ERR_INVALID_RESPONSE && event_count == prior);
     assert(solar_os_tab5_keyboard_clear(dev->bus, dev->address) == ESP_OK);
     push(0xa1); push(0xfe);
     assert(poll_once(dev) == ESP_ERR_INVALID_RESPONSE && event_count == prior);
     assert(solar_os_tab5_keyboard_clear(dev->bus, dev->address) == ESP_OK);
-    push(0xa1); fail_write = 1;
-    assert(poll_once(dev) == ESP_FAIL && event_count == prior); fail_write = -1;
-    push(0xa1); fail_read = 0x20;
-    assert(poll_once(dev) == ESP_FAIL && event_count == prior); fail_read = -1;
+    push(0xa1); transient_read = SOLAR_OS_TAB5_KEYBOARD_REG_EVENT;
+    assert(poll_once(dev) == ESP_ERR_INVALID_STATE && event_count == prior);
+    assert(fifo_count == 1U && transient_read == -1);
     bus_error = ESP_FAIL; ready = true; worker_limit = 1; worker_ticks = 0;
     before = released; worker(dev);
     assert(dev->recovering && released > before && !ready && last_wait == TAB5_RETRY_MS);

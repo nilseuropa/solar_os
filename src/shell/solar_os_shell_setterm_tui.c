@@ -46,7 +46,6 @@ typedef enum {
     SETTERM_TUI_FONT,
     SETTERM_TUI_TEXTSIZE,
     SETTERM_TUI_CURSOR,
-    SETTERM_TUI_PALETTE,
     SETTERM_TUI_FOREGROUND,
     SETTERM_TUI_BACKGROUND,
     SETTERM_TUI_STATUSBAR,
@@ -92,7 +91,6 @@ static const setterm_tui_item_def_t setterm_tui_items[] = {
     [SETTERM_TUI_FONT] = {.label = "font"},
     [SETTERM_TUI_TEXTSIZE] = {.label = "textsize"},
     [SETTERM_TUI_CURSOR] = {.label = "cursor"},
-    [SETTERM_TUI_PALETTE] = {.label = "palette"},
     [SETTERM_TUI_FOREGROUND] = {.label = "foreground"},
     [SETTERM_TUI_BACKGROUND] = {.label = "background"},
     [SETTERM_TUI_STATUSBAR] = {.label = "statusbar"},
@@ -154,18 +152,12 @@ static void setterm_tui_current_value(setterm_tui_item_t item, char *buffer, siz
                  solar_os_terminal_cursor_shape_name(shape), blink ? "blink" : "steady");
         break;
     }
-    case SETTERM_TUI_PALETTE:
-        strlcpy(buffer,
-                solar_os_terminal_palette_inverted(term) ? "inverted" : "normal",
-                buffer_len);
-        break;
     case SETTERM_TUI_FOREGROUND:
     case SETTERM_TUI_BACKGROUND: {
-        uint32_t foreground_rgb888 = 0;
-        uint32_t background_rgb888 = 0;
-        (void)solar_os_display_get_colors(&foreground_rgb888, &background_rgb888);
-        const uint32_t color = item == SETTERM_TUI_FOREGROUND ?
-            foreground_rgb888 : background_rgb888;
+        const bool foreground = item == SETTERM_TUI_FOREGROUND;
+        uint32_t color = 0;
+        (void)solar_os_display_get_colors(foreground ? &color : NULL,
+                                         foreground ? NULL : &color);
         snprintf(buffer, buffer_len, "#%06" PRIx32, color);
         break;
     }
@@ -261,6 +253,63 @@ static void setterm_tui_set_status(const char *status)
     strlcpy(setterm_tui.status, status != NULL ? status : "", sizeof(setterm_tui.status));
 }
 
+static bool setterm_tui_compact(void)
+{
+    return solar_os_tui_rows(&setterm_tui.tui) < 6U || solar_os_tui_cols(&setterm_tui.tui) < 24U;
+}
+
+static size_t setterm_tui_visible_items(void)
+{
+    if (setterm_tui_compact()) {
+        const size_t rows = solar_os_tui_rows(&setterm_tui.tui);
+        return rows > 1U && setterm_tui.status[0] != '\0' ? rows - 1U : rows;
+    }
+    return solar_os_tui_screen_content_rows(&setterm_tui.tui, 1U, 1U);
+}
+
+static void setterm_tui_scroll_to_selection(size_t visible_items)
+{
+    if (setterm_tui.selected < setterm_tui.first_visible) {
+        setterm_tui.first_visible = setterm_tui.selected;
+    } else if (visible_items > 0U &&
+               setterm_tui.selected >= setterm_tui.first_visible + visible_items) {
+        setterm_tui.first_visible = setterm_tui.selected - visible_items + 1U;
+    }
+}
+
+static void setterm_tui_render_compact(size_t cols, size_t visible_items)
+{
+    solar_os_tui_t *tui = &setterm_tui.tui;
+    const uint8_t selected_attr = SOLAR_OS_TUI_ATTR_BOLD | SOLAR_OS_TUI_ATTR_INVERSE;
+    if (setterm_tui.editing) {
+        const size_t value_row = visible_items > 1U ? 1U : 0U;
+        if (value_row > 0U) {
+            solar_os_tui_write_cell(tui, 0, 0, cols,
+                                    setterm_tui_items[setterm_tui.selected].label, selected_attr);
+        }
+        const size_t len = strlen(setterm_tui.edit_text);
+        const size_t offset = len >= cols ? len - cols + 1U : 0U;
+        solar_os_tui_write_cell(tui, value_row, 0, cols, setterm_tui.edit_text + offset,
+                                SOLAR_OS_TUI_ATTR_NORMAL);
+        solar_os_tui_move(tui, value_row, len - offset);
+    } else {
+        for (size_t row = 0; row < visible_items && setterm_tui.first_visible + row < SETTERM_TUI_ITEM_COUNT;
+             row++) {
+            const size_t index = setterm_tui.first_visible + row;
+            char value[SETTERM_TUI_EDIT_MAX];
+            char item[SETTERM_TUI_EDIT_MAX + 32];
+            setterm_tui_current_value((setterm_tui_item_t)index, value, sizeof(value));
+            snprintf(item, sizeof(item), "%s %s", setterm_tui_items[index].label, value);
+            solar_os_tui_write_cell(tui, row, 0, cols, item,
+                                    index == setterm_tui.selected ? selected_attr : SOLAR_OS_TUI_ATTR_NORMAL);
+        }
+    }
+    if (visible_items < solar_os_tui_rows(tui)) {
+        solar_os_tui_write_cell(tui, solar_os_tui_rows(tui) - 1U, 0, cols,
+                                setterm_tui.status, SOLAR_OS_TUI_ATTR_INVERSE);
+    }
+}
+
 static void setterm_tui_render(void)
 {
     solar_os_tui_t *tui = &setterm_tui.tui;
@@ -272,14 +321,16 @@ static void setterm_tui_render(void)
     }
 
     solar_os_tui_clear(tui);
+    const size_t visible_items = setterm_tui_visible_items();
+    setterm_tui_scroll_to_selection(visible_items);
+    if (setterm_tui_compact()) {
+        setterm_tui_render_compact(cols, visible_items);
+        solar_os_tui_set_cursor_visible(tui, setterm_tui.editing);
+        solar_os_tui_refresh(tui);
+        return;
+    }
 
     size_t split = cols / 2;
-    if (cols >= 24 && split < 12) {
-        split = 12;
-    }
-    if (split + 1 >= cols) {
-        split = cols > 2 ? cols / 2 : 1;
-    }
 
     solar_os_tui_write_cell(&setterm_tui.tui, 0,
                            0,
@@ -297,14 +348,6 @@ static void setterm_tui_render(void)
 
     const size_t value_col = split + 1;
     const size_t value_width = setterm_tui_visible_width(cols, value_col);
-    const size_t visible_items = solar_os_tui_screen_content_rows(
-        &setterm_tui.tui, 1U, 1U);
-    if (setterm_tui.selected < setterm_tui.first_visible) {
-        setterm_tui.first_visible = setterm_tui.selected;
-    } else if (visible_items > 0 &&
-               setterm_tui.selected >= setterm_tui.first_visible + visible_items) {
-        setterm_tui.first_visible = setterm_tui.selected - visible_items + 1;
-    }
     for (size_t row = 0; row < visible_items; row++) {
         const size_t i = setterm_tui.first_visible + row;
         if (i >= SETTERM_TUI_ITEM_COUNT) {
@@ -392,11 +435,10 @@ static bool setterm_tui_cycle_selected(int direction)
     static const char * const orientation_values[] = {"0", "90", "180", "270"};
     static const char * const scale_values[] = {"1", "2", "3", "4"};
     static const char * const font_values[] = {"mono", "compact"};
-    static const char * const textsize_values[] = {"8", "10", "12", "14", "16", "18", "20"};
+    static const char * const textsize_values[] = {"5", "7", "8", "10", "12", "14", "16", "18", "20"};
     static const char * const cursor_values[] = {
         "block blink", "block steady", "underscore blink", "underscore steady",
     };
-    static const char * const palette_values[] = {"normal", "inverted"};
     static const char * const statusbar_values[] = {"show", "hide"};
     static const char * const show_splash_values[] = {"default", "on", "off"};
     static const char * const brightness_values[] = {"0", "25", "50", "75", "100"};
@@ -428,10 +470,6 @@ static bool setterm_tui_cycle_selected(int direction)
     case SETTERM_TUI_CURSOR:
         return setterm_tui_cycle_value(cursor_values,
                                        sizeof(cursor_values) / sizeof(cursor_values[0]),
-                                       direction);
-    case SETTERM_TUI_PALETTE:
-        return setterm_tui_cycle_value(palette_values,
-                                       sizeof(palette_values) / sizeof(palette_values[0]),
                                        direction);
     case SETTERM_TUI_STATUSBAR:
         return setterm_tui_cycle_value(statusbar_values,
@@ -575,23 +613,15 @@ static bool setterm_tui_apply_selected(void)
         }
         return solar_os_terminal_set_cursor_preference(shape, blink) == ESP_OK;
     }
-    case SETTERM_TUI_PALETTE:
-        if (strcmp(setterm_tui.edit_text, "normal") == 0) {
-            return solar_os_sessions_set_terminal_palette_inverted(term, false) == ESP_OK;
-        }
-        if (strcmp(setterm_tui.edit_text, "inverted") == 0) {
-            return solar_os_sessions_set_terminal_palette_inverted(term, true) == ESP_OK;
-        }
-        return false;
     case SETTERM_TUI_FOREGROUND:
     case SETTERM_TUI_BACKGROUND: {
         uint32_t rgb888 = 0;
         if (!solar_os_shell_parse_rgb888(setterm_tui.edit_text, &rgb888)) {
             return false;
         }
-        return ((setterm_tui_item_t)setterm_tui.selected == SETTERM_TUI_FOREGROUND ?
-                    solar_os_display_set_foreground_color(rgb888) :
-                    solar_os_display_set_background_color(rgb888)) == ESP_OK;
+        return (setterm_tui.selected == SETTERM_TUI_FOREGROUND ?
+            solar_os_display_set_foreground_color(rgb888) :
+            solar_os_display_set_background_color(rgb888)) == ESP_OK;
     }
     case SETTERM_TUI_STATUSBAR: {
         bool visible = false;
@@ -746,7 +776,7 @@ static esp_err_t setterm_tui_start(solar_os_context_t *ctx)
 {
     memset(&setterm_tui, 0, sizeof(setterm_tui));
     setterm_tui.ctx = ctx;
-    const esp_err_t err = solar_os_tui_screen_begin(&setterm_tui.tui, ctx);
+    const esp_err_t err = solar_os_tui_screen_begin_minimum(&setterm_tui.tui, ctx, 4U, 2U);
     if (err != ESP_OK) {
         return err;
     }
@@ -805,7 +835,7 @@ static bool setterm_tui_event(solar_os_context_t *ctx, const solar_os_event_t *e
             .cursor = setterm_tui.selected,
             .top = setterm_tui.first_visible,
         };
-        const size_t visible_items = solar_os_tui_screen_content_rows(&setterm_tui.tui, 1U, 1U);
+        const size_t visible_items = setterm_tui_visible_items();
         if (solar_os_tui_viewport_key(&viewport, key, SETTERM_TUI_ITEM_COUNT, visible_items, false)) {
             setterm_tui.selected = viewport.cursor;
             setterm_tui.first_visible = viewport.top;

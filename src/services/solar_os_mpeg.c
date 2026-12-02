@@ -9,21 +9,22 @@
 static void *mpeg_alloc(size_t size)
 {
     return size && size <= 1536U * 1024U
-               ? solar_os_memory_alloc(size, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "mpeg.decode")
+               ? solar_os_memory_alloc(size, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "mpeg.decode")
                : NULL;
 }
 static void *mpeg_realloc(void *ptr, size_t size)
 {
     return size && size <= 256U * 1024U
-               ? solar_os_memory_realloc(ptr, size, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED,
+               ? solar_os_memory_realloc(ptr, size, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
                                          "mpeg.buffer")
                : NULL;
 }
 #define PLM_MALLOC mpeg_alloc
 #define PLM_REALLOC mpeg_realloc
 #define PLM_FREE solar_os_memory_free
-/* A PES packet can contain 65535 payload bytes plus its header. */
-#define PLM_BUFFER_DEFAULT_SIZE (128U * 1024U)
+/* A PES packet can contain 65535 bytes after its length field. Allow room for
+ * start codes and headers around the largest packet. */
+#define PLM_BUFFER_DEFAULT_SIZE (68U * 1024U)
 #define PL_MPEG_IMPLEMENTATION
 #include "pl_mpeg.h"
 
@@ -68,7 +69,7 @@ static bool check(solar_os_mpeg_t *d)
     for (unsigned i = 0; i < 3; i++) {
         int error = buffers[i] ? buffers[i]->error : 0;
         if (error == 1)
-            fail(d, ESP_ERR_NO_MEM, "MPEG decoder PSRAM allocation failed");
+            fail(d, ESP_ERR_NO_MEM, "MPEG decoder buffer allocation failed");
         else if (error == 2)
             fail(d, ESP_ERR_INVALID_SIZE, "MPEG exceeds 640x480 or 256 KiB compressed-track limit");
         else if (error == 3)
@@ -186,10 +187,10 @@ esp_err_t solar_os_mpeg_open(const char *path, solar_os_mpeg_cancel_t cancel, vo
         return ESP_ERR_INVALID_ARG;
     *out = NULL;
     solar_os_mpeg_t *d =
-        solar_os_memory_calloc(1, sizeof(*d), SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "mpeg.state");
+        solar_os_memory_calloc(1, sizeof(*d), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "mpeg.state");
     if (!d) {
         if (detail && detail_size)
-            snprintf(detail, detail_size, "MPEG state PSRAM allocation failed");
+            snprintf(detail, detail_size, "MPEG decoder state allocation failed");
         return ESP_ERR_NO_MEM;
     }
     d->cancel = cancel;
@@ -268,7 +269,7 @@ esp_err_t solar_os_mpeg_open(const char *path, solar_os_mpeg_cancel_t cancel, vo
     *out = d;
     return ESP_OK;
 memory:
-    fail(d, ESP_ERR_NO_MEM, "MPEG decoder PSRAM allocation failed");
+    fail(d, ESP_ERR_NO_MEM, "MPEG decoder buffer allocation failed");
 error:;
     esp_err_t err = d->error;
     if (detail && detail_size)

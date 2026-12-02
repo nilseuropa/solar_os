@@ -19,7 +19,7 @@ static unsigned calls, fail_at;
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t cls, const char *tag)
 {
     (void)tag;
-    assert(cls == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED);
+    assert(cls == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
     if (++calls == fail_at)
         return NULL;
     allocation_t *a = malloc(sizeof(*a) + size);

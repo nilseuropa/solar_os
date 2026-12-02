@@ -2,6 +2,17 @@
 
 ## 4.x
 
+- **4.19.2** — 2026-12-02 — Includes Seeed Studio reTerminal E1001 support.
+  Email now opens full messages and sends mail over SMTP. Added compact
+  app layouts and 5×3 and 7×5 terminal fonts for small displays. Foreground
+  and background theme settings now apply to 1-bit displays.
+  Added recursive folder copies with `cp -r` and restored Web launch
+  without a URL. `df`, `mem`, and `top` keep report rows on one line.
+  Added `audio boost`, PWM backlight control, and MCP23017 keyboard
+  matrices. SX1262 supports passive crystals and separate receive-enable lines.
+  Fixed WireGuard DNS on split tunnels, TAB5 key loss during I²C interruptions,
+  and FuncGen keyboard navigation. Raised the ADC charging threshold to
+  reduce false charger indications.
 - **4.19.1** — 2026-11-30 — Improved SSD1683 Fastwave refresh and enabled it
   by default on preliminary SolarTerm LTE, which also gains rotary navigation and
   system key support. The status bar shows active LTE, and uplink priority
@@ -15,6 +26,9 @@
   services through a shared system interface. Added a minimal Core firmware
   profile and a slimmer Classic profile that keeps Python. Fixed rendering
   in file browsers, popups, and the on-screen keyboard.
+- **4.18.5** — Added Seeed Studio reTerminal E1001 support
+  with its 7.5-inch monochrome e-paper display, microSD, microphone, buzzer,
+  battery and charger monitoring, RTC, and temperature/humidity sensor.
 - **4.18.4** — 2026-11-24 — Added `pkg update` and `pkg upgrade` for
   checking and updating installed native modules. Added ILI9488 SPI display
   and XPT2046 resistive touch support. Fixed expansion touch polling and

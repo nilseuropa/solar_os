@@ -2529,10 +2529,21 @@ done:
     solar_os_task_delete_external(NULL);
 }
 
+static int web_header_height(int height)
+{
+    return height <= 64 ? 9 : WEB_HEADER_HEIGHT;
+}
+
+static int web_footer_height(int height)
+{
+    return height <= 64 ? 8 : WEB_FOOTER_HEIGHT;
+}
+
 static int web_body_height(solar_os_gfx_t *gfx)
 {
     const int height = (int)solar_os_gfx_height(gfx);
-    const int body = height - WEB_HEADER_HEIGHT - WEB_FOOTER_HEIGHT - 2;
+    const int body = height - web_header_height(height) - web_footer_height(height) -
+        (height <= 64 ? 0 : 2);
     const int line_height = web_text_metrics().line_height;
     return body > line_height ? body : line_height;
 }
@@ -2546,13 +2557,20 @@ static int web_line_height_at(int line_index)
                                               web_text_metrics().line_height;
 }
 
+static int web_visible_line_height(int line_index, int screen_height)
+{
+    const int line = web_line_height_at(line_index);
+    const int body = screen_height - web_header_height(screen_height) - web_footer_height(screen_height);
+    return screen_height <= 64 && body > 0 && line > body ? body : line;
+}
+
 static int web_visible_line_count(solar_os_gfx_t *gfx)
 {
     const int body = web_body_height(gfx);
     int used = 0;
     int count = 0;
     for (int i = web.scroll; i < (int)web.line_count; i++) {
-        const int line_height = web_line_height_at(i);
+        const int line_height = web_visible_line_height(i, solar_os_gfx_height(gfx));
         if (count > 0 && used + line_height > body) {
             break;
         }
@@ -3023,6 +3041,25 @@ static void web_draw_nav_button(solar_os_gfx_t *gfx,
 
 static void web_draw_toolbar(solar_os_gfx_t *gfx, int width)
 {
+    if (web_header_height(solar_os_gfx_height(gfx)) != WEB_HEADER_HEIGHT) {
+        const int address_x = width >= 60 ? 32 : 1;
+        const int field_width = width - address_x;
+        solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+        solar_os_gfx_fill_rect(gfx, 0, 0, width, 9);
+        solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BITMAP_8);
+        if (address_x > 1) solar_os_gfx_text(gfx, 1, 7, "< > R");
+        const size_t start = web_address_window_start(field_width);
+        web_draw_text_clipped(gfx, address_x, 7, web.address + start, (size_t)field_width / 6U);
+        if (web.address_editing && !web.address_selected) {
+            const int cursor_x = address_x + (int)(web.address_cursor - start) * 6;
+            if (cursor_x < width) {
+                const int end = cursor_x + 4 < width ? cursor_x + 4 : width - 1;
+                solar_os_gfx_line(gfx, cursor_x, 8, end, 8);
+            }
+        }
+        return;
+    }
     const web_toolbar_layout_t layout = web_toolbar_layout(width);
     const bool busy = web_request_active();
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_LIGHT);
@@ -3104,6 +3141,9 @@ static void web_render(solar_os_context_t *ctx)
 
     const int width = (int)solar_os_gfx_width(gfx);
     const int height = (int)solar_os_gfx_height(gfx);
+    const int header_height = web_header_height(height);
+    const int footer_height = web_footer_height(height);
+    const bool compact = height <= 64;
     const web_text_metrics_t metrics = web_text_metrics();
     const size_t footer_max_chars = width > 12 ?
         (size_t)((width - 2 * WEB_MARGIN_X) / 6) : 20U;
@@ -3115,9 +3155,9 @@ static void web_render(solar_os_context_t *ctx)
 
     web_draw_toolbar(gfx, width);
 
-    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
+    solar_os_gfx_set_font(gfx, compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_SMALL);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    const int url_y = height - 3;
+    const int url_y = height - (compact ? 1 : 3);
     char footer[WEB_STATUS_MAX];
     if (web.search.input_active) {
         snprintf(footer, sizeof(footer), "Find: %s_", web.search.input);
@@ -3129,10 +3169,12 @@ static void web_render(solar_os_context_t *ctx)
     web_draw_text_clipped(gfx, WEB_MARGIN_X, url_y, footer, footer_max_chars);
 
     if (web.loading) {
-        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD);
-        solar_os_gfx_text(gfx, WEB_MARGIN_X, WEB_HEADER_HEIGHT + 24, "Loading...");
-        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
-        solar_os_gfx_text(gfx, WEB_MARGIN_X, WEB_HEADER_HEIGHT + 40, web.url);
+        solar_os_gfx_set_font(gfx, compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_BOLD);
+        solar_os_gfx_text(gfx, WEB_MARGIN_X, header_height + (compact ? 9 : 24), "Loading...");
+        if (!compact) {
+            solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
+            solar_os_gfx_text(gfx, WEB_MARGIN_X, header_height + 40, web.url);
+        }
         web_draw_pointer(gfx);
         solar_os_gfx_present(gfx);
         web.redraw = false;
@@ -3140,18 +3182,20 @@ static void web_render(solar_os_context_t *ctx)
     }
 
     if (!web.loaded) {
-        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD);
-        solar_os_gfx_text(gfx, WEB_MARGIN_X, WEB_HEADER_HEIGHT + 24, "Open a web page");
-        solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
-        solar_os_gfx_text(gfx, WEB_MARGIN_X, WEB_HEADER_HEIGHT + 40,
-                          "Ctrl+L: address  Ctrl +/-: zoom");
+        solar_os_gfx_set_font(gfx, compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_BOLD);
+        solar_os_gfx_text(gfx, WEB_MARGIN_X, header_height + (compact ? 9 : 24),
+                          compact ? "Ctrl+L URL" : "Open a web page");
+        if (!compact) {
+            solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
+            solar_os_gfx_text(gfx, WEB_MARGIN_X, header_height + 40, "Ctrl+L: address  Ctrl +/-: zoom");
+        }
         web_draw_pointer(gfx);
         solar_os_gfx_present(gfx);
         web.redraw = false;
         return;
     }
 
-    int y = WEB_HEADER_HEIGHT;
+    int y = header_height;
     for (int row = 0; row < (int)web.line_count; row++) {
         const int line_index = web.scroll + row;
         if (line_index < 0 || line_index >= (int)web.line_count) {
@@ -3159,8 +3203,8 @@ static void web_render(solar_os_context_t *ctx)
         }
 
         const web_line_t *line = &web.lines[line_index];
-        const int line_height = line->height > 0 ? line->height : metrics.line_height;
-        if (y + line_height > height - WEB_FOOTER_HEIGHT) {
+        const int line_height = web_visible_line_height(line_index, height);
+        if (y + line_height > height - footer_height) {
             break;
         }
 
@@ -3207,7 +3251,7 @@ static void web_render(solar_os_context_t *ctx)
                                       line->text,
                                       body_max_chars);
             }
-        } else if (line->control_index >= 0 && line->control_index < (int)web.control_count) {
+        } else if (!compact && line->control_index >= 0 && line->control_index < (int)web.control_count) {
             web_draw_control_widget(gfx,
                                     &web.controls[line->control_index],
                                     WEB_MARGIN_X,
@@ -3215,12 +3259,12 @@ static void web_render(solar_os_context_t *ctx)
                                     width > 2 * WEB_MARGIN_X ? width - 2 * WEB_MARGIN_X : width,
                                     selected);
         } else {
-            solar_os_gfx_set_font(gfx,
+            solar_os_gfx_set_font(gfx, compact ? SOLAR_OS_GFX_FONT_BITMAP_8 :
                                   line->style == WEB_LINE_HEADING ?
                                       metrics.bold_font : metrics.regular_font);
             web_draw_text_clipped(gfx,
                                   WEB_MARGIN_X,
-                                  y + metrics.baseline,
+                                  y + (compact ? 7 : metrics.baseline),
                                   line->text,
                                   body_max_chars);
             if (line->link_index >= 0 && line->text[0] != '\0') {
@@ -3228,9 +3272,9 @@ static void web_render(solar_os_context_t *ctx)
                 const size_t chars = len < body_max_chars ? len : body_max_chars;
                 solar_os_gfx_line(gfx,
                                   WEB_MARGIN_X,
-                                  y + metrics.baseline + 2,
+                                  y + (compact ? 9 : metrics.baseline + 2),
                                   WEB_MARGIN_X + (int)chars * metrics.char_width,
-                                  y + metrics.baseline + 2);
+                                  y + (compact ? 9 : metrics.baseline + 2));
             }
         }
         y += line_height;
@@ -3335,8 +3379,9 @@ static void web_apply_mjpeg_layout(web_image_t *image, solar_os_gfx_t *gfx)
     const int screen_height = (int)solar_os_gfx_height(gfx);
     const uint32_t max_width = screen_width > 2 * WEB_MARGIN_X ?
         (uint32_t)(screen_width - 2 * WEB_MARGIN_X) : 1U;
-    const uint32_t max_height = screen_height > WEB_HEADER_HEIGHT + WEB_FOOTER_HEIGHT + 4 ?
-        (uint32_t)(screen_height - WEB_HEADER_HEIGHT - WEB_FOOTER_HEIGHT - 4) : 1U;
+    const int available_height = screen_height - web_header_height(screen_height) -
+        web_footer_height(screen_height) - 4;
+    const uint32_t max_height = available_height > 0 ? (uint32_t)available_height : 1U;
     uint32_t draw_width = image->width;
     uint32_t draw_height = image->height;
     if (draw_width > max_width) {
@@ -4013,7 +4058,7 @@ static esp_err_t web_start(solar_os_context_t *ctx)
 
     const char *url = NULL;
     if (!web_parse_args(ctx, &url)) {
-        solar_os_context_finish(ctx, 2, "usage: web [http://host/]");
+        solar_os_context_finish(ctx, 2, "usage: web [URL]");
         return ESP_OK;
     }
 
@@ -4213,20 +4258,22 @@ static bool web_open_selected(solar_os_context_t *ctx)
 
 static int web_line_at_pointer_y(int pointer_y, int screen_height)
 {
-    if (pointer_y < WEB_HEADER_HEIGHT) {
+    const int header_height = web_header_height(screen_height);
+    const int body_end = screen_height - web_footer_height(screen_height);
+    if (pointer_y < header_height) {
         return -1;
     }
-    int y = WEB_HEADER_HEIGHT;
+    int y = header_height;
     for (int line_index = web.scroll; line_index < (int)web.line_count; line_index++) {
-        const int line_height = web_line_height_at(line_index);
-        if (y + line_height > screen_height - WEB_FOOTER_HEIGHT) {
+        const int line_height = web_visible_line_height(line_index, screen_height);
+        if (y + line_height > body_end) {
             break;
         }
         if (pointer_y >= y && pointer_y < y + line_height) {
             return line_index;
         }
         y += line_height;
-        if (y >= screen_height - WEB_FOOTER_HEIGHT) {
+        if (y >= body_end) {
             break;
         }
     }
@@ -4258,8 +4305,8 @@ static bool web_pointer_event(solar_os_context_t *ctx,
 
     int pointed_item = -1;
     if (web.loaded && !web.loading && !web.stopping &&
-        web.pointer_y >= WEB_HEADER_HEIGHT &&
-        web.pointer_y < height - WEB_FOOTER_HEIGHT) {
+        web.pointer_y >= web_header_height(height) &&
+        web.pointer_y < height - web_footer_height(height)) {
         const int line_index = web_line_at_pointer_y(web.pointer_y, height);
         pointed_item = web_item_for_line(line_index);
         if (pointed_item >= 0) {
@@ -4289,7 +4336,15 @@ static bool web_pointer_event(solar_os_context_t *ctx,
         (pointer->buttons == 0U ||
          (pointer->buttons & SOLAR_OS_INPUT_POINTER_BUTTON_PRIMARY) != 0U);
     if (primary_press && !web.stopping) {
-        if (web.pointer_y < WEB_HEADER_HEIGHT) {
+        if (web.pointer_y < web_header_height(height)) {
+            if (height <= 64) {
+                if (width < 60 || web.pointer_x >= 32) web_focus_address();
+                else if (web.pointer_x < 12) (void)web_history_back(ctx);
+                else if (web.pointer_x < 24) (void)web_history_forward(ctx);
+                else (void)web_reload(ctx);
+                web.redraw = true;
+                return true;
+            }
             const web_toolbar_layout_t layout = web_toolbar_layout(width);
             const int x = web.pointer_x;
             if (web.pointer_y < WEB_NAV_MARGIN ||

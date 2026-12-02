@@ -428,9 +428,16 @@ static esp_err_t negotiate(solar_os_rtsp_client_t *c)
     if (!c->description.video.present && !c->description.audio.present)
         return fail(c, ESP_ERR_NOT_SUPPORTED, "SDP has no supported selected tracks (JPEG video / L16 PCM audio)");
     if (c->description.video.present) {
-        c->jpeg = solar_os_memory_alloc(SOLAR_OS_MEDIA_VIDEO_FRAME_MAX, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "rtsp.jpeg");
-        if (!c->jpeg) return fail(c, ESP_ERR_NO_MEM, "JPEG frame buffer allocation failed (512 KiB PSRAM required)");
-        err = solar_os_rtp_jpeg_receiver_init(&c->receiver, c->description.video.media.payload_type, c->jpeg, SOLAR_OS_MEDIA_VIDEO_FRAME_MAX);
+        size_t jpeg_capacity = SOLAR_OS_MEDIA_VIDEO_FRAME_MAX;
+        c->jpeg = solar_os_memory_alloc(jpeg_capacity, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "rtsp.jpeg");
+        if (!c->jpeg) {
+            /* A smaller receive buffer still supports low-bandwidth cameras. */
+            jpeg_capacity = 32U * 1024U;
+            c->jpeg = solar_os_memory_alloc(jpeg_capacity, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "rtsp.jpeg");
+        }
+        if (!c->jpeg) return fail(c, ESP_ERR_NO_MEM, "JPEG receive buffer allocation failed");
+        err = solar_os_rtp_jpeg_receiver_init(&c->receiver, c->description.video.media.payload_type,
+                                              c->jpeg, jpeg_capacity);
         if (err == ESP_OK) err = setup(c, &c->video, c->description.video.uri);
         if (err != ESP_OK) return err;
     }

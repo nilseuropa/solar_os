@@ -20,8 +20,10 @@ esp_err_t solar_os_tab5_keyboard_decode(uint8_t event, uint16_t *physical,
                                       bool *pressed);
 esp_err_t solar_os_tab5_keyboard_configure(const char *bus, uint8_t address);
 esp_err_t solar_os_tab5_keyboard_clear(const char *bus, uint8_t address);
+esp_err_t solar_os_tab5_keyboard_acknowledge(const char *bus, uint8_t address);
 
-/* Stage at most one FIFO before publishing. Saturation is treated as lost
- * state because the firmware drops new events without an overflow flag. */
+/* Stage at most one FIFO. The caller acknowledges INT after publishing.
+ * Saturation means lost state because the firmware drops new events without
+ * an overflow flag. */
 esp_err_t solar_os_tab5_keyboard_read(const char *bus, uint8_t address,
     uint8_t events[SOLAR_OS_TAB5_KEYBOARD_FIFO_DEPTH], unsigned *count);

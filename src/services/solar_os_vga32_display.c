@@ -52,6 +52,11 @@ static esp_err_t set_colors(solar_os_board_display_t *display,
         ESP_ERR_INVALID_STATE;
 }
 
+static esp_err_t target_set_colors(void *context, uint32_t foreground, uint32_t background)
+{
+    return set_colors(context, foreground, background);
+}
+
 static esp_err_t present_mono(solar_os_board_display_t *display,
                               const uint8_t *bitmap,
                               size_t bitmap_size,
@@ -207,6 +212,8 @@ static esp_err_t attach(const char *name,
         target.u8g2 = device->display.u8g2;
         target.frame_context = &device->driver;
         target.present_frame = target_present_frame;
+        target.set_colors = target_set_colors;
+        target.color_context = &device->display;
         ret = solar_os_display_register_target(&target);
     }
     if (ret != ESP_OK) {

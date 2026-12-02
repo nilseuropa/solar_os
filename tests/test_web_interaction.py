@@ -25,6 +25,7 @@ class WebInteractionTest(unittest.TestCase):
             "web_toolbar_layout", "web_request_active", "web_address_window_start",
             "web_text_metrics", "web_wrap_cols_for_gfx", "web_url_supported",
             "web_is_printable", "web_set_status", "web_line_height_at",
+            "web_header_height", "web_footer_height", "web_visible_line_height",
             "web_body_height", "web_visible_line_count", "web_max_scroll",
             "web_clamp_scroll", "web_item_for_line", "web_draw_text_clipped",
             "web_draw_nav_button", "web_draw_toolbar", "web_finish_edit",

@@ -1,7 +1,7 @@
 #include "solar_os_email_sync_internal.h"
+#include "solar_os_email_mime.h"
 
 #include <ctype.h>
-#include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,12 +18,11 @@
 #define EMAIL_SYNC_IO_TIMEOUT_MS 15000U
 #define EMAIL_SYNC_RESPONSE_MAX 8192U
 #define EMAIL_SYNC_FETCH_MAX 8U
-#define EMAIL_SYNC_HOST_MAX 128U
-
-typedef struct {
-    char host[EMAIL_SYNC_HOST_MAX];
-    uint16_t port;
-} email_endpoint_t;
+#if CONFIG_SPIRAM
+#define EMAIL_BODY_LIMIT (256U * 1024U)
+#else
+#define EMAIL_BODY_LIMIT (32U * 1024U)
+#endif
 
 typedef struct {
     solar_os_tls_connection_t *connection;
@@ -75,36 +74,6 @@ static const char *email_sync_find_case(const char *haystack,
     return NULL;
 }
 
-static esp_err_t email_sync_parse_url(const char *url, email_endpoint_t *endpoint)
-{
-    if (url == NULL || endpoint == NULL || strncmp(url, "imaps://", 8) != 0) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    const char *p = url + 8;
-    const char *host = p;
-    while (*p != '\0' && *p != ':') {
-        p++;
-    }
-    const size_t host_len = (size_t)(p - host);
-    if (host_len == 0 || host_len >= sizeof(endpoint->host)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    memset(endpoint, 0, sizeof(*endpoint));
-    memcpy(endpoint->host, host, host_len);
-    endpoint->port = EMAIL_SYNC_DEFAULT_PORT;
-    if (*p == ':') {
-        p++;
-        char *end = NULL;
-        errno = 0;
-        const unsigned long port = strtoul(p, &end, 10);
-        if (errno != 0 || end == p || *end != '\0' || port == 0 || port > UINT16_MAX) {
-            return ESP_ERR_INVALID_ARG;
-        }
-        endpoint->port = (uint16_t)port;
-    }
-    return ESP_OK;
-}
-
 static esp_err_t email_sync_write_all(email_sync_connection_t *sync, const char *text)
 {
     size_t offset = 0;
@@ -117,52 +86,84 @@ static esp_err_t email_sync_write_all(email_sync_connection_t *sync, const char 
         const esp_err_t error = solar_os_tls_write(sync->connection, text + offset, length - offset,
             remaining, email_sync_cancelled, sync, &written);
         if (error != ESP_OK) return error;
+        if (!written) return ESP_ERR_INVALID_RESPONSE;
         offset += written;
     }
     return ESP_OK;
 }
 
-static bool email_sync_tag_complete(const char *response, const char *tag, bool *ok)
+/* The line ends after CRLF. Only protocol lines can announce literals or
+ * complete commands. A message body may contain arbitrary bytes and lines. */
+static bool email_sync_literal_size(const char *line, const char *end, size_t *length,
+                                    const char **marker)
 {
-    if (response == NULL || tag == NULL) {
-        return false;
-    }
-    const size_t tag_len = strlen(tag);
-    const char *line = response;
-    for (const char *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-        if ((size_t)(end - line) > tag_len &&
-            strncmp(line, tag, tag_len) == 0 && line[tag_len] == ' ') {
-            const char *status = line + tag_len + 1U;
-            *ok = strncasecmp(status, "OK", 2) == 0 &&
-                (status[2] == ' ' || status[2] == '\r' || status[2] == '\n');
-            return true;
+    if (end - line < 5 || end[-2] != '\r' || end[-3] != '}') return false;
+    const char *first = end - 3;
+    while (first > line && isdigit((unsigned char)first[-1])) first--;
+    if (first == line || first[-1] != '{' || first == end - 3) return false;
+    size_t value = 0;
+    for (const char *p = first; p < end - 3; p++) {
+        const size_t digit = (size_t)(*p - '0');
+        if (value > (SIZE_MAX - digit) / 10U) {
+            value = SIZE_MAX;
+            break;
         }
+        value = value * 10U + digit;
     }
-    return false;
+    *length = value;
+    if (marker) *marker = first - 1;
+    return true;
 }
 
 static esp_err_t email_sync_read(email_sync_connection_t *sync, const char *tag,
-    char *response, size_t response_len)
+    char *response, size_t response_len, size_t *received)
 {
     size_t used = 0;
-    const int64_t deadline = esp_timer_get_time() + EMAIL_SYNC_IO_TIMEOUT_MS * 1000LL;
+    size_t line = 0;
+    size_t scan = 0;
+    const size_t tag_len = tag ? strlen(tag) : 0;
+    const bool body_fetch = received != NULL;
+    const int64_t deadline = esp_timer_get_time() +
+        (body_fetch ? 60000U : EMAIL_SYNC_IO_TIMEOUT_MS) * 1000LL;
     response[0] = '\0';
     for (;;) {
+        while (scan < used) {
+            const char *end = memchr(response + scan, '\n', used - scan);
+            if (!end) {
+                scan = used;
+                break;
+            }
+            end++;
+            const char *start = response + line;
+            const size_t length = (size_t)(end - start);
+            if (!tag) return length >= 4U && !memcmp(start, "* OK", 4U) ? ESP_OK : ESP_FAIL;
+            if (length > tag_len && !memcmp(start, tag, tag_len) && start[tag_len] == ' ') {
+                const char *status = start + tag_len + 1U;
+                if (received) *received = (size_t)(end - response);
+                return end - status >= 3 && !strncasecmp(status, "OK", 2U) &&
+                       (status[2] == ' ' || status[2] == '\r' || status[2] == '\n') ?
+                       ESP_OK : ESP_FAIL;
+            }
+            line = (size_t)(end - response);
+            size_t literal;
+            if (email_sync_literal_size(start, end, &literal, NULL)) {
+                if (literal >= response_len - line) return ESP_ERR_INVALID_SIZE;
+                line += literal;
+            }
+            scan = line;
+        }
         const uint32_t remaining = email_sync_time_remaining(deadline);
         if (!remaining) return ESP_ERR_TIMEOUT;
         if (used + 1U >= response_len) return ESP_ERR_INVALID_SIZE;
         size_t read;
+        const uint32_t timeout = remaining > EMAIL_SYNC_IO_TIMEOUT_MS ?
+                                 EMAIL_SYNC_IO_TIMEOUT_MS : remaining;
         const esp_err_t error = solar_os_tls_read(sync->connection, response + used,
-            response_len - used - 1U, remaining, email_sync_cancelled, sync, &read);
+            response_len - used - 1U, timeout, email_sync_cancelled, sync, &read);
         if (error != ESP_OK) return error;
-        if (!read) return ESP_ERR_INVALID_STATE;
+        if (!read) return ESP_ERR_INVALID_RESPONSE;
         used += read;
         response[used] = '\0';
-        if (!tag && strchr(response, '\n')) {
-            return strncmp(response, "* OK", 4) == 0 ? ESP_OK : ESP_FAIL;
-        }
-        bool ok;
-        if (tag && email_sync_tag_complete(response, tag, &ok)) return ok ? ESP_OK : ESP_FAIL;
     }
 }
 
@@ -185,14 +186,14 @@ static size_t email_sync_quote(const char *text, char *out, size_t out_len)
     return used;
 }
 
-static esp_err_t email_sync_command(email_sync_connection_t *sync,
+static esp_err_t email_sync_command_ex(email_sync_connection_t *sync,
                                     unsigned sequence,
                                     const char *command,
                                     char *response,
-                                    size_t response_len)
+                                    size_t response_len, size_t *received)
 {
     char tag[8];
-    char line[512];
+    char line[(SOLAR_OS_EMAIL_USER_MAX + SOLAR_OS_EMAIL_PASSWORD_MAX) * 2U + 40U];
     snprintf(tag, sizeof(tag), "A%03u", sequence);
     const int written = snprintf(line, sizeof(line), "%s %s\r\n", tag, command);
     if (written < 0 || (size_t)written >= sizeof(line)) {
@@ -201,7 +202,13 @@ static esp_err_t email_sync_command(email_sync_connection_t *sync,
     }
     const esp_err_t error = email_sync_write_all(sync, line);
     explicit_bzero(line, sizeof(line));
-    return error == ESP_OK ? email_sync_read(sync, tag, response, response_len) : error;
+    return error == ESP_OK ? email_sync_read(sync, tag, response, response_len, received) : error;
+}
+
+static esp_err_t email_sync_command(email_sync_connection_t *sync, unsigned sequence,
+    const char *command, char *response, size_t response_len)
+{
+    return email_sync_command_ex(sync, sequence, command, response, response_len, NULL);
 }
 
 static uint32_t email_sync_parse_uid_validity(const char *response)
@@ -254,61 +261,22 @@ static bool email_sync_next_literal(const char *response,
                                     const char **literal,
                                     size_t *literal_len)
 {
-    for (size_t i = *offset; i + 4U < response_len; i++) {
-        if (response[i] != '{' || !isdigit((unsigned char)response[i + 1U])) {
-            continue;
+    const char *limit = response + response_len;
+    for (const char *line = response + *offset; line < limit;) {
+        const char *end = memchr(line, '\n', (size_t)(limit - line));
+        if (!end) break;
+        end++;
+        size_t length;
+        if (email_sync_literal_size(line, end, &length, NULL)) {
+            if (length > (size_t)(limit - end)) return false;
+            *literal = end;
+            *literal_len = length;
+            *offset = (size_t)(end - response) + length;
+            return true;
         }
-        char *end = NULL;
-        const unsigned long length = strtoul(response + i + 1U, &end, 10);
-        if (end == NULL || end[0] != '}' || end[1] != '\r' || end[2] != '\n') {
-            continue;
-        }
-        const size_t start = (size_t)(end - response) + 3U;
-        if (length > SIZE_MAX - start || start + (size_t)length > response_len) {
-            return false;
-        }
-        *literal = response + start;
-        *literal_len = (size_t)length;
-        *offset = start + (size_t)length;
-        return true;
+        line = end;
     }
     return false;
-}
-
-static void email_sync_header_value(const char *headers,
-                                    size_t headers_len,
-                                    const char *name,
-                                    char *out,
-                                    size_t out_len)
-{
-    out[0] = '\0';
-    const size_t name_len = strlen(name);
-    size_t pos = 0;
-    while (pos < headers_len) {
-        size_t line_end = pos;
-        while (line_end < headers_len && headers[line_end] != '\n') {
-            line_end++;
-        }
-        if (line_end - pos > name_len + 1U &&
-            strncasecmp(headers + pos, name, name_len) == 0 && headers[pos + name_len] == ':') {
-            size_t value = pos + name_len + 1U;
-            while (value < line_end && (headers[value] == ' ' || headers[value] == '\t')) {
-                value++;
-            }
-            size_t length = line_end - value;
-            while (length > 0 && (headers[value + length - 1U] == '\r' ||
-                                  headers[value + length - 1U] == ' ')) {
-                length--;
-            }
-            if (length >= out_len) {
-                length = out_len - 1U;
-            }
-            memcpy(out, headers + value, length);
-            out[length] = '\0';
-            return;
-        }
-        pos = line_end < headers_len ? line_end + 1U : headers_len;
-    }
 }
 
 static void email_sync_clean_preview(const char *body,
@@ -394,9 +362,9 @@ static esp_err_t email_sync_fetch_message(email_sync_connection_t *sync,
     char subject[SOLAR_OS_EMAIL_SUBJECT_MAX];
     char date[SOLAR_OS_EMAIL_DATE_MAX];
     char preview[SOLAR_OS_EMAIL_PREVIEW_MAX];
-    email_sync_header_value(headers, headers_len, "From", from, sizeof(from));
-    email_sync_header_value(headers, headers_len, "Subject", subject, sizeof(subject));
-    email_sync_header_value(headers, headers_len, "Date", date, sizeof(date));
+    solar_os_email_header(headers, headers_len, "From", from, sizeof(from));
+    solar_os_email_header(headers, headers_len, "Subject", subject, sizeof(subject));
+    solar_os_email_header(headers, headers_len, "Date", date, sizeof(date));
     bool truncated = body_len >= 1024U;
     email_sync_clean_preview(body != NULL ? body : "",
                              body != NULL ? body_len : 0,
@@ -411,7 +379,7 @@ static esp_err_t email_sync_fetch_message(email_sync_connection_t *sync,
     return err == ESP_ERR_INVALID_STATE ? ESP_OK : err;
 }
 
-static esp_err_t email_sync_run(email_sync_connection_t *sync, const solar_os_email_account_t *account,
+static esp_err_t email_sync_connect(email_sync_connection_t *sync, const solar_os_email_account_t *account,
     char *error_text, size_t error_text_len)
 {
     solar_os_wifi_status_t wifi;
@@ -420,8 +388,8 @@ static esp_err_t email_sync_run(email_sync_connection_t *sync, const solar_os_em
         strlcpy(error_text, "Wi-Fi is not connected", error_text_len);
         return ESP_ERR_INVALID_STATE;
     }
-    email_endpoint_t endpoint;
-    esp_err_t err = email_sync_parse_url(account->url, &endpoint);
+    solar_os_email_endpoint_t endpoint;
+    esp_err_t err = solar_os_email_parse_endpoint(account->url, "imaps://", EMAIL_SYNC_DEFAULT_PORT, &endpoint);
     if (err != ESP_OK) {
         strlcpy(error_text, "invalid IMAPS URL", error_text_len);
         return err;
@@ -434,6 +402,41 @@ static esp_err_t email_sync_run(email_sync_connection_t *sync, const solar_os_em
         return err;
     }
 
+    return ESP_OK;
+}
+
+static esp_err_t email_sync_login(email_sync_connection_t *sync, const solar_os_email_account_t *account,
+    char *response, size_t response_len)
+{
+    esp_err_t err = email_sync_read(sync, NULL, response, response_len, NULL);
+    if (err != ESP_OK) return err;
+    char user[SOLAR_OS_EMAIL_USER_MAX * 2U];
+    char password[SOLAR_OS_EMAIL_PASSWORD_MAX * 2U];
+    email_sync_quote(account->user, user, sizeof(user));
+    email_sync_quote(account->password, password, sizeof(password));
+    char command[sizeof(user) + sizeof(password) + 32U];
+    snprintf(command, sizeof(command), "LOGIN \"%s\" \"%s\"", user, password);
+    err = email_sync_command(sync, 1U, command, response, response_len);
+    explicit_bzero(command, sizeof(command));
+    explicit_bzero(password, sizeof(password));
+    return err;
+}
+
+static esp_err_t email_sync_select(email_sync_connection_t *sync, const solar_os_email_account_t *account,
+    bool examine, char *response, size_t response_len)
+{
+    char mailbox[SOLAR_OS_EMAIL_MAILBOX_MAX * 2U];
+    email_sync_quote(account->mailbox, mailbox, sizeof(mailbox));
+    char command[sizeof(mailbox) + 24U];
+    snprintf(command, sizeof(command), "%s \"%s\"", examine ? "EXAMINE" : "SELECT", mailbox);
+    return email_sync_command(sync, 2U, command, response, response_len);
+}
+
+static esp_err_t email_sync_run(email_sync_connection_t *sync, const solar_os_email_account_t *account,
+    char *error_text, size_t error_text_len)
+{
+    esp_err_t err = email_sync_connect(sync, account, error_text, error_text_len);
+    if (err != ESP_OK) return err;
     char *response = solar_os_memory_alloc(EMAIL_SYNC_RESPONSE_MAX,
                                            SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
                                            "email.response");
@@ -442,41 +445,22 @@ static esp_err_t email_sync_run(email_sync_connection_t *sync, const solar_os_em
         return ESP_ERR_NO_MEM;
     }
 
-    unsigned sequence = 1;
-    err = email_sync_read(sync, NULL, response, EMAIL_SYNC_RESPONSE_MAX);
+    unsigned sequence = 3U;
+    err = email_sync_login(sync, account, response, EMAIL_SYNC_RESPONSE_MAX);
     if (err == ESP_OK) {
-        char user[SOLAR_OS_EMAIL_USER_MAX * 2U];
-        char password[SOLAR_OS_EMAIL_PASSWORD_MAX * 2U];
-        email_sync_quote(account->user, user, sizeof(user));
-        email_sync_quote(account->password, password, sizeof(password));
-        char command[sizeof(user) + sizeof(password) + 32U];
-        snprintf(command, sizeof(command), "LOGIN \"%s\" \"%s\"", user, password);
-        err = email_sync_command(sync, sequence++, command, response, EMAIL_SYNC_RESPONSE_MAX);
-        explicit_bzero(command, sizeof(command));
-        explicit_bzero(password, sizeof(password));
-        if (err != ESP_OK) {
-            strlcpy(error_text, "IMAP login failed", error_text_len);
-        }
-    }
-    if (err == ESP_OK) {
-        char mailbox[SOLAR_OS_EMAIL_MAILBOX_MAX * 2U];
-        email_sync_quote(account->mailbox, mailbox, sizeof(mailbox));
-        char command[sizeof(mailbox) + 24U];
-        snprintf(command, sizeof(command), "SELECT \"%s\"", mailbox);
-        err = email_sync_command(sync, sequence++, command, response, EMAIL_SYNC_RESPONSE_MAX);
+        err = email_sync_select(sync, account, false, response, EMAIL_SYNC_RESPONSE_MAX);
         if (err == ESP_OK) {
             const uint32_t validity = email_sync_parse_uid_validity(response);
-            if (validity != 0 && email_cursor.uid_validity != 0 &&
-                validity != email_cursor.uid_validity) {
+            if (validity != 0 && validity != email_cursor.uid_validity) {
                 email_cursor.last_uid = 0;
-                (void)solar_os_email_clear();
-            }
-            if (validity != 0) {
                 email_cursor.uid_validity = validity;
+                solar_os_email_mailbox_validity(validity);
             }
         } else {
             strlcpy(error_text, "IMAP mailbox selection failed", error_text_len);
         }
+    } else {
+        strlcpy(error_text, "IMAP login failed", error_text_len);
     }
 
     uint32_t uids[EMAIL_SYNC_FETCH_MAX];
@@ -564,5 +548,85 @@ esp_err_t solar_os_email_sync_fetch(bool rescan, bool (*cancel)(void *), void *u
         strlcpy(error_text, "email sync cancelled", sizeof(error_text));
     }
     solar_os_email_sync_finished(error, error_text);
+    return error;
+}
+
+/* FETCH attributes may precede or follow a literal. Walk the framing and
+ * match the requested UID before considering the body. */
+static bool email_fetch_line_uid(const char *line, const char *end, uint32_t uid)
+{
+    const char *field = email_sync_find_case(line, (size_t)(end - line), "UID ");
+    if (!field || (field != line && field[-1] != '(' && field[-1] != ' ')) return false;
+    const char *digits = field + 4U;
+    if (digits == end || !isdigit((unsigned char)*digits)) return false;
+    char *next;
+    const unsigned long value = strtoul(digits, &next, 10);
+    return next < end && (*next == ' ' || *next == ')') && value == uid;
+}
+
+static esp_err_t email_fetch_render(char *response, size_t received, uint32_t uid,
+    solar_os_email_body_t *body)
+{
+    const char *limit = response + received;
+    for (char *line = response; line < limit;) {
+        char *end = memchr(line, '\n', (size_t)(limit - line));
+        if (!end) break;
+        end++;
+        size_t length;
+        const char *marker;
+        char *next = end;
+        if (email_sync_literal_size(line, end, &length, &marker)) {
+            if (length > (size_t)(limit - end)) return ESP_ERR_INVALID_RESPONSE;
+            next = end + length;
+            const char *section = email_sync_find_case(line, (size_t)(marker - line), "BODY[]");
+            if (*line == '*' && section &&
+                email_sync_find_case(line, (size_t)(section - line), " FETCH (")) {
+                const char *suffix = memchr(next, '\n', (size_t)(limit - next));
+                if (email_fetch_line_uid(line, section, uid) ||
+                    (suffix && email_fetch_line_uid(next, suffix, uid))) {
+                    return solar_os_email_mime_render(end, length, length == EMAIL_BODY_LIMIT, body);
+                }
+            }
+        }
+        line = next;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t solar_os_email_get_body(uint32_t id, solar_os_email_body_t *body,
+    bool (*cancel)(void *), void *user)
+{
+    if (!body) return ESP_ERR_INVALID_ARG;
+    *body = (solar_os_email_body_t){0};
+    solar_os_email_account_t account;
+    uint32_t uid, validity;
+    esp_err_t error = solar_os_email_message_account(id, &account, &uid, &validity);
+    if (error != ESP_OK) return error;
+    email_sync_connection_t sync = {.cancel = cancel, .user = user};
+    char response[768];
+    error = email_sync_connect(&sync, &account, response, sizeof(response));
+    if (error == ESP_OK) error = email_sync_login(&sync, &account, response, sizeof(response));
+    if (error == ESP_OK) error = email_sync_select(&sync, &account, true, response, sizeof(response));
+    explicit_bzero(&account, sizeof(account));
+    if (error == ESP_OK && email_sync_parse_uid_validity(response) != validity) error = ESP_ERR_NOT_FOUND;
+    if (error == ESP_OK) {
+        const size_t capacity = EMAIL_BODY_LIMIT + EMAIL_SYNC_RESPONSE_MAX;
+        char *raw = solar_os_memory_alloc(capacity, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "email.body");
+        if (!raw) {
+            error = ESP_ERR_NO_MEM;
+        } else {
+            char command[96];
+            size_t received = 0;
+            snprintf(command, sizeof(command), "UID FETCH %lu (UID BODY.PEEK[]<0.%u>)",
+                     (unsigned long)uid, EMAIL_BODY_LIMIT);
+            error = email_sync_command_ex(&sync, 3U, command, raw, capacity, &received);
+            solar_os_tls_close(sync.connection);
+            sync.connection = NULL;
+            if (error == ESP_OK) error = email_fetch_render(raw, received, uid, body);
+            solar_os_memory_free(raw);
+        }
+    }
+    if (sync.connection) solar_os_tls_close(sync.connection);
+    explicit_bzero(response, sizeof(response));
     return error;
 }

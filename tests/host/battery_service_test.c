@@ -312,21 +312,31 @@ static void test_fast_charging_step(uint32_t interval_ms, uint32_t start_ms)
 {
     start_voltage_only_monitor(3800U, interval_ms);
     (void)sample_monitor(start_ms);
+    provider_sample.battery_mv = 3849U;
+    assert(!sample_monitor(start_ms + interval_ms).external_power);
+    provider_sample.battery_mv = 3800U;
+    assert(!sample_monitor(start_ms + interval_ms * 2U).external_power);
+
     /* Interactive status polling must not trigger or advance the detector. */
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3850U;
     for (unsigned i = 0U; i < 16U; i++) assert(!read_status().charging);
-    solar_os_battery_monitor_status_t monitor = sample_monitor(start_ms + interval_ms);
+    solar_os_battery_monitor_status_t monitor = sample_monitor(start_ms + interval_ms * 3U);
     assert(monitor.external_power && !monitor.external_power_known);
     assert(!monitor.short_window.valid && !monitor.long_window.valid);
     assert(!monitor.time_left_valid);
-    assert(monitor.last_voltage_mv == 3840U);
+    assert(monitor.last_voltage_mv == 3850U);
     solar_os_battery_status_t status = read_status();
     assert(status.charging && !status.charging_known);
+
+    provider_sample.battery_mv = 3801U;
+    assert(sample_monitor(start_ms + interval_ms * 4U).external_power);
+    provider_sample.battery_mv = 3850U;
+    assert(sample_monitor(start_ms + interval_ms * 5U).external_power);
 
     /* Disconnect must clear the latch before the old rising regression can
      * reassert it, and must not interpret the voltage step as battery drain. */
     provider_sample.battery_mv = 3800U;
-    monitor = sample_monitor(start_ms + interval_ms * 2U);
+    monitor = sample_monitor(start_ms + interval_ms * 6U);
     assert(!monitor.external_power && !read_status().charging);
     assert(!monitor.short_window.valid && !monitor.time_left_valid);
     solar_os_battery_monitor_stop();
@@ -337,12 +347,12 @@ static void test_charging_latch_weak_positive_trend(void)
 {
     start_voltage_only_monitor(3800U, 10000U);
     (void)sample_monitor(0U);
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3850U;
     (void)sample_monitor(10000U);
     solar_os_battery_monitor_status_t monitor;
     /* 30 mV/h is below the 40 mV/h threshold for initially inferring a rise. */
     for (uint32_t i = 1U; i <= 120U; i++) {
-        provider_sample.battery_mv = (uint16_t)(3840U + i / 12U);
+        provider_sample.battery_mv = (uint16_t)(3850U + i / 12U);
         monitor = sample_monitor(10000U + i * 10000U);
         assert(monitor.external_power && read_status().charging);
         assert(!monitor.time_left_valid && !monitor.long_window.valid);
@@ -370,7 +380,7 @@ static void test_fast_charging_after_discharge(void)
         monitor = sample_monitor(i * 10000U);
     }
     assert(monitor.trend == SOLAR_OS_BATTERY_TREND_DISCHARGING && monitor.time_left_valid);
-    provider_sample.battery_mv += 40U;
+    provider_sample.battery_mv += 50U;
     monitor = sample_monitor(370000U);
     assert(monitor.external_power && read_status().charging);
     assert(!monitor.time_left_valid && !monitor.short_window.valid);
@@ -385,11 +395,11 @@ static void test_charging_latch_slow_reversal(void)
 {
     start_voltage_only_monitor(3800U, 10000U);
     (void)sample_monitor(0U);
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3850U;
     (void)sample_monitor(10000U);
     solar_os_battery_monitor_status_t monitor;
     for (uint32_t i = 1U; i <= 60U; i++) {
-        provider_sample.battery_mv = (uint16_t)(3840U - i / 3U);
+        provider_sample.battery_mv = (uint16_t)(3850U - i / 3U);
         monitor = sample_monitor(10000U + i * 10000U);
     }
     assert(!monitor.external_power && !read_status().charging);
@@ -405,7 +415,7 @@ static void test_fast_charging_noise_and_gaps(void)
         provider_sample.battery_mv = (uint16_t)(3800U + i % 5U);
         assert(!sample_monitor(i * 10000U).external_power);
     }
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3860U;
     assert(sample_monitor(400000U).external_power);
     provider_sample.battery_mv = 3800U;
     assert(!sample_monitor(410000U).external_power);
@@ -413,13 +423,13 @@ static void test_fast_charging_noise_and_gaps(void)
 
     start_voltage_only_monitor(3800U, 180000U);
     (void)sample_monitor(0U);
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3850U;
     assert(!sample_monitor(180000U).external_power); /* Not a sudden rise. */
     solar_os_battery_monitor_stop();
 
     start_voltage_only_monitor(3800U, 10000U);
     (void)sample_monitor(0U);
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3850U;
     assert(!sample_monitor(0U).external_power); /* No elapsed time. */
     solar_os_battery_monitor_stop();
 }
@@ -432,7 +442,7 @@ static void test_fast_charging_hardware_precedence(void)
     };
     assert(solar_os_battery_monitor_start(10000U) == ESP_OK);
     (void)sample_monitor(0U);
-    provider_sample.battery_mv = 3840U;
+    provider_sample.battery_mv = 3850U;
     (void)sample_monitor(10000U);
     assert(!read_status().charging && read_status().charging_known);
     provider_sample.charging_valid = false;
@@ -440,7 +450,7 @@ static void test_fast_charging_hardware_precedence(void)
     provider_sample.external_power = false;
     assert(!read_status().charging); /* Hardware absence wins immediately. */
     assert(!sample_monitor(20000U).external_power);
-    provider_sample.battery_mv = 3880U;
+    provider_sample.battery_mv = 3900U;
     assert(!sample_monitor(30000U).external_power);
     assert(!read_status().charging);
     solar_os_battery_monitor_stop();

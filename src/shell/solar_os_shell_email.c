@@ -11,16 +11,6 @@
 
 static const char * const email_commands[] = {"status", "configure", "sync", "forget"};
 
-static void email_usage(solar_os_shell_io_t *io)
-{
-    solar_os_shell_io_writeln(io, "usage:");
-    solar_os_shell_io_writeln(io, "  email");
-    solar_os_shell_io_writeln(io, "  email status");
-    solar_os_shell_io_writeln(io, "  email configure <imaps://host[:port]> <user> <password> [mailbox]");
-    solar_os_shell_io_writeln(io, "  email sync");
-    solar_os_shell_io_writeln(io, "  email forget");
-}
-
 static void email_status(solar_os_shell_io_t *io)
 {
     solar_os_email_status_t status;
@@ -34,6 +24,13 @@ static void email_status(solar_os_shell_io_t *io)
         solar_os_shell_io_printf(io, "Server: %s\n", status.url);
         solar_os_shell_io_printf(io, "User: %s\n", status.user);
         solar_os_shell_io_printf(io, "Mailbox: %s\n", status.mailbox);
+    }
+    char smtp_url[SOLAR_OS_EMAIL_URL_MAX];
+    char from[SOLAR_OS_EMAIL_ADDRESS_MAX + 1U];
+    if (solar_os_email_smtp_status(smtp_url, sizeof(smtp_url), from, sizeof(from))) {
+        solar_os_shell_io_printf(io, "SMTP: %s\nFrom: %s\n", smtp_url, from);
+    } else {
+        solar_os_shell_io_writeln(io, "SMTP: not configured");
     }
     solar_os_shell_io_printf(io,
                              "Messages: %u/%u (%u unread)\n",
@@ -51,6 +48,43 @@ static void email_status(solar_os_shell_io_t *io)
                                  solar_os_shell_error_text(status.last_error),
                                  status.last_error_text[0] != '\0' ? ": " : "",
                                  status.last_error_text);
+    }
+}
+
+static void email_configure(solar_os_shell_io_t *io, int argc, char **argv)
+{
+    static const char * const protocols[] = {"imap", "smtp"};
+    const bool smtp = argc >= 3 && strcmp(argv[2], "smtp") == 0;
+    const bool imap = argc >= 3 && strcmp(argv[2], "imap") == 0;
+    /* Accept the IMAPS setup syntax used by existing startup scripts. */
+    const bool legacy_imap = argc >= 3 && strncmp(argv[2], "imaps://", 8) == 0;
+    if (!smtp && !imap && !legacy_imap) {
+        solar_os_shell_diag_subcommand(io, "email configure", argc - 1, argv + 1,
+            "email configure imap|smtp", protocols, sizeof(protocols) / sizeof(protocols[0]));
+        return;
+    }
+
+    const char *command = smtp ? "email configure smtp" : "email configure imap";
+    const int first = legacy_imap ? 2 : 3;
+    if (argc != first + 3 && argc != first + 4) {
+        const char *usage = smtp ?
+            "email configure smtp <smtps://host[:port]|smtp://host[:port]> <user> <password> [from]" :
+            "email configure imap <imaps://host[:port]> <user> <password> [mailbox]";
+        solar_os_shell_diag_problem(io, command,
+            argc < first + 3 ? "missing account details" : "too many account details", usage, NULL);
+        return;
+    }
+
+    const char *option = argc == first + 4 ? argv[first + 3] : NULL;
+    const esp_err_t error = smtp ?
+        solar_os_email_configure_smtp(argv[first], argv[first + 1], argv[first + 2], option) :
+        solar_os_email_configure(argv[first], argv[first + 1], argv[first + 2], option);
+    if (error == ESP_OK) {
+        const char *message = smtp ? "SMTP account saved" :
+                              legacy_imap ? "email account saved" : "IMAP account saved";
+        solar_os_shell_io_writeln(io, message);
+    } else {
+        solar_os_shell_io_printf(io, "%s: %s\n", command, solar_os_shell_error_text(error));
     }
 }
 
@@ -73,16 +107,8 @@ void solar_os_shell_cmd_email(solar_os_context_t *ctx, int argc, char **argv)
         email_status(io);
         return;
     }
-    if ((argc == 5 || argc == 6) && strcmp(argv[1], "configure") == 0) {
-        const esp_err_t err = solar_os_email_configure(argv[2],
-                                                       argv[3],
-                                                       argv[4],
-                                                       argc == 6 ? argv[5] : NULL);
-        if (err == ESP_OK) {
-            solar_os_shell_io_writeln(io, "email account saved");
-        } else {
-            solar_os_shell_io_printf(io, "email: configure failed: %s\n", solar_os_shell_error_text(err));
-        }
+    if (strcmp(argv[1], "configure") == 0) {
+        email_configure(io, argc, argv);
         return;
     }
     if (argc == 2 && strcmp(argv[1], "sync") == 0) {
@@ -106,14 +132,6 @@ void solar_os_shell_cmd_email(solar_os_context_t *ctx, int argc, char **argv)
         } else {
             solar_os_shell_io_printf(io, "email: forget failed: %s\n", solar_os_shell_error_text(err));
         }
-        return;
-    }
-    if (argc >= 2 && strcmp(argv[1], "configure") == 0) {
-        solar_os_shell_diag_problem(io,
-                                    "email configure",
-                                    argc < 5 ? "missing account details" : "too many account details",
-                                    "email configure <imaps://host[:port]> <user> <password> [mailbox]",
-                                    NULL);
         return;
     }
     solar_os_shell_diag_subcommand(io,

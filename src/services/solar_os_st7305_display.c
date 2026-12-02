@@ -113,16 +113,6 @@ static void deinit(solar_os_board_display_t *display)
     }
 }
 
-static esp_err_t set_colors(solar_os_board_display_t *display,
-                            uint32_t foreground,
-                            uint32_t background)
-{
-    (void)display;
-    (void)foreground;
-    (void)background;
-    return ESP_OK;
-}
-
 static const char *controller_mode(const solar_os_board_display_t *display)
 {
     return display != NULL ? rlcd_st7305_controller_mode(display->driver) : NULL;
@@ -198,7 +188,6 @@ static const solar_os_board_display_ops_t display_ops = {
     .runtime_ready = runtime_ready,
     .resume = resume,
     .deinit = deinit,
-    .set_colors = set_colors,
     .controller_mode = controller_mode,
     .controller_mode_values = controller_mode_values,
     .set_controller_mode = set_controller_mode,

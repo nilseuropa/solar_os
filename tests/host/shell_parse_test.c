@@ -95,6 +95,12 @@ int main(void)
     char ordinary[] = "messages instances";
     result = parse(ordinary, argv, 8);
     assert(!solar_os_shell_command_has_secrets(result.argc, (const char *const *)argv));
+    const char *smtp[] = {"email", "configure", "smtp", "smtps://smtp.test", "user", "app-pass"};
+    const char *imap[] = {"email", "configure", "imap", "imaps://imap.test", "user", "app-pass"};
+    const char *legacy_imap[] = {"email", "configure", "imaps://imap.test", "user", "app-pass"};
+    assert(solar_os_shell_command_has_secrets(6, smtp));
+    assert(solar_os_shell_command_has_secrets(6, imap));
+    assert(solar_os_shell_command_has_secrets(5, legacy_imap));
     assert(!solar_os_shell_command_has_secrets(0, NULL));
 
     puts("shell_parse_test: ok");

@@ -181,7 +181,7 @@ class LauncherTests(unittest.TestCase):
             qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", Path("flash.bin"), "invalid")
 
     def test_graphical_profiles_zoom_without_changing_guest_geometry(self):
-        for board in ("qemu_esp32s3_rgb", "qemu_esp32s3_mono"):
+        for board in ("qemu_esp32s3_rgb", "qemu_esp32s3_mono", "qemu_esp32s3_mono_120x32"):
             for zoom in (1, 2, 3, 4):
                 command = qemu.qemu_command(Path("qemu"), board, Path("flash.bin"), zoom=zoom)
                 self.assertEqual(command[command.index("-display") + 1], f"sdl,zoom={zoom}")

@@ -138,6 +138,12 @@ static esp_err_t poll_once(tab5_device_t *dev)
             err = solar_os_input_keymap_process(dev->keymap, physical, pressed, &published);
         if (err != ESP_OK) return err;
     }
+    /* A failed acknowledgement leaves INT asserted. The fallback poll still
+     * reads arrivals and can acknowledge again without discarding key state. */
+    err = solar_os_tab5_keyboard_acknowledge(dev->bus, dev->address);
+    if (err != ESP_OK) {
+        ESP_LOGD(TAG, "%s interrupt acknowledge failed: %s", dev->name, esp_err_to_name(err));
+    }
     return ESP_OK;
 }
 

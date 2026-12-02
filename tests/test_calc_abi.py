@@ -15,7 +15,8 @@ class CalculatorAbiTest(unittest.TestCase):
         sources = [component / name for name in re.findall(r'"([^"]+\.c)"', cmake)]
         sources += sorted((ROOT / 'fonts/build/u8g2').glob('u8g2_font_solar_os_default_*_tf.c'))
         sources += [ROOT / 'src/services' / name for name in ('solar_os_display_geometry.c',
-            'solar_os_gfx_icons.c', 'solar_os_native_gfx.c', 'solar_os_native_application.c', 'solar_os_expr.c')]
+            'solar_os_gfx_icons.c', 'solar_os_native_gfx.c', 'solar_os_native_application.c',
+            'solar_os_expr.c', 'solar_os_tui_widgets.c')]
         sources += [ROOT / 'src/services/solar_os_native_handles.c', ROOT / 'src/solar_os.c', ROOT / 'src/apps/solar_os_calc.c']
         sources += [ROOT / 'tests/host/application_delay.c', ROOT / 'src/apps/solar_os_app_file_types.c']
         with tempfile.TemporaryDirectory() as directory:

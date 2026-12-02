@@ -111,6 +111,9 @@ static const solar_os_messaging_provider_class_t fake_class = {
 
 size_t solar_os_tui_rows(const solar_os_tui_t *tui) { (void)tui; return rows; }
 size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return cols; }
+bool solar_os_tui_has_viewport(const solar_os_tui_t *tui) { (void)tui; return false; }
+void solar_os_tui_pan(solar_os_tui_t *tui, int rows, int cols)
+{ (void)tui; (void)rows; (void)cols; assert(false); }
 esp_err_t solar_os_tui_begin(solar_os_tui_t *tui, solar_os_context_t *ctx)
 { (void)tui; (void)ctx; return ESP_OK; }
 void solar_os_tui_end(solar_os_tui_t *tui) { (void)tui; }

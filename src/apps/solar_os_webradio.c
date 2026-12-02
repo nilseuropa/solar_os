@@ -21,6 +21,7 @@
 #include "solar_os_ble_keyboard.h"
 #include "solar_os_display.h"
 #include "solar_os_gfx.h"
+#include "solar_os_fonts.h"
 #include "solar_os_http_client.h"
 #include "solar_os_log.h"
 #include "solar_os_native_client.h"
@@ -645,7 +646,8 @@ static void webradio_render_channels(solar_os_gfx_t *gfx,
         webradio.top = webradio.cursor - visible_rows + 1U;
     }
 
-    solar_os_gfx_set_font(gfx, list.compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_BOLD_14);
+    solar_os_gfx_set_font(gfx, height < 48 ? SOLAR_OS_GFX_FONT_BITMAP_5 :
+        list.compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_BOLD_14);
     for (size_t row = 0U; row < visible_rows; row++) {
         const size_t index = webradio.top + row;
         if (index >= webradio.station_count) {
@@ -676,7 +678,7 @@ static void webradio_render_channels(solar_os_gfx_t *gfx,
     }
 
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_set_font(gfx, list.compact ? SOLAR_OS_GFX_FONT_BITMAP_8 : SOLAR_OS_GFX_FONT_SMALL);
+    if (!list.compact) solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
     if (list.compact) {
         webradio.ui_api->label(gfx, 2, height - 2, width - 4,
             webradio.ui_message[0] ? webradio.ui_message : "Enter play  A+ E edit Del-");

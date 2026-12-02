@@ -230,6 +230,8 @@ tracked_files = (
     project_dir / "scripts" / "generate_board_profile.py",
     project_dir / "scripts" / "solaros_board_manifest.py",
     project_dir / "src" / "CMakeLists.txt",
+    # PlatformIO checks the main CMake files but can reuse stale component include paths.
+    *sorted((project_dir / "components").glob("*/CMakeLists.txt")),
     project_dir / "src" / "services" / "solar_os_board_caps.h",
     project_dir / "src" / "services" / "solar_os_board_caps.c",
     project_dir / "include" / "solar_os_board.h",

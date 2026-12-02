@@ -185,7 +185,7 @@ Notes:
   before the voltage trend is ready. External power does not imply charging;
   use `charger status` to inspect the charger state and faults.
 - Without hardware charging status, charging is estimated from voltage movement
-  and marked `estimated`. A rise of at least 20 mV between monitor samples no
+  and marked `estimated`. A rise of at least 50 mV between monitor samples no
   more than two minutes apart detects charging before the five-minute trend
   is ready. This fast path uses raw voltage, so smoothing and interactive status
   reads do not delay detection. A matching fall clears the estimate promptly.
@@ -1047,7 +1047,7 @@ first:
 
 ```text
 wifi on
-email configure imaps://imap.example.com user@example.com app-password INBOX
+email configure imap imaps://imap.example.com user@example.com app-password INBOX
 job start email-sync 300
 ```
 
@@ -1067,8 +1067,8 @@ Notes:
 - The provider-local list keeps 32 messages in volatile memory. Universal inbox
   notifications use the mailbox as topic, the `From` header as sender, and the
   subject as title.
-- Body previews are best effort. Full MIME decoding, attachments, sending mail,
-  and synchronizing read state with the server are unsupported.
+- The job stores short previews. Open a message in `email` to fetch and
+  read its MIME-decoded body. The app handles outgoing mail separately.
 
 ## pocsag
 

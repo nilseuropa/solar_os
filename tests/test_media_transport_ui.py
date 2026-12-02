@@ -22,8 +22,10 @@ class MediaTransportUiTest(unittest.TestCase):
     def test_production_clock_time_and_icon_geometry(self):
         video = (ROOT / "src/apps/solar_os_vplay.c").read_text()
         widgets = (ROOT / "src/services/solar_os_media_widgets.c").read_text()
-        helpers = widgets[widgets.index("static void media_transport_triangle"):
-                          widgets.index("void solar_os_cassette_widget_reset")]
+        helpers = (widgets[widgets.index("static solar_os_gfx_font_t media_font"):
+                           widgets.index("void solar_os_media_playlist_draw")]
+                   + widgets[widgets.index("static void media_transport_triangle"):
+                             widgets.index("void solar_os_cassette_widget_reset")])
         for name in ("paused", "clock_locked", "playback_status_text", "draw_play_time"):
             match = re.search(r"^static [^\n]*\b" + name + r"\([\s\S]*?^}", video, re.M)
             self.assertIsNotNone(match)

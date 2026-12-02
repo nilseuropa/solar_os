@@ -40,8 +40,9 @@ class SmallDisplayAppsTest(unittest.TestCase):
 
     def test_media_app_views(self):
         widgets = (ROOT / "src/services/solar_os_media_widgets.c").read_text()
-        helpers = widgets[widgets.index("static void media_transport_triangle"):
-                          widgets.index("void solar_os_cassette_widget_reset")]
+        helpers = production_functions(widgets, ("media_font",))
+        helpers += widgets[widgets.index("static void media_transport_triangle"):
+                           widgets.index("void solar_os_cassette_widget_reset")]
         helpers += production_functions(widgets, ("solar_os_media_playlist_draw",))
         browser = (ROOT / "src/services/solar_os_storage_browser.c").read_text()
         helpers += production_functions(browser, ("solar_os_storage_browser_media_entry",))

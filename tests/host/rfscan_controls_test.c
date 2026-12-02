@@ -21,6 +21,10 @@ static unsigned beeps, cancellations;
 static uint32_t last_beep;
 static esp_err_t audio_error;
 static const uint32_t original_hz = 869618000U;
+static int display_width = 320, display_height = 240;
+static solar_os_gfx_font_t font;
+static char compact_value[32], compact_status[32], compact_error[32];
+static unsigned plot_lines, waterfall_cells;
 
 size_t strlcpy(char *out, const char *in, size_t size)
 {
@@ -48,19 +52,36 @@ const char *solar_os_context_argv(const solar_os_context_t *ctx, int index)
 void solar_os_context_finish(solar_os_context_t *ctx, int code, const char *message)
 { (void)code; (void)message; ctx->exit_requested = true; }
 
-size_t solar_os_gfx_width(const solar_os_gfx_t *gfx) { (void)gfx; return 320; }
-size_t solar_os_gfx_height(const solar_os_gfx_t *gfx) { (void)gfx; return 240; }
+size_t solar_os_gfx_width(const solar_os_gfx_t *gfx) { (void)gfx; return display_width; }
+size_t solar_os_gfx_height(const solar_os_gfx_t *gfx) { (void)gfx; return display_height; }
 solar_os_gfx_color_t solar_os_gfx_gray(uint8_t level) { return level; }
 void solar_os_gfx_set_color(solar_os_gfx_t *g, solar_os_gfx_color_t c) { (void)g; (void)c; }
-void solar_os_gfx_set_font(solar_os_gfx_t *g, solar_os_gfx_font_t f) { (void)g; (void)f; }
+void solar_os_gfx_set_font(solar_os_gfx_t *g, solar_os_gfx_font_t f) { (void)g; font = f; }
 void solar_os_gfx_set_line_style(solar_os_gfx_t *g, solar_os_gfx_line_style_t s) { (void)g; (void)s; }
-size_t solar_os_gfx_text_width(solar_os_gfx_t *g, const char *s) { (void)g; return strlen(s) * 6; }
+size_t solar_os_gfx_text_width(solar_os_gfx_t *g, const char *s)
+{ (void)g; return strlen(s) * (font == SOLAR_OS_GFX_FONT_BITMAP_5 ? 4 : 6); }
 void solar_os_gfx_clear(solar_os_gfx_t *g, solar_os_gfx_color_t c)
-{ (void)g; (void)c; button_count = 0; status_lines = 0; }
+{
+    (void)g; (void)c;
+    button_count = status_lines = plot_lines = waterfall_cells = 0;
+    compact_value[0] = compact_status[0] = compact_error[0] = '\0';
+}
 void solar_os_gfx_pixel(solar_os_gfx_t *g, int x, int y) { (void)g; (void)x; (void)y; }
-void solar_os_gfx_line(solar_os_gfx_t *g, int a, int b, int c, int d) { (void)g; (void)a; (void)b; (void)c; (void)d; }
+void solar_os_gfx_line(solar_os_gfx_t *g, int a, int b, int c, int d)
+{
+    (void)g;
+    if (font != SOLAR_OS_GFX_FONT_BITMAP_5) return;
+    assert(a >= 0 && b >= 0 && c < display_width && d < display_height);
+    if (b >= 14 && d >= 14 && b < 24 && d < 24) plot_lines++;
+}
 void solar_os_gfx_rect(solar_os_gfx_t *g, int a, int b, int c, int d) { (void)g; (void)a; (void)b; (void)c; (void)d; }
-void solar_os_gfx_fill_rect(solar_os_gfx_t *g, int a, int b, int c, int d) { (void)g; (void)a; (void)b; (void)c; (void)d; }
+void solar_os_gfx_fill_rect(solar_os_gfx_t *g, int a, int b, int c, int d)
+{
+    (void)g;
+    if (font != SOLAR_OS_GFX_FONT_BITMAP_5) return;
+    assert(a >= 0 && b >= 0 && c > 0 && d > 0 && a + c <= display_width && b + d <= display_height);
+    if (b >= 14 && b + d <= 24) waterfall_cells++;
+}
 void solar_os_gfx_present(solar_os_gfx_t *g) { (void)g; }
 void solar_os_gfx_text(solar_os_gfx_t *g, int x, int y, const char *text)
 {
@@ -76,6 +97,26 @@ void solar_os_gfx_text(solar_os_gfx_t *g, int x, int y, const char *text)
     if (y == 52) strlcpy(frequency_line, text, sizeof(frequency_line));
     if (y == 76) strlcpy(threshold_line, text, sizeof(threshold_line));
     if (y == 230) { assert(button_count < 5); strlcpy(buttons[button_count++], text, sizeof(buttons[0])); }
+}
+
+void solar_os_gfx_label(solar_os_gfx_t *g, int x, int y, int width, const char *text)
+{
+    if (font != SOLAR_OS_GFX_FONT_BITMAP_5) return;
+    assert(x >= 0 && x + width <= display_width && y >= 5 && y < display_height);
+    (void)g;
+    if (x > display_width / 2 && y == 6) strlcpy(compact_status, text, sizeof(compact_status));
+    if (x == 1 && y == 13) strlcpy(compact_value, text, sizeof(compact_value));
+    if (y == 22) strlcpy(compact_error, text, sizeof(compact_error));
+}
+
+void solar_os_gfx_centered_label(solar_os_gfx_t *g, int x, int y, int width, const char *text)
+{
+    solar_os_gfx_label(g, x, y, width, text);
+    assert(solar_os_gfx_text_width(g, text) <= (size_t)width);
+    if (y == display_height - 2) {
+        assert(button_count < 5);
+        strlcpy(buttons[button_count++], text, sizeof(buttons[0]));
+    }
 }
 
 size_t solar_os_radio_count(void) { return 1; }
@@ -135,7 +176,7 @@ static void key(solar_os_context_t *ctx, uint8_t ch)
     solar_os_event_t event = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)ch};
     assert(rfscan_event(ctx, &event));
     assert(button_count == 5);
-    assert(status_lines == 3);
+    if (font != SOLAR_OS_GFX_FONT_BITMAP_5) assert(status_lines == 3);
 }
 
 static void input(solar_os_context_t *ctx, const char *text)
@@ -194,6 +235,59 @@ static void test_y_scale(void)
     solar_os_radio_scan_clear(&rfscan.scan);
     rfscan_center_y(); assert(rfscan.average_dbm == -100); /* Empty graph keeps its center. */
     free(rfscan_state); rfscan_state = saved;
+}
+
+static void press(solar_os_context_t *ctx, int x, int y)
+{
+    const solar_os_event_t event = {.type = SOLAR_OS_EVENT_POINTER, .data.pointer = {
+        .mode = SOLAR_OS_INPUT_POINTER_ABSOLUTE, .action = SOLAR_OS_INPUT_POINTER_PRESS,
+        .x = x, .y = y,
+    }};
+    assert(rfscan_event(ctx, &event));
+}
+
+static void test_compact(solar_os_context_t *ctx, int width)
+{
+    display_width = width;
+    display_height = 32;
+    assert(rfscan_start(ctx) == ESP_OK && rfscan.scan.running);
+    assert(font == SOLAR_OS_GFX_FONT_BITMAP_5 && button_count == 5);
+    assert(!strcmp(compact_status, "LIVE") && !strcmp(compact_value, "869.618000 MHz"));
+
+    rfscan.scan.latest = -100;
+    rfscan.scan.history_count = rfscan.scan.history_head = 2;
+    rfscan.scan.history_ms[0] = 100;
+    rfscan.scan.history_ms[1] = 200;
+    rfscan.scan.history[0] = -105;
+    rfscan.scan.history[1] = -100;
+    rfscan_render(ctx);
+    assert(strstr(compact_status, "-100") && plot_lines == 2 && waterfall_cells == 0);
+
+    key(ctx, SOLAR_OS_KEY_RIGHT);
+    assert(!strcmp(compact_value, "Time 10 s"));
+    key(ctx, '\r'); input(ctx, "0\r");
+    assert(rfscan.edit == RFSCAN_EDIT_TIME && compact_error[0]);
+    input(ctx, "\b2.5");
+    press(ctx, width / 4, 25);
+    assert(rfscan.edit == RFSCAN_EDIT_NONE && !strcmp(compact_value, "Time 2.5 s"));
+
+    press(ctx, width / 4, 2);
+    assert(rfscan.band && rfscan.scan.running);
+    rfscan.scan.bins = SOLAR_OS_RADIO_SCAN_BINS;
+    rfscan.scan.rows = 1;
+    for (size_t bin = 0; bin < rfscan.scan.bins; bin++) {
+        rfscan.scan.levels[bin] = -100;
+        rfscan.scan.peaks[bin] = -95;
+        rfscan.scan.waterfall[0][bin] = -105;
+    }
+    rfscan_render(ctx);
+    assert(plot_lines > 2 && waterfall_cells == (unsigned)width);
+
+    press(ctx, 3 * width / 5, 24);
+    assert(rfscan.focus == 3 && rfscan.edit == RFSCAN_EDIT_BANDWIDTH);
+    press(ctx, 3 * width / 4, 25);
+    assert(rfscan.edit == RFSCAN_EDIT_NONE && !strcmp(compact_value, "BW auto"));
+    rfscan_close(ctx);
 }
 
 int main(void)
@@ -330,6 +424,9 @@ int main(void)
     assert(!rfscan.scan.running && starts == start_count && rfscan.center_hz == 868500000);
     assert(strstr(header_line, "STOPPED") && !strstr(header_line, "LIVE"));
     key(&ctx, SOLAR_OS_KEY_APP_EXIT); assert(ctx.exit_requested);
-    rfscan_close(&ctx); free(rfscan_state);
+    rfscan_close(&ctx);
+    test_compact(&ctx, 64);
+    test_compact(&ctx, 120);
+    free(rfscan_state);
     puts("rfscan: controls, popup values/cancel/validation, uninterrupted scans and fresh threshold beeps: ok");
 }

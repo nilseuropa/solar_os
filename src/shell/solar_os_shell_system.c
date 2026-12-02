@@ -38,6 +38,7 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_tui_apps.h"
+#include "solar_os_terminal.h"
 #include "solar_os_nvs_backup.h"
 
 static const char * const power_commands[] = {
@@ -70,6 +71,13 @@ static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
     return solar_os_shell_command_io(ctx);
 }
 
+static bool report_is_narrow(solar_os_shell_io_t *io, size_t columns)
+{
+    const size_t width = solar_os_shell_io_cols(io);
+    return solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
+        width > 0U && width < columns;
+}
+
 static void format_bytes(uint64_t bytes, char *buffer, size_t buffer_len)
 {
     static const char *units[] = {"B", "KiB", "MiB", "GiB"};
@@ -91,7 +99,7 @@ static void format_bytes(uint64_t bytes, char *buffer, size_t buffer_len)
     snprintf(buffer,
              buffer_len,
              "%" PRIu64 ".%u %s",
-             tenths / 10ULL,
+             tenths / 10U,
              (unsigned)(tenths % 10ULL),
              units[unit_index]);
 }
@@ -1187,6 +1195,36 @@ void solar_os_shell_cmd_power(solar_os_context_t *ctx, int argc, char **argv)
                                    sizeof(power_commands) / sizeof(power_commands[0]));
 }
 
+static void status_print_brief(solar_os_shell_io_t *io)
+{
+    solar_os_terminal_t *display = solar_os_shell_io_terminal(io);
+    if (display == NULL) {
+        solar_os_shell_io_writeln(io, "status --brief requires a display shell");
+        return;
+    }
+
+    solar_os_status_bar_t status = {0};
+    solar_os_terminal_get_status_bar(display, &status);
+    if (status.time_valid) {
+        solar_os_shell_io_table_printf(io, "%02u:%02u",
+            (unsigned)status.hour, (unsigned)status.minute);
+    } else {
+        solar_os_shell_io_table_write(io, "--:--");
+    }
+    solar_os_shell_io_newline(io);
+    solar_os_shell_io_table_printf(io, "WiFi %s",
+        status.wifi_has_ip ? "online" : status.wifi_connected ? "link" :
+        status.wifi_started ? "idle" : "off");
+    solar_os_shell_io_newline(io);
+    if (status.battery_valid) {
+        solar_os_shell_io_table_printf(io, "Bat %u%%%s",
+            (unsigned)status.battery_percent, status.battery_external_power ? " +" : "");
+    } else {
+        solar_os_shell_io_table_write(io, "Bat --");
+    }
+    solar_os_shell_io_newline(io);
+}
+
 void solar_os_shell_cmd_status(solar_os_context_t *ctx, int argc, char **argv)
 {
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
@@ -1211,8 +1249,16 @@ void solar_os_shell_cmd_status(solar_os_context_t *ctx, int argc, char **argv)
 #endif
     solar_os_shell_io_t *term = terminal(ctx);
 
-    if (argc != 1) {
-        solar_os_shell_diag_unexpected(term, "status", argv[1], "status");
+    if (argc == 2 && strcmp(argv[1], "--brief") == 0) {
+        status_print_brief(term);
+        return;
+    }
+    if (argc == 1 && report_is_narrow(term, 32U)) {
+        status_print_brief(term);
+        return;
+    }
+    if (argc != 1 && !(argc == 2 && strcmp(argv[1], "--full") == 0)) {
+        solar_os_shell_diag_unexpected(term, "status", argv[1], "status [--brief|--full]");
         return;
     }
 
@@ -1974,13 +2020,25 @@ void solar_os_shell_cmd_mem(solar_os_context_t *ctx, int argc, char **argv)
         const size_t capacity = 513U;
         solar_os_memory_owner_status_t *owners = solar_os_memory_calloc(capacity,
             sizeof(*owners), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "mem.diagnostics");
-        if (!owners) { solar_os_shell_io_table_writeln(term, "Not enough memory for owner snapshot"); return; }
+        if (!owners) {
+            solar_os_shell_io_table_writeln(term, "Not enough memory for owner snapshot");
+            return;
+        }
         size_t count = solar_os_memory_get_owners(owners, capacity);
-        solar_os_shell_io_table_writeln(term, "MANAGED OWNER            BYTES   OBJECTS MOVABLE  LARGEST");
-        for (size_t i = 0; i < count; ++i)
-            solar_os_shell_io_table_printf(term, "%-23s %7u %7u %7u %7u\n", owners[i].owner,
-                (unsigned)owners[i].bytes, (unsigned)owners[i].allocations,
-                (unsigned)owners[i].movable_bytes, (unsigned)owners[i].largest);
+        const bool narrow = report_is_narrow(term, 56U);
+        solar_os_shell_io_table_writeln(term, narrow ? "   BYTES OWNER" :
+            "MANAGED OWNER            BYTES   OBJECTS MOVABLE  LARGEST");
+        for (size_t i = 0; i < count; ++i) {
+            const solar_os_memory_owner_status_t *owner = &owners[i];
+            if (narrow) {
+                solar_os_shell_io_table_printf(term, "%8u %s\n",
+                    (unsigned)owner->bytes, owner->owner);
+                continue;
+            }
+            solar_os_shell_io_table_printf(term, "%-23s %7u %7u %7u %7u\n",
+                owner->owner, (unsigned)owner->bytes, (unsigned)owner->allocations,
+                (unsigned)owner->movable_bytes, (unsigned)owner->largest);
+        }
         solar_os_memory_free(owners);
         return;
     }
@@ -2014,6 +2072,15 @@ void solar_os_shell_cmd_mem(solar_os_context_t *ctx, int argc, char **argv)
     }
 
     solar_os_memory_get_status(&status);
+    if (argc == 1 && report_is_narrow(term, 48U)) {
+        char internal[16], external[16], dma[16];
+        format_bytes(status.internal.free, internal, sizeof(internal));
+        format_bytes(status.external.free, external, sizeof(external));
+        format_bytes(status.dma.free, dma, sizeof(dma));
+        solar_os_shell_io_table_printf(term, "SRAM %s free\nPSRAM %s free\nDMA %s free\n",
+            internal, external, dma);
+        return;
+    }
     mem_print_region(term, "Internal", &status.internal);
     mem_print_region(term, "PSRAM", &status.external);
     mem_print_region(term, "DMA", &status.dma);
@@ -2323,19 +2390,21 @@ void solar_os_shell_cmd_df(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
 
-    (void)argv;
-
     if (argc != 1) {
         solar_os_shell_diag_unexpected(term, "df", argv[1], "df");
         return;
     }
 
+    const bool narrow = report_is_narrow(term, 50U);
     bool any = false;
-    solar_os_shell_io_table_writeln(term, "Filesystem  Total    Used     Free     Use% Mount");
+    if (!narrow) {
+        solar_os_shell_io_table_writeln(term, "Filesystem  Total    Used     Free     Use% Mount");
+    }
 
     const esp_err_t scan_err = solar_os_storage_rescan();
     if (scan_err != ESP_OK && scan_err != ESP_ERR_NOT_SUPPORTED) {
-        solar_os_shell_io_table_printf(term, "sd         read failed: %s\n", solar_os_shell_error_text(scan_err));
+        solar_os_shell_io_table_printf(term, "sd         read failed: %s\n",
+            solar_os_shell_error_text(scan_err));
         any = true;
     }
 
@@ -2353,30 +2422,28 @@ void solar_os_shell_cmd_df(solar_os_context_t *ctx, int argc, char **argv)
 
         const esp_err_t err = solar_os_storage_get_usage_for_path(mount.mount_point, &usage);
         if (err != ESP_OK) {
-            solar_os_shell_io_table_printf(term,
-                                     "%-10s read failed: %s\n",
-                                     mount.name,
-                                     solar_os_shell_error_text(err));
+            solar_os_shell_io_table_printf(term, "%-10s read failed: %s\n",
+                mount.name, solar_os_shell_error_text(err));
             any = true;
             continue;
         }
 
         format_bytes(usage.total_bytes, total, sizeof(total));
-        format_bytes(usage.used_bytes, used, sizeof(used));
         format_bytes(usage.free_bytes, free_space, sizeof(free_space));
+        any = true;
+        if (narrow) {
+            solar_os_shell_io_table_printf(term, "%s\nFree  %s\nTotal %s\n",
+                mount.mount_point, free_space, total);
+            continue;
+        }
+
+        format_bytes(usage.used_bytes, used, sizeof(used));
         const uint32_t used_percent = usage.total_bytes > 0 ?
             (uint32_t)((usage.used_bytes * 100ULL) / usage.total_bytes) :
             0U;
 
-        solar_os_shell_io_table_printf(term,
-                                 "%-10s %-8s %-8s %-8s %3u%% %s\n",
-                                 mount.name,
-                                 total,
-                                 used,
-                                 free_space,
-                                 (unsigned)used_percent,
-                                 mount.mount_point);
-        any = true;
+        solar_os_shell_io_table_printf(term, "%-10s %-8s %-8s %-8s %3u%% %s\n",
+            mount.name, total, used, free_space, (unsigned)used_percent, mount.mount_point);
     }
 
     if (!any) {
@@ -2447,7 +2514,9 @@ void solar_os_shell_cmd_top(solar_os_context_t *ctx, int argc, char **argv)
         }
     }
 
-    solar_os_shell_io_table_writeln(term, "TASK         S PRI CPU% STACK");
+    const bool narrow = report_is_narrow(term, 32U);
+    solar_os_shell_io_table_writeln(term, narrow ? "Task / S Pri CPU Stack" :
+                                                 "TASK         S PRI CPU% STACK");
     for (UBaseType_t i = 0; i < task_count; i++) {
         char stack_free[16];
         const char *name = tasks[i].pcTaskName != NULL ? tasks[i].pcTaskName : "?";
@@ -2462,14 +2531,17 @@ void solar_os_shell_cmd_top(solar_os_context_t *ctx, int argc, char **argv)
 #else
         const uint64_t cpu_tenths = 0ULL;
 #endif
-        solar_os_shell_io_table_printf(term,
-                                 "%-12.12s %c %3u %3" PRIu64 ".%u %s\n",
-                                 name,
-                                 task_state_char(tasks[i].eCurrentState),
-                                 (unsigned)tasks[i].uxCurrentPriority,
-                                 cpu_tenths / 10ULL,
-                                 (unsigned)(cpu_tenths % 10ULL),
-                                 stack_free);
+        if (narrow) {
+            solar_os_shell_io_table_printf(term, "%s\n  %c p%u %" PRIu64 ".%u%% %s\n",
+                name, task_state_char(tasks[i].eCurrentState),
+                (unsigned)tasks[i].uxCurrentPriority, cpu_tenths / 10U,
+                (unsigned)(cpu_tenths % 10U), stack_free);
+            continue;
+        }
+        solar_os_shell_io_table_printf(term, "%-12.12s %c %3u %3" PRIu64 ".%u %s\n",
+            name, task_state_char(tasks[i].eCurrentState),
+            (unsigned)tasks[i].uxCurrentPriority, cpu_tenths / 10U,
+            (unsigned)(cpu_tenths % 10U), stack_free);
     }
 
     solar_os_memory_free(tasks);

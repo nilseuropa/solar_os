@@ -8,7 +8,9 @@
 
 #include "esp_timer.h"
 #include "solar_os_audio.h"
+#include "solar_os_fonts.h"
 #include "solar_os_gfx.h"
+#include "solar_os_gfx_widgets.h"
 #include "solar_os_keys.h"
 #include "solar_os_radio_scan.h"
 #include "solar_os_tui_widgets.h"
@@ -319,32 +321,59 @@ static int rfscan_y(int dbm, int top, int height)
     return top + (height - 1) * distance / (span * 2);
 }
 
-static void rfscan_button(solar_os_gfx_t *gfx, int x, int y, int width,
-                           const char *text, bool selected)
+static bool rfscan_compact(int width, int height)
 {
+    return width < 240 || height < 132;
+}
+
+enum { RFSCAN_COMPACT_TABS = 8, RFSCAN_COMPACT_CONTROLS = 8, RFSCAN_COMPACT_PLOT_TOP = 14 };
+
+static void rfscan_button(solar_os_gfx_t *gfx, int x, int y, int width, int height,
+                          const char *text, bool selected)
+{
+    if (width < 3) return;
     /* Match the standard transport controls: outlined when idle, solid inverse
      * when selected. Control states must remain distinct on a 1-bit surface. */
     solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_BLACK : SOLAR_OS_GFX_COLOR_WHITE);
-    solar_os_gfx_fill_rect(gfx, x, y, width, 21);
+    solar_os_gfx_fill_rect(gfx, x, y, width, height);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_rect(gfx, x, y, width, 21);
+    solar_os_gfx_rect(gfx, x, y, width, height);
     solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_WHITE : SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_text(gfx, x + (width - (int)solar_os_gfx_text_width(gfx, text)) / 2, y + 14, text);
+    if (height <= 8) {
+        solar_os_gfx_centered_label(gfx, x + 1, y + 6, width - 2, text);
+    } else {
+        solar_os_gfx_text(gfx, x + (width - (int)solar_os_gfx_text_width(gfx, text)) / 2, y + 14, text);
+    }
 }
 
-static void rfscan_popup_box(solar_os_gfx_t *gfx, int *x, int *y, int *width)
+typedef struct {
+    int x, y, width, height;
+    int buttons_y, button_height, inset;
+    bool compact;
+} rfscan_popup_t;
+
+static rfscan_popup_t rfscan_popup_layout(solar_os_gfx_t *gfx)
 {
-    const int screen_width = (int)solar_os_gfx_width(gfx);
-    *width = screen_width > 300 ? 280 : screen_width - 16;
-    *x = (screen_width - *width) / 2;
-    *y = ((int)solar_os_gfx_height(gfx) - 116) / 2;
+    const int width = (int)solar_os_gfx_width(gfx), height = (int)solar_os_gfx_height(gfx);
+    const bool compact = rfscan_compact(width, height);
+    const int box_width = compact ? (width > 220 ? 216 : width - 4) :
+                                  (width > 300 ? 280 : width - 16);
+    const int box_height = compact ? (height > 34 ? 34 : height) : 116;
+    const int y = (height - box_height) / 2;
+    return (rfscan_popup_t){
+        .x = (width - box_width) / 2, .y = y, .width = box_width, .height = box_height,
+        .buttons_y = y + (compact ? box_height - 9 : 86),
+        .button_height = compact ? (box_height >= 25 ? 8 : 0) : 21,
+        .inset = compact ? 3 : 7, .compact = compact,
+    };
 }
 
 static size_t rfscan_popup_cells(solar_os_gfx_t *gfx)
 {
-    int x, y, width;
-    rfscan_popup_box(gfx, &x, &y, &width);
-    return width > 30 ? (size_t)(width - 24) / 6U : 1U;
+    const rfscan_popup_t box = rfscan_popup_layout(gfx);
+    const int room = box.width - (box.compact ? 14 : 24);
+    const int char_width = box.compact ? 4 : 6;
+    return room > char_width ? (size_t)(room / char_width) : 1U;
 }
 
 static void rfscan_render_popup(solar_os_gfx_t *gfx)
@@ -353,45 +382,225 @@ static void rfscan_render_popup(solar_os_gfx_t *gfx)
     static const char *titles[] = {"", "Frequency (MHz)", "Step (kHz)",
         "Bandwidth (kHz; 0=current)", "Range (MHz: start end)",
         "Time window (seconds)", "Threshold (dBm or off)"};
-    int x, y, width;
-    rfscan_popup_box(gfx, &x, &y, &width);
+    static const char *compact_titles[] = {"", "Frequency MHz", "Step kHz", "BW kHz 0=auto",
+        "Range MHz A B", "Time seconds", "Thresh dBm/off"};
+    const rfscan_popup_t box = rfscan_popup_layout(gfx);
+    const int x = box.x, y = box.y, width = box.width, margin = box.inset;
+    const int field_y = y + (box.compact ? 8 : 26);
+    const int field_height = box.compact ? 9 : 23;
+    const int field_width = width - 2 * margin;
+    const int text_x = x + margin + (box.compact ? 2 : 4);
+    if (box.height < 18 || width < 18) return;
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
-    solar_os_gfx_fill_rect(gfx, x, y, width, 116);
+    solar_os_gfx_fill_rect(gfx, x, y, width, box.height);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_rect(gfx, x, y, width, 116);
-    solar_os_gfx_text(gfx, x + 8, y + 17, titles[rfscan.edit]);
-    solar_os_gfx_rect(gfx, x + 7, y + 26, width - 14, 23);
-    if (rfscan.edit_replace) solar_os_gfx_fill_rect(gfx, x + 8, y + 27, width - 16, 21);
+    solar_os_gfx_rect(gfx, x, y, width, box.height);
+    const bool separate_error = !box.compact || box.height >= 31;
+    const bool has_error = rfscan.edit_error[0] != '\0';
+    const char *title = box.compact ? compact_titles[rfscan.edit] : titles[rfscan.edit];
+    solar_os_gfx_label(gfx, x + margin, y + (box.compact ? 6 : 17), field_width,
+        has_error && !separate_error ? "Invalid value" : title);
+    solar_os_gfx_rect(gfx, x + margin, field_y, field_width, field_height);
+    if (rfscan.edit_replace)
+        solar_os_gfx_fill_rect(gfx, x + margin + 1, field_y + 1, field_width - 2, field_height - 2);
     solar_os_gfx_set_color(gfx, rfscan.edit_replace ? SOLAR_OS_GFX_COLOR_WHITE : SOLAR_OS_GFX_COLOR_BLACK);
     size_t cells = rfscan_popup_cells(gfx);
     char visible[48];
     strlcpy(visible, rfscan.edit_text + rfscan.edit_cursor.view, sizeof(visible));
     if (cells < sizeof(visible)) visible[cells] = '\0';
-    solar_os_gfx_text(gfx, x + 11, y + 42, visible);
+    solar_os_gfx_label(gfx, text_x, field_y + (box.compact ? 6 : 16),
+        x + width - margin - text_x - 2, visible);
     if (!rfscan.edit_replace) {
         size_t cursor = rfscan.edit_cursor.cursor - rfscan.edit_cursor.view;
         if (cursor < sizeof(visible)) visible[cursor] = '\0';
-        int caret = x + 11 + (int)solar_os_gfx_text_width(gfx, visible);
-        solar_os_gfx_line(gfx, caret, y + 30, caret, y + 44);
+        int caret = text_x + (int)solar_os_gfx_text_width(gfx, visible);
+        const int right = x + width - margin - 2;
+        if (caret > right) caret = right;
+        solar_os_gfx_line(gfx, caret, field_y + (box.compact ? 2 : 4),
+                           caret, field_y + (box.compact ? 7 : 18));
     }
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_text(gfx, x + 8, y + 65, rfscan.edit_error[0] ? rfscan.edit_error : "Type a value; Enter applies, Esc cancels");
-    rfscan_button(gfx, x + 7, y + 86, (width - 21) / 2, "Enter: OK", true);
-    rfscan_button(gfx, x + 14 + (width - 21) / 2, y + 86, (width - 21) / 2, "Esc: Cancel", false);
+    if (separate_error && (!box.compact || has_error)) {
+        const char *message = has_error ? rfscan.edit_error : "Type a value; Enter applies, Esc cancels";
+        if (box.compact && solar_os_gfx_text_width(gfx, message) > (size_t)field_width)
+            message = "Invalid value";
+        solar_os_gfx_label(gfx, x + margin, y + (box.compact ? 22 : 65), field_width, message);
+    }
+    if (box.button_height) {
+        const int button_width = (width - 3 * margin) / 2;
+        rfscan_button(gfx, x + margin, box.buttons_y, button_width, box.button_height,
+            box.compact ? "OK" : "Enter: OK", true);
+        rfscan_button(gfx, x + 2 * margin + button_width, box.buttons_y,
+            button_width, box.button_height, box.compact ? "Back" : "Esc: Cancel", false);
+    }
 }
 
-static void rfscan_render(solar_os_context_t *ctx)
+static void rfscan_render_plot(solar_os_gfx_t *gfx, int left, int top,
+                              int plot_width, int available, bool compact)
 {
-    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
-    if (gfx == NULL || rfscan.suspended) return;
-    const int width = (int)solar_os_gfx_width(gfx);
-    const int height = (int)solar_os_gfx_height(gfx);
-    solar_os_radio_scan_t *scan = &rfscan.scan;
-    rfscan_center_y();
-    char text[96];
-    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
-    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
+    if (plot_width < 2 || available < (compact ? 2 : 13)) return;
+    const solar_os_radio_scan_t *scan = &rfscan.scan;
+    const bool waterfall = rfscan.band && available >= (compact ? 7 : 13);
+    const int plot_height = !waterfall ? available : compact ? available * 2 / 3 : available / 2;
+    if (!compact) {
+        char text[16];
+        const int span = (int)rfscan_y_spans[rfscan.y_zoom];
+        const int tick = span <= 10 ? 1 : span <= 25 ? 5 : span <= 50 ? 10 : span <= 100 ? 25 : 50;
+        const int low = rfscan.y_center_dbm - span / 2;
+        const int high = rfscan.y_center_dbm + span / 2;
+        int first = low - low % tick;
+        if (first < low) first += tick;
+        for (int level = first; level <= high; level += tick) {
+            int y = rfscan_y(level, top, plot_height);
+            solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+            solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DOTTED);
+            solar_os_gfx_line(gfx, left, y, left + plot_width - 1, y);
+            solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_SOLID);
+            snprintf(text, sizeof(text), "%d", level);
+            solar_os_gfx_text(gfx, 1, y + (y == top ? 6 : 0), text);
+        }
+    }
+    if (rfscan.threshold_dbm != SOLAR_OS_RADIO_SCAN_EMPTY && rfscan_y_visible(rfscan.threshold_dbm)) {
+        const int y = rfscan_y(rfscan.threshold_dbm, top, plot_height);
+        solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DASHED);
+        solar_os_gfx_line(gfx, left, y, left + plot_width - 1, y);
+        solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_SOLID);
+    }
+    if (rfscan.band && scan->bins > 1) {
+        for (size_t i = 1; i < scan->bins; i++) {
+            int x0 = left + (i - 1) * (plot_width - 1) / (scan->bins - 1);
+            int x1 = left + i * (plot_width - 1) / (scan->bins - 1);
+            if (scan->peaks[i - 1] != SOLAR_OS_RADIO_SCAN_EMPTY && scan->peaks[i] != SOLAR_OS_RADIO_SCAN_EMPTY) {
+                solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+                solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DASHED);
+                solar_os_gfx_line(gfx, x0, rfscan_y(scan->peaks[i - 1], top, plot_height),
+                                 x1, rfscan_y(scan->peaks[i], top, plot_height));
+                solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_SOLID);
+            }
+            if (scan->levels[i - 1] != SOLAR_OS_RADIO_SCAN_EMPTY && scan->levels[i] != SOLAR_OS_RADIO_SCAN_EMPTY) {
+                solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+                solar_os_gfx_line(gfx, x0, rfscan_y(scan->levels[i - 1], top, plot_height),
+                                 x1, rfscan_y(scan->levels[i], top, plot_height));
+            }
+        }
+        if (!waterfall) return;
+        const int gap = compact ? 1 : 3;
+        const int waterfall_top = top + plot_height + gap;
+        const int waterfall_height = available - plot_height - gap;
+        const size_t visible_rows = waterfall_height < (int)SOLAR_OS_RADIO_SCAN_ROWS ?
+            (size_t)waterfall_height : SOLAR_OS_RADIO_SCAN_ROWS;
+        const size_t columns = scan->bins < (size_t)plot_width ? scan->bins : (size_t)plot_width;
+        for (size_t row = 0; row < scan->rows && row < visible_rows; row++) {
+            const int y0 = waterfall_top + row * waterfall_height / visible_rows;
+            const int y1 = waterfall_top + (row + 1) * waterfall_height / visible_rows;
+            for (size_t column = 0; column < columns; column++) {
+                const size_t first_bin = column * scan->bins / columns;
+                const size_t last_bin = (column + 1) * scan->bins / columns;
+                int level = scan->waterfall[row][first_bin];
+                for (size_t bin = first_bin + 1; bin < last_bin; bin++) {
+                    if (scan->waterfall[row][bin] > level) level = scan->waterfall[row][bin];
+                }
+                int shade = (-30 - level) * 16 / 100;
+                if (shade < 0) shade = 0;
+                if (shade > 16) shade = 16;
+                solar_os_gfx_set_color(gfx, solar_os_gfx_gray(shade));
+                int x0 = left + column * plot_width / columns;
+                int x1 = left + (column + 1) * plot_width / columns;
+                solar_os_gfx_fill_rect(gfx, x0, y0, x1 - x0, y1 - y0);
+            }
+        }
+    } else if (!rfscan.band && scan->history_count) {
+        uint32_t now = scan->history_ms[(scan->history_head + SOLAR_OS_RADIO_SCAN_HISTORY - 1U) % SOLAR_OS_RADIO_SCAN_HISTORY];
+        int previous_x = -1, previous_y = 0;
+        for (size_t i = 0; i < scan->history_count; i++) {
+            size_t index = (scan->history_head + SOLAR_OS_RADIO_SCAN_HISTORY - scan->history_count + i) % SOLAR_OS_RADIO_SCAN_HISTORY;
+            uint32_t age = now - scan->history_ms[index];
+            if (age > rfscan.window_ms) continue;
+            int x = left + (uint64_t)(rfscan.window_ms - age) * (plot_width - 1) / rfscan.window_ms;
+            int y = rfscan_y(scan->history[index], top, plot_height);
+            solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+            if (previous_x >= 0) solar_os_gfx_line(gfx, previous_x, previous_y, x, y);
+            else solar_os_gfx_pixel(gfx, x, y);
+            previous_x = x; previous_y = y;
+        }
+    }
+}
+
+static void rfscan_compact_value(char *text, size_t size, int width)
+{
+    const solar_os_radio_scan_t *scan = &rfscan.scan;
+    const uint32_t frequency = scan->running ? scan->receiver.frequency_hz : rfscan.center_hz;
+    if (rfscan.message[0]) {
+        strlcpy(text, rfscan.message, size);
+        return;
+    }
+    switch (rfscan.focus) {
+    case 1:
+        if (rfscan.band) {
+            snprintf(text, size, width < 100 ? "%.6g-%.6g" : "%.3f-%.3f MHz",
+                scan->config.start_hz / 1000000.0, scan->config.end_hz / 1000000.0);
+        } else snprintf(text, size, "Time %g s", rfscan.window_ms / 1000.0);
+        break;
+    case 2:
+        snprintf(text, size, "Step %g kHz", rfscan.step_hz / 1000.0);
+        break;
+    case 3:
+        if (!rfscan.band) snprintf(text, size, "%.6f MHz", frequency / 1000000.0);
+        else if (!rfscan.bandwidth_hz) strlcpy(text, "BW auto", size);
+        else snprintf(text, size, "BW %g kHz", rfscan.bandwidth_hz / 1000.0);
+        break;
+    case 4:
+        if (rfscan.threshold_dbm == SOLAR_OS_RADIO_SCAN_EMPTY) strlcpy(text, "Thresh off", size);
+        else snprintf(text, size, "Thresh %d dBm", rfscan.threshold_dbm);
+        break;
+    default:
+        if (!rfscan.radio.name[0]) strlcpy(text, "No radio", size);
+        else snprintf(text, size, "%.6f MHz", frequency / 1000000.0);
+        break;
+    }
+}
+
+static void rfscan_render_compact(solar_os_gfx_t *gfx, int width, int height)
+{
+    const solar_os_radio_scan_t *scan = &rfscan.scan;
+    const bool narrow = width < 110;
+    const int tab_width = width / 4;
+    const int controls_y = height - RFSCAN_COMPACT_CONTROLS;
+    char text[80];
+
+    rfscan_button(gfx, 0, 0, tab_width, RFSCAN_COMPACT_TABS, "CH", !rfscan.band);
+    rfscan_button(gfx, tab_width, 0, tab_width, RFSCAN_COMPACT_TABS, "BND", rfscan.band);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+    if (scan->running && scan->latest != SOLAR_OS_RADIO_SCAN_EMPTY) {
+        const char *format = width < 80 ? "%ddBm" : narrow ? "LIVE %d" : "LIVE %d dBm";
+        snprintf(text, sizeof(text), format, scan->latest);
+    } else strlcpy(text, scan->running ? "LIVE" : "STOP", sizeof(text));
+    solar_os_gfx_label(gfx, 2 * tab_width + 2, 6, width - 2 * tab_width - 2, text);
+
+    if (controls_y >= RFSCAN_COMPACT_PLOT_TOP) {
+        rfscan_compact_value(text, sizeof(text), width);
+        solar_os_gfx_label(gfx, 1, 13, width - 2, text);
+        rfscan_render_plot(gfx, 0, RFSCAN_COMPACT_PLOT_TOP, width,
+            controls_y - RFSCAN_COMPACT_PLOT_TOP, true);
+    }
+    if (controls_y < RFSCAN_COMPACT_TABS) return;
+    const char *buttons[] = {
+        scan->running ? (narrow ? "St" : "Stop") : (narrow ? "Go" : "Start"),
+        rfscan.band ? (narrow ? "Rg" : "Range") : (narrow ? "Tm" : "Time"),
+        narrow ? "In" : "Step", rfscan.band ? "BW" : (narrow ? "Fq" : "Freq"),
+        narrow ? "Th" : "Thr",
+    };
+    for (int i = 0; i < 5; i++) {
+        const int x = i * width / 5;
+        rfscan_button(gfx, x, controls_y, (i + 1) * width / 5 - x,
+            RFSCAN_COMPACT_CONTROLS, buttons[i], rfscan.focus == (unsigned)i);
+    }
+}
+
+static void rfscan_render_full(solar_os_gfx_t *gfx, int width, int height)
+{
+    const solar_os_radio_scan_t *scan = &rfscan.scan;
+    char text[96];
     const char *state = !scan->running ? "STOPPED" : rfscan.band ? "LIVE RX paused" :
         scan->restore ? "LIVE owns RX" : "LIVE observe RX";
     snprintf(text, sizeof(text), "%s  %s  %s", rfscan.radio.name[0] ? rfscan.radio.name : "No radio",
@@ -401,8 +610,8 @@ static void rfscan_render(solar_os_context_t *ctx)
         snprintf(text + used, sizeof(text) - used, "  Time: %gs", rfscan.window_ms / 1000.0);
     }
     solar_os_gfx_text(gfx, 4, 12, text);
-    rfscan_button(gfx, 4, 18, width / 2 - 6, "Channel", !rfscan.band);
-    rfscan_button(gfx, width / 2 + 2, 18, width / 2 - 6, "Band", rfscan.band);
+    rfscan_button(gfx, 4, 18, width / 2 - 6, 21, "Channel", !rfscan.band);
+    rfscan_button(gfx, width / 2 + 2, 18, width / 2 - 6, 21, "Band", rfscan.band);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
     const uint32_t bandwidth = !scan->running && scan->config.bandwidth_hz ?
         scan->config.bandwidth_hz : scan->receiver.rx_bandwidth_hz;
@@ -433,90 +642,31 @@ static void rfscan_render(solar_os_context_t *ctx)
     }
     solar_os_gfx_text(gfx, 4, 64, text);
 
-    const int left = 29, plot_width = width - left - 5;
-    const int top = 86, available = height - top - 32;
-    if (plot_width > 1 && available > 12) {
-        const int plot_height = rfscan.band ? available / 2 : available;
-        const int span = (int)rfscan_y_spans[rfscan.y_zoom];
-        const int tick = span <= 10 ? 1 : span <= 25 ? 5 : span <= 50 ? 10 : span <= 100 ? 25 : 50;
-        const int low = rfscan.y_center_dbm - span / 2;
-        const int high = rfscan.y_center_dbm + span / 2;
-        int first = low - low % tick;
-        if (first < low) first += tick;
-        for (int level = first; level <= high; level += tick) {
-            int y = rfscan_y(level, top, plot_height);
-            solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-            solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DOTTED);
-            solar_os_gfx_line(gfx, left, y, width - 5, y);
-            solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_SOLID);
-            snprintf(text, sizeof(text), "%d", level);
-            solar_os_gfx_text(gfx, 1, y + (y == top ? 6 : 0), text);
-        }
-        if (rfscan.threshold_dbm != SOLAR_OS_RADIO_SCAN_EMPTY && rfscan_y_visible(rfscan.threshold_dbm)) {
-            const int y = rfscan_y(rfscan.threshold_dbm, top, plot_height);
-            solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DASHED);
-            solar_os_gfx_line(gfx, left, y, width - 5, y);
-            solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_SOLID);
-        }
-        if (rfscan.band && scan->bins > 1) {
-            for (size_t i = 1; i < scan->bins; i++) {
-                int x0 = left + (i - 1) * (plot_width - 1) / (scan->bins - 1);
-                int x1 = left + i * (plot_width - 1) / (scan->bins - 1);
-                if (scan->peaks[i - 1] != SOLAR_OS_RADIO_SCAN_EMPTY && scan->peaks[i] != SOLAR_OS_RADIO_SCAN_EMPTY) {
-                    solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-                    solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_DASHED);
-                    solar_os_gfx_line(gfx, x0, rfscan_y(scan->peaks[i - 1], top, plot_height),
-                                     x1, rfscan_y(scan->peaks[i], top, plot_height));
-                    solar_os_gfx_set_line_style(gfx, SOLAR_OS_GFX_LINE_SOLID);
-                }
-                if (scan->levels[i - 1] != SOLAR_OS_RADIO_SCAN_EMPTY && scan->levels[i] != SOLAR_OS_RADIO_SCAN_EMPTY) {
-                    solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-                    solar_os_gfx_line(gfx, x0, rfscan_y(scan->levels[i - 1], top, plot_height),
-                                     x1, rfscan_y(scan->levels[i], top, plot_height));
-                }
-            }
-            const int waterfall_top = top + plot_height + 3;
-            const int waterfall_height = available - plot_height - 3;
-            const size_t visible_rows = waterfall_height < (int)SOLAR_OS_RADIO_SCAN_ROWS ?
-                (size_t)waterfall_height : SOLAR_OS_RADIO_SCAN_ROWS;
-            for (size_t row = 0; row < scan->rows && row < visible_rows; row++) {
-                const int y0 = waterfall_top + row * waterfall_height / visible_rows;
-                const int y1 = waterfall_top + (row + 1) * waterfall_height / visible_rows;
-                for (size_t i = 0; i < scan->bins; i++) {
-                    int level = scan->waterfall[row][i];
-                    int shade = (-30 - level) * 16 / 100;
-                    if (shade < 0) shade = 0;
-                    if (shade > 16) shade = 16;
-                    solar_os_gfx_set_color(gfx, solar_os_gfx_gray(shade));
-                    int x0 = left + i * plot_width / scan->bins;
-                    int x1 = left + (i + 1) * plot_width / scan->bins;
-                    solar_os_gfx_fill_rect(gfx, x0, y0, x1 - x0, y1 - y0);
-                }
-            }
-        } else if (!rfscan.band && scan->history_count) {
-            uint32_t now = scan->history_ms[(scan->history_head + SOLAR_OS_RADIO_SCAN_HISTORY - 1U) % SOLAR_OS_RADIO_SCAN_HISTORY];
-            int previous_x = -1, previous_y = 0;
-            for (size_t i = 0; i < scan->history_count; i++) {
-                size_t index = (scan->history_head + SOLAR_OS_RADIO_SCAN_HISTORY - scan->history_count + i) % SOLAR_OS_RADIO_SCAN_HISTORY;
-                uint32_t age = now - scan->history_ms[index];
-                if (age > rfscan.window_ms) continue;
-                int x = left + (uint64_t)(rfscan.window_ms - age) * (plot_width - 1) / rfscan.window_ms;
-                int y = rfscan_y(scan->history[index], top, plot_height);
-                solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-                if (previous_x >= 0) solar_os_gfx_line(gfx, previous_x, previous_y, x, y);
-                else solar_os_gfx_pixel(gfx, x, y);
-                previous_x = x; previous_y = y;
-            }
-        }
-    }
+    rfscan_render_plot(gfx, 29, 86, width - 34, height - 118, false);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
     const char *buttons[] = {scan->running ? "Stop" : "Start", rfscan.band ? "Range" : "Time", "Step", rfscan.band ? "BW" : "Freq", "Thresh"};
     for (unsigned i = 0; i < 5; i++) {
-        rfscan_button(gfx, i * width / 5 + 2, height - 24, width / 5 - 4, buttons[i], rfscan.focus == i);
+        rfscan_button(gfx, i * width / 5 + 2, height - 24, width / 5 - 4, 21,
+            buttons[i], rfscan.focus == i);
     }
+}
+
+static void rfscan_render(solar_os_context_t *ctx)
+{
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    if (gfx == NULL || rfscan.suspended) return;
+    const int width = (int)solar_os_gfx_width(gfx);
+    const int height = (int)solar_os_gfx_height(gfx);
+    const bool compact = rfscan_compact(width, height);
+    rfscan_center_y();
+    solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    solar_os_gfx_set_font(gfx, compact ? SOLAR_OS_GFX_FONT_BITMAP_5 : SOLAR_OS_GFX_FONT_SMALL);
+    solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+    if (compact) rfscan_render_compact(gfx, width, height);
+    else rfscan_render_full(gfx, width, height);
     rfscan_render_popup(gfx);
     solar_os_gfx_present(gfx);
-    rfscan.rendered_generation = scan->generation;
+    rfscan.rendered_generation = rfscan.scan.generation;
 }
 
 static unsigned rfscan_cycle(unsigned value, unsigned count, int direction)
@@ -597,7 +747,7 @@ static bool rfscan_edit_submit(void)
     }
     if (!valid) {
         strlcpy(rfscan.edit_error, rfscan.edit == RFSCAN_EDIT_RANGE ?
-            "Enter start and end MHz, in order" : rfscan.edit == RFSCAN_EDIT_TIME ?
+            "Use start < end (MHz)" : rfscan.edit == RFSCAN_EDIT_TIME ?
             "Enter 1 to 3600 seconds" : "Enter a valid positive value", sizeof(rfscan.edit_error));
         return false;
     }
@@ -831,21 +981,31 @@ static bool rfscan_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         if (rfscan.pointer_y >= height) rfscan.pointer_y = height - 1;
         if (p->action != SOLAR_OS_INPUT_POINTER_PRESS) return false;
         if (rfscan.edit != RFSCAN_EDIT_NONE) {
-            int x, y, popup_width;
-            rfscan_popup_box(gfx, &x, &y, &popup_width);
-            if (rfscan.pointer_y >= y + 86 && rfscan.pointer_y < y + 107 &&
-                rfscan.pointer_x >= x + 7 && rfscan.pointer_x < x + popup_width - 7) {
-                rfscan_edit_key(rfscan.pointer_x < x + popup_width / 2 ? SOLAR_OS_KEY_ENTER : SOLAR_OS_KEY_ESCAPE,
-                    rfscan_popup_cells(gfx));
+            const rfscan_popup_t box = rfscan_popup_layout(gfx);
+            if (rfscan.pointer_y >= box.buttons_y && rfscan.pointer_y < box.buttons_y + box.button_height &&
+                rfscan.pointer_x >= box.x + box.inset && rfscan.pointer_x < box.x + box.width - box.inset) {
+                rfscan_edit_key(rfscan.pointer_x < box.x + box.width / 2 ?
+                    SOLAR_OS_KEY_ENTER : SOLAR_OS_KEY_ESCAPE, rfscan_popup_cells(gfx));
             }
             rfscan_render(ctx);
             return true;
         }
-        if (rfscan.pointer_y >= height - 24) {
-            rfscan.focus = rfscan.pointer_x * 5 / width;
-            rfscan_action(rfscan.focus, 0);
-        } else if (rfscan.pointer_y >= 18 && rfscan.pointer_y < 39) {
-            rfscan_set_mode(rfscan.pointer_x >= width / 2);
+        if (rfscan_compact(width, height)) {
+            const int tab_width = width / 4;
+            const int controls_y = height - RFSCAN_COMPACT_CONTROLS;
+            if (controls_y >= RFSCAN_COMPACT_TABS && rfscan.pointer_y >= controls_y) {
+                rfscan.focus = ((rfscan.pointer_x + 1) * 5 - 1) / width;
+                rfscan_action(rfscan.focus, 0);
+            } else if (rfscan.pointer_y < RFSCAN_COMPACT_TABS && rfscan.pointer_x < 2 * tab_width) {
+                rfscan_set_mode(rfscan.pointer_x >= tab_width);
+            }
+        } else {
+            if (rfscan.pointer_y >= height - 24) {
+                rfscan.focus = rfscan.pointer_x * 5 / width;
+                rfscan_action(rfscan.focus, 0);
+            } else if (rfscan.pointer_y >= 18 && rfscan.pointer_y < 39) {
+                rfscan_set_mode(rfscan.pointer_x >= width / 2);
+            }
         }
     } else return false;
     rfscan_render(ctx);

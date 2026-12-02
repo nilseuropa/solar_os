@@ -29,7 +29,7 @@
 typedef int portMUX_TYPE;
 typedef void *TaskHandle_t;
 typedef int solar_os_file_shortcut_t;
-typedef struct { bool screen_active, fullscreen, alt_prefix_pending; } solar_os_tui_t;
+typedef struct { bool screen_active, fullscreen, alt_prefix_pending, view_navigation; } solar_os_tui_t;
 typedef struct { bool finished; int argc; const char **argv; } solar_os_context_t;
 typedef struct { uint8_t key, action; } key_event_t;
 typedef struct { int type; union { uint8_t ch; key_event_t key; } data; } solar_os_event_t;
@@ -47,6 +47,8 @@ const char *esp_err_to_name(esp_err_t e) { return e ? "error" : "ESP_OK"; }
 static size_t solar_os_tui_rows(const solar_os_tui_t *t) { (void)t;return rows; }
 static size_t solar_os_tui_cols(const solar_os_tui_t *t) { (void)t;return cols; }
 static esp_err_t tui_screen_set_fullscreen(solar_os_tui_t *t,bool v) { t->fullscreen=v;return ESP_OK; }
+static bool solar_os_tui_has_viewport(const solar_os_tui_t *t) { (void)t; return false; }
+static void solar_os_tui_pan(solar_os_tui_t *t, int rows, int cols) { (void)t; (void)rows; (void)cols; }
 static void solar_os_tui_clear(solar_os_tui_t *t) { (void)t;memset(screen,0,sizeof(screen));*popup_title=*popup_text=0; }
 static void solar_os_tui_draw_title(solar_os_tui_t *t,const char *a,const char *b) { (void)t;(void)b;strlcpy(screen[0],a,cols+1); }
 static void solar_os_tui_write_cell(solar_os_tui_t *t,size_t r,size_t c,size_t w,const char *s,unsigned a)

@@ -3,7 +3,7 @@
 packages = ["core_runtime", "service_*"]
 exclude_packages = ["service_native_modules", "service_system_api"]
 exclude_paths = ["src/vendor/**"]
-extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h"]
+extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h", "src/services/solar_os_audio_output.h"]
 
 # These public operation(s) provide the named OS capability.
 [operation]
@@ -2870,7 +2870,7 @@ review = "211cf222f4f2c37f18f03811efe76152876aa8c38e78e4d73427a2989c1f1c59"
 
 [internal.solar_os_display_restore_canvas]
 reason = "The session owner restores a previously captured native rectangle after a failed terminal reflow. Applications set a canvas through display.set_canvas."
-review = "63d44918a6fab8937c5ab0e788624c4070ebdd1278596db32a939b4c134d180a"
+review = "f003e8913f6880d67727a115a004908ddc0911bb600725b7134e89ed3c7d47c6"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
@@ -3014,15 +3014,15 @@ review = "f4a9df21c5854b45f297edb9cffb38cefa17f16ddd70e2da02a0b5ab12cf5255"
 
 [internal.solar_os_display_init]
 reason = "Boot registers the board display Driver and its Core presenter. Applications discover logical targets through display."
-review = "ebbb4876236b281bb16a773d383439acff8f92d664ceac5917a5110cd7aab303"
+review = "e5ff5cd5f661d15db06bb8c2890a6029a3c129a857925f69af3f2a40b3b66bf6"
 
 [internal.solar_os_display_shutdown]
 reason = "System shutdown stops the backlight and invokes the board display shutdown during final power-off."
-review = "6870e834e4e79458be83b8527282ff6c87462fefdb268e918e8d68f04a9abb6f"
+review = "28244c1f7640c4568ce32b75d5a137d0057df4e8f4ad3ac4d7f65e0892bb9fec"
 
 [internal.solar_os_display_geometry_init]
 reason = "The display registry initializes native panel geometry when attaching a target."
-review = "eabd7510fe34893ce8e75ca3717c1c91a6c0535fcb459fa9c386b9fef0921e05"
+review = "24a34e28f6e9af9ddb9f604fda321e54216a69604cefe29951cc6e1818379dc0"
 
 [internal.solar_os_display_scale_init]
 reason = "The display registry prepares the private U8g2 scaling adapter for an attached panel."
@@ -3198,11 +3198,11 @@ review = "dac4aee4be0ba94dafda73224a86c75df663c9a51c98c1e7217a4f6989bcfb2e"
 
 [internal.solar_os_display_geometry_update]
 reason = "The renderer recomputes an internal native-to-logical transform during rotation and scaling. Public geometry and profile operations use the resulting logical records."
-review = "64e73f8e8bfede0885003f290e402d476aeec8cf50ed4b263381ff8c47378c6c"
+review = "f4df0fd56afbb682d1684282f2f71c7a8d222e88d564be871a86d9033dba5bd4"
 
 [internal.solar_os_display_geometry_set_canvas]
 reason = "This helper validates and transforms a rectangle in a private renderer record. display.set_canvas applies the change and reflows terminals through the session owner."
-review = "5ae37fb8c99f090e65b58b55e6f1530738f4d7c2a6c140eb1acca2fd4e00ea38"
+review = "c689388ae19c76828e69c84e998e98ddf1ffc2cc7b7f4da8bf9696ca2eacc9be"
 
 [internal.solar_os_display_scale_destroy]
 reason = "Target removal frees the backend buffers and restores the private U8g2 driver callback."
@@ -3322,43 +3322,43 @@ review = "08ee83d5b0b9ba4fd3eb16094c3a5e362546b524ff5e176138159cc95c2becd6"
 
 [internal.solar_os_display_terminal_draw_state]
 reason = "The terminal renderer tests private presentation exclusion and an epoch that invalidates its retained cache."
-review = "e2f73284b588f85ff73563801a41b3b08a16b9447777ba3382508679e37872ae"
+review = "339ef3986a4aab4cc6457014f7f79963a394cc07b8d5ed144032bd9951382109"
 
 [internal.solar_os_display_power_splash_enabled]
 reason = "The power transitions and terminal settings read the saved preference for power-state splashes."
-review = "b8b9dfed0251f1aa4f74b521e9624c8a5ac614e90e98809ea4ef2a63a43da0ef"
+review = "477b86b9f859a2ded50f44af8fff14e169a892ddc04ef6fe73a154199574c579"
 
 [internal.solar_os_display_set_power_splash]
 reason = "The terminal settings save or reset the global preference for power-state splashes."
-review = "c063dc3e4a9232cb4f250cc4ec050114ed6580c23bee1d89483d9a3ce10567bb"
+review = "0bcf0bfcfe5c3b14bac18d38d2dc11b3a5dec3dfd7b01bea58f80abc051a5a6c"
 
 [internal.solar_os_display_show_power_state]
 reason = "The system power transition presents a protected splash and excludes ordinary presenters until resume."
-review = "726568fca8366439483c924003830e7afacb812532fae4e014c2e06ca287eda6"
+review = "67da27726335e1f63af2afcd81dc859bf623b7c72dc3f25b69550222ca357ab3"
 
 [internal.solar_os_display_clear_power_state]
 reason = "The system power transition restores normal presenters after clearing the protected splash."
-review = "879f6318abbfdb5f866d67090a3d410ee78cadc8956bdb47c6d428ff06cb8f09"
+review = "9432b13040596f9303608852bce6d9f95bd9f41bf403a88e7cca0659588903fb"
 
 [internal.solar_os_display_suspend_primary]
 reason = "The system power transition places the physical primary display driver in power-save."
-review = "b935ec4658137bb96c215f6fed86548ea5d2ef750aff9571add1113a3ff811a5"
+review = "186cb885eb51f565c16171cc06296f2c2cdf429d3c5038173996db74aa508f85"
 
 [internal.solar_os_display_resume_primary]
 reason = "The system power transition wakes the physical primary display driver before resuming rendering."
-review = "5e03ad33b496e6e329b34165a158bcf92c4773b5c7bc8a85dcee9c13f452aacb"
+review = "55af131ff6337ef81bbcb5f586de2a35d809c48381f10068bd44218ff09ba65e"
 
 [internal.solar_os_display_primary_suspended]
 reason = "The shutdown coordinator inspects the physical display state while sequencing the system power transition."
-review = "7c4b02070053cb0546eb4daa72782bb7d317841be8d75609c4af1ce6ebeeb8e5"
+review = "65fc8db332db9b38001af66e2a2ce2bf0000d632e840621373f5bdb4a11d51b8"
 
 [internal.solar_os_display_present_overlay]
 reason = "The Core session switcher schedules its temporary focus overlay against the private framebuffer."
-review = "1b3ab6882b851d79706d38598f75c1d6a5a69e80860cec690e752ded734e2c22"
+review = "0217f8579ddfda55c8297032045cb7edb3662f8d81a20ff97800b5b1051e7ba8"
 
 [internal.solar_os_display_set_overlay_active]
 reason = "The Core session switcher releases its temporary overlay and invalidates the underlying terminal frame."
-review = "61d5306f43776c66951391abe2c99fea646669ece1318e76e6eb87baf8923580"
+review = "f47b24822dd9d80a177853f6864493c5d9a8634ed72ca3b1e9b8f7ea4b9e2f7c"
 
 [internal.solar_os_buses_init]
 reason = "The bus registry installs board wiring and rolls back reserved resources on initialization failure. Bus discovery and transfers ensure initialization."
@@ -4138,23 +4138,23 @@ review = "a524478d2cec675774ba7d516538aeb3d494381ee09f5a97539a690ae42294db"
 
 [internal.solar_os_font_fallback]
 reason = "The graphics and terminal renderers retain a private U8g2 face while measuring or drawing a glyph. Portable clients draw and measure through gfx and terminal."
-review = "59d5025ad3e8609579685e20f1846a0a40e31499a3755c46431bf3ed0c2d4cb8"
+review = "d3e60cef17d7d2738592f76ad3e53e8bf3a34bfeea3cf4f320c9bda0a1334475"
 
 [internal.solar_os_font_face_release]
 reason = "The renderers retire the private face reference after restoring their built-in face."
-review = "2e44ad34a3b81b6ea637d2a771cb4dd84df35a41fb3e2c3521a9bed4aca45eb8"
+review = "17bb830ba0c4f3e0e4f4ed5f53624aaea8eb015b60bcd2f2f7a54d81bdff3437"
 
 [internal.solar_os_font_pack_face]
 reason = "The face registry resolves an internal size and style to a retained U8g2 pointer. This is the glyph backend for both portable text APIs."
-review = "454b7666d497146d0648a0ce5310eedc0384ed7f18d7a11fc49b2e4d7077c447"
+review = "eb3efcbd23a5c9e2bd70adfd83685ba075bf223d0f08cbf8ea1f6057c4e5536a"
 
 [internal.solar_os_font_face_valid]
 reason = "The font pack loader bounds-checks the private compressed U8g2 face before making it available to drawing."
-review = "190915d8b14ea0deb3d618f79487a1a9025d521af29b2a061a12d4b260c2b5f5"
+review = "e36180224b15acdb62111e429ee1df183b78992b4e21a7b2ff85de1ab444ccf1"
 
 [internal.solar_os_font_pack_restore_selection]
 reason = "Core restores the saved selection after default-volume startup. Clients can use display.fonts to read or change that selection and manage loaded packs."
-review = "7fffe479748a6b4cc793d22e4d066595f98187fb807370954d32b3d372877774"
+review = "b448fdb1633ac096ccd96a9e67c695bb69c32f5414d0a872e971bfd828680df4"
 
 [internal.solar_os_onewire_reset_configured]
 reason = "The 1-Wire bus registry pins its configured endpoint before asking this backend to issue a reset. Clients use bus.onewire_reset."
@@ -4262,7 +4262,7 @@ review = "ad8dea73502e31db8a23cc642aaa58222f8c62fcb73b6cba0051f1705d6ee119"
 
 [internal.solar_os_tls_write]
 reason = "Private one-record transport primitive used by Core to implement managed net sends and by libgit2's partial stream callback. The public byte channel takes responsibility for sending the entire buffer or retiring the channel on failure."
-review = "12978e1ca1361783bf06b91a60b56cd4de6ba8abcd443d58b93d83d9d4a2d495"
+review = "94c11199307ccd7302dc32188098d0045d018877a854c1d5872442924b44b80b"
 
 [internal.solar_os_jobs_register_dynamic]
 reason = "Core inserts private scheduler descriptors for the native job loader and Core-managed pipeline workers. Portable job packages use the versioned register_job lifecycle."
@@ -4290,7 +4290,7 @@ review = "b55a3eb5c106529f737639b91bfa871ba26719ff0d575e8e0fe52463dc966da7"
 
 [internal.solar_os_utf8_next]
 reason = "The retained firmware font renderer decodes its own glyph stream. Modules render through gfx and have the bounded Unicode helpers in the SDK."
-review = "31ce4aa611b3eac83e3ae14a114c30b20be013be4a1d51465600bf8a27e34fb5"
+review = "c4a952989642cdbbf02527caa30c72dc0c6ea94efe464e796dd5578c894fa6e7"
 
 [internal.solar_os_display_canvas_pack]
 reason = "The screen keyboard converts bits from its private u8g2 raster into the Core layer format. Portable layers accept the documented packed format without exposing the driver canvas."
@@ -4698,7 +4698,7 @@ review = "d7b494eceb5ecb16e3c1c6908170a995d21365d43ccb9a78ec8f5f35ddf2a608"
 
 [internal.solar_os_email_init]
 reason = "Boot restores the saved mailbox and initializes the shared message store. Each public Email operation also ensures initialization before using it."
-review = "0c4918956b6d560774c2b13652e89c1753436060607378474bf5e0b3493ebe6a"
+review = "70f61273d1de2e440ba8dbc024878a41dbab3e4b119789ffe4d0c75648039ba7"
 
 [internal.solar_os_control_binding_note]
 reason = "Updates the mapper's pickup state and counters after evaluating its parameter or MIDI target. Shared binding passes own these transitions."
@@ -4762,11 +4762,11 @@ review = "40061846de0ef08865cdccac81de50fc72eb1cc190761ff501f69010be719417"
 
 [internal.solar_os_email_sync_begin]
 reason = "Core reserves the configured mailbox and snapshots credentials for its IMAP transport. The public fetch operation uses the credentials within Core."
-review = "9afa452f435a9be1588bfec275e4492be16cb5b31bc519fc7776ba9c04ac9759"
+review = "34a72f1106a13184744e0be8fcb4ecbb15ebcf8f5b0cd210be51dc362afb2f0a"
 
 [internal.solar_os_email_sync_finished]
 reason = "Core records the result and releases the account reservation on every fetch exit. Applications observe the resulting state through email.status."
-review = "2937f1ae5c60c4cedec0c2d96c3c097b1cdc23e00b9fa1361ad095e0bb1cbd08"
+review = "9393eeccc0a696078b71e6a78cfb4dd1ff61f4dd3819510d83c44ecf35c156e3"
 
 [internal.solar_os_jobs_check_generation]
 reason = "Core checks that a resource request still belongs to the live run before calling a port backend. The public claim operation verifies the same generation again before returning the port."
@@ -4823,3 +4823,99 @@ review = "834e85f7358d858306a2cf901166fdede7a36491b7576744936e5c8819f66657"
 [internal.solar_os_sc2_sync_prepare_shutdown]
 reason = "The Core shutdown sequence polls the relay worker before powering down network and storage services. The public stop operation requests the same worker shutdown and reports a timeout."
 review = "b3c786db2993b590418c5d0ae0cbe175a79f2f3a59a2a3b5493b98255559f27c"
+
+[internal.solar_os_email_get_body]
+reason = "Core Email fetches and renders a message using its mailbox UID and returns caller-owned display text."
+review = "d54890608e16a74d2c0b38aa1d78421084a4e98898fca675fac0f7a6c61f7e98"
+
+[internal.solar_os_email_configure_smtp]
+reason = "Core Email stores its SMTP submission credentials in the firmware account configuration."
+review = "fd82f8eec154d252991b531f0d6f7b9ceca252f8a76139af1639748fc17c7427"
+
+[internal.solar_os_email_smtp_status]
+reason = "Core Email copies the non-secret SMTP settings for its shell and foreground UI."
+review = "9263a7a495fea6de926e42faeb8da9c1e799c902094e5fcc43dd2071e6d50794"
+
+[internal.solar_os_email_send]
+reason = "Core Email submits the foreground draft using its saved account and reports the submission result to the app."
+review = "a2620cafb2d1e9bc8f279dc7f51d4ac7461e1fbd31082de3e86ce25d9c09c653"
+
+[internal.solar_os_email_mime_render]
+reason = "Email decodes a writable IMAP message buffer for its foreground reader."
+review = "bc8c9ff39be6efed1c001f9d563407d35156c48f7b4f1003ad4af7ce5fd5a00f"
+
+[internal.solar_os_email_header]
+reason = "Email decodes message headers while constructing its local message list."
+review = "5327492df84be1a4cf9727e657eb3f206326559a57b445426392bc31a3f7d841"
+
+[internal.solar_os_email_base64]
+reason = "Email encodes SMTP authentication and MIME data into its protocol buffers."
+review = "d69b4435e1ba42e986f98c7c8491a1c87b95ef49e7710cdbde643b78985ab8be"
+
+[internal.solar_os_email_parse_endpoint]
+reason = "Email resolves the configured IMAP and SMTP endpoint syntax into its internal connection record."
+review = "58d56b095f5b5aae2f1c4cf69564f14e6f5a79cf743149f5f5681f323c160650"
+
+[internal.solar_os_email_address_valid]
+reason = "Email checks bare envelope addresses before forming SMTP commands."
+review = "8f23ceb739d97122260ffb5b8500da0cbab6fa34dd0b4e4c7ed62c49b7f601ba"
+
+[internal.solar_os_email_smtp_account]
+reason = "Email copies the private SMTP credential record to the submission worker."
+review = "9747752289a8a4062e7aaf363956c5415c0c3b80a25d7cf4b447acb4d51e49ee"
+
+[internal.solar_os_email_message_account]
+reason = "Email takes the account and UID validity snapshot for fetching a local message."
+review = "438a292272bf1dcac58efb7e4823aac151a08d324cb140e08f29be3d2614a6e4"
+
+[internal.solar_os_email_mailbox_validity]
+reason = "Email applies the selected mailbox UID validity to its local message index under the store lock."
+review = "063c1da59ed343174d06528d30d5eebbd0e5d7ddd14cbf971c01390da29ccf5e"
+
+[internal.solar_os_tls_upgrade_socket]
+reason = "The firmware SMTP client transfers an owned raw socket to the TLS transport only after STARTTLS succeeds."
+review = "3b3d30ff6f826161b3f643cb76c0f30ff715f547215d0595f4084d388423f3cb"
+
+[internal.solar_os_audio_set_boost]
+reason = "The audio shell command toggles the firmware-wide playback gain."
+review = "a573f4259688a55d428f26fcdb7b0c71d577654c4cd1ea8f5f97caa727261f5a"
+
+[internal.solar_os_audio_boost_enabled]
+reason = "The audio shell command reports the active playback gain setting."
+review = "045fcf14ba7b40c1326a3a19392fb06365830b7d51f74c4a9a338881a764c4f3"
+
+[internal.solar_os_audio_s16_boost]
+reason = "The playback filter applies fixed, saturating gain to its PCM buffer."
+review = "d25eceb234e203dca68db43bebaf08e6c1a24912e7ff93b7ae9bc7943be2a5fc"
+
+[internal.solar_os_stream_set_audio_write_filter]
+reason = "The audio service installs its playback filter at stream sink dispatch."
+review = "e5c8ca8c158d30868de737a68ea2a656113f27bb24539ca2be212f62dbfae78b"
+
+[internal.solar_os_stream_get_audio_write_filter]
+reason = "The stream and audio services inspect the firmware-owned playback filter."
+review = "bb0219fffbf0c205b36ff07a1c96fa3cb39b1138ac1f304880023fa05075367a"
+
+[internal.solar_os_stream_write_s16le]
+reason = "Stream sinks and direct board playback use the same PCM filter dispatch."
+review = "82e70dd8feafbe6c6c62bf35f52be15c29a2b64bf54a1f427ab57cf388065e74"
+
+[internal.solar_os_terminal_profile_apply_canvas_defaults]
+reason = "Display registration resolves factory defaults from the logical canvas while preserving saved preferences. Modules access the resolved profile and explicit preferences through the terminal ABI."
+review = "1238149a08517496c722043492e16ed1f653091e8fa845575277cbc44a01a423"
+
+[internal.solar_os_tui_has_viewport]
+reason = "Core detects when a display can show a subset of the application screen."
+review = "8428613d6c8fcb50b8f4aae5da5f6edc44e70bca8f87a9b0a6f99e7cc8002972"
+
+[internal.solar_os_tui_pan]
+reason = "Core input moves the presented subset of the application screen."
+review = "e596fef738148752ab50c13564883e934580be0095aeef7ffdbbd60dd6148801"
+
+[internal.solar_os_tui_prefer_text]
+reason = "Built-in dual-mode apps choose their initial UI based on the display canvas."
+review = "319d4e8aec89dafe9692dabe5072b353d6aa66f42fe2daa9173330847d8c3c48"
+
+[internal.solar_os_tui_screen_begin_minimum]
+reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
+review = "fb3bd9cb49d27b9c90a4e4c6673cf9fa0764c9afec866d0f612135fcccbb1cbe"

@@ -16,6 +16,8 @@
 #define EMAIL_NVS_USER_KEY "user"
 #define EMAIL_NVS_PASSWORD_KEY "password"
 #define EMAIL_NVS_MAILBOX_KEY "mailbox"
+#define EMAIL_NVS_SMTP_KEY "smtp"
+#define EMAIL_SMTP_RECORD_MAX sizeof(solar_os_email_smtp_account_t)
 #define EMAIL_DEFAULT_MAILBOX "INBOX"
 
 typedef struct {
@@ -27,6 +29,7 @@ typedef struct {
     uint32_t next_id;
     bool configured;
     uint32_t account_revision;
+    uint32_t uid_validity;
     bool ring_in_psram;
     bool syncing;
     uint32_t sync_count;
@@ -36,6 +39,7 @@ typedef struct {
     esp_err_t last_error;
     char last_error_text[SOLAR_OS_EMAIL_ERROR_MAX];
     solar_os_email_account_t config;
+    solar_os_email_smtp_account_t smtp;
 } email_state_t;
 
 static email_state_t email_state = {
@@ -72,14 +76,65 @@ static bool email_text_valid(const char *text, size_t max_len, bool allow_empty)
     return true;
 }
 
+esp_err_t solar_os_email_parse_endpoint(const char *url, const char *scheme,
+    uint16_t default_port, solar_os_email_endpoint_t *endpoint)
+{
+    const size_t prefix = strlen(scheme);
+    if (!email_text_valid(url, SOLAR_OS_EMAIL_URL_MAX, false) ||
+        strncmp(url, scheme, prefix)) return ESP_ERR_INVALID_ARG;
+    const char *host = url + prefix;
+    size_t length = 0;
+    while ((host[length] >= 'a' && host[length] <= 'z') ||
+           (host[length] >= 'A' && host[length] <= 'Z') ||
+           (host[length] >= '0' && host[length] <= '9') ||
+           host[length] == '.' || host[length] == '-') length++;
+    if (!length || length >= sizeof(endpoint->host)) return ESP_ERR_INVALID_ARG;
+    const char *port_text = host + length;
+    unsigned port = default_port;
+    if (*port_text == ':') {
+        port = 0;
+        port_text++;
+        while (*port_text >= '0' && *port_text <= '9' && port <= UINT16_MAX) {
+            port = port * 10U + (unsigned)(*port_text++ - '0');
+        }
+    }
+    if (*port_text || !port || port > UINT16_MAX) return ESP_ERR_INVALID_ARG;
+    memcpy(endpoint->host, host, length);
+    endpoint->host[length] = '\0';
+    endpoint->port = (uint16_t)port;
+    return ESP_OK;
+}
+
 static bool email_url_valid(const char *url)
 {
-    if (!email_text_valid(url, SOLAR_OS_EMAIL_URL_MAX, false) ||
-        strncmp(url, "imaps://", 8) != 0) {
-        return false;
+    solar_os_email_endpoint_t endpoint;
+    return solar_os_email_parse_endpoint(url, "imaps://", 993U, &endpoint) == ESP_OK;
+}
+
+bool solar_os_email_address_valid(const char *address)
+{
+    if (!email_text_valid(address, SOLAR_OS_EMAIL_ADDRESS_MAX + 1U, false)) return false;
+    const char *at = strchr(address, '@');
+    if (!at || at == address || at - address > 64 || !at[1]) return false;
+    for (const char *p = address; *p; p++) {
+        const bool alnum = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+                           (*p >= '0' && *p <= '9');
+        if (alnum || p == at) continue;
+        if (p < at ? !strchr(".!#$%&'*+-/=?^_`{|}~", *p) : *p != '-' && *p != '.') return false;
+        if (*p == '.' && (p == address || p[-1] == '.' || p[-1] == '@' ||
+                          p[1] == '@' || !p[1])) return false;
     }
-    const char *host = url + 8;
-    return host[0] != '\0' && host[0] != ':' && strchr(host, '/') == NULL;
+    return true;
+}
+
+static bool email_smtp_valid(const solar_os_email_smtp_account_t *account)
+{
+    solar_os_email_endpoint_t endpoint;
+    return (solar_os_email_parse_endpoint(account->url, "smtps://", 465U, &endpoint) == ESP_OK ||
+            solar_os_email_parse_endpoint(account->url, "smtp://", 587U, &endpoint) == ESP_OK) &&
+           email_text_valid(account->user, sizeof(account->user), false) &&
+           email_text_valid(account->password, sizeof(account->password), false) &&
+           solar_os_email_address_valid(account->from);
 }
 
 static bool email_copy(char *out, size_t out_len, const char *text)
@@ -126,6 +181,27 @@ static esp_err_t email_save_config_locked(const solar_os_email_account_t *config
     return err;
 }
 
+static void email_load_smtp_locked(nvs_handle_t nvs)
+{
+    char record[EMAIL_SMTP_RECORD_MAX];
+    size_t length = sizeof(record);
+    solar_os_email_smtp_account_t account = {0};
+    if (nvs_get_str(nvs, EMAIL_NVS_SMTP_KEY, record, &length) == ESP_OK) {
+        char *rest = record;
+        char *url = strsep(&rest, "\n");
+        char *user = strsep(&rest, "\n");
+        char *password = strsep(&rest, "\n");
+        if (rest &&
+            strlcpy(account.url, url, sizeof(account.url)) < sizeof(account.url) &&
+            strlcpy(account.user, user, sizeof(account.user)) < sizeof(account.user) &&
+            strlcpy(account.password, password, sizeof(account.password)) < sizeof(account.password) &&
+            strlcpy(account.from, rest, sizeof(account.from)) < sizeof(account.from) &&
+            email_smtp_valid(&account)) email_state.smtp = account;
+    }
+    explicit_bzero(&account, sizeof(account));
+    explicit_bzero(record, sizeof(record));
+}
+
 static void email_load_config_locked(void)
 {
     nvs_handle_t nvs;
@@ -148,6 +224,7 @@ static void email_load_config_locked(void)
     if (err == ESP_OK) {
         err = nvs_get_str(nvs, EMAIL_NVS_MAILBOX_KEY, config.mailbox, &len);
     }
+    email_load_smtp_locked(nvs);
     nvs_close(nvs);
 
     if (err == ESP_OK && email_url_valid(config.url) &&
@@ -221,6 +298,7 @@ esp_err_t solar_os_email_configure(const char *url,
         email_state.configured = true;
         if (changed) {
             email_state.account_revision++;
+            email_state.uid_validity = 0;
             email_clear_locked();
         }
     }
@@ -247,7 +325,9 @@ esp_err_t solar_os_email_forget(void)
     }
     if (err == ESP_OK) {
         memset(&email_state.config, 0, sizeof(email_state.config));
+        explicit_bzero(&email_state.smtp, sizeof(email_state.smtp));
         email_state.configured = false;
+        email_state.uid_validity = 0;
         email_state.account_revision++;
         email_clear_locked();
     }
@@ -543,4 +623,91 @@ void solar_os_email_sync_finished(esp_err_t error, const char *error_text)
             error == ESP_OK ? "" : (error_text && *error_text ? error_text : esp_err_to_name(error)),
             sizeof(email_state.last_error_text));
     email_unlock();
+}
+
+esp_err_t solar_os_email_configure_smtp(const char *url, const char *user,
+    const char *password, const char *from)
+{
+    if (!url || !user || !password) return ESP_ERR_INVALID_ARG;
+    solar_os_email_smtp_account_t account = {0};
+    esp_err_t error = ESP_ERR_INVALID_ARG;
+    if (strlcpy(account.url, url, sizeof(account.url)) < sizeof(account.url) &&
+        strlcpy(account.user, user, sizeof(account.user)) < sizeof(account.user) &&
+        strlcpy(account.password, password, sizeof(account.password)) < sizeof(account.password) &&
+        strlcpy(account.from, from ? from : user, sizeof(account.from)) < sizeof(account.from) &&
+        email_smtp_valid(&account)) {
+        error = solar_os_email_init();
+        if (error == ESP_OK) {
+            char record[EMAIL_SMTP_RECORD_MAX];
+            char *out = record;
+            const char *fields[] = {account.url, account.user, account.password, account.from};
+            for (size_t i = 0; i < sizeof(fields) / sizeof(fields[0]); i++) {
+                const size_t length = strlen(fields[i]);
+                memcpy(out, fields[i], length);
+                out += length;
+                *out++ = i == 3U ? '\0' : '\n';
+            }
+            email_lock();
+            nvs_handle_t nvs;
+            error = nvs_open(EMAIL_NVS_NAMESPACE, NVS_READWRITE, &nvs);
+            if (error == ESP_OK) {
+                error = nvs_set_str(nvs, EMAIL_NVS_SMTP_KEY, record);
+                if (error == ESP_OK) error = nvs_commit(nvs);
+                nvs_close(nvs);
+            }
+            if (error == ESP_OK) email_state.smtp = account;
+            email_unlock();
+            explicit_bzero(record, sizeof(record));
+        }
+    }
+    explicit_bzero(&account, sizeof(account));
+    return error;
+}
+
+bool solar_os_email_smtp_status(char *url, size_t url_len, char *from, size_t from_len)
+{
+    if (solar_os_email_init() != ESP_OK) return false;
+    email_lock();
+    if (url && url_len) strlcpy(url, email_state.smtp.url, url_len);
+    if (from && from_len) strlcpy(from, email_state.smtp.from, from_len);
+    const bool configured = email_state.smtp.url[0] != '\0';
+    email_unlock();
+    return configured;
+}
+
+esp_err_t solar_os_email_smtp_account(solar_os_email_smtp_account_t *account)
+{
+    esp_err_t error = solar_os_email_init();
+    if (error != ESP_OK) return error;
+    email_lock();
+    if (email_state.smtp.url[0]) *account = email_state.smtp;
+    else error = ESP_ERR_INVALID_STATE;
+    email_unlock();
+    return error;
+}
+
+void solar_os_email_mailbox_validity(uint32_t validity)
+{
+    email_lock();
+    if (email_state.uid_validity && email_state.uid_validity != validity) email_clear_locked();
+    email_state.uid_validity = validity;
+    email_unlock();
+}
+
+esp_err_t solar_os_email_message_account(uint32_t id, solar_os_email_account_t *account,
+    uint32_t *uid, uint32_t *validity)
+{
+    esp_err_t error = solar_os_email_init();
+    if (error != ESP_OK) return error;
+    email_lock();
+    const solar_os_email_message_t *message = email_find_locked(id);
+    if (!message) error = ESP_ERR_NOT_FOUND;
+    else if (!email_state.configured || !email_state.uid_validity) error = ESP_ERR_INVALID_STATE;
+    else {
+        *account = email_state.config;
+        *uid = message->uid;
+        *validity = email_state.uid_validity;
+    }
+    email_unlock();
+    return error;
 }

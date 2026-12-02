@@ -4576,10 +4576,14 @@ STBIDEF char *stbi_zlib_decode_malloc_guesssize_headerflag(const char *buffer, i
 {
    stbi__zbuf *a;
    char *p = (char *) stbi__malloc(initial_size);
-   if (p == NULL) return NULL;
+   if (p == NULL) {
+      stbi__err("outofmem", "Out of memory");
+      return NULL;
+   }
    a = stbi__zbuf_alloc(buffer, len);
    if (a == NULL) {
       STBI_FREE(p);
+      stbi__err("outofmem", "Out of memory");
       return NULL;
    }
    if (stbi__do_zlib(a, p, initial_size, 1, parse_header)) {

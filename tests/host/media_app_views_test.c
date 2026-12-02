@@ -1,4 +1,5 @@
 #include "solar_os_media_widgets.h"
+#include "solar_os_fonts.h"
 #include "solar_os_native_ui_abi.h"
 #include "solar_os_native_media_widgets_abi.h"
 #include "solar_os_native_storage_browser_abi.h"

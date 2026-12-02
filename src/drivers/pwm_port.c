@@ -145,6 +145,12 @@ static esp_err_t pwm_config_slot_locked(pwm_port_slot_t *slot, gpio_num_t pin,
     return ret;
 }
 
+static uint32_t pwm_duty_ticks(uint32_t value, uint32_t frequency, uint32_t ticks, bool pulse)
+{
+    return pulse ? (uint32_t)(((uint64_t)value * frequency * ticks + 500000U) / 1000000U) :
+        (value * (ticks - 1U) + 50U) / 100U;
+}
+
 static esp_err_t pwm_set(gpio_num_t pin, uint32_t frequency, uint32_t value,
                           bool pulse)
 {
@@ -163,9 +169,7 @@ static esp_err_t pwm_set(gpio_num_t pin, uint32_t frequency, uint32_t value,
         if (slot == NULL) ret = ESP_ERR_NOT_FOUND;
         else {
             const uint32_t ticks = 1U << pwm_resolution(frequency);
-            const uint32_t duty = pulse ?
-                (uint32_t)(((uint64_t)value * frequency * ticks + 500000U) / 1000000U) :
-                (value * (ticks - 1U) + 50U) / 100U;
+            const uint32_t duty = pwm_duty_ticks(value, frequency, ticks, pulse);
             ret = duty < ticks ? pwm_config_slot_locked(slot, pin, frequency, duty) :
                 ESP_ERR_INVALID_ARG;
         }
@@ -207,25 +211,34 @@ esp_err_t pwm_port_open(gpio_num_t pin, uint32_t frequency, const char *owner)
     return ret;
 }
 
-esp_err_t pwm_port_write_pulse(gpio_num_t pin, const char *owner, uint32_t pulse_us)
+static esp_err_t pwm_write_owned(gpio_num_t pin, const char *owner, uint32_t value, bool pulse)
 {
-    if (owner == NULL || owner[0] == '\0') return ESP_ERR_INVALID_ARG;
+    if (owner == NULL || owner[0] == '\0' || (!pulse && value > 100U)) return ESP_ERR_INVALID_ARG;
     ESP_RETURN_ON_ERROR(pwm_port_ensure_init(), TAG, "PWM init failed");
     xSemaphoreTake(pwm_mutex, portMAX_DELAY);
     pwm_port_slot_t *slot = pwm_slot_for_pin_locked(pin);
     esp_err_t ret = ESP_ERR_NOT_FOUND;
     if (slot != NULL) {
         if (strcmp(slot->owner, owner) != 0) ret = ESP_ERR_INVALID_STATE;
-        else if ((uint64_t)pulse_us * pwm_timer_freq_hz >= 1000000U) ret = ESP_ERR_INVALID_ARG;
+        else if (pulse && (uint64_t)value * pwm_timer_freq_hz >= 1000000U) ret = ESP_ERR_INVALID_ARG;
         else {
             const uint32_t ticks = 1U << pwm_resolution_bits;
-            const uint32_t duty = (uint32_t)(((uint64_t)pulse_us *
-                pwm_timer_freq_hz * ticks + 500000U) / 1000000U);
+            const uint32_t duty = pwm_duty_ticks(value, pwm_timer_freq_hz, ticks, pulse);
             ret = duty < ticks ? pwm_write_locked(slot, duty) : ESP_ERR_INVALID_ARG;
         }
     }
     xSemaphoreGive(pwm_mutex);
     return ret;
+}
+
+esp_err_t pwm_port_write_percent(gpio_num_t pin, const char *owner, uint8_t duty_percent)
+{
+    return pwm_write_owned(pin, owner, duty_percent, false);
+}
+
+esp_err_t pwm_port_write_pulse(gpio_num_t pin, const char *owner, uint32_t pulse_us)
+{
+    return pwm_write_owned(pin, owner, pulse_us, true);
 }
 
 static esp_err_t pwm_stop(gpio_num_t pin, const char *owner, bool close)

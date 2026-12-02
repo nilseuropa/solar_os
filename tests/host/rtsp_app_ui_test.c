@@ -113,6 +113,7 @@ int64_t solar_os_rtsp_client_video_lateness(solar_os_rtsp_client_t *c, uint32_t 
 { (void)c; (void)timestamp; (void)arrived; return 0; }
 void solar_os_memory_free(void *p) { if (p) { freed++; free(p); } }
 void solar_os_task_delete_external(TaskHandle_t task) { assert(task); deletions++; }
+void solar_os_task_delete_internal(TaskHandle_t task) { assert(task); deletions++; }
 static void refresh_override(solar_os_context_t *ctx, bool enabled) { (void)ctx; refreshed = enabled; }
 static void xSemaphoreTake(SemaphoreHandle_t mutex, unsigned delay) { (void)mutex; (void)delay; }
 static void xSemaphoreGive(SemaphoreHandle_t mutex) { (void)mutex; }
@@ -136,6 +137,12 @@ static int solar_os_task_create_pinned_external(void (*worker)(void *), const ch
     (void)worker; (void)name; (void)stack; (void)arg; (void)priority; (void)affinity; (void)role;
     if (task_failure) return 0;
     *task = (void *)1; return pdPASS;
+}
+static int solar_os_task_create_pinned_internal(void (*worker)(void *), const char *name,
+    unsigned stack, void *arg, unsigned priority, TaskHandle_t *task, int affinity, int role)
+{
+    assert(worker == network_worker);
+    return solar_os_task_create_pinned_external(worker, name, stack, arg, priority, task, affinity, role);
 }
 static void resume(solar_os_context_t *ctx) { (void)ctx; }
 static void diagnostics_tick(const solar_os_rtsp_client_status_t *status) { (void)status; }
@@ -203,10 +210,10 @@ static void layout_test(int w, int h)
     solar_os_context_t ctx = {.gfx = &gfx};
     reset(); render(&ctx, true);
     assert(buttons == 3 && scopes == 1);
-    assert(scope_x == 3 && scope_y == RTSP_HEADER_HEIGHT + 3);
-    assert(scope_width == w - 6 && scope_height == h - RTSP_HEADER_HEIGHT - RTSP_CONTROLS_HEIGHT - 6);
     solar_os_media_player_layout_t layout;
     solar_os_media_player_layout(w, h, false, &layout);
+    assert(scope_x == layout.view_x && scope_y == layout.view_y);
+    assert(scope_width == layout.view_width && scope_height == layout.view_height);
     assert(button_y == layout.button_y);
     solar_os_event_t fullscreen = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = 'f'};
     assert(event(&ctx, &fullscreen) && rtsp.fullscreen && rtsp.output_height == (unsigned)h);
@@ -215,7 +222,7 @@ static void layout_test(int w, int h)
     assert(buttons == 0 && scopes == 1);
     assert(scope_x == 0 && scope_y == 0 && scope_width == w && scope_height == h);
     assert(event(&ctx, &fullscreen) && !rtsp.fullscreen);
-    assert(rtsp.output_height == (unsigned)(h - RTSP_HEADER_HEIGHT - RTSP_CONTROLS_HEIGHT));
+    assert(rtsp.output_height == (unsigned)layout.view_height);
     buttons = scopes = 0;
     render(&ctx, true); assert(buttons == 3 && scopes == 1);
 
@@ -235,7 +242,7 @@ static void circular_fullscreen_test(void)
     solar_os_context_t ctx={.gfx=&gfx};
     solar_os_event_t key={.type=SOLAR_OS_EVENT_CHAR,.data.ch='f'};
     reset(); output_dimensions(&gfx);
-    assert(rtsp.output_width==291 && rtsp.output_height==175);
+    assert(rtsp.output_width==281 && rtsp.output_height==177);
     assert(event(&ctx,&key) && rtsp.output_width==412 && rtsp.output_height==412);
     render(&ctx,true);
     assert(scope_x==-60 && scope_y==-60 && scope_width==412 && scope_height==412);
@@ -247,7 +254,7 @@ static void circular_fullscreen_test(void)
     assert(rtsp.output_width==412 && rtsp.output_height==396 && !rtsp.pixels);
     key.data.ch='d'; assert(event(&ctx,&key));
     key.data.ch='f'; assert(event(&ctx,&key));
-    assert(!rtsp.fullscreen && rtsp.output_width==291 && rtsp.output_height==175);
+    assert(!rtsp.fullscreen && rtsp.output_width==281 && rtsp.output_height==177);
 }
 
 static void transport_test(void)
@@ -465,6 +472,8 @@ int main(void)
     layout_test(480, 320);
     layout_test(400, 300);
     layout_test(320, 240);
+    layout_test(120, 32);
+    layout_test(64, 32);
     circular_fullscreen_test();
     transport_test();
     reconnect_test();

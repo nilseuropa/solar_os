@@ -12,7 +12,7 @@ import sys
 
 
 FLASH_BYTES = 16 * 1024 * 1024
-QEMU_GRAPHICAL_BOARDS = ("qemu_esp32s3_rgb", "qemu_esp32s3_mono")
+QEMU_GRAPHICAL_BOARDS = ("qemu_esp32s3_rgb", "qemu_esp32s3_mono", "qemu_esp32s3_mono_120x32")
 QEMU_BOARDS = ("qemu_esp32s3", *QEMU_GRAPHICAL_BOARDS)
 DEFAULT_UART0_MODE = "stdio" if sys.platform == "win32" else "pty"
 

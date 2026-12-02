@@ -40,6 +40,7 @@ class FtpFeatureTest(unittest.TestCase):
         source = function("typedef struct {\n    char name[SOLAR_OS_REMOTE_FILE_NAME_MAX]", "typedef enum {")
         source += function("static int ftp_app_name_compare", "static bool ftp_app_join")
         source += function("static void ftp_app_filter_hidden", "static size_t ftp_app_selection_count")
+        source += function("static bool ftp_app_compact", "static void ftp_app_draw_message")
         source += function("static void ftp_app_page", "static bool ftp_app_event")
         harness = (ROOT / "tests/host/ftp_navigation_test.inc").read_text()
         with tempfile.TemporaryDirectory() as directory:

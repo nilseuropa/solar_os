@@ -74,9 +74,10 @@ class EditKeyPolicyTest(unittest.TestCase):
         self.assertIn("editor.quit_pending = true;", self.quit_request)
         self.assertIn("Save changes? Y save / N discard", EDIT_SOURCE)
         self.assertIn(
-            "editor.search.input_active || editor.quit_pending ? 1U : 0U",
+            "editor.quit_pending || editor.message[0] != '\\0' ? 1U : 0U",
             EDIT_SOURCE,
         )
+        self.assertIn("Save? Y/N", EDIT_SOURCE)
         self.assertRegex(
             self.quit_confirmation,
             re.compile(

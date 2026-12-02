@@ -660,7 +660,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"gateway", "configure the gateway messaging provider", solar_os_shell_cmd_gateway},
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
-    {"email", "IMAP email client", solar_os_shell_cmd_email},
+    {"email", "IMAP and SMTP email client", solar_os_shell_cmd_email},
 #endif
 #if SOLAR_OS_PACKAGE_APP_RTSP
     {"rtsp-auth", "stored RTSP client accounts", solar_os_shell_cmd_rtsp_auth},
@@ -826,7 +826,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"mkdir", "create directories", solar_os_shell_cmd_mkdir},
     {"rm", "remove files or directories", solar_os_shell_cmd_rm},
     {"mv", "rename or move a file", solar_os_shell_cmd_mv},
-    {"cp", "copy a file", solar_os_shell_cmd_cp},
+    {"cp", "copy files or folders with -r", solar_os_shell_cmd_cp},
     {"zip", "create ZIP archives", solar_os_shell_cmd_zip},
     {"unzip", "list or extract ZIP archives", solar_os_shell_cmd_unzip},
 #endif
@@ -853,7 +853,7 @@ static bool shell_builtin_command_exists(const char *name)
 #define setterm_subcommands solar_os_shell_setterm_words
 
 static const char * const setterm_display_settings[] = {
-    "orientation", "scale", "font", "textsize", "palette", "statusbar",
+    "orientation", "scale", "font", "textsize", "statusbar",
 };
 
 static const char * const display_orientation_values[] = {"0", "90", "180", "270"};
@@ -861,10 +861,9 @@ static const char * const display_canvas_values[] = {"default", "full"};
 static const char * const display_scale_values[] = {"1", "2", "3", "4"};
 static const char * const setterm_font_values[] = {"mono", "compact"};
 static const char * const setterm_font_pack_values[] = {"mono", "compact", "load", "unload"};
-static const char * const setterm_textsize_values[] = {"8", "10", "12", "14", "16", "18", "20"};
+static const char * const setterm_textsize_values[] = {"5", "7", "8", "10", "12", "14", "16", "18", "20"};
 static const char * const setterm_cursor_shapes[] = {"block", "underscore"};
 static const char * const setterm_cursor_modes[] = {"blink", "steady"};
-static const char * const setterm_palette_values[] = {"normal", "inverted"};
 static const char * const setterm_statusbar_values[] = {"show", "hide"};
 static const char * const setterm_show_splash_values[] = {"default", "on", "off"};
 static const char * const setterm_brightness_values[] = {"0", "25", "50", "75", "100"};
@@ -1506,6 +1505,7 @@ static const char * const path_sc2_room_invite[] = {"sc2", "room", "invite"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
 static const char * const email_subcommands[] = {"status", "configure", "sync", "forget"};
+static const char * const email_configure_subcommands[] = {"imap", "smtp"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_AGENT
 static const char * const agent_subcommands[] = {
@@ -1676,6 +1676,7 @@ static const char * const audio_subcommands[] = {
     "queue",
     "cancel",
     "level",
+    "boost",
     "mute",
     "mic",
     "loopback",
@@ -1685,6 +1686,7 @@ static const char * const audio_subcommands[] = {
 static const char * const audio_hz_values[] = {"440", "880", "1000"};
 static const char * const audio_ms_values[] = {"100", "500", "1000", "3000"};
 static const char * const audio_volume_values[] = {"0", "25", "50", "75", "100"};
+static const char * const audio_boost_values[] = {"enable", "disable"};
 
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD
 static const char * const say_options[] = {
@@ -1744,6 +1746,7 @@ static const char * const netscan_port_values[] = {"22", "80", "443", "22,80,443
 static const char * const ntp_server_values[] = {"pool.ntp.org", "time.google.com"};
 #endif
 static const char * const ls_options[] = {"-a", "-h", "--"};
+static const char * const cp_options[] = {"-r", "--"};
 static const char * const rm_options[] = {"-f", "-rf"};
 static const char * const zip_options[] = {"-0", "--"};
 static const char * const unzip_options[] = {"-l", "--"};
@@ -1846,7 +1849,10 @@ static const char * const files_options[] = {"--launcher"};
 static const char * const reader_options[] = {"--pager"};
 #endif
 
+static const char * const status_options[] = {"--brief", "--full"};
+static const char * const path_status[] = {"status"};
 static const char * const path_ls[] = {"ls"};
+static const char * const path_cp[] = {"cp"};
 static const char * const path_rm[] = {"rm"};
 #if SOLAR_OS_PACKAGE_APP_APLAY
 static const char * const path_aplay[] = {"aplay"};
@@ -2016,9 +2022,6 @@ static const char * const path_setterm_display_font[] = {
 static const char * const path_setterm_display_textsize[] = {
     "setterm", "--display", SHELL_COMPLETION_ANY, "textsize",
 };
-static const char * const path_setterm_display_palette[] = {
-    "setterm", "--display", SHELL_COMPLETION_ANY, "palette",
-};
 static const char * const path_setterm_display_statusbar[] = {
     "setterm", "--display", SHELL_COMPLETION_ANY, "statusbar",
 };
@@ -2029,7 +2032,6 @@ static const char * const path_setterm_font[] = {"setterm", "font"};
 static const char * const path_setterm_textsize[] = {"setterm", "textsize"};
 static const char * const path_setterm_cursor[] = {"setterm", "cursor"};
 static const char * const path_setterm_cursor_mode[] = {"setterm", "cursor", SHELL_COMPLETION_ANY};
-static const char * const path_setterm_palette[] = {"setterm", "palette"};
 static const char * const path_setterm_statusbar[] = {"setterm", "statusbar"};
 static const char * const path_setterm_show_splash[] = {"setterm", "show_splash"};
 static const char * const path_setterm_brightness[] = {"setterm", "brightness"};
@@ -2156,6 +2158,7 @@ static const char * const path_gateway[] = {"gateway"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
 static const char * const path_email[] = {"email"};
+static const char * const path_email_configure[] = {"email", "configure"};
 #endif
 #if SOLAR_OS_PACKAGE_APP_AGENT
 static const char * const path_agent[] = {"agent"};
@@ -2971,6 +2974,7 @@ static const char * const path_audio_tone_async_ms[] = {
     SHELL_COMPLETION_ANY,
 };
 static const char * const path_audio_level[] = {"audio", "level"};
+static const char * const path_audio_boost[] = {"audio", "boost"};
 static const char * const path_audio_mic[] = {"audio", "mic"};
 static const char * const path_audio_loopback[] = {"audio", "loopback"};
 static const char * const path_audio_loopback_ms[] = {"audio", "loopback", SHELL_COMPLETION_ANY};
@@ -3441,6 +3445,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_MANUAL(path_man, man_options),
     SHELL_COMPLETION_MANUAL(path_help, help_subcommands),
     SHELL_COMPLETION_OPTIONS(path_ls, ls_options),
+    SHELL_COMPLETION_OPTIONS(path_cp, cp_options),
     SHELL_COMPLETION_OPTIONS(path_rm, rm_options),
 #if SOLAR_OS_PACKAGE_APP_APLAY
     SHELL_COMPLETION_OPTIONS(path_aplay, aplay_options),
@@ -3558,6 +3563,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_PATH(path_files, false),
     SHELL_COMPLETION_PATH(path_files_launcher, false),
 #endif
+    SHELL_COMPLETION_OPTIONS(path_status, status_options),
 #if SOLAR_OS_PACKAGE_APP_LAUNCHER
     SHELL_COMPLETION_PATH(path_launcher, false),
 #endif
@@ -3591,7 +3597,6 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_setterm_display_orientation, display_orientation_values),
     SHELL_COMPLETION_STATIC(path_setterm_display_font, setterm_font_values),
     SHELL_COMPLETION_STATIC(path_setterm_display_textsize, setterm_textsize_values),
-    SHELL_COMPLETION_STATIC(path_setterm_display_palette, setterm_palette_values),
     SHELL_COMPLETION_STATIC(path_setterm_display_statusbar, setterm_statusbar_values),
     SHELL_COMPLETION_STATIC(path_setterm_orientation, display_orientation_values),
     SHELL_COMPLETION_STATIC(path_setterm_scale, display_scale_values),
@@ -3600,7 +3605,6 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_setterm_textsize, setterm_textsize_values),
     SHELL_COMPLETION_STATIC(path_setterm_cursor, setterm_cursor_shapes),
     SHELL_COMPLETION_STATIC(path_setterm_cursor_mode, setterm_cursor_modes),
-    SHELL_COMPLETION_STATIC(path_setterm_palette, setterm_palette_values),
     SHELL_COMPLETION_STATIC(path_setterm_statusbar, setterm_statusbar_values),
     SHELL_COMPLETION_STATIC(path_setterm_show_splash, setterm_show_splash_values),
     SHELL_COMPLETION_STATIC(path_setterm_brightness, setterm_brightness_values),
@@ -4020,6 +4024,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
 #endif
 #if SOLAR_OS_PACKAGE_APP_EMAIL
     SHELL_COMPLETION_STATIC(path_email, email_subcommands),
+    SHELL_COMPLETION_STATIC(path_email_configure, email_configure_subcommands),
 #endif
 #if SOLAR_OS_PACKAGE_APP_PYTHON
     SHELL_COMPLETION_OPTIONS(path_python, python_options),
@@ -4260,6 +4265,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_audio_tone_async_hz, audio_ms_values),
     SHELL_COMPLETION_STATIC(path_audio_tone_async_ms, audio_volume_values),
     SHELL_COMPLETION_STATIC(path_audio_level, audio_volume_values),
+    SHELL_COMPLETION_STATIC(path_audio_boost, audio_boost_values),
     SHELL_COMPLETION_STATIC(path_audio_mic, audio_ms_values),
     SHELL_COMPLETION_STATIC(path_audio_loopback, audio_ms_values),
     SHELL_COMPLETION_STATIC(path_audio_loopback_ms, audio_volume_values),
@@ -4673,12 +4679,14 @@ static void shell_write_prompt(solar_os_context_t *ctx)
     if (!shell_path_has_storage_prefix(shell_session(ctx)->cwd)) {
         shell_reset_cwd(shell_session(ctx));
     }
-    shell_format_display_path(shell_session(ctx)->cwd,
-                               display_path,
-                               sizeof(display_path),
-                               solar_os_shell_io_cols(io));
-    solar_os_identity_format(identity, sizeof(identity));
-    snprintf(prompt, sizeof(prompt), "%s:%s ", identity, display_path);
+    const size_t cols = solar_os_shell_io_cols(io);
+    if (solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL && cols > 0U && cols < 32U) {
+        strlcpy(prompt, cols > 2U ? "$ " : "$", sizeof(prompt));
+    } else {
+        shell_format_display_path(shell_session(ctx)->cwd, display_path, sizeof(display_path), cols);
+        solar_os_identity_format(identity, sizeof(identity));
+        snprintf(prompt, sizeof(prompt), "%s:%s ", identity, display_path);
+    }
     solar_os_shell_io_set_cursor_visible(io, true);
     solar_os_shell_io_write_bold(io, prompt);
     shell_session(ctx)->input_row = solar_os_shell_io_cursor_row(io);

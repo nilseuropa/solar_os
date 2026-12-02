@@ -53,6 +53,7 @@ static void gfx_mark_index8_all_dirty(solar_os_gfx_t *gfx);
 
 static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
 {
+    if (font == SOLAR_OS_GFX_FONT_BITMAP_5) return u8g2_font_solar_os_cg_pixel_3x5_tr;
     switch (font) {
     case SOLAR_OS_GFX_FONT_BITMAP_8:
         return u8g2_font_5x8_tf;
@@ -338,10 +339,8 @@ static bool gfx_uses_index8(const solar_os_gfx_t *gfx)
 
 static uint8_t gfx_apply_polarity(const solar_os_gfx_t *gfx, uint8_t white_bit)
 {
-    return gfx != NULL &&
-        (gfx->black_is_one != gfx->palette_inverted) ?
-        (uint8_t)!white_bit :
-        white_bit;
+    return gfx != NULL ? solar_os_display_canvas_mono_bit(gfx->u8g2,
+        gfx->black_is_one, gfx->palette_inverted, white_bit) : white_bit;
 }
 
 static uint8_t gfx_binary_draw_color(const solar_os_gfx_t *gfx, solar_os_gfx_color_t color)
@@ -1851,7 +1850,7 @@ esp_err_t solar_os_gfx_blit_raster(solar_os_gfx_t *gfx,
             &mono_target.surface, raster->pixels, raster->stride,
             raster->format == SOLAR_OS_GFX_RASTER_GRAY8 ? 1U : 3U,
             x, y, (int)x0, (int)y0, (int)x1, (int)y1,
-            gfx->black_is_one != gfx->palette_inverted);
+            gfx_apply_polarity(gfx, 0) != 0U);
         gfx_mark_dirty(gfx);
         return ESP_OK;
     }
@@ -1927,7 +1926,7 @@ esp_err_t solar_os_gfx_present_mono_xbm(solar_os_gfx_t *gfx,
         (uint16_t)width,
         (uint16_t)height,
         (uint16_t)stride,
-        gfx->palette_inverted);
+        gfx_apply_polarity(gfx, 0) != gfx->black_is_one);
     if (ret == ESP_OK) {
         gfx->dirty = false;
     }

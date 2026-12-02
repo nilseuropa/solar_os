@@ -109,6 +109,12 @@ input. Changing focus does not move an app. Touch and browser input can target
 a specific display. **TUI** apps use text menus; **GUI** apps use graphics.
 Check an app's requirements before launching it from a port shell.
 
+On small displays, text apps can reflow to the display or keep a larger
+workspace. If the screen shows `Alt+V view`, press `Alt+V` and use the arrow
+keys to scroll the workspace. Press `Esc` to return to the app controls.
+When a built-in audio app or Calculator has both text and graphical controls,
+it chooses the text interface on a small display.
+
 ```text
 display list
 port list

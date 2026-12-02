@@ -176,11 +176,12 @@ The display-shell app exit chord is `CTRL+ALT+DEL`. Port shells use `Ctrl+]`.
 | `gateway` | `gateway disconnect` | Disable gateway synchronization. |
 | `gateway` | `gateway rooms` | List known and joined gateway rooms. |
 | `gateway` | `gateway join\|leave\|delete <room>` | Queue a gateway-specific room operation. |
-| `email` | `email` | Open the receive-only email app. |
-| `email` | `email status` | Show saved account, local message counts, and last sync error. |
-| `email` | `email configure <imaps://host[:port]> <user> <password> [mailbox]` | Save an IMAPS account; the default mailbox is `INBOX`. |
+| `email` | `email` | Open the IMAP and SMTP email app. |
+| `email` | `email status` | Show incoming and outgoing account settings, local message counts, and the last sync error. |
+| `email` | `email configure imap <imaps://host[:port]> <user> <password> [mailbox]` | Save an IMAPS account; the default mailbox is `INBOX`. |
+| `email` | `email configure smtp <smtps://host[:port]\|smtp://host[:port]> <user> <password> [from]` | Save a TLS SMTP submission account. The sender address defaults to the username. |
 | `email` | `email sync` | Start a one-shot mailbox synchronization. |
-| `email` | `email forget` | Remove the saved account and local email list. |
+| `email` | `email forget` | Remove both saved accounts and the local email list. |
 | `rtsp-auth` | `rtsp-auth` | List stored RTSP client accounts (host, port, username; never the password). |
 | `rtsp-auth` | `rtsp-auth set <host[:port]> <user> <password>` | Save a Basic/Digest account used when an `rtsp` URL has no inline userinfo. Four accounts. |
 | `rtsp-auth` | `rtsp-auth clear [host[:port]]` | Remove one stored account, or every account when the host is omitted. |
@@ -259,12 +260,11 @@ the 64 KB internal flash volume cannot grow the inbox without bound. Replayed
 mail and chat notifications retain their existing read state. The browser shows
 newest messages first; opening a message marks the shared entry read.
 
-Email configuration is saved in NVS and deliberately has no compiled remote
-server or account default. Only `imaps://` endpoints are accepted, with TLS
-certificate validation enabled. Use a provider-specific app password where
-available. The password is supplied as a shell argument and stored with the
-device configuration, so treat shell history and physical access to the device
-as sensitive. `email sync` performs one synchronization; use the `email-sync`
+Email account settings are saved in NVS. Incoming mail uses `imaps://`.
+Outgoing mail uses `smtps://` for implicit TLS or `smtp://` for mandatory
+STARTTLS. Both verify the server certificate. Use a provider-specific app
+password where available. The account setup commands are excluded from shell
+history. `email sync` performs one synchronization. Use the `email-sync`
 job for periodic polling.
 
 ## System And Diagnostics
@@ -306,12 +306,12 @@ job for periodic polling.
 | `gesture` | `gesture bindings` | Show listener state and list volatile gesture bindings, trigger counts, queue drops, cooldowns, and commands. |
 | `gesture` | `gesture unbind <id\|all>` | Remove one volatile gesture binding or all of them. |
 | `screen-keyboard` | `screen-keyboard [status]`; `screen-keyboard show\|hide\|toggle`; `screen-keyboard mode full\|symbols` | Inspect or control the running `screen-keyboard` job. Touch or arrow keys select keys; Enter activates the selection. |
-| `status` | `status` | Print a compact system summary, including the last foreground-app exit code. |
+| `status` | `status [--brief\|--full]` | Print a system summary, including the last foreground-app exit code. Display shells under 32 columns default to the three-line clock, Wi-Fi, and battery summary. Use `--full` for the detailed report or `--brief` to select the short summary on any display shell. |
 | `uptime` | `uptime` | Print elapsed time since boot. |
-| `mem` | `mem [policy]` | Print heap and managed PSRAM status; `policy` also shows allocation-class counters, guarded fallback limits, and the last tagged failure. |
+| `mem` | `mem [policy]` | Print heap and managed PSRAM status. Display shells under 48 columns show free SRAM, PSRAM, and DMA memory in three lines. Use `mem policy` for detailed heap status, allocation-class counters, guarded fallback limits, and the last tagged failure. |
 | `mem` | `mem reclaim` | Ask registered owners to release rebuildable idle data, compact eligible buffers, and show recovered bytes and the largest free block before and after. |
 | `mem` | `mem compact` | Compact unpinned movable buffers and show the largest free block before and after. Raw pointers, DMA and stacks stay fixed. |
-| `mem` | `mem owners` | Show managed-region bytes, allocation counts, movable bytes and largest object by owner tag. SDK-region totals remain in `mem policy`. |
+| `mem` | `mem owners` | Show managed-region bytes, allocation counts, movable bytes and largest object by owner tag. Display shells under 56 columns show the byte count and tag on one line per owner. SDK-region totals remain in `mem policy`. |
 | `top` | `top` | Print a one-shot cumulative FreeRTOS task snapshot. Use `ltop` for live interval CPU, memory, and stack monitoring. |
 | `sleep` | `sleep` | Enter explicit light sleep. |
 | `deepsleep` | `deepsleep` | Turn off the ESP32 radios and enter deep sleep. KEY, an armed RTC or scheduled timer, or RESET starts a fresh boot. |
@@ -343,12 +343,11 @@ job for periodic polling.
 | `schedule` | `schedule stop [name]` | Stop the active ringing alarm, optionally only when its name matches. |
 | `setterm` | `setterm` | Display-shell settings: arrows select, PgUp/PgDn page, Enter edits, Esc exits. |
 | `setterm` | `setterm cursor [block\|underscore] [blink\|steady]` | Save the global cursor style. Default: `block steady` on e-paper, `block blink` otherwise. |
-| `setterm` | `setterm --display <target> [orientation\|scale\|font\|textsize\|palette\|statusbar] [value]` | Show or change a named display's profile; orientation and scale are persistent, other targeted settings are volatile. |
+| `setterm` | `setterm --display <target> [orientation\|scale\|font\|textsize\|statusbar] [value]` | Show or change a named display's profile; orientation and scale are persistent, other targeted settings are volatile. |
 | `setterm` | `setterm scale [1..4]` | Set and save scaling for the current display, or `display0` from a port shell. |
 | `setterm` | `setterm orientation [0\|90\|180\|270]` | Set and save orientation for the current display, or `display0` from a port shell. |
-| `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
-| `setterm` | `setterm palette [normal\|inverted]` | Show or set the logical terminal and shared-graphics palette. |
-| `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent RGB terminal theme colors. |
+| `setterm` | `setterm font [mono\|compact\|load <pack>\|unload <pack>]`; `setterm textsize [5\|7\|8\|10\|12\|14\|16\|18\|20]` | Show or set the terminal font and text size, and load or unload a font pack for characters the built-in faces lack. |
+| `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent terminal and shared-graphics theme colors, including black or white on 1-bit displays. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
 | `setterm` | `setterm show_splash [default\|on\|off]` | Show or hide suspend, sleep, deep sleep, and power-off splashes. |
 | `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
@@ -502,13 +501,12 @@ off.
 
 ```text
 setterm
-setterm --display <target> [orientation|scale|font|textsize|palette|statusbar] [value]
+setterm --display <target> [orientation|scale|font|textsize|statusbar] [value]
 setterm scale [1..4]
 setterm orientation [0|90|180|270]
 setterm font [mono|compact|load <pack>|unload <pack>]
-setterm textsize [8|10|12|14|16|18|20]
+setterm textsize [5|7|8|10|12|14|16|18|20]
 setterm cursor [block|underscore] [blink|steady]
-setterm palette [normal|inverted]
 setterm foreground [#RRGGBB]
 setterm background [#RRGGBB]
 setterm statusbar [show|hide]
@@ -614,8 +612,8 @@ once per press without saving. The status bar shows `US`, `UA`, etc.
 A single layout disables switching.
 
 `setterm font load <pack>` loads `fonts/<pack>.sfp` from the default volume
-and `unload` drops it. Text draws characters the built-in faces lack from a
-loaded pack, at every size. The set is saved and restored at boot. Without
+and `unload` drops it. Text sizes 8 to 20 draw missing characters from a
+loaded pack when it supplies the glyph. The set is saved and restored at boot. Without
 PSRAM only faces that fit in 24 KB load. `setterm font` lists the packs.
 
 `setterm profile` and `setterm charset` are runtime-only and apply to the
@@ -624,23 +622,24 @@ them from a port shell. `profile` controls terminal escape sequences;
 `charset` controls TUI glyph output. The default `utf8` mode uses Unicode box
 drawing. Select `ascii` for DOS and other legacy serial terminals; TUI borders,
 blocks, arrows, and punctuation are replaced with readable ASCII characters.
-Terminal settings (`font`, `textsize`, `palette`, and
+Terminal settings (`font`, `textsize`, and
 `statusbar`) apply
 to the current display and its app sessions. Settings on the primary display
 are persistent; settings on secondary or virtual displays such as `web0` are
 runtime-only. When no saved values exist, the font defaults to `compact` and
-the text size defaults to `16`. `palette` exchanges logical black and white in
-terminal content
-and in the shared graphics palette; dithered shades are reversed as well. It
-remains independent of hardware inversion modes exposed by `display mode`, and
-does not rewrite an existing framebuffer. On a headless board, a port shell can
-set or query the persistent palette before an expansion-display session exists;
-subsequently created terminal and graphic sessions inherit it.
+the text size defaults to `16`.
 
 `setterm --display <target>` reads or changes the profile of
 a named runtime display target, even when a TUI application rather than a shell
-owns that display. The target profile uses global defaults and the scale saved
-for that display name. Orientation is relative to the
+owns that display. When a display registers, its default font size and status
+bar depend on the canvas size with its saved orientation and scale. The
+`7x5` font is the default when the canvas is at most 128 pixels wide or
+48 pixels high. The status bar starts hidden on canvases at most 32 pixels
+high or narrower than 80 pixels. Saved global `setterm` preferences take
+precedence. On narrow display shells the prompt shortens to `$ `. Use
+`status --brief` for the clock, Wi-Fi, and battery when the status bar is hidden.
+
+Orientation is relative to the
 target's native panel rotation, so `0` keeps every display in its normal
 mounting even when their drivers use different U8g2 rotations. Display-targeted
 absolute pointer coordinates follow this logical orientation. Orientation and
@@ -651,7 +650,6 @@ the command prints the target's complete profile. For example:
 ```text
 setterm --display oled0 statusbar hide
 setterm --display oled0 textsize 10
-setterm --display oled0 palette inverted
 ```
 
 `display orientation display0 90` rotates the shell, running graphical apps
@@ -689,8 +687,15 @@ Text and graphical applications
 opened afterward use the new logical dimensions. Use `display scale display0 1` to
 return to native resolution. External VT100 terminal geometry is unchanged.
 
-Text size `8` selects a fixed bitmap face with 6×8 pixel cells for both font
-families. It uses the same upright glyphs for regular, bold, and italic text.
+Text sizes `5`, `7`, and `8` select fixed bitmap faces for both font families.
+They use the same upright glyphs for regular, bold, and italic text.
+
+| Text size | Cell width × height | Glyph coverage |
+| --- | --- | --- |
+| `5` (alias `5x3`) | 4×5 pixels | Printable ASCII |
+| `7` (alias `7x5`) | 5×7 pixels | Latin-1 |
+| `8` | 6×8 pixels | Latin-1 and font packs |
+
 On a 240×64 display, hiding the status bar gives 38 columns and eight rows:
 
 ```text
@@ -698,15 +703,17 @@ setterm --display lcd1 textsize 8
 setterm --display lcd1 statusbar hide
 ```
 
-`foreground` and `background` select the persistent RGB theme colors for the
-built-in color display. They color terminal scanout and semantic GUI elements,
+`foreground` and `background` select the persistent display theme colors.
+They color terminal scanout and semantic GUI elements,
 including text, backgrounds, borders, and intermediate shades. Explicit RGB
 image, canvas, and script colors remain literal. Use six hexadecimal digits,
 for example `setterm foreground '#d8e8ff'` and `setterm background '#102030'`;
 the leading `#` can be omitted. The defaults are `#000000` and `#ffffff`.
-These settings do not add a color framebuffer or affect monochrome-display
-rendering. `palette inverted` continues to exchange the foreground and
-background roles.
+On a 1-bit display, each color is rounded to black or white. If both round to
+the same shade, the foreground uses the opposite shade to keep text readable.
+For white text on a black screen, set `setterm background 0x000000` and
+`setterm foreground 0xffffff`. These theme settings are also available from a
+port shell.
 
 `setterm statusbar hide` removes the top status bar from graphical shell
 sessions and gives its space to the terminal. `show` restores it. The default is
@@ -844,14 +851,14 @@ same job again stops the previous instance and starts it with the new arguments.
 | `ramfs` | `ramfs [status]` | List PSRAM-backed volatile filesystem mounts. |
 | `ramfs` | `ramfs mount /path size` | Mount a volatile filesystem that reserves PSRAM, such as `ramfs mount / 1m`. |
 | `ramfs` | `ramfs unmount /path` | Unmount a ramfs mount. |
-| `df` | `df` | Show free space on mounted storage volumes. |
+| `df` | `df` | Show free space on mounted storage volumes. Display shells under 50 columns show the mount path, free space, and total space on separate lines. |
 | `cd` | `cd [path]` | Change current shell directory. |
 | `ls` | `ls [-a] [-h] [path\|pattern]` | List files. Hidden files are shown only with `-a`; sizes are human-readable with `-h`. |
 | `cat` | `cat <path\|pattern>` | Print a small text file. |
 | `mkdir` | `mkdir <path> [path...]` | Create directories. |
 | `rm` | `rm [-f\|-rf] <path\|pattern> [path\|pattern...]` | Remove files. `-f` allows directories; `-rf` removes directories recursively. |
 | `mv` | `mv <source\|pattern> <dest>` | Rename or move a file or matched set. |
-| `cp` | `cp <source\|pattern> <dest>` | Copy a file or matched set. |
+| `cp` | `cp [-r] [--] <source\|pattern> <dest>` | Copy a file or matched set. Use `-r` to copy directories, including nested files and empty subdirectories. |
 | `zip` | `zip [-0] <archive.zip> <path\|pattern> [path\|pattern...]` | Create a ZIP archive. `-0` stores without compression. |
 | `unzip` | `unzip [-l] <archive.zip> [dest]` | List or extract a ZIP archive. |
 
@@ -860,6 +867,7 @@ Examples:
 ```text
 ls -ah /.ssh
 cp *.txt /backup
+cp -r /photos /backup
 rm -rf /tmp/old
 disk mount sd0p2 /mnt
 ramfs mount /tmp 1m
@@ -868,6 +876,12 @@ ramfs unmount /tmp
 zip /books/archive.zip /books/*.txt
 unzip -l /books/archive.zip
 ```
+
+If `/backup` exists as a directory, `cp -r /photos /backup` copies into
+`/backup/photos`. If `/backup` does not exist, it becomes the copy of `/photos`.
+When a pattern matches several sources, use an existing directory as the
+destination. Ctrl+C or the app-exit key stops a recursive copy. Completed files
+and directories stay at the destination.
 
 ## Streams, Logs, Ports, And Transfers
 
@@ -1085,7 +1099,7 @@ xfer recv <port> <file> --zmodem [--append|--replace]
 | `wireguard` | `wireguard [status]` | Show profile, tunnel, selected underlay, route, peer, DNS, and kill-switch state without printing key material. |
 | `wireguard` | `wireguard import <file>` | Validate one standard WireGuard client profile and save it in NVS. The source file is not removed. |
 | `wireguard` | `wireguard forget` | Logically remove the saved profile from NVS. Bring the tunnel down first. |
-| `wireguard` | `wireguard up [fail-open\|fail-closed]` | Request the tunnel and reconnect it when the preferred network underlay changes. The default is fail-closed for a full tunnel and fail-open for a split tunnel. |
+| `wireguard` | `wireguard up [fail-open\|fail-closed]` | Request the tunnel and reconnect it when the preferred network underlay changes. The default is fail-closed for a full tunnel and fail-open for a split tunnel. A configured `DNS` address becomes the system resolver when the peer is up or the tunnel is enforcing fail-closed policy. Include the DNS address in `AllowedIPs` to route its queries through a split tunnel. |
 | `wireguard` | `wireguard down` | Stop the tunnel, remove its routes, restore DNS, and disable its kill switch. |
 | `ble` | `ble [status]` | Show BLE keyboard state and the current/next boot setting. |
 | `ble` | `ble enable` | Save BLE enabled for the next boot. The current boot is unchanged. |

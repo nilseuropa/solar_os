@@ -16,6 +16,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_syntax.h"
 #include "solar_os_terminal.h"
+#include "solar_os_terminal_text_sizes.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
@@ -63,6 +64,8 @@ static void *editor_state;
 #define editor (*(editor_state_t *)editor_state)
 
 static const solar_os_terminal_text_size_t editor_text_sizes[] = {
+    SOLAR_OS_TERMINAL_TEXT_SIZE_5,
+    SOLAR_OS_TERMINAL_TEXT_SIZE_7,
     SOLAR_OS_TERMINAL_TEXT_SIZE_8,
     SOLAR_OS_TERMINAL_TEXT_SIZE_10,
     SOLAR_OS_TERMINAL_TEXT_SIZE_12,
@@ -395,12 +398,22 @@ static uint8_t editor_hex_cell_attr(size_t index,
     return SOLAR_OS_TUI_ATTR_BOLD | SOLAR_OS_TUI_ATTR_UNDERLINE;
 }
 
+static size_t editor_footer_rows(void)
+{
+    return !solar_os_tui_screen_fullscreen(&editor.tui) || editor.search.input_active ||
+        editor.quit_pending || editor.message[0] != '\0' ? 1U : 0U;
+}
+
+static size_t editor_header_rows(void)
+{
+    return solar_os_tui_rows(&editor.tui) > editor_footer_rows() + 4U ? 1U : 0U;
+}
+
 static size_t editor_text_rows(void)
 {
     const size_t rows = solar_os_tui_rows(&editor.tui);
-    const size_t footer_rows = solar_os_tui_screen_fullscreen(&editor.tui) ?
-        (editor.search.input_active || editor.quit_pending ? 1U : 0U) : 1U;
-    return rows > 1U + footer_rows ? rows - 1U - footer_rows : 0U;
+    const size_t reserved = editor_header_rows() + editor_footer_rows();
+    return rows > reserved ? rows - reserved : 0U;
 }
 
 static void editor_render_hex(void)
@@ -408,6 +421,7 @@ static void editor_render_hex(void)
     const size_t rows = solar_os_tui_rows(&editor.tui);
     const size_t cols = solar_os_tui_cols(&editor.tui);
     const size_t text_rows = editor_text_rows();
+    const size_t header_rows = editor_header_rows();
     const size_t bytes_per_row = editor_hex_bytes_per_row(cols);
     const size_t ascii_col = 9U + bytes_per_row * 3U + 2U;
     size_t selection_start = 0;
@@ -426,14 +440,13 @@ static void editor_render_hex(void)
     solar_os_tui_clear(&editor.tui);
     (void)solar_os_tui_set_cursor_visible(&editor.tui, false);
 
-    snprintf(header,
-             sizeof(header),
-             "hexedit %s%s  %s",
-             editor.display_name,
-             editor.dirty ? " *" : "",
-             editor.hex_pane == EDITOR_HEX_PANE_HEX ? "[HEX] | ASCII" : "HEX | [ASCII]");
-    solar_os_tui_write_cell(&editor.tui, 0, 0, cols, header,
-                            SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD);
+    if (header_rows > 0U) {
+        snprintf(header, sizeof(header), "hexedit %s%s  %s", editor.display_name,
+                 editor.dirty ? " *" : "",
+                 editor.hex_pane == EDITOR_HEX_PANE_HEX ? "[HEX] | ASCII" : "HEX | [ASCII]");
+        solar_os_tui_write_cell(&editor.tui, 0, 0, cols, header,
+                                SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD);
+    }
 
     for (size_t row = 0; row < text_rows; row++) {
         const size_t data_row = editor.top_line + row;
@@ -444,11 +457,11 @@ static void editor_render_hex(void)
 
         char address[12];
         snprintf(address, sizeof(address), "%08X", (unsigned)offset);
-        solar_os_tui_write_cell(&editor.tui, row + 1U, 0, 8U, address,
+        solar_os_tui_write_cell(&editor.tui, row + header_rows, 0, 8U, address,
                                 SOLAR_OS_TUI_ATTR_BOLD);
         if (ascii_col - 2U < cols) {
             (void)solar_os_tui_putch(&editor.tui,
-                                     row + 1U,
+                                     row + header_rows,
                                      ascii_col - 2U,
                                      '|',
                                      SOLAR_OS_TUI_ATTR_NORMAL);
@@ -474,22 +487,22 @@ static void editor_render_hex(void)
                 char hex[3];
                 const uint8_t value = (uint8_t)editor.buffer[index];
                 snprintf(hex, sizeof(hex), "%02X", value);
-                solar_os_tui_write_cell(&editor.tui, row + 1U, hex_col, 2U,
+                solar_os_tui_write_cell(&editor.tui, row + header_rows, hex_col, 2U,
                                         hex, hex_attr);
                 if (ascii_col + byte_col < cols) {
                     const uint32_t codepoint = editor_is_printable((char)value) ? value : '.';
                     (void)solar_os_tui_putch(&editor.tui,
-                                             row + 1U,
+                                             row + header_rows,
                                              ascii_col + byte_col,
                                              codepoint,
                                              ascii_attr);
                 }
             } else {
-                solar_os_tui_write_cell(&editor.tui, row + 1U, hex_col, 2U,
+                solar_os_tui_write_cell(&editor.tui, row + header_rows, hex_col, 2U,
                                         "  ", hex_attr);
                 if (ascii_col + byte_col < cols) {
                     (void)solar_os_tui_putch(&editor.tui,
-                                             row + 1U,
+                                             row + header_rows,
                                              ascii_col + byte_col,
                                              ' ',
                                              ascii_attr);
@@ -533,7 +546,7 @@ static void editor_render_hex(void)
                 ascii_col + byte_col;
             if (cursor_col < cols) {
                 (void)solar_os_tui_move(&editor.tui,
-                                        cursor_row - editor.top_line + 1U,
+                                        cursor_row - editor.top_line + header_rows,
                                         cursor_col);
                 (void)solar_os_tui_set_cursor_visible(&editor.tui, true);
             }
@@ -549,6 +562,7 @@ static void editor_render(solar_os_context_t *ctx)
     const size_t rows = solar_os_tui_rows(&editor.tui);
     const size_t cols = solar_os_tui_cols(&editor.tui);
     const size_t text_rows = editor_text_rows();
+    const size_t header_rows = editor_header_rows();
     size_t cursor_line;
     size_t cursor_col;
     solar_os_syntax_state_t syntax_state;
@@ -576,13 +590,11 @@ static void editor_render(solar_os_context_t *ctx)
     solar_os_tui_clear(&editor.tui);
     (void)solar_os_tui_set_cursor_visible(&editor.tui, false);
 
-    snprintf(header,
-             sizeof(header),
-             "edit %s%s",
-             editor.display_name,
-             editor.dirty ? " *" : "");
-    solar_os_tui_write_cell(&editor.tui, 0, 0, cols, header,
-                            SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD);
+    if (header_rows > 0U) {
+        snprintf(header, sizeof(header), "edit %s%s", editor.display_name, editor.dirty ? " *" : "");
+        solar_os_tui_write_cell(&editor.tui, 0, 0, cols, header,
+                                SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD);
+    }
     editor_prepare_syntax_state(&syntax_state, editor.top_line);
 
     for (size_t row = 0; row < text_rows; row++) {
@@ -629,29 +641,31 @@ static void editor_render(solar_os_context_t *ctx)
                 (uint8_t)line[col] :
                 (uint32_t)'.';
             (void)solar_os_tui_putch(&editor.tui,
-                                     row + 1,
+                                     row + header_rows,
                                      col,
                                      codepoint,
                                      editor_tui_attr(style, selected));
         }
     }
 
-    if (rows > 1) {
+    if (editor_footer_rows() > 0U) {
         char footer[192];
         if (editor.quit_pending) {
-            snprintf(footer, sizeof(footer), "Save changes? Y save / N discard");
+            strlcpy(footer, cols < 34U ? "Save? Y/N" : "Save changes? Y save / N discard",
+                    sizeof(footer));
         } else if (editor.search.input_active) {
-            snprintf(footer,
-                     sizeof(footer),
-                     "Find: %s_",
-                     editor.search.input);
+            const char *label = cols > 7U ? "Find: " : "";
+            const size_t input_width = cols - strlen(label);
+            const size_t len = editor.search.input_len;
+            const size_t offset = len >= input_width ? len - input_width + 1U : 0U;
+            snprintf(footer, sizeof(footer), "%s%s_", label, editor.search.input + offset);
         } else if (editor.message[0] != '\0') {
-            snprintf(footer,
-                     sizeof(footer),
-                     "Ln %u Col %u  %s",
-                     (unsigned)(cursor_line + 1),
-                     (unsigned)(cursor_col + 1),
-                     editor.message);
+            if (header_rows == 0U || cols < 32U) {
+                strlcpy(footer, editor.message, sizeof(footer));
+            } else {
+                snprintf(footer, sizeof(footer), "Ln %u Col %u  %s",
+                         (unsigned)(cursor_line + 1), (unsigned)(cursor_col + 1), editor.message);
+            }
         } else {
             snprintf(footer,
                      sizeof(footer),
@@ -668,7 +682,7 @@ static void editor_render(solar_os_context_t *ctx)
             footer);
     }
 
-    if (!editor.quit_pending &&
+    if (!editor.quit_pending && !editor.search.input_active &&
         text_rows > 0 &&
         cursor_line >= editor.top_line &&
         cursor_line < editor.top_line + text_rows &&
@@ -676,7 +690,7 @@ static void editor_render(solar_os_context_t *ctx)
         const size_t screen_col = cursor_col - editor.left_col;
         if (screen_col < cols) {
             (void)solar_os_tui_move(&editor.tui,
-                                    cursor_line - editor.top_line + 1,
+                                    cursor_line - editor.top_line + header_rows,
                                     screen_col);
             (void)solar_os_tui_set_cursor_visible(&editor.tui, true);
         }
@@ -1350,7 +1364,7 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
         return ESP_ERR_NO_MEM;
     }
 
-    const esp_err_t tui_err = solar_os_tui_screen_begin(&editor.tui, ctx);
+    const esp_err_t tui_err = solar_os_tui_screen_begin_minimum(&editor.tui, ctx, 4U, 2U);
     if (tui_err != ESP_OK) {
         solar_os_memory_free(editor.buffer);
         memset(&editor, 0, sizeof(editor));

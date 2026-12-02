@@ -28,6 +28,7 @@ static void mpeg_player_destroy(mpeg_player_t *p);
 
 #define AUDIO_LEAD 0.50
 #define LATE_US 120000
+#define FRAME_REFRESH_US 250000
 SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(VPLAY_STACK);
 
 struct mpeg_player {
@@ -227,11 +228,11 @@ static void worker(void *user)
     xSemaphoreGive(p->mutex);
     if (info.audio) {
         p->pcm = solar_os_memory_alloc(1152 * 2 * sizeof(int16_t),
-                                       SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "vplay.mp2");
+                                       SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "vplay.mp2");
         p->converted = solar_os_memory_alloc(2048 * sizeof(int16_t),
-                                             SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "vplay.pcm");
+                                             SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "vplay.pcm");
         if (!p->pcm || !p->converted) {
-            failure(p, ESP_ERR_NO_MEM, "MP2 PCM PSRAM allocation failed");
+            failure(p, ESP_ERR_NO_MEM, "MP2 audio buffer allocation failed");
             goto end;
         }
         solar_os_audio_player_options_t options = {.owner = "vplay",
@@ -269,6 +270,7 @@ static void worker(void *user)
     }
     bool video_end = false, audio_end = !info.audio;
     double audio_until = 0, video_until = 0;
+    int64_t last_staged_us = 0;
     while (!p->stop && !video_end) {
         if (!wait_running(p))
             break;
@@ -328,7 +330,11 @@ static void worker(void *user)
                 h = p->viewport_height;
         }
         xSemaphoreGive(p->mutex);
-        if ((int64_t)(frame.time * 1000000) + LATE_US < clock) {
+        int64_t now = esp_timer_get_time();
+        /* Dropping late frames helps a decoder catch up, but a decoder that
+         * stays behind must still update the picture. */
+        if ((int64_t)(frame.time * 1000000) + LATE_US < clock &&
+            last_staged_us && now - last_staged_us < FRAME_REFRESH_US) {
             p->dropped++;
             continue;
         }
@@ -339,9 +345,9 @@ static void worker(void *user)
         size_t bytes = (size_t)w * h * (p->color ? 2U : 1U);
         if (bytes > p->next_capacity) {
             uint8_t *buffer = solar_os_memory_realloc(
-                p->next, bytes, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "vplay.video");
+                p->next, bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "vplay.video");
             if (!buffer) {
-                failure(p, ESP_ERR_NO_MEM, "video raster PSRAM allocation failed");
+                failure(p, ESP_ERR_NO_MEM, "video raster allocation failed");
                 break;
             }
             p->next = buffer;
@@ -366,6 +372,7 @@ static void worker(void *user)
             p->next_h = h;
             p->next_time = frame.time * 1000000;
             p->pending = true;
+            last_staged_us = esp_timer_get_time();
         }
         xSemaphoreGive(p->mutex);
         vTaskDelay(1);
@@ -423,6 +430,14 @@ static void viewport(mpeg_player_t *p)
     p->viewport_width = p->fullscreen ? (uint32_t)p->panel.width : (uint32_t)layout.view_width;
     p->viewport_height = p->fullscreen ? (uint32_t)p->panel.height : (uint32_t)layout.view_height;
 }
+static bool vplay_needs_fullscreen(const solar_os_native_media_widgets_api_v1_t *media_ui,
+                                   solar_os_gfx_t *gfx)
+{
+    solar_os_media_player_layout_t layout;
+    media_ui->player_layout(solar_os_gfx_width(gfx), solar_os_gfx_height(gfx), true, &layout);
+    return layout.view_width < 2 || layout.view_height < 2 || layout.button_width < 8;
+}
+
 static esp_err_t mpeg_player_start(solar_os_context_t *ctx,
                                    const solar_os_native_media_widgets_api_v1_t *media_ui,
                                    const char *path, bool fit,
@@ -432,14 +447,11 @@ static esp_err_t mpeg_player_start(solar_os_context_t *ctx,
     *out = NULL;
     if (!media_ui) return ESP_ERR_NOT_SUPPORTED;
     solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
-    if (!gfx || solar_os_gfx_width(gfx) < 84U || solar_os_gfx_height(gfx) < 48U)
+    if (!gfx || solar_os_gfx_width(gfx) < 8U || solar_os_gfx_height(gfx) < 8U)
         return ESP_ERR_NOT_SUPPORTED;
-    solar_os_media_player_layout_t layout;
-    media_ui->player_layout(solar_os_gfx_width(gfx), solar_os_gfx_height(gfx), true, &layout);
-    if (!fullscreen && (layout.view_width < 2 || layout.view_height < 2))
-        return ESP_ERR_NOT_SUPPORTED;
+    fullscreen |= vplay_needs_fullscreen(media_ui, gfx);
     mpeg_player_t *p =
-        solar_os_memory_calloc(1, sizeof(*p), SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "vplay.state");
+        solar_os_memory_calloc(1, sizeof(*p), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "vplay.state");
     if (!p)
         return ESP_ERR_NO_MEM;
     p->mutex = xSemaphoreCreateMutex();
@@ -457,7 +469,8 @@ static esp_err_t mpeg_player_start(solar_os_context_t *ctx,
     p->color = solar_os_gfx_format(gfx) == SOLAR_OS_DISPLAY_FORMAT_INDEX8;
     p->screen_width = solar_os_gfx_width(gfx);
     p->screen_height = solar_os_gfx_height(gfx);
-    p->panel = solar_os_gfx_panel_bounds(gfx);
+    p->panel = p->screen_height < 48 ?
+        solar_os_gfx_canvas_bounds(gfx) : solar_os_gfx_panel_bounds(gfx);
     viewport(p);
     p->layout_dirty = true;
     p->last_stats = esp_timer_get_time();
@@ -742,7 +755,9 @@ static esp_err_t vplay_start(solar_os_context_t *ctx)
         return ESP_OK;
     }
     vplay_state.cursor = selected;
-    if (!solar_os_context_gfx(ctx)) return ESP_ERR_NOT_SUPPORTED;
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    if (!gfx) return ESP_ERR_NOT_SUPPORTED;
+    vplay_state.fullscreen |= vplay_needs_fullscreen(vplay_state.media_ui, gfx);
     solar_os_context_set_graphics_active(ctx, true);
     vplay_state.playlist_visible = !path_arg || !vplay_state.playlist.count;
     vplay_state.playlist_dirty = true;
@@ -759,7 +774,7 @@ static esp_err_t vplay_start(solar_os_context_t *ctx)
         solar_os_context_finish(
             ctx, 1,
             err == ESP_ERR_NO_MEM
-                ? "vplay: insufficient PSRAM or internal SRAM for the 12 KiB decoder task"
+                ? "vplay: insufficient memory to start the decoder"
                 : "vplay: a graphics display is required");
     } else strlcpy(vplay_state.player->title, vplay_state.playlist.entries[vplay_state.active].title,
                    sizeof(vplay_state.player->title));
@@ -1050,7 +1065,9 @@ static bool vplay_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         if (vplay_transport(ch))
             return true;
         if (ch == 'f' || ch == 'F') {
-            vplay_state.fullscreen = !vplay_state.fullscreen;
+            solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+            vplay_state.fullscreen = !vplay_state.fullscreen ||
+                (gfx && vplay_needs_fullscreen(vplay_state.media_ui, gfx));
             if (vplay_state.player) mpeg_player_fullscreen(vplay_state.player, vplay_state.fullscreen);
             return true;
         }

@@ -146,7 +146,8 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
     if (!have_spi || !have_cs || config->dc_pin < 0 || config->reset_pin < 0 ||
         config->busy_pin < 0 || config->spi_clock_khz < 100 ||
         config->spi_clock_khz > 20000 || rotation_callback(config->rotation) == NULL ||
-        config->panel_variant != EPD_UC8179_PANEL_XTEINK_800X480 ||
+        (config->panel_variant != EPD_UC8179_PANEL_XTEINK_800X480 &&
+         config->panel_variant != EPD_UC8179_PANEL_GDEY075T7) ||
         !solar_os_display_pins_valid(config->cs_pin, config->dc_pin,
             config->reset_pin, config->busy_pin, config->power_pin) ||
         !solar_os_expansion_find_spi_bus(config->spi_bus, NULL, NULL) ||
@@ -177,16 +178,6 @@ static void display_deinit(solar_os_board_display_t *display)
         epd_ultrachip_deinit(display->driver);
         display->ready = false;
     }
-}
-
-static esp_err_t display_set_colors(solar_os_board_display_t *display,
-                                    uint32_t foreground,
-                                    uint32_t background)
-{
-    (void)display;
-    (void)foreground;
-    (void)background;
-    return ESP_OK;
 }
 
 static const char *display_controller_mode(const solar_os_board_display_t *display)
@@ -220,7 +211,6 @@ static const solar_os_board_display_ops_t display_ops = {
     .runtime_ready = display_runtime_ready,
     .resume = display_resume,
     .deinit = display_deinit,
-    .set_colors = display_set_colors,
     .controller_mode = display_controller_mode,
     .controller_mode_values = display_controller_mode_values,
     .set_controller_mode = display_set_controller_mode,

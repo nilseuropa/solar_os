@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 
 #include "freertos/FreeRTOS.h"
@@ -14,6 +15,7 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_keys.h"
 #include "solar_os_memory.h"
 #include "solar_os_storage.h"
 #include "solar_os_task.h"
@@ -84,19 +86,6 @@ static const char *shell_path_basename(const char *path)
 {
     const char *slash = strrchr(path, '/');
     return slash != NULL ? slash + 1 : path;
-}
-
-static void join_path(char *out, size_t out_len, const char *dir, const char *name)
-{
-    const size_t dir_len = strlen(dir);
-
-    if (strcmp(dir, "/") == 0) {
-        snprintf(out, out_len, "/%s", name);
-    } else if (dir_len > 0 && dir[dir_len - 1] == '/') {
-        snprintf(out, out_len, "%s%s", dir, name);
-    } else {
-        snprintf(out, out_len, "%s/%s", dir, name);
-    }
 }
 
 static bool join_path_checked(char *out, size_t out_len, const char *dir, const char *name)
@@ -229,12 +218,17 @@ static size_t shell_for_each_wildcard_match(solar_os_context_t *ctx,
         if (callback != NULL) {
             char full_path[SHELL_PATH_MAX];
             char display_path[SHELL_PATH_MAX];
-            join_path(full_path, sizeof(full_path), wildcard.dir_path, entry->d_name);
-            snprintf(display_path,
-                     sizeof(display_path),
-                     "%s%s",
-                     wildcard.base_arg,
-                     entry->d_name);
+            const int displayed = snprintf(display_path, sizeof(display_path),
+                                           "%s%s", wildcard.base_arg, entry->d_name);
+            if (displayed < 0 || (size_t)displayed >= sizeof(display_path) ||
+                !join_path_checked(full_path, sizeof(full_path), wildcard.dir_path, entry->d_name)) {
+                solar_os_shell_io_printf(term, "%s: path too long below %s\n",
+                    command, wildcard.dir_path);
+                if (had_error != NULL) {
+                    *had_error = true;
+                }
+                continue;
+            }
             if (!callback(ctx, full_path, display_path, entry->d_name, user)) {
                 break;
             }
@@ -850,41 +844,285 @@ typedef struct {
     const char *command;
     bool dest_is_dir;
     bool move;
-    bool had_error;
+    bool recursive;
+    bool cancelled;
 } shell_copy_move_action_t;
 
-static bool shell_copy_or_move_path(solar_os_shell_io_t *term,
-                                    const char *command,
-                                    const char *source_path,
-                                    const char *source_display,
-                                    const char *dest_path,
-                                    bool dest_is_dir,
-                                    bool move,
-                                    const char *name)
-{
-    char final_dest[SHELL_PATH_MAX];
-    const char *target_path = dest_path;
+typedef struct {
+    DIR *dir;
+    size_t source_len;
+    size_t dest_len;
+} shell_copy_dir_t;
 
-    if (dest_is_dir) {
-        const char *target_name = name != NULL && name[0] != '\0' ? name : shell_path_basename(source_path);
-        join_path(final_dest, sizeof(final_dest), dest_path, target_name);
-        target_path = final_dest;
+static bool shell_copy_cancelled(void *user)
+{
+    shell_copy_move_action_t *action = user;
+    uint8_t keys[8];
+    size_t count = 0;
+    if (solar_os_shell_io_poll_input(action->term, keys, sizeof(keys), &count) == ESP_OK) {
+        for (size_t i = 0; i < count; i++) {
+            if (keys[i] == SOLAR_OS_KEY_APP_EXIT || keys[i] == 0x1dU || keys[i] == 0x03U) {
+                action->cancelled = true;
+                break;
+            }
+        }
+    }
+    return action->cancelled;
+}
+
+static bool shell_copy_enter_dir(shell_copy_dir_t *frame, const char *source, const char *dest)
+{
+    DIR *dir = opendir(source);
+    if (dir == NULL) {
+        return false;
+    }
+    if (solar_os_storage_mkdir(dest) != ESP_OK &&
+        (errno != EEXIST || !shell_path_is_dir(dest))) {
+        const int error = errno;
+        closedir(dir);
+        errno = error;
+        return false;
+    }
+    *frame = (shell_copy_dir_t){.dir = dir, .source_len = strlen(source), .dest_len = strlen(dest)};
+    return true;
+}
+
+static bool shell_copy_append_name(char *path, size_t parent_len, const char *name)
+{
+    const size_t remaining = SHELL_PATH_MAX - parent_len;
+    const int written = snprintf(path + parent_len, remaining, "%s%s",
+                                 parent_len == 1U ? "" : "/", name);
+    return written >= 0 && (size_t)written < remaining;
+}
+
+static esp_err_t shell_copy_directory(shell_copy_move_action_t *action,
+                                      const char *source, const char *dest)
+{
+    char source_path[SHELL_PATH_MAX];
+    char dest_path[SHELL_PATH_MAX];
+    strlcpy(source_path, source, sizeof(source_path));
+    strlcpy(dest_path, dest, sizeof(dest_path));
+
+    /* Each path component consumes at least two bytes after the first slash.
+     * Keep directory handles off the shell stack for deeply nested trees. */
+    const size_t capacity = SHELL_PATH_MAX / 2U + 1U;
+    shell_copy_dir_t *frames = solar_os_memory_calloc(capacity, sizeof(*frames),
+        SOLAR_OS_MEMORY_TRANSIENT, "shell.cp");
+    if (frames == NULL) {
+        errno = ENOMEM;
+        return ESP_ERR_NO_MEM;
     }
 
-    const esp_err_t err = move ? solar_os_storage_rename(source_path, target_path) :
-                                 solar_os_storage_copy_file(source_path, target_path);
-    if (err != ESP_OK) {
-        solar_os_shell_io_printf(term,
-                                 "%s: cannot %s %s to %s: %s\n",
-                                 command,
-                                 move ? "move" : "copy",
-                                 source_display,
-                                 target_path,
-                                 strerror(errno));
+    size_t depth = 0;
+    int error = 0;
+    if (shell_copy_cancelled(action)) {
+        error = ECANCELED;
+    } else if (shell_copy_enter_dir(&frames[0], source_path, dest_path)) {
+        depth = 1;
+    } else {
+        error = errno != 0 ? errno : EIO;
+    }
+
+    while (depth > 0 && error == 0) {
+        if (shell_copy_cancelled(action)) {
+            error = ECANCELED;
+            break;
+        }
+
+        const shell_copy_dir_t *frame = &frames[depth - 1U];
+        errno = 0;
+        const struct dirent *entry = readdir(frame->dir);
+        if (entry == NULL) {
+            error = errno;
+            if (closedir(frame->dir) != 0 && error == 0) {
+                error = errno != 0 ? errno : EIO;
+            }
+            depth--;
+            continue;
+        }
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+        if (!shell_copy_append_name(source_path, frame->source_len, entry->d_name) ||
+            !shell_copy_append_name(dest_path, frame->dest_len, entry->d_name)) {
+            error = ENAMETOOLONG;
+            break;
+        }
+
+        struct stat st;
+        if (stat(source_path, &st) != 0) {
+            error = errno != 0 ? errno : EIO;
+        } else if (S_ISDIR(st.st_mode)) {
+            if (!shell_copy_enter_dir(&frames[depth], source_path, dest_path)) {
+                error = errno != 0 ? errno : EIO;
+            } else {
+                depth++;
+            }
+        } else if (!S_ISREG(st.st_mode)) {
+            error = ENOTSUP;
+        } else if (solar_os_storage_copy_file_progress_cancel(source_path, dest_path,
+                    NULL, shell_copy_cancelled, action) != ESP_OK) {
+            error = errno != 0 ? errno : EIO;
+        }
+    }
+
+    while (depth > 0) {
+        closedir(frames[--depth].dir);
+    }
+    solar_os_memory_free(frames);
+    if (error != 0) {
+        errno = error;
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+}
+
+static bool shell_copy_names_may_alias(const char *source, const char *source_name,
+                                      size_t source_len, const char *target,
+                                      const char *target_name, size_t target_len)
+{
+    char source_prefix[SHELL_PATH_MAX];
+    char target_prefix[SHELL_PATH_MAX];
+    const size_t source_end = (size_t)(source_name - source) + source_len;
+    const size_t target_end = (size_t)(target_name - target) + target_len;
+    memcpy(target_prefix, target, target_end);
+    target_prefix[target_end] = '\0';
+    struct stat target_info;
+    if (stat(target_prefix, &target_info) != 0) {
         return false;
     }
 
-    return true;
+    memcpy(source_prefix, source, source_end);
+    source_prefix[source_end] = '\0';
+    struct stat source_info;
+    if (stat(source_prefix, &source_info) == 0 && source_info.st_ino != 0 &&
+        target_info.st_ino != 0) {
+        return source_info.st_dev == target_info.st_dev && source_info.st_ino == target_info.st_ino;
+    }
+
+    /* FAT can resolve a long name and an 8.3 alias to the same entry.
+     * Without inode numbers, require two distinct names in the listing. */
+    const size_t parent_len = (size_t)(source_name - source);
+    source_prefix[parent_len > 1U ? parent_len - 1U : 1U] = '\0';
+    DIR *dir = opendir(source_prefix);
+    if (dir == NULL) {
+        return true;
+    }
+    const bool same_casefold = source_len == target_len &&
+        strncasecmp(source_name, target_name, source_len) == 0;
+    bool found_source = false;
+    bool found_target = false;
+    const struct dirent *entry;
+    while (!(found_source && found_target) && (entry = readdir(dir)) != NULL) {
+        const size_t len = strlen(entry->d_name);
+        const int cmp_source = same_casefold ? strncmp(entry->d_name, source_name, source_len) :
+            strncasecmp(entry->d_name, source_name, source_len);
+        const int cmp_target = same_casefold ? strncmp(entry->d_name, target_name, target_len) :
+            strncasecmp(entry->d_name, target_name, target_len);
+        found_source |= len == source_len && cmp_source == 0;
+        found_target |= len == target_len && cmp_target == 0;
+    }
+    closedir(dir);
+    return !(found_source && found_target);
+}
+
+static bool shell_copy_target_overlaps(const char *source, const char *target)
+{
+    char source_mount[SOLAR_OS_STORAGE_MOUNT_POINT_MAX];
+    char target_mount[SOLAR_OS_STORAGE_MOUNT_POINT_MAX];
+    if (solar_os_storage_path_mount_point(source, source_mount, sizeof(source_mount)) == ESP_OK &&
+        solar_os_storage_path_mount_point(target, target_mount, sizeof(target_mount)) == ESP_OK &&
+        strcmp(source_mount, target_mount) != 0) {
+        const size_t len = strlen(source);
+        return len > 1U && strncasecmp(source, target, len) == 0 && target[len] == '/';
+    }
+
+    const char *source_name = source + 1U;
+    const char *target_name = target + 1U;
+    while (*source_name != '\0' && *target_name != '\0') {
+        const size_t source_len = strcspn(source_name, "/");
+        const size_t target_len = strcspn(target_name, "/");
+        if (source_len != target_len || memcmp(source_name, target_name, source_len) != 0) {
+            if (!shell_copy_names_may_alias(source, source_name, source_len,
+                                            target, target_name, target_len)) {
+                return false;
+            }
+            /* An ambiguous FAT name can span multiple components via '\\'. */
+            if (memchr(source_name, '\\', source_len) || memchr(target_name, '\\', target_len)) {
+                return true;
+            }
+        }
+        source_name += source_len;
+        target_name += target_len;
+        if (*source_name == '/') source_name++;
+        if (*target_name == '/') target_name++;
+    }
+    return *source_name == '\0';
+}
+
+static void shell_copy_or_move_path(shell_copy_move_action_t *action,
+                                    const char *source_path,
+                                    const char *source_display,
+                                    const char *name)
+{
+    char final_dest[SHELL_PATH_MAX];
+    const char *target_path = action->dest_path;
+
+    if (action->dest_is_dir) {
+        const char *target_name = name != NULL && name[0] != '\0' ? name : shell_path_basename(source_path);
+        if (target_name[0] != '\0') {
+            if (!join_path_checked(final_dest, sizeof(final_dest), action->dest_path, target_name)) {
+                solar_os_shell_io_printf(action->term, "%s: destination path too long: %s\n",
+                    action->command, action->dest_path);
+                return;
+            }
+            target_path = final_dest;
+        }
+    }
+
+    esp_err_t err;
+    if (action->move) {
+        err = solar_os_storage_rename(source_path, target_path);
+    } else {
+        struct stat source_info;
+        const bool source_is_dir = stat(source_path, &source_info) == 0 &&
+            S_ISDIR(source_info.st_mode);
+        if (source_is_dir) {
+            if (!action->recursive) {
+                solar_os_shell_io_printf(action->term,
+                    "cp: %s is a directory; use cp -r\n", source_display);
+                return;
+            }
+            if (shell_copy_target_overlaps(source_path, target_path)) {
+                solar_os_shell_io_printf(action->term,
+                    "cp: destination may be the source directory or inside it: %s\n", target_path);
+                return;
+            }
+            err = shell_copy_directory(action, source_path, target_path);
+        } else if (action->recursive) {
+            if (shell_copy_target_overlaps(source_path, target_path)) {
+                errno = EINVAL;
+                err = ESP_ERR_INVALID_ARG;
+            } else if (shell_copy_cancelled(action)) {
+                errno = ECANCELED;
+                err = ESP_ERR_INVALID_STATE;
+            } else {
+                err = solar_os_storage_copy_file_progress_cancel(source_path, target_path,
+                    NULL, shell_copy_cancelled, action);
+            }
+        } else {
+            err = solar_os_storage_copy_file(source_path, target_path);
+        }
+    }
+    if (err != ESP_OK) {
+        solar_os_shell_io_printf(action->term,
+                                 "%s: cannot %s %s to %s: %s\n",
+                                 action->command,
+                                 action->move ? "move" : "copy",
+                                 source_display,
+                                 target_path,
+                                 strerror(errno));
+    }
 }
 
 static bool shell_copy_move_match(solar_os_context_t *ctx,
@@ -897,37 +1135,37 @@ static bool shell_copy_move_match(solar_os_context_t *ctx,
 
     (void)ctx;
 
-    if (!shell_copy_or_move_path(action->term,
-                                 action->command,
-                                 full_path,
-                                 display_path,
-                                 action->dest_path,
-                                 action->dest_is_dir,
-                                 action->move,
-                                 name)) {
-        action->had_error = true;
-    }
-    return true;
+    shell_copy_or_move_path(action, full_path, display_path, name);
+    return action->dest_is_dir && !action->cancelled;
 }
 
 static void shell_cmd_copy_move(solar_os_context_t *ctx, int argc, char **argv, bool move)
 {
     solar_os_shell_io_t *term = terminal(ctx);
     const char *command = move ? "mv" : "cp";
+    const char *usage = move ? "mv <source|pattern> <dest>" : "cp [-r] [--] <source|pattern> <dest>";
+    int first_path = 1;
+    const bool recursive = !move && first_path < argc && strcmp(argv[first_path], "-r") == 0;
+    if (recursive) {
+        first_path++;
+    }
+    if (!move && first_path < argc && strcmp(argv[first_path], "--") == 0) {
+        first_path++;
+    }
 
-    if (argc != 3) {
-        char usage[48];
-        snprintf(usage, sizeof(usage), "%s <source|pattern> <dest>", command);
-        if (argc < 2) {
+    if (argc - first_path != 2) {
+        if (argc <= first_path) {
             solar_os_shell_diag_missing(term, command, "source or pattern", usage);
-        } else if (argc < 3) {
+        } else if (argc == first_path + 1) {
             solar_os_shell_diag_missing(term, command, "destination", usage);
         } else {
-            solar_os_shell_diag_unexpected(term, command, argv[3], usage);
+            solar_os_shell_diag_unexpected(term, command, argv[first_path + 2], usage);
         }
         return;
     }
-    if (shell_arg_has_wildcards(argv[2])) {
+    const char *source_arg = argv[first_path];
+    const char *dest_arg = argv[first_path + 1];
+    if (shell_arg_has_wildcards(dest_arg)) {
         solar_os_shell_io_printf(term,
                                  "%s: destination wildcards are not supported\n",
                                  command);
@@ -935,20 +1173,27 @@ static void shell_cmd_copy_move(solar_os_context_t *ctx, int argc, char **argv, 
     }
 
     char dest[SHELL_PATH_MAX];
-    if (!solar_os_shell_resolve_path_for_command(ctx, term, command, argv[2], dest, sizeof(dest))) {
+    if (!solar_os_shell_resolve_path_for_command(ctx, term, command, dest_arg, dest, sizeof(dest))) {
         return;
     }
-    const bool dest_is_dir = shell_path_is_dir(dest);
+    shell_copy_move_action_t action = {
+        .term = term,
+        .dest_path = dest,
+        .command = command,
+        .dest_is_dir = shell_path_is_dir(dest),
+        .move = move,
+        .recursive = recursive,
+    };
 
-    if (shell_arg_has_wildcards(argv[1])) {
+    if (shell_arg_has_wildcards(source_arg)) {
         bool had_error = false;
         const size_t match_count =
-            shell_for_each_wildcard_match(ctx, command, argv[1], NULL, NULL, &had_error);
-        shell_report_no_wildcard_matches(term, command, argv[1], match_count, had_error);
+            shell_for_each_wildcard_match(ctx, command, source_arg, NULL, NULL, &had_error);
+        shell_report_no_wildcard_matches(term, command, source_arg, match_count, had_error);
         if (match_count == 0 || had_error) {
             return;
         }
-        if (match_count > 1 && !dest_is_dir) {
+        if (match_count > 1 && !action.dest_is_dir) {
             solar_os_shell_io_printf(term,
                                      "%s: destination must be a directory for multiple sources: %s\n",
                                      command,
@@ -956,17 +1201,9 @@ static void shell_cmd_copy_move(solar_os_context_t *ctx, int argc, char **argv, 
             return;
         }
 
-        shell_copy_move_action_t action = {
-            .term = term,
-            .dest_path = dest,
-            .command = command,
-            .dest_is_dir = dest_is_dir,
-            .move = move,
-            .had_error = false,
-        };
         (void)shell_for_each_wildcard_match(ctx,
                                             command,
-                                            argv[1],
+                                            source_arg,
                                             shell_copy_move_match,
                                             &action,
                                             &had_error);
@@ -974,17 +1211,10 @@ static void shell_cmd_copy_move(solar_os_context_t *ctx, int argc, char **argv, 
     }
 
     char source[SHELL_PATH_MAX];
-    if (!solar_os_shell_resolve_path_for_command(ctx, term, command, argv[1], source, sizeof(source))) {
+    if (!solar_os_shell_resolve_path_for_command(ctx, term, command, source_arg, source, sizeof(source))) {
         return;
     }
-    shell_copy_or_move_path(term,
-                            command,
-                            source,
-                            source,
-                            dest,
-                            dest_is_dir,
-                            move,
-                            shell_path_basename(source));
+    shell_copy_or_move_path(&action, source, source, NULL);
 }
 
 void solar_os_shell_cmd_mv(solar_os_context_t *ctx, int argc, char **argv)

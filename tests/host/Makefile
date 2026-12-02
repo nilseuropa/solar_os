@@ -998,7 +998,7 @@ gesture_completion_test: gesture_completion_test.c $(ROOT)/src/shell/solar_os_sh
 shell_diag_test: shell_diag_test.c $(ROOT)/src/shell/solar_os_shell_common.c $(ROOT)/src/shell/solar_os_shell_common.h $(ROOT)/src/shell/solar_os_shell_io.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections \
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
-		-I$(ROOT)/src/shell \
+		-I$(ROOT)/src/shell -I$(ROOT)/components/u8g2/src/clib \
 		shell_diag_test.c $(ROOT)/src/shell/solar_os_shell_common.c \
 		-Wl,--gc-sections -o $@
 
@@ -1448,9 +1448,9 @@ dsp_test: dsp_test.c $(ROOT)/src/services/solar_os_dsp.c $(ROOT)/src/services/so
 	$(CC) $(CFLAGS) -DSOLAR_OS_DSP_HOST_TEST -I. -I$(ROOT)/src/services \
 		dsp_test.c $(ROOT)/src/services/solar_os_dsp.c -lm -o $@
 
-stream_test: stream_test.c $(ROOT)/src/services/solar_os_stream.c $(ROOT)/src/services/solar_os_stream.h esp_err.h freertos/FreeRTOS.h freertos/semphr.h freertos/portmacro.h
+stream_test: stream_test.c $(ROOT)/src/services/solar_os_stream.c $(ROOT)/src/services/solar_os_stream.h $(ROOT)/src/services/solar_os_audio_output.h $(ROOT)/src/services/solar_os_audio_pcm.c $(ROOT)/src/services/solar_os_audio_pcm.h esp_err.h freertos/FreeRTOS.h freertos/semphr.h freertos/portmacro.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src/services \
-		stream_test.c $(ROOT)/src/services/solar_os_stream.c -o $@
+		$(filter %.c,$^) -o $@
 
 resources_test: resources_test.c $(ROOT)/src/services/solar_os_resources.c $(ROOT)/src/services/solar_os_resources.h esp_attr.h esp_err.h freertos/FreeRTOS.h freertos/semphr.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src/services \

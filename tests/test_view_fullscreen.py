@@ -21,6 +21,7 @@ class ViewFullscreenTest(unittest.TestCase):
 #include "solar_os_keys.h"
 #include "solar_os_storage.h"
 #define VIEW_PAN_STEP 32
+#define SOLAR_OS_LOGW(...) ((void)0)
 struct solar_os_gfx { solar_os_display_rect_t panel, canvas; };
 static int x,y,w,h;
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
@@ -38,18 +39,34 @@ void solar_os_context_finish(solar_os_context_t *ctx,int status,const char *mess
 { (void)ctx;(void)status;(void)message; }
 static void view_resume(solar_os_context_t *ctx) { (void)ctx; }
 static void view_advance_animation(solar_os_context_t *ctx,uint32_t now) { (void)ctx;(void)now; }
-''' + state + functions + r'''
+''' + state + r'''
+static esp_err_t view_decode_file(const char *path, view_image_t *image,
+    uint32_t target_width, uint32_t target_height, bool color, bool fit)
+{
+    static uint8_t actual_pixels;
+    assert(!strcmp(path, "/photo.jpg") && !target_width && !target_height && !color && !fit);
+    *image = (view_image_t){.pixels=&actual_pixels,.channels=1,.width=640,.height=360};
+    return ESP_OK;
+}
+static void view_free_image(view_image_t *image)
+{
+    assert(image->decoded_for_fit);
+    *image = (view_image_t){0};
+}
+''' + functions + r'''
 int main(void) {
     solar_os_gfx_t gfx={.panel={-60,-60,412,412},.canvas={0,0,291,291}};
     solar_os_context_t ctx={.gfx=&gfx};
     view_state_t state={0};view_state_storage=&state;
     uint8_t pixels=0;state.loaded=true;
-    state.image=(view_image_t){.pixels=&pixels,.channels=1,.width=640,.height=360};
+    strcpy(state.path,"/photo.jpg");
+    state.image=(view_image_t){.pixels=&pixels,.channels=1,.width=320,.height=180,.decoded_for_fit=true};
     view_render(&ctx);assert(x==0 && y==64 && w==291 && h==163);
     solar_os_event_t key={.type=SOLAR_OS_EVENT_CHAR,.data.ch='f'};
     assert(view_event(&ctx,&key) && state.fullscreen && state.mode==VIEW_MODE_FIT);
     assert(x==-60 && y==30 && w==412 && h==231);
     key.data.ch='0';assert(view_event(&ctx,&key));
+    assert(!state.image.decoded_for_fit);
     assert(state.mode==VIEW_MODE_ACTUAL && state.fullscreen && w==640 && h==360);
     assert(x==-174 && y==-34);
     state.pan_x=-9999;state.pan_y=9999;view_render(&ctx);

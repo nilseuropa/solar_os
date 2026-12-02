@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "solar_os_gfx.h"
+#include "solar_os_fonts.h"
 #include "solar_os_media_widgets.h"
 #include "solar_os_native_media_widgets_abi.h"
 
@@ -50,14 +51,16 @@ void solar_os_gfx_set_font(solar_os_gfx_t *gfx, solar_os_gfx_font_t font)
 { (void)gfx; /* Font metrics used by the geometry probe. */
   probe_font = font; }
 size_t solar_os_gfx_text_width(solar_os_gfx_t *gfx, const char *text)
-{ (void)gfx; return strlen(text) * (probe_font == SOLAR_OS_GFX_FONT_BITMAP_8 ? 5 : 7); }
+{ (void)gfx; return strlen(text) * (probe_font == SOLAR_OS_GFX_FONT_BITMAP_5 ? 4 :
+    probe_font == SOLAR_OS_GFX_FONT_BITMAP_8 ? 5 : 7); }
 void solar_os_gfx_text(solar_os_gfx_t *gfx, int x, int baseline, const char *text)
 {
     assert(x >= 0 && baseline > 0);
     if (check_bounds) {
         assert(x + (int)solar_os_gfx_text_width(gfx, text) <= gfx->width);
         assert(baseline < gfx->height);
-        assert(baseline >= (probe_font == SOLAR_OS_GFX_FONT_BITMAP_8 ? 7 : 11));
+        assert(baseline >= (probe_font == SOLAR_OS_GFX_FONT_BITMAP_5 ? 5 :
+            probe_font == SOLAR_OS_GFX_FONT_BITMAP_8 ? 7 : 11));
     }
     draws++; snprintf(label, sizeof(label), "%s", text);
 }
@@ -154,7 +157,9 @@ int main(void)
             assert(last_rect_y >= layout.controls_y); /* Dynamic time never touches video. */
         }
     }
-    const int small_screens[][2] = {{240, 64}, {128, 64}, {96, 48}, {84, 128}, {240, 135}, {384, 168}};
+    const int small_screens[][2] = {
+        {64, 32}, {120, 32}, {240, 64}, {128, 64}, {96, 48}, {84, 128}, {240, 135}, {384, 168}
+    };
     for (size_t screen = 0; screen < sizeof(small_screens) / sizeof(*small_screens); screen++) {
         int w = small_screens[screen][0], h = small_screens[screen][1];
         gfx.width = w; gfx.height = h; check_bounds = true;
@@ -162,7 +167,7 @@ int main(void)
             solar_os_media_player_layout_t l;
             solar_os_media_player_layout(w, h, seek, &l);
             assert(l.compact && l.view_height >= 2 && l.view_width > 0);
-            assert(l.view_y >= l.header_height && l.view_y + l.view_height < l.controls_y);
+            assert(l.view_y >= l.header_height && l.view_y + l.view_height <= l.controls_y);
             if (l.title_y >= 0) assert(l.status_y - 7 > l.title_y);
             assert(l.status_y < l.button_y);
             solar_os_media_player_header_draw(&gfx, w, "WebRadio", "PLAYER [CHANNELS]");
@@ -180,7 +185,7 @@ int main(void)
         }
         solar_os_media_list_layout_t list;
         solar_os_media_list_layout(w, h, &list);
-        assert(list.visible > 0 && list.top >= 10);
+        assert(list.visible > 0 && list.top >= 8);
         assert(list.top + list.visible * list.row_height <= h - list.footer_height);
     }
     check_bounds = false;

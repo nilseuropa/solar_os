@@ -120,12 +120,22 @@ static void tui_save_attr(const solar_os_tui_t *tui,
 
 static size_t tui_rows(const solar_os_tui_t *tui)
 {
-    return tui_valid(tui) ? solar_os_shell_io_rows(tui->io) : 0;
+    if (!tui_valid(tui)) return 0;
+    const size_t physical = solar_os_shell_io_rows(tui->io);
+    return physical > tui->minimum_rows ? physical : tui->minimum_rows;
 }
 
 static size_t tui_cols(const solar_os_tui_t *tui)
 {
-    return tui_valid(tui) ? solar_os_shell_io_cols(tui->io) : 0;
+    if (!tui_valid(tui)) return 0;
+    const size_t physical = solar_os_shell_io_cols(tui->io);
+    return physical > tui->minimum_cols ? physical : tui->minimum_cols;
+}
+
+bool solar_os_tui_has_viewport(const solar_os_tui_t *tui)
+{
+    return tui_valid(tui) && (tui->minimum_rows > solar_os_shell_io_rows(tui->io) ||
+        tui->minimum_cols > solar_os_shell_io_cols(tui->io));
 }
 
 static esp_err_t tui_validate_origin(const solar_os_tui_t *tui, size_t row, size_t col)
@@ -253,6 +263,8 @@ static void tui_free_diff_buffers(solar_os_tui_t *tui)
     tui->diff_ready = false;
     tui->diff_cols = 0;
     tui->diff_rows = 0;
+    tui->presented_rows = 0;
+    tui->presented_cols = 0;
 }
 
 static esp_err_t tui_prepare_diff_buffers(solar_os_tui_t *tui)
@@ -264,8 +276,8 @@ static esp_err_t tui_prepare_diff_buffers(solar_os_tui_t *tui)
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    const uint16_t cols = solar_os_shell_io_cols(tui->io);
-    const uint16_t rows = solar_os_shell_io_rows(tui->io);
+    const uint16_t cols = tui_cols(tui);
+    const uint16_t rows = tui_rows(tui);
     if (cols == 0 || rows == 0) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -632,6 +644,9 @@ size_t solar_os_tui_cols(const solar_os_tui_t *tui)
 
 void solar_os_tui_clear(solar_os_tui_t *tui)
 {
+    if (tui_valid(tui) && tui->diff_enabled) {
+        (void)tui_prepare_diff_buffers(tui);
+    }
     if (tui_diff_active(tui)) {
         tui_buffer_clear(tui);
         solar_os_terminal_clear_primitives(tui->terminal);
@@ -696,6 +711,60 @@ static void tui_mark_shadow_invalid(solar_os_tui_t *tui)
     }
 }
 
+static size_t tui_reveal(size_t origin, size_t span, size_t cell)
+{
+    if (cell < origin) return cell;
+    if (cell - origin >= span) return cell - span + 1U;
+    return origin;
+}
+
+static void tui_follow_view_focus(solar_os_tui_t *tui, size_t rows, size_t cols)
+{
+    if (tui->view_navigation) return;
+    if (tui->cursor_visible) {
+        if (tui->cursor_row != tui->presented_cursor_row ||
+            tui->cursor_col != tui->presented_cursor_col || tui->presented_rows == 0) {
+            tui->view_row = tui_reveal(tui->view_row, rows, tui->cursor_row);
+            tui->view_col = tui_reveal(tui->view_col, cols, tui->cursor_col);
+        }
+        return;
+    }
+    /* List selection usually adds inverse text at a new position. Ignore
+     * existing title bars and the initial frame before there is a comparison. */
+    if (tui->presented_rows == 0) return;
+    const size_t cells = (size_t)tui->diff_cols * tui->diff_rows;
+    for (size_t i = 0; i < cells; ++i) {
+        if (tui->back_attrs[i] != 0xffU &&
+            !(tui->back_attrs[i] & SOLAR_OS_TUI_ATTR_INVERSE) &&
+            (tui->front_attrs[i] & SOLAR_OS_TUI_ATTR_INVERSE) &&
+            tui->front_codepoints[i] != ' ') {
+            tui->view_row = tui_reveal(tui->view_row, rows, i / tui->diff_cols);
+            tui->view_col = tui_reveal(tui->view_col, cols, i % tui->diff_cols);
+            return;
+        }
+    }
+}
+
+static size_t tui_pan_axis(size_t origin, size_t span, size_t extent, int direction)
+{
+    const size_t step = span > 1U ? span - 1U : 1U;
+    if (direction < 0) return origin > step ? origin - step : 0U;
+    const size_t last = extent > span ? extent - span : 0U;
+    if (direction > 0) origin += step;
+    return origin < last ? origin : last;
+}
+
+void solar_os_tui_pan(solar_os_tui_t *tui, int rows, int cols)
+{
+    if (!solar_os_tui_has_viewport(tui)) return;
+    const size_t height = solar_os_shell_io_rows(tui->io);
+    const size_t width = solar_os_shell_io_cols(tui->io);
+    tui->view_row = tui_pan_axis(tui->view_row, height > 1U ? height - 1U : height,
+                                 tui_rows(tui), rows);
+    tui->view_col = tui_pan_axis(tui->view_col, width, tui_cols(tui), cols);
+    solar_os_tui_refresh(tui);
+}
+
 static esp_err_t tui_refresh_diff(solar_os_tui_t *tui)
 {
     esp_err_t err = tui_prepare_diff_buffers(tui);
@@ -707,68 +776,100 @@ static esp_err_t tui_refresh_diff(solar_os_tui_t *tui)
     }
     const uint32_t screen_generation =
         solar_os_shell_io_screen_generation(tui->io);
-    if (tui->screen_generation != screen_generation) {
+    const bool screen_changed = tui->screen_generation != screen_generation;
+    if (screen_changed) {
         tui_mark_shadow_invalid(tui);
         tui->screen_generation = screen_generation;
     }
 
-    const size_t cells = (size_t)tui->diff_cols * (size_t)tui->diff_rows;
-    bool any_changed = false;
-    for (size_t i = 0; i < cells; i++) {
-        if (tui->front_codepoints[i] != tui->back_codepoints[i] ||
-            tui->front_attrs[i] != tui->back_attrs[i]) {
-            any_changed = true;
-            break;
-        }
+    const bool viewport = solar_os_tui_has_viewport(tui);
+    size_t rows = solar_os_shell_io_rows(tui->io);
+    const size_t cols = solar_os_shell_io_cols(tui->io);
+    if (rows == 0 || cols == 0) return ESP_ERR_INVALID_STATE;
+    const bool hint = viewport && rows > 1U;
+    if (hint) rows--;
+    if (viewport) {
+        tui_follow_view_focus(tui, rows, cols);
+        tui->view_row = tui_pan_axis(tui->view_row, rows, tui->diff_rows, 0);
+        tui->view_col = tui_pan_axis(tui->view_col, cols, tui->diff_cols, 0);
+    } else {
+        tui->view_row = tui->view_col = 0U;
+        tui->view_navigation = false;
     }
+    const bool repaint = tui->view_row != tui->presented_row || tui->view_col != tui->presented_col ||
+        rows != tui->presented_rows || cols != tui->presented_cols;
 
-    if (any_changed) {
-        for (size_t row = 0; row < tui->diff_rows; row++) {
-            size_t col = 0;
-            while (col < tui->diff_cols) {
-                const size_t index = row * tui->diff_cols + col;
-                if (tui->front_codepoints[index] == tui->back_codepoints[index] &&
-                    tui->front_attrs[index] == tui->back_attrs[index]) {
-                    col++;
-                    continue;
+    const size_t cells = (size_t)tui->diff_cols * (size_t)tui->diff_rows;
+    for (size_t row = 0; row < rows; row++) {
+        const size_t base = (row + tui->view_row) * tui->diff_cols + tui->view_col;
+        size_t col = 0;
+        while (col < cols) {
+            const size_t index = base + col;
+            if (!repaint && tui->front_codepoints[index] == tui->back_codepoints[index] &&
+                tui->front_attrs[index] == tui->back_attrs[index]) {
+                col++;
+                continue;
+            }
+
+            err = solar_os_shell_io_set_cursor(tui->io, row, col);
+            if (err != ESP_OK) {
+                return err;
+            }
+            err = tui_emit_attr(tui, tui->front_attrs[index]);
+            if (err != ESP_OK) {
+                return err;
+            }
+
+            const uint8_t attr = tui->front_attrs[index];
+            while (col < cols) {
+                const size_t run_index = base + col;
+                if (tui->front_attrs[run_index] != attr ||
+                    (!repaint && tui->front_codepoints[run_index] == tui->back_codepoints[run_index] &&
+                     tui->front_attrs[run_index] == tui->back_attrs[run_index])) {
+                    break;
                 }
-
-                err = solar_os_shell_io_set_cursor(tui->io, row, col);
+                err = tui_emit_codepoint(tui, tui->front_codepoints[run_index]);
                 if (err != ESP_OK) {
                     return err;
                 }
-                err = tui_emit_attr(tui, tui->front_attrs[index]);
-                if (err != ESP_OK) {
-                    return err;
-                }
-
-                const uint8_t attr = tui->front_attrs[index];
-                while (col < tui->diff_cols) {
-                    const size_t run_index = row * tui->diff_cols + col;
-                    if (tui->front_attrs[run_index] != attr ||
-                        (tui->front_codepoints[run_index] == tui->back_codepoints[run_index] &&
-                         tui->front_attrs[run_index] == tui->back_attrs[run_index])) {
-                        break;
-                    }
-                    err = tui_emit_codepoint(tui, tui->front_codepoints[run_index]);
-                    if (err != ESP_OK) {
-                        return err;
-                    }
-                    col++;
-                }
+                col++;
             }
         }
-        memcpy(tui->back_codepoints, tui->front_codepoints, cells * sizeof(tui->front_codepoints[0]));
-        memcpy(tui->back_attrs, tui->front_attrs, cells * sizeof(tui->front_attrs[0]));
     }
+    if (hint && (repaint || screen_changed ||
+                 tui->presented_navigation != tui->view_navigation)) {
+        const char *label = tui->view_navigation ? "Arrows Esc" : "Alt+V view";
+        err = solar_os_shell_io_set_cursor(tui->io, rows, 0);
+        if (err != ESP_OK) return err;
+        err = tui_emit_attr(tui, SOLAR_OS_TUI_ATTR_INVERSE);
+        if (err != ESP_OK) return err;
+        const size_t length = strlen(label);
+        for (size_t col = 0; col < cols; ++col) {
+            err = tui_emit_codepoint(tui, col < length ? (uint8_t)label[col] : ' ');
+            if (err != ESP_OK) return err;
+        }
+    }
+    memcpy(tui->back_codepoints, tui->front_codepoints, cells * sizeof(tui->front_codepoints[0]));
+    memcpy(tui->back_attrs, tui->front_attrs, cells * sizeof(tui->front_attrs[0]));
+    tui->presented_row = tui->view_row;
+    tui->presented_col = tui->view_col;
+    tui->presented_rows = rows;
+    tui->presented_cols = cols;
+    tui->presented_navigation = tui->view_navigation;
+    tui->presented_cursor_row = tui->cursor_row;
+    tui->presented_cursor_col = tui->cursor_col;
 
     const size_t cursor_row = tui->cursor_row < tui->diff_rows ?
         tui->cursor_row : tui->diff_rows - 1U;
     const size_t cursor_col = tui->cursor_col < tui->diff_cols ?
         tui->cursor_col : tui->diff_cols - 1U;
-    err = solar_os_shell_io_set_cursor(tui->io, cursor_row, cursor_col);
-    if (err == ESP_OK && solar_os_shell_io_cursor_visible(tui->io) != tui->cursor_visible) {
-        err = solar_os_shell_io_set_cursor_visible(tui->io, tui->cursor_visible);
+    const bool cursor_in_view = cursor_row >= tui->view_row && cursor_row - tui->view_row < rows &&
+        cursor_col >= tui->view_col && cursor_col - tui->view_col < cols;
+    err = solar_os_shell_io_set_cursor(tui->io, cursor_in_view ? cursor_row - tui->view_row : 0U,
+                                      cursor_in_view ? cursor_col - tui->view_col : 0U);
+    const bool cursor_visible = cursor_in_view && tui->cursor_visible && !tui->view_navigation;
+    if (err == ESP_OK && solar_os_shell_io_cursor_visible(tui->io) != cursor_visible) {
+        err = solar_os_shell_io_set_cursor_visible(tui->io, cursor_visible);
     }
     if (err == ESP_OK) {
         err = solar_os_shell_io_flush(tui->io);
@@ -961,7 +1062,8 @@ esp_err_t solar_os_tui_vrule(solar_os_tui_t *tui,
         return err;
     }
 
-    if (solar_os_shell_io_kind(tui->io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
+    if (!solar_os_tui_has_viewport(tui) &&
+        solar_os_shell_io_kind(tui->io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
         tui->terminal != NULL) {
         return solar_os_terminal_add_vrule(tui->terminal,
                                            row,

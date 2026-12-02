@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import unittest
 
 
@@ -7,6 +8,12 @@ WEB_SOURCE = (REPOSITORY / "src/apps/solar_os_web.c").read_text(encoding="utf-8"
 
 
 class WebNavigationPolicyTest(unittest.TestCase):
+    def test_shell_allows_web_with_or_without_url(self):
+        registry = (REPOSITORY / "src/apps/solar_os_app_registry.c").read_text(encoding="utf-8")
+        entry = re.search(r'APP_ENTRY\(\s*"web"\s*,[^)]*\)', registry)
+        self.assertIsNotNone(entry)
+        self.assertRegex(entry.group(), r'"web \[URL\]"\s*,\s*1\s*,\s*2\s*\)$')
+
     def test_toolbar_exposes_back_reload_and_forward(self):
         for icon in (
             "SOLAR_OS_GFX_ICON_ARROW_LEFT",

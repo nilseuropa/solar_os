@@ -1,8 +1,8 @@
 #include "jpeg_fast.h"
+#include "image_memory.h"
 
 #include <stdbool.h>
 #include <string.h>
-#include "esp_heap_caps.h"
 
 #ifdef ESP_PLATFORM
 #include "esp_rom_caps.h"
@@ -135,11 +135,10 @@ esp_err_t solar_os_jpeg_fast_decode(const uint8_t *data, size_t length,
     if (!baseline_ycbcr(data, length)) return ESP_ERR_NOT_SUPPORTED;
     esp_err_t accelerated = solar_os_jpeg_simd_decode(data, length, max_pixels,
         max_width, max_height, format, pixels, width, height);
-    if (accelerated != ESP_ERR_NOT_SUPPORTED) return accelerated;
+    if (accelerated != ESP_ERR_NOT_SUPPORTED && accelerated != ESP_ERR_NO_MEM) return accelerated;
     /* Small per-call workspace; coefficients never require a full-size raster. */
     const size_t work_size = 4096;
-    void *work = heap_caps_malloc(work_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!work) work = heap_caps_malloc(work_size, MALLOC_CAP_8BIT);
+    void *work = solar_os_image_alloc(work_size);
     if (!work) return ESP_ERR_NO_MEM;
     jpeg_io_t io = {.data = data, .length = length, .format = format};
     JDEC decoder;
@@ -167,17 +166,16 @@ esp_err_t solar_os_jpeg_fast_decode(const uint8_t *data, size_t length,
     io.decoded_width = sw >> scale; io.decoded_height = sh >> scale;
     uint64_t bytes = (uint64_t)io.width * io.height * format;
     if (bytes > SIZE_MAX) { error = ESP_ERR_INVALID_SIZE; goto done; }
-    io.pixels = heap_caps_malloc((size_t)bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!io.pixels) io.pixels = heap_caps_malloc((size_t)bytes, MALLOC_CAP_8BIT);
+    io.pixels = solar_os_image_alloc((size_t)bytes);
     if (!io.pixels) { error = ESP_ERR_NO_MEM; goto done; }
     result = jd_decomp(&decoder, jpeg_write, scale);
     if (result != JDR_OK) {
-        heap_caps_free(io.pixels); goto done;
+        solar_os_image_free(io.pixels); goto done;
     }
     *pixels = io.pixels; *width = io.width; *height = io.height;
     error = ESP_OK;
 done:
-    heap_caps_free(work);
+    solar_os_image_free(work);
     return error;
 }
 #else
