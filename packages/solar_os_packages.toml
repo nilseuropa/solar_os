@@ -1037,6 +1037,11 @@ label = "Adafruit seesaw rotary encoder"
 category = "Expansion hardware"
 members = ["seesaw_encoder"]
 
+[groups.pa1010d]
+label = "PA1010D I2C GNSS receiver"
+category = "Expansion hardware"
+members = ["pa1010d"]
+
 [groups.bq27220]
 label = "BQ27220 fuel gauge"
 category = "Expansion hardware"
@@ -2750,6 +2755,20 @@ sources = [
 ]
 requires = ["esp_driver_gpio"]
 capabilities = ["gpio"]
+
+[packages.pa1010d]
+label = "expansion.pa1010d"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_pa1010d_expansion_driver"]
+depends = ["service_expansion", "service_i2c", "service_gnss"]
+sources = [
+  "drivers/nmea.c",
+  "services/solar_os_pa1010d_codec.c",
+  "services/solar_os_pa1010d.c",
+  "services/solar_os_pa1010d_driver.c",
+]
+requires = ["esp_driver_i2c", "esp_timer"]
+capabilities = ["expansion_i2c"]
 
 [packages.seesaw_encoder]
 label = "expansion.seesaw-encoder"

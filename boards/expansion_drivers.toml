@@ -4295,6 +4295,26 @@ key = "button"
 kind = "gpio_line"
 hint = "gpio|controller:line"
 
+[drivers.pa1010d]
+summary = "PA1010D GNSS receiver on I2C (Adafruit Mini GPS)"
+package = "pa1010d"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+default_name = "gps0"
+
+[[drivers.pa1010d.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.pa1010d.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x10"
+required = true
+allowed = [0x10]
+
 [drivers.seesaw-encoder]
 summary = "Adafruit I2C seesaw rotary encoder (Up/Down, Enter, Escape)"
 package = "seesaw_encoder"
