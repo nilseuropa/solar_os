@@ -192,6 +192,7 @@ can_twai = true
 sx1262 = true
 lr11xx = true
 rotary_encoder = true
+seesaw_encoder = true
 bq27220 = true
 max17048 = true
 lc709203f = true

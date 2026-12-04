@@ -1032,6 +1032,11 @@ label = "Quadrature rotary encoder"
 category = "Expansion hardware"
 members = ["rotary_encoder"]
 
+[groups.seesaw_encoder]
+label = "Adafruit seesaw rotary encoder"
+category = "Expansion hardware"
+members = ["seesaw_encoder"]
+
 [groups.bq27220]
 label = "BQ27220 fuel gauge"
 category = "Expansion hardware"
@@ -2745,6 +2750,19 @@ sources = [
 ]
 requires = ["esp_driver_gpio"]
 capabilities = ["gpio"]
+
+[packages.seesaw_encoder]
+label = "expansion.seesaw-encoder"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_seesaw_encoder_expansion_driver"]
+depends = ["service_expansion", "service_i2c", "service_encoder"]
+sources = [
+  "services/solar_os_seesaw_codec.c",
+  "services/solar_os_seesaw_encoder.c",
+  "services/solar_os_seesaw_encoder_driver.c",
+]
+requires = ["esp_driver_i2c"]
+capabilities = ["expansion_i2c"]
 
 [packages.bq27220]
 label = "expansion.bq27220"
