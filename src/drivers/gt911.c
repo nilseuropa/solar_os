@@ -90,6 +90,13 @@ esp_err_t gt911_init_with_reset(const char *i2c_bus, uint8_t address,
     configured_power = power_pin;
     configured_irq = irq_pin;
     configured_power_level = power_active_level;
+    /* Automatic light sleep switches pads to their sleep configuration by
+     * default, which releases the outputs. The GT911 samples its I2C address
+     * from the IRQ strap while reset is released, so the supply, reset and
+     * strap pads must keep the active configuration across sleep. */
+    if (power_pin >= 0) (void)gpio_sleep_sel_dis((gpio_num_t)power_pin);
+    if (reset_pin >= 0) (void)gpio_sleep_sel_dis((gpio_num_t)reset_pin);
+    (void)gpio_sleep_sel_dis((gpio_num_t)irq_pin);
     if (power_pin >= 0) {
         const gpio_config_t output = {.pin_bit_mask = 1ULL << power_pin, .mode = GPIO_MODE_OUTPUT};
         ESP_RETURN_ON_ERROR(gpio_config(&output), TAG, "power pin failed");
@@ -153,6 +160,10 @@ esp_err_t gt911_read(gt911_sample_t *sample)
 void gt911_deinit(void)
 {
     if (configured_power >= 0) (void)gpio_set_level(configured_power, !configured_power_level);
+    /* Return the pads to the default sleep-configuration selection. */
+    if (configured_power >= 0) (void)gpio_sleep_sel_en((gpio_num_t)configured_power);
+    if (configured_reset >= 0) (void)gpio_sleep_sel_en((gpio_num_t)configured_reset);
+    if (configured_irq >= 0) (void)gpio_sleep_sel_en((gpio_num_t)configured_irq);
     configured_power = configured_reset = configured_irq = -1;
     ready = false;
     bus_name[0] = '\0';
