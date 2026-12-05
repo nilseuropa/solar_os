@@ -70,6 +70,7 @@ copied. Nothing else in this directory differs from the pinned revisions.
 | `RNG.h` | Nothing to seed or service, in place of rweather's software RNG |
 | `microReticulum/Utilities/Memory.{h,cpp}` | No TLSF pools: containers use `operator new`, heap statistics come from `heap_caps_*` |
 | `microReticulum.h` | The umbrella header without Provisioning, which is not vendored |
+| `DebugLog.h` | MsgPack's logger as a no-op. Upstream's header includes `<iostream>` off Arduino and logs through `std::cout`, which links the iostream and locale runtime into the image. MsgPack's own error messages are discarded. `DebugLog/` is still copied but nothing includes it |
 
 ## Integration requirements
 
