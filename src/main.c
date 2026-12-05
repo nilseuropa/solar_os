@@ -11,6 +11,7 @@
 #include "esp_flash.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_pm.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -960,6 +961,32 @@ static bool wait_sleep_wake_released_stable(bool rtc, uint32_t stable_ms, uint32
     return false;
 }
 
+static esp_err_t shutdown_power_off(void)
+{
+    /* Shutdown excludes RTC alarms and scheduled timers. KEY wake always
+     * starts app_main afresh; boards without a RTC KEY need RESET/power. */
+    const esp_err_t wake_err = esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
+    if (wake_err != ESP_OK) return wake_err;
+    if (KEY_WAKE_MASK != 0ULL && board_has(SOLAR_OS_BOARD_CAP_KEY) &&
+        rtc_gpio_is_valid_gpio(KEY_WAKE_GPIO)) {
+        esp_err_t err = key_prepare_rtc_wakeup();
+        if (err == ESP_OK) err = esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
+        if (err == ESP_OK) err = configure_rtc_wakeup(KEY_WAKE_MASK, KEY_WAKE_MODE);
+        if (err != ESP_OK) return err;
+        if (!wait_key_rtc_released_stable(KEY_RELEASE_STABLE_MS, KEY_RELEASE_STABLE_TIMEOUT_MS)) {
+            return ESP_ERR_NOT_FINISHED;
+        }
+    }
+    (void)fflush(NULL);
+    const esp_err_t err = solar_os_power_off();
+    if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) return err;
+    /* USB can keep a battery-disconnected board alive. The same cold-boot
+     * fallback covers boards with no system power switch. */
+    if (err == ESP_OK) vTaskDelay(pdMS_TO_TICKS(100));
+    esp_deep_sleep_start();
+    return ESP_FAIL;
+}
+
 static esp_err_t shutdown_step(solar_os_shutdown_stage_t stage, void *user)
 {
     (void)user;
@@ -1068,28 +1095,22 @@ static esp_err_t shutdown_step(solar_os_shutdown_stage_t stage, void *user)
         return solar_os_storage_shutdown_hardware();
     }
     case SOLAR_OS_SHUTDOWN_POWER: {
-        /* Shutdown excludes RTC alarms and scheduled timers. KEY wake always
-         * starts app_main afresh; boards without a RTC KEY need RESET/power. */
-        const esp_err_t wake_err = esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
-        if (wake_err != ESP_OK) return wake_err;
-        if (KEY_WAKE_MASK != 0ULL && board_has(SOLAR_OS_BOARD_CAP_KEY) &&
-            rtc_gpio_is_valid_gpio(KEY_WAKE_GPIO)) {
-            esp_err_t err = key_prepare_rtc_wakeup();
-            if (err == ESP_OK) err = esp_sleep_pd_config(ESP_PD_DOMAIN_RTC_PERIPH, ESP_PD_OPTION_ON);
-            if (err == ESP_OK) err = configure_rtc_wakeup(KEY_WAKE_MASK, KEY_WAKE_MODE);
-            if (err != ESP_OK) return err;
-            if (!wait_key_rtc_released_stable(KEY_RELEASE_STABLE_MS, KEY_RELEASE_STABLE_TIMEOUT_MS)) {
-                return ESP_ERR_NOT_FINISHED;
-            }
+#if CONFIG_PM_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE
+        /* Idle light sleep can re-arm the shared wake timer during the KEY
+         * release check or the power-latch delay. Hold off until deep sleep. */
+        esp_pm_lock_handle_t sleep_lock;
+        esp_err_t err = esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "shutdown", &sleep_lock);
+        if (err != ESP_OK) return err;
+        err = esp_pm_lock_acquire(sleep_lock);
+        if (err == ESP_OK) {
+            err = shutdown_power_off();
+            (void)esp_pm_lock_release(sleep_lock);
         }
-        (void)fflush(NULL);
-        const esp_err_t err = solar_os_power_off();
-        if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) return err;
-        /* USB can keep a battery-disconnected board alive. The same cold-boot
-         * fallback covers boards with no system power switch. */
-        if (err == ESP_OK) vTaskDelay(pdMS_TO_TICKS(100));
-        esp_deep_sleep_start();
-        return ESP_FAIL;
+        (void)esp_pm_lock_delete(sleep_lock);
+        return err;
+#else
+        return shutdown_power_off();
+#endif
     }
     default:
         return ESP_ERR_INVALID_STATE;
