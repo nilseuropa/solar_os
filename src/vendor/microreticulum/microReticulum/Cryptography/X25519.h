@@ -45,6 +45,9 @@ namespace RNS { namespace Cryptography {
 	public:
 		using Ptr = std::shared_ptr<X25519PrivateKey>;
 
+		// Tag for the external-key constructor below.
+		struct External {};
+
 	public:
 		X25519PrivateKey(const Bytes& privateKey) {
 			if (privateKey) {
@@ -60,7 +63,11 @@ namespace RNS { namespace Cryptography {
 				throw std::runtime_error("X25519 public key derivation failed");
 			}
 		}
-		~X25519PrivateKey() {}
+		// A key held outside this process (a secure element, an HSM): only the public
+		// half is known here. Derive from this class and override exchange();
+		// private_bytes() stays empty because there is nothing to persist.
+		X25519PrivateKey(External, const Bytes& publicKey) : _publicKey(publicKey) {}
+		virtual ~X25519PrivateKey() {}
 
 	public:
 		static inline Ptr generate() {
@@ -71,15 +78,15 @@ namespace RNS { namespace Cryptography {
 			return Ptr(new X25519PrivateKey(privateKey));
 		}
 
-		inline const Bytes& private_bytes() {
+		virtual const Bytes& private_bytes() {
 			return _privateKey;
 		}
 
-		inline X25519PublicKey::Ptr public_key() {
+		virtual X25519PublicKey::Ptr public_key() {
 			return X25519PublicKey::from_public_bytes(_publicKey);
 		}
 
-		inline const Bytes exchange(const Bytes& peer_public_key) {
+		virtual const Bytes exchange(const Bytes& peer_public_key) {
 			if (peer_public_key.size() != 32) {
 				throw std::invalid_argument("X25519 peer public key must be 32 bytes");
 			}
@@ -94,7 +101,7 @@ namespace RNS { namespace Cryptography {
 			return sharedKey;
 		}
 
-	private:
+	protected:
 		Bytes _privateKey;
 		Bytes _publicKey;
 

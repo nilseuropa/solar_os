@@ -26,7 +26,7 @@ OVERLAY = ROOT / "patches" / "microreticulum" / "overlay"
 REPOSITORIES = {
     "microReticulum": (
         "https://github.com/zerokelvin-dev/microReticulum.git",
-        "85b19b62ad19ac5f3f4edb6a2876d7de61215038",
+        "3087cc741f310443d3cb0cd1fb2e5ba6ca86cfc2",
         [
             ("src/microReticulum.h", "microReticulum.h"),
             ("src/microReticulum/", "microReticulum/"),
@@ -35,7 +35,7 @@ REPOSITORIES = {
     ),
     "microStore": (
         "https://github.com/zerokelvin-dev/microStore.git",
-        "03290c10be52242dd53e78192b2bb632d408f774",
+        "d5282e6d8849dfd3a2ba9999a5ef403310ed292d",
         [
             ("include/microStore/", "microStore/"),
             ("LICENSE", "LICENSE.microstore.txt"),
