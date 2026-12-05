@@ -3259,7 +3259,7 @@ sources = [
   "services/solar_os_gt911.c",
   "services/solar_os_gt911_driver.c",
 ]
-requires = ["esp_driver_gpio"]
+requires = ["esp_driver_gpio", "esp_pm"]
 capabilities = ["i2c", "gpio"]
 
 [packages.driver_mgc3130]
