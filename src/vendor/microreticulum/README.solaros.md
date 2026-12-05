@@ -9,8 +9,8 @@ every pin the script uses.
 
 | Tree | Revision |
 | --- | --- |
-| microReticulum | `85b19b62ad19ac5f3f4edb6a2876d7de61215038` ([zerokelvin-dev fork](https://github.com/zerokelvin-dev/microReticulum) of 0.5.0) |
-| microStore | `03290c10be52242dd53e78192b2bb632d408f774` ([zerokelvin-dev fork](https://github.com/zerokelvin-dev/microStore)) |
+| microReticulum | `3087cc741f310443d3cb0cd1fb2e5ba6ca86cfc2` ([zerokelvin-dev fork](https://github.com/zerokelvin-dev/microReticulum), branch `solaros-vendor`: upstream 0.5.1 `master` plus the commits below) |
+| microStore | `d5282e6d8849dfd3a2ba9999a5ef403310ed292d` ([zerokelvin-dev fork](https://github.com/zerokelvin-dev/microStore), branch `solaros-vendor`: the same commit as upstream `master`) |
 | MsgPack | `1f552c31b940d6e9063ee17a4b3fa10c47b27169` |
 | ArxContainer | `d6affcd0bc83219b863c20abf7c269214db8db2a` |
 | ArxTypeTraits | `702de9cc59c7e047cdc169ae3547718b289d2c02` |
@@ -25,31 +25,33 @@ one. See `EXCLUDED` in the script.
 
 ## Changes on top of upstream
 
-The two forks are upstream plus the commits below and nothing else. Each fork
-commit is open upstream except where noted; once they merge, the pins can move
-back to upstream.
+Each fork's `solaros-vendor` branch is upstream `master` plus the commits
+below and nothing else. Every commit is an open pull request upstream; once
+they merge, or upstream settles them another way, the pins move to upstream
+itself.
 
-microReticulum: fork of upstream `40fa628809d57140180c1c833559ab96fec992c1`.
-
-| Fork commit | Change | Upstream |
-| --- | --- | --- |
-| `e36c727` | `OS::sleep()` uses `usleep()`: ESP-IDF has no `nanosleep()` | [#97](https://github.com/attermann/microReticulum/pull/97) |
-| `c6c5c75` | Path and known-destination stores open without transport enabled, so a leaf node can keep paths and announces | [#75](https://github.com/attermann/microReticulum/pull/75) (someone else's, the same fix) |
-| `37098e0` | Link proofs are validated; the check was stubbed to false, so no packet sent over a link was ever proven | [#99](https://github.com/attermann/microReticulum/pull/99) |
-| `5b15c9b` | `teardown()` on a closed link returns early, rather than firing the closed callback again | [#100](https://github.com/attermann/microReticulum/pull/100) |
-| `40e02c4` | The link watchdog, ported from the Python reference: keepalives, stale and timed-out links | [#101](https://github.com/attermann/microReticulum/pull/101) |
-| `1e37e64` | Receipt timeouts run after the job loop, so a timeout callback that sends does not wait on itself | [#102](https://github.com/attermann/microReticulum/pull/102) |
-| `eab6361` | `Destination::set_default_app_data()`, so a path response carries the LXMF announce data | fork PR #7; upstream #104 proposes the same method |
-| `f84ac91` | A single-packet request response is passed through as raw msgpack, which LXMF propagation-node collection needs | fork PR #8; not yet proposed |
-| `dc46747` | `Token` and `Fernet` refuse a token without at least one whole block of ciphertext, PKCS#7 unpadding checks the pad length, and padding fills every byte with it. A 48-byte token with a valid HMAC read past an empty buffer, so one packet to any announced destination crashed the node | fork PR #9; to propose |
-| `cebcff7` | `Resource::accept()` rejects an advertisement whose transfer size is zero or larger than one encrypted segment (`Type::Resource::MAX_TRANSFER_SIZE`, which `RNS_RESOURCE_MAX_TRANSFER_SIZE` can lower) before allocating. The receiver sized its parts and hashmap from the claimed size, so one advertisement could make it allocate as much as the sender liked | fork PR #10; to propose |
-
-microStore: fork of upstream `0f28567fe00ab8ab14624a34c2e9e0a000a44c46`.
+microReticulum: upstream `5dd9af9c0559271c0efba97ed24cf4d8600c90a6` plus eight commits.
 
 | Fork commit | Change | Upstream |
 | --- | --- | --- |
-| `0e9a523` | `rmdir()` in the POSIX and stdio adapters returns true on success, as `mkdir()` does | [#12](https://github.com/attermann/microStore/pull/12) |
-| `6f0c4e0` | The POSIX adapter resolves paths against its base path and keeps its own copy of it; ESP-IDF has no working directory | [#13](https://github.com/attermann/microStore/pull/13) |
+| `9176402` | `OS::sleep()` uses `usleep()` on ESP-IDF, which has no `nanosleep()` | [#97](https://github.com/attermann/microReticulum/pull/97) |
+| `8e4efa1` | The link watchdog, ported from the Python reference: keepalives, stale and timed-out links | [#101](https://github.com/attermann/microReticulum/pull/101) |
+| `468daa8` | An interop test for the link watchdog (not vendored: tests are not copied) | [#101](https://github.com/attermann/microReticulum/pull/101) |
+| `6ece124` | Receipt timeouts run after the job loop, so a timeout callback that sends does not wait on itself | [#102](https://github.com/attermann/microReticulum/pull/102) |
+| `67681e7` | `Token` and `Fernet` refuse a token without at least one whole block of ciphertext, and PKCS#7 unpadding checks the pad length. A 48-byte token with a valid HMAC read past an empty buffer, so one packet to any announced destination crashed the node | [#111](https://github.com/attermann/microReticulum/pull/111) |
+| `cea95e1` | PKCS#7 padding fills every byte with the pad length, as the Python reference does | [#112](https://github.com/attermann/microReticulum/pull/112) |
+| `155180e` | A single-packet request response is passed through as raw msgpack, which LXMF propagation-node collection needs | [#116](https://github.com/attermann/microReticulum/pull/116) |
+| `3087cc7` | `Resource::accept()` rejects an advertisement whose transfer size is zero or larger than one encrypted segment (`Type::Resource::MAX_TRANSFER_SIZE`, which `RNS_RESOURCE_MAX_TRANSFER_SIZE` can lower) before allocating. The receiver sized its parts and hashmap from the claimed size, so one advertisement could make it allocate as much as the sender liked | [#115](https://github.com/attermann/microReticulum/pull/115) |
+
+microStore: upstream `d5282e6d8849dfd3a2ba9999a5ef403310ed292d` with nothing on top.
+
+The POSIX adapter still ignores its base path. The fix this tree used to carry
+was declined upstream ([#13](https://github.com/attermann/microStore/pull/13))
+in favour of one path model for every adapter
+([#14](https://github.com/attermann/microStore/pull/14), open). Until that
+merges, a path microReticulum opens relative to the working directory does not
+resolve on ESP-IDF, which has none; see the persistence flags under
+Integration requirements.
 
 ## SolarOS overlay
 
@@ -79,6 +81,18 @@ copied. Nothing else in this directory differs from the pinned revisions.
 - `esp_fill_random()` is a true random source only while Wi-Fi or Bluetooth is
   on, or inside `bootloader_random_enable()`. Identity and link keys must be
   made under one of those.
+- `RNS_PERSIST_PATHS=0`, `RNS_PERSIST_KNOWN_DESTINATIONS=0` and
+  `RNS_PERSIST_HASHLIST=0`. They keep paths, known destinations and the packet
+  hashlist in memory. Upstream expects them on a node with transport disabled,
+  which does not open the file stores, and they keep microReticulum off the
+  relative store paths (`./path_store/` and the like) that microStore's POSIX
+  adapter cannot resolve on ESP-IDF. Paths and known destinations are learned
+  again from announces after a restart.
+- Set an absolute storage path with `Reticulum::storagepath()` after making
+  the `Reticulum` object, whose constructor resets it to `.`. The transport
+  identity is read and written under it, and a relative path does not resolve
+  on ESP-IDF for the same reason. Revisit this when microStore #14 merges: it
+  takes every path as relative to the adapter's base path.
 - Set `RNS_RESOURCE_MAX_TRANSFER_SIZE` to the largest resource segment the
   integration takes. The default, one 16 MiB segment, is more than a small
   device can hold.
@@ -95,7 +109,7 @@ copied. Nothing else in this directory differs from the pinned revisions.
 | MsgPack, ArxContainer, ArxTypeTraits, DebugLog | MIT (`LICENSE.*.txt`) |
 | ArduinoJson | MIT (`LICENSE.arduinojson.txt`) |
 
-## Known upstream defects (0.5.0)
+## Known upstream defects (0.5.1)
 
 The overlay replaces the code with the first four; the last is still there.
 
