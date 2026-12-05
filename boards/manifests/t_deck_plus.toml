@@ -296,12 +296,14 @@ policy = "fixed"
 role = "LCD backlight"
 [[pins]]
 gpio = 43
-policy = "fixed"
+policy = "releasable"
 role = "Grove UART TX / GNSS"
+expansion = true
 [[pins]]
 gpio = 44
-policy = "fixed"
+policy = "releasable"
 role = "Grove UART RX / GNSS"
+expansion = true
 [[pins]]
 gpio = 45
 policy = "fixed"

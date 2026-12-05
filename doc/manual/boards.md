@@ -69,8 +69,8 @@ onboard NFC reader.
 The Grove connector is the T-Deck's only expansion connector. Its UART signals
 (ESP32 TX GPIO43, RX GPIO44) are shared with the onboard GNSS receiver. The I/O
 map shows this connector, not the internal display, radio, or audio wiring.
-`gnss0` attaches automatically with `origin=board`, but can be detached to
-release `uart0`:
+`gnss0` attaches automatically with `origin=board`. Detach it to let another
+client use the existing `uart0` bus.
 
 ```text
 expansion detach gnss0
@@ -84,8 +84,8 @@ expansion attach gnss0
 ```
 
 Restoring it uses the board's original bindings and retains `origin=board`.
-If an external device changed the bus rate, run `uart baud uart0 9600` before
-restoring GNSS so detection starts at the factory rate and can try 38400.
+If an external device changed the bus rate, run `uart baud uart0 38400` before
+restoring GNSS so detection starts at the board default.
 Detachment lasts until restoration or reboot, including while other board
 devices retry attachment. Detaching stops the GNSS reader and releases the
 software UART claim; the receiver remains powered and electrically connected.
@@ -97,6 +97,11 @@ are changed in receiver RAM only, without changing sentence rates or baud.
 Software silencing does not guarantee that the receiver's TX pin becomes high
 impedance. An external transmitter on the same signal still needs electrical
 isolation unless the receiver's hardware specifies a suitable disconnected state.
+
+To release GPIO43 and GPIO44 for another use, detach `gnss0`, close any other
+user of `uart0`, and run `expansion bus detach uart0`. After releasing any
+temporary pin claims, run `expansion bus attach uart0` followed by
+`expansion attach gnss0` to restore the board receiver.
 
 ## Define a custom board
 

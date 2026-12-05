@@ -1164,6 +1164,10 @@ bindings = { gpio = 7 }
         )
         self.assertEqual({pin["kind"] for pin in board["connectors"]},
                          {"gpio", "power", "ground"})
+        self.assertEqual(
+            {pin["gpio"]: pin["policy"] for pin in board["pins"] if pin.get("expansion")},
+            {43: "releasable", 44: "releasable"},
+        )
         self.assertFalse(any(device.get("detachable", False)
                              for device in board["devices"] if device["name"] not in ("gnss0", "trackball0")))
 
@@ -1189,6 +1193,9 @@ bindings = { gpio = 7 }
             header,
         )
         self.assertIn(".config.uart = {.port = UART_NUM_1", header)
+        for gpio in (43, 44):
+            self.assertIn(f".pin = {gpio}, .policy = SOLAR_OS_PIN_POLICY_RELEASABLE", header)
+        self.assertIn('#define SOLAR_OS_BOARD_EXPANSION_GPIO_LIST "43 44"', header)
         self.assertIn(
             '.driver = "nmea", .name = "gnss0"',
             header,
