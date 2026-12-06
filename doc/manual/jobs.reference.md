@@ -343,11 +343,9 @@ Stopping or closing `app.chat` has no effect on this job. Its worker performs
 transport startup, polling, and retry work outside the cooperative session/job
 scheduler.
 
-The shared store retains at most 64 messages. SD-backed systems use the
-full-message `/.messages/messages.bin` ring. Systems using internal flash
-restore Chat history
-from the compact records already stored in `/.inbox/messages.bin`; no second
-ring is created, so Chat history cannot consume the remaining flash volume.
+The shared store saves full messages in `.messages/history.bin` on the volume
+selected at boot. The 64-message cache sits in RAM. The archive grows with
+available disk space on that volume.
 
 ## chatd
 

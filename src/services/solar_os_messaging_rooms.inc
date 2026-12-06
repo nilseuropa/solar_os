@@ -1,6 +1,7 @@
 /* Explicit room departures are UI/subscription intent, independent of live
  * join state. Keep a checked, bounded preference file; never rewrite history. */
-#define MESSAGING_ROOMS_FILE "messaging_rooms"
+#define MESSAGING_ROOMS_FILE "rooms"
+#define MESSAGING_ROOMS_PATH ".chat/" MESSAGING_ROOMS_FILE ".bin"
 
 static bool messaging_room_left_locked(solar_os_messaging_provider_id_t provider, const char *key)
 {
@@ -22,28 +23,63 @@ static bool messaging_rooms_valid(const messaging_left_rooms_t *data, size_t len
     return true;
 }
 
+static esp_err_t messaging_rooms_read(const char *path, messaging_left_rooms_t *data)
+{
+    size_t length = 0;
+    esp_err_t error = solar_os_saved_config_read(path, data, sizeof(*data), &length);
+    if (error == ESP_OK && messaging_rooms_valid(data, length)) return ESP_OK;
+
+    char backup[SOLAR_OS_STORAGE_PATH_MAX + 5];
+    snprintf(backup, sizeof(backup), "%s.bak", path);
+    esp_err_t recovered = solar_os_saved_config_read(backup, data, sizeof(*data), &length);
+    if (recovered == ESP_OK && messaging_rooms_valid(data, length)) {
+        if (unlink(path) != 0 && errno != ENOENT) return ESP_FAIL;
+        return rename(backup, path) == 0 ? ESP_OK : ESP_FAIL;
+    }
+    if (error == ESP_ERR_NOT_FOUND && recovered == ESP_ERR_NOT_FOUND) return ESP_ERR_NOT_FOUND;
+    return ESP_ERR_INVALID_CRC;
+}
+
+static esp_err_t messaging_rooms_save(const messaging_left_rooms_t *data)
+{
+    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    esp_err_t error = messaging_storage_path(".chat", directory, sizeof(directory));
+    if (error == ESP_OK) error = solar_os_storage_makedirs(directory, true);
+    if (error != ESP_OK) return error;
+    solar_os_saved_config_t *file = &messaging.room_preferences->file;
+    error = messaging_storage_path(MESSAGING_ROOMS_PATH, file->path, sizeof(file->path));
+    if (error != ESP_OK) return error;
+    return solar_os_saved_config_save(file, MESSAGING_ROOMS_FILE, data, sizeof(*data));
+}
+
 static void messaging_rooms_load(void)
 {
     messaging_room_preferences_t *prefs = messaging.room_preferences;
-    size_t length = 0;
     char path[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t error = solar_os_storage_default_path(".settings/" MESSAGING_ROOMS_FILE ".bin", path, sizeof(path));
-    if (error == ESP_OK) {
-        error = solar_os_saved_config_read(path, &prefs->data, sizeof(prefs->data), &length);
-        if (error != ESP_OK || !messaging_rooms_valid(&prefs->data, length)) {
-            char backup[SOLAR_OS_STORAGE_PATH_MAX + 5];
-            snprintf(backup, sizeof(backup), "%s.bak", path);
-            error = solar_os_saved_config_read(backup, &prefs->data, sizeof(prefs->data), &length);
-            if (error == ESP_OK && messaging_rooms_valid(&prefs->data, length)) {
-                if (unlink(path) != 0 && errno != ENOENT) error = ESP_FAIL;
-                else if (rename(backup, path) != 0) error = ESP_FAIL;
+    esp_err_t error = messaging_storage_path(MESSAGING_ROOMS_PATH, path, sizeof(path));
+    if (error == ESP_OK) error = messaging_rooms_read(path, &prefs->data);
+    if (error == ESP_OK) return;
+
+    memset(&prefs->data, 0, sizeof(prefs->data));
+    prefs->data.version = 1;
+    if (error != ESP_ERR_NOT_FOUND ||
+        messaging_storage_path(".settings/messaging_rooms.bin", path, sizeof(path)) != ESP_OK)
+        return;
+
+    /* A deleted Chat directory starts with empty room preferences. Save the
+     * result now so a later profile cannot adopt the old preferences. */
+    char backup[SOLAR_OS_STORAGE_PATH_MAX + 5];
+    snprintf(backup, sizeof(backup), "%s.bak", path);
+    struct stat legacy, profiles;
+    if (stat(path, &legacy) == 0 || stat(backup, &legacy) == 0) {
+        if (stat(messaging.profile_directory, &profiles) == 0 && S_ISDIR(profiles.st_mode)) {
+            if (messaging_rooms_read(path, &prefs->data) != ESP_OK) {
+                memset(&prefs->data, 0, sizeof(prefs->data));
+                prefs->data.version = 1;
             }
         }
+        (void)messaging_rooms_save(&prefs->data);
     }
-    if (error != ESP_OK || !messaging_rooms_valid(&prefs->data, length))
-        memset(&prefs->data, 0, sizeof(prefs->data));
-    else strlcpy(prefs->file.path, path, sizeof(prefs->file.path));
-    prefs->data.version = 1;
 }
 
 bool solar_os_messaging_room_left(solar_os_messaging_provider_id_t provider, const char *target)
@@ -84,7 +120,7 @@ static esp_err_t messaging_room_set_left(solar_os_messaging_provider_id_t provid
     }
     messaging_unlock();
     if (error == ESP_OK)
-        error = solar_os_saved_config_save(&messaging.room_preferences->file, MESSAGING_ROOMS_FILE, next, sizeof(*next));
+        error = messaging_rooms_save(next);
     messaging_lock();
     if (error == ESP_OK) {
         messaging.room_preferences->data = *next;

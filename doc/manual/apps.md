@@ -752,12 +752,10 @@ messages and `gateway-sync` consumes only gateway requests. Start it explicitly 
 not disconnect an already-running synchronizer. Incoming messages remain in the
 shared bounded messaging store and publish bounded notifications to the
 universal inbox; reopening the app replays retained conversations from every
-provider. With SD storage, full messages are retained under
-`/.messages/messages.bin`. On
-internal flash, Chat
-restores the compact message copy already retained in `/.inbox/messages.bin`,
-so it consumes no second flash ring. Both backends deduplicate transport replays
-by stable message identity and keep linked Inbox read state aligned.
+provider. Chat saves full messages in `.messages/history.bin` on the volume
+selected at boot. It deduplicates transport replays by stable message identity
+and keeps linked Inbox read state aligned. See [Messaging storage](messaging.md)
+for switching cards or starting fresh.
 
 Unlike `email-sync`, `gateway-sync` takes no interval argument: it waits for Wi-Fi
 and reconnects with exponential backoff while remaining in the running state.

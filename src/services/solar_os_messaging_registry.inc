@@ -265,7 +265,7 @@ static esp_err_t messaging_profile_path(solar_os_messaging_provider_id_t id, cha
 {
     if (!solar_os_storage_is_mounted()) return ESP_ERR_INVALID_STATE;
     if (!messaging.profile_directory[0]) {
-        esp_err_t error = solar_os_storage_default_path(".chat/profiles",
+        esp_err_t error = messaging_storage_path(".chat/profiles",
             messaging.profile_directory, sizeof(messaging.profile_directory));
         if (error != ESP_OK) return error;
     }

@@ -296,7 +296,8 @@ static esp_err_t credentials_load(void)
 {
     size_t length = sizeof(*credentials_store.scratch);
     esp_err_t error = solar_os_saved_config_load(&credentials_file, "credentials",
-        CREDENTIALS_NVS_NAMESPACE, CREDENTIALS_NVS_BLOB_KEY, credentials_store.scratch,
+        solar_os_storage_sd_is_mounted() ? NULL : CREDENTIALS_NVS_NAMESPACE,
+        CREDENTIALS_NVS_BLOB_KEY, credentials_store.scratch,
         sizeof(*credentials_store.scratch), &length, credentials_file_valid);
     if (error == ESP_OK) credentials_blob_to_runtime(credentials_store.scratch);
     solar_os_credentials_wipe(credentials_store.scratch, sizeof(*credentials_store.scratch));
@@ -306,7 +307,8 @@ static esp_err_t credentials_load(void)
 static esp_err_t credentials_write_blob(const credentials_store_blob_t *blob, size_t length)
 {
     esp_err_t error = solar_os_saved_config_save(&credentials_file, "credentials", blob, length);
-    if (error == ESP_OK) solar_os_saved_config_erase_legacy(CREDENTIALS_NVS_NAMESPACE, CREDENTIALS_NVS_BLOB_KEY);
+    if (error == ESP_OK && !solar_os_storage_sd_is_mounted())
+        solar_os_saved_config_erase_legacy(CREDENTIALS_NVS_NAMESPACE, CREDENTIALS_NVS_BLOB_KEY);
     return error;
 }
 

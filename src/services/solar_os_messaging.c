@@ -151,12 +151,11 @@ typedef struct {
     uint32_t dropped_events;
     bool persistent;
     bool storage_maintenance;
-    bool sd_promotion_checked;
     size_t disk_head;
     size_t disk_count;
     esp_err_t storage_error;
     char store_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char location_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char storage_root[SOLAR_OS_STORAGE_PATH_MAX];
     char profile_directory[SOLAR_OS_STORAGE_PATH_MAX];
     SemaphoreHandle_t lock;
     SemaphoreHandle_t io_lock;
@@ -253,6 +252,13 @@ static uint64_t messaging_hash_string(uint64_t hash, const char *text)
 {
     const char *value = text != NULL ? text : "";
     return messaging_hash_update(hash, value, strlen(value));
+}
+
+static esp_err_t messaging_storage_path(const char *relative, char *path, size_t size)
+{
+    if (!messaging.storage_root[0] || !solar_os_storage_is_mounted())
+        return ESP_ERR_INVALID_STATE;
+    return solar_os_storage_join_path(messaging.storage_root, relative, path, size);
 }
 
 static bool messaging_text_valid(const char *text,
@@ -761,9 +767,10 @@ esp_err_t solar_os_messaging_init(void)
     messaging.next_message_key = 1U;
     memset(messaging.history_buckets, 0xff, MESSAGING_HISTORY_BUCKETS * sizeof(*messaging.history_buckets));
     messaging.generation = 1U;
+    (void)solar_os_storage_default_path("", messaging.storage_root, sizeof(messaging.storage_root));
     messaging.initialized = true;
-    messaging_rooms_load();
     messaging_profiles_restore();
+    messaging_rooms_load();
     messaging_history_lock();
     (void)messaging_store_load();
     messaging_history_unlock();
@@ -796,7 +803,6 @@ esp_err_t solar_os_messaging_get_status(solar_os_messaging_status_t *status)
         if (!messaging.storage_maintenance) {
             messaging.storage_maintenance = true;
             if (!messaging.persistent) (void)messaging_history_ensure_locked();
-            if (messaging.persistent) (void)messaging_history_promote_sd_locked();
             messaging.storage_maintenance = false;
         }
         messaging_unlock();
