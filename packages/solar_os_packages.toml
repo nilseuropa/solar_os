@@ -1280,7 +1280,7 @@ sources = [
   "services/solar_os_native.c",
   "services/solar_os_native_elf.c",
 ]
-requires = ["espressif__elf_loader", "esp_timer", "pthread"]
+requires = ["espressif__elf_loader", "esp_mm", "esp_timer", "pthread"]
 targets = ["esp32s3"]
 capabilities = ["psram"]
 

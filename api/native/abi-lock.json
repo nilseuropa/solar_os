@@ -551,6 +551,8 @@
     "SOLAR_OS_NATIVE_CLOCK_LOCAL": "0U",
     "SOLAR_OS_NATIVE_CLOCK_SERVICE": "\"clock\"",
     "SOLAR_OS_NATIVE_CLOCK_UTC": "1U",
+    "SOLAR_OS_NATIVE_CODE_ABI": "1U",
+    "SOLAR_OS_NATIVE_CODE_SERVICE": "\"code\"",
     "SOLAR_OS_NATIVE_COMPONENTS_ABI": "1U",
     "SOLAR_OS_NATIVE_COMPONENTS_SERVICE": "\"components\"",
     "SOLAR_OS_NATIVE_COMPONENT_APP": "1U",
@@ -1567,6 +1569,10 @@
     "solar_os_native_clock_abi.h": [
       "solar_os_native_service_abi.h"
     ],
+    "solar_os_native_code_abi.h": [
+      "stddef.h",
+      "stdint.h"
+    ],
     "solar_os_native_components_abi.h": [
       "solar_os_native_service_abi.h"
     ],
@@ -2260,6 +2266,12 @@
       "name": "clock",
       "scoped": false,
       "type": "solar_os_native_clock_api_v1_t"
+    },
+    "code": {
+      "abi": 1,
+      "name": "code",
+      "scoped": false,
+      "type": "solar_os_native_code_api_v1_t"
     },
     "components": {
       "abi": 1,
@@ -4826,6 +4838,12 @@
     },
     "solar_os_native_clock_provider_v1_t": {
       "declaration": "struct { const char * name ; solar_os_native_handle_t library_lease ; void * user ; int ( * get_utc ) ( void * , solar_os_native_datetime_v1_t * ) ; int ( * set_utc ) ( void * , const solar_os_native_datetime_v1_t * ) ; } solar_os_native_clock_provider_v1_t"
+    },
+    "solar_os_native_code_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "void * ( * publish ) ( void * , size_t )"
+      ]
     },
     "solar_os_native_component_info_v1_t": {
       "declaration": "struct { char id [ 32 ] ; char name [ 64 ] ; char version [ 32 ] ; uint32_t type ; uint32_t lifecycle_abi ; } solar_os_native_component_info_v1_t"

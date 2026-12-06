@@ -86,6 +86,17 @@ provider = "root_early"
 table = "native_time_api"
 
 [[service]]
+id = "code"
+name = "code"
+abi = 1
+header = "solar_os_native_code_abi.h"
+type = "solar_os_native_code_api_v1_t"
+scoped = false
+provider = "root_early"
+table = "native_code_api"
+gate = "SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES"
+
+[[service]]
 id = "thread"
 name = "thread"
 abi = 1
