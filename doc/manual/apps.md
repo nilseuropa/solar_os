@@ -1973,6 +1973,9 @@ Controls:
 
 - `Up`/`Down` scroll by layout row, or page when `--pager` is active.
 - `Page Up`/`Page Down` page with the same precise row overlap.
+- In an EPUB, pressing `Up` or `Page Up` at the top of a chapter opens the end
+  of the previous chapter. Pressing `Down` or `Page Down` at the bottom opens
+  the start of the next chapter.
 - `Home`/`End` jump to start/end.
 - `+`/`-` adjust zoom.
 - `Ctrl+F` or `/` opens Find. `F3` or `n` jumps to the next

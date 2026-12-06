@@ -777,6 +777,20 @@ static bool reader_switch_epub_chapter(solar_os_context_t *ctx, size_t chapter, 
     return true;
 }
 
+static bool reader_scroll_past_epub_boundary(solar_os_context_t *ctx, solar_os_gfx_t *gfx, bool down)
+{
+    if (!reader.epub || (down ? reader.scroll_y < reader_max_scroll(gfx) : reader.scroll_y > 0)) {
+        return false;
+    }
+
+    if (down) {
+        (void)reader_switch_epub_chapter(ctx, reader.epub_chapter + 1U, false);
+    } else if (reader.epub_chapter > 0) {
+        (void)reader_switch_epub_chapter(ctx, reader.epub_chapter - 1U, true);
+    }
+    return true;
+}
+
 static void reader_load_position(solar_os_context_t *ctx)
 {
     reader_saved_position_t saved;
@@ -947,8 +961,9 @@ static void reader_scroll_to_line(solar_os_context_t *ctx, size_t line_index)
 
 static void reader_scroll_lines(solar_os_context_t *ctx, int delta_lines)
 {
-    reader_update_measure(solar_os_context_gfx(ctx));
-    if (!reader.layout_valid || reader.layout.line_count == 0) {
+    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+    reader_update_measure(gfx);
+    if (!reader.layout_valid || reader_scroll_past_epub_boundary(ctx, gfx, delta_lines > 0)) {
         return;
     }
 
@@ -957,21 +972,14 @@ static void reader_scroll_lines(solar_os_context_t *ctx, int delta_lines)
         return;
     }
 
-    int target = (int)line_index + delta_lines;
+    const int target = (int)line_index + delta_lines;
     if (target < 0) {
-        if (reader.epub && reader.epub_chapter > 0) {
-            (void)reader_switch_epub_chapter(ctx, reader.epub_chapter - 1U, true);
-            return;
-        }
-        target = 0;
+        reader.scroll_y = 0;
     } else if (target >= (int)reader.layout.line_count) {
-        if (reader.epub && reader.epub_chapter + 1U < reader.epub_chapter_count) {
-            (void)reader_switch_epub_chapter(ctx, reader.epub_chapter + 1U, false);
-            return;
-        }
-        target = (int)reader.layout.line_count - 1;
+        reader.scroll_y = reader_max_scroll(gfx);
+    } else {
+        reader_scroll_to_line(ctx, (size_t)target);
     }
-    reader_scroll_to_line(ctx, (size_t)target);
 }
 
 static bool reader_match_to_y(int *out_y, int *out_height)
@@ -1580,21 +1588,7 @@ static void reader_page(solar_os_context_t *ctx, bool down)
 {
     solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
     reader_update_measure(gfx);
-    if (!reader.layout_valid || reader.layout.line_count == 0) {
-        return;
-    }
-
-    const int max_scroll = reader_max_scroll(gfx);
-    if (reader.epub && down && reader.scroll_y >= max_scroll) {
-        if (reader.epub_chapter + 1U < reader.epub_chapter_count) {
-            (void)reader_switch_epub_chapter(ctx, reader.epub_chapter + 1U, false);
-        }
-        return;
-    }
-    if (reader.epub && !down && reader.scroll_y <= 0) {
-        if (reader.epub_chapter > 0) {
-            (void)reader_switch_epub_chapter(ctx, reader.epub_chapter - 1U, true);
-        }
+    if (!reader.layout_valid || reader_scroll_past_epub_boundary(ctx, gfx, down)) {
         return;
     }
 
