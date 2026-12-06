@@ -236,6 +236,32 @@ int main(void)
     push(0x91); push(0x11); poll_ok(dev); assert(events[event_count-1U].key == '!');
     push(0xb0); push(0x91); push(0x11); push(0x30); poll_ok(dev);
     assert(events[event_count-2U].key == '?');
+    static const struct {
+        uint8_t matrix_code;
+        uint8_t arrow_usage;
+        uint8_t sym_usage;
+    } navigation[] = {
+        {0x4a, 0x50, 0x4a}, /* Left / Home */
+        {0x4c, 0x4f, 0x4d}, /* Right / End */
+        {0x3b, 0x52, 0x4b}, /* Up / Page Up */
+        {0x4b, 0x51, 0x4e}, /* Down / Page Down */
+    };
+    for (size_t i = 0; i < sizeof(navigation) / sizeof(navigation[0]); i++) {
+        const uint8_t code = navigation[i].matrix_code;
+        const unsigned start = event_count;
+        push(code | 0x80U); push(code); poll_ok(dev);
+        assert(event_count == start + 2U && events[start].usage == navigation[i].arrow_usage);
+        assert(events[start + 1U].usage == navigation[i].arrow_usage);
+
+        /* Releasing Sym first must still release the navigation usage. */
+        push(0xb0); push(code | 0x80U); push(0x30); push(code); poll_ok(dev);
+        assert(event_count == start + 6U);
+        const solar_os_input_key_event_t *press = &events[start + 3U];
+        const solar_os_input_key_event_t *release = &events[start + 5U];
+        assert(press->physical_key == events[start].physical_key && release->physical_key == press->physical_key);
+        assert(press->action == SOLAR_OS_INPUT_KEY_PRESS && release->action == SOLAR_OS_INPUT_KEY_RELEASE);
+        assert(press->usage == navigation[i].sym_usage && release->usage == press->usage);
+    }
     push(0xc0); push(0xb2); poll_ok(dev);
     assert(events[event_count-1U].modifiers == SOLAR_OS_INPUT_MOD_LEFT_CTRL);
     solar_os_input_keymap_t *map = malloc(sizeof(*map)); assert(map != NULL);

@@ -874,7 +874,8 @@ every 10 ms. These are worker intervals, not guaranteed input latency.
 The driver selects Normal mode and maps both press and release events into
 the common input service, including host key repeat. Aa acts as held Shift,
 Ctrl and Alt are held modifiers, and Sym selects the printed symbol layer
-while held. Character-mode latch and double-click behavior is not used.
+while held. Hold Sym and press Left for Home, Right for End, Up for Page Up,
+or Down for Page Down. Character-mode latch and double-click behavior is not used.
 Letters and navigation keys carry HID usages. Printed punctuation uses logical
 character mappings without HID usages; raw HID forwarding requires a mapping
 that supplies the appropriate usages and modifiers.
