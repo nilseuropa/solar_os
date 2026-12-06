@@ -755,6 +755,11 @@ label = "PCA9535 GPIO controller"
 category = "Expansion hardware"
 members = ["pca9535"]
 
+[groups.mcp23017]
+label = "MCP23017 GPIO controller"
+category = "Expansion hardware"
+members = ["expansion_mcp23017"]
+
 [groups.m5ioe1]
 label = "M5IOE1 GPIO controller"
 category = "Expansion hardware"
@@ -2842,11 +2847,25 @@ sources = ["services/solar_os_gpio_matrix.c", "services/solar_os_gpio_matrix_dri
 requires = ["espressif__keyboard_button", "esp_driver_gpio"]
 capabilities = ["expansion_gpio"]
 
+[packages.driver_mcp23017]
+label = "driver.mcp23017"
+depends = ["service_i2c"]
+sources = ["drivers/mcp23017.c"]
+capabilities = ["expansion_i2c"]
+
+[packages.expansion_mcp23017]
+label = "expansion.mcp23017"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_mcp23017_gpio_expansion_driver"]
+depends = ["driver_mcp23017", "service_expansion"]
+sources = ["services/solar_os_mcp23017_gpio.c"]
+capabilities = ["expansion_i2c"]
+
 [packages.expansion_mcp23017_keyboard]
 label = "expansion.mcp23017-keyboard"
 targets = ["esp32", "esp32s3"]
 expansion_drivers = ["solar_os_mcp23017_keyboard_expansion_driver"]
-depends = ["service_expansion", "service_i2c", "service_input_keymap"]
+depends = ["driver_mcp23017", "service_expansion", "service_input_keymap"]
 sources = ["drivers/mcp23017_matrix.c", "services/solar_os_mcp23017_keyboard.c"]
 requires = ["esp_timer"]
 capabilities = ["expansion_i2c"]

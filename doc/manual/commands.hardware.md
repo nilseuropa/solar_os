@@ -199,10 +199,10 @@ command reference](commands.md) for shell conventions and other commands.
 | `uart` | `uart mode [bus] [raw\|line]` | Show or set a named UART bus service mode. |
 | `uart` | `uart write [bus] <text>` | Write text through the default or selected named UART bus. |
 | `uart` | `uart read [bus] [ms]` | Read bytes from the default or selected named UART bus. |
-| `gpio` | `gpio status` or `gpio list` | List board GPIOs with free, releasable, or fixed pin policy. |
-| `gpio` | `gpio mode <pin> <in\|out> [none\|up\|down]` | Configure a runtime GPIO. |
-| `gpio` | `gpio read <pin>` | Read a runtime GPIO. |
-| `gpio` | `gpio write <pin> <0\|1>` | Write a runtime GPIO configured as output. |
+| `gpio` | `gpio status` or `gpio list` | List board GPIOs with their pin policy and the line ranges of attached GPIO controllers. |
+| `gpio` | `gpio mode <pin\|controller:line> <in\|out> [none\|up\|down]` | Configure a runtime GPIO or a controller line. Pull options depend on the controller. |
+| `gpio` | `gpio read <pin\|controller:line>` | Read a runtime GPIO or a controller line. |
+| `gpio` | `gpio write <pin\|controller:line> <0\|1>` | Set a runtime GPIO or a controller line to output and drive it high or low. |
 | `gpio` | `gpio release <pin>` | Reset a direct GPIO and release its resource claim for a bus or another service. |
 | `onewire` | `onewire [status [bus]]` | Show every registered named 1-Wire bus, or one selected bus. |
 | `onewire` | `onewire reset <bus\|pin>` | Reset a named bus or direct runtime GPIO and report presence. |
