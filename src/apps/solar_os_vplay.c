@@ -22,19 +22,22 @@
 #include <string.h>
 #include <strings.h>
 
-#define VPLAY_STACK 12288U
+#define VPLAY_STACK 8192U
+#define VPLAY_AUDIO_STACK 4096U
 typedef struct mpeg_player mpeg_player_t;
 static void mpeg_player_destroy(mpeg_player_t *p);
 
-#define AUDIO_LEAD 0.50
+#define AUDIO_PREFILL_MS 250U
+#define MP2_SAMPLES_PER_FRAME 1152U
 #define LATE_US 120000
 #define FRAME_REFRESH_US 250000
 SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(VPLAY_STACK);
+SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(VPLAY_AUDIO_STACK);
 
 struct mpeg_player {
     TaskHandle_t task;
     SemaphoreHandle_t mutex;
-    volatile bool stop, done, suspended, paused;
+    volatile bool stop, done, suspended, paused, audio_done;
     volatile bool seeking;
     int64_t seek_yield_at;
     bool fit, fullscreen, stopped, playlist_visible, color, pending, dirty, layout_dirty, audio_running, audio_eof, diagnostics,
@@ -51,6 +54,7 @@ struct mpeg_player {
     uint32_t sample_rate;
     double start_time;
     solar_os_mpeg_t *decoder;
+    solar_os_mpeg_t *audio_decoder;
     solar_os_audio_player_t *audio;
     solar_os_media_preferences_t *preferences;
     const solar_os_native_media_widgets_api_v1_t *media_ui;
@@ -167,39 +171,45 @@ static bool wait_running(mpeg_player_t *p)
         vTaskDelay(pdMS_TO_TICKS(10));
     return !p->stop;
 }
-static esp_err_t feed_audio(mpeg_player_t *p, bool *ended, double *until, double deadline)
+static void audio_worker(void *user)
 {
-    while (!*ended && *until < deadline && !p->stop) {
+    mpeg_player_t *p = user;
+    bool ended = false;
+    while (!ended && wait_running(p)) {
         solar_os_mpeg_audio_t a;
-        esp_err_t err = solar_os_mpeg_audio(p->decoder, &a, ended);
+        esp_err_t err = solar_os_mpeg_audio(p->audio_decoder, &a, &ended);
         if (err != ESP_OK) {
-            failure(p, err, solar_os_mpeg_error(p->decoder));
-            return err;
+            failure(p, err, solar_os_mpeg_error(p->audio_decoder));
+            p->stop = true;
+            break;
         }
-        if (!*ended) {
-            err = write_audio(p, &a);
-            if (err != ESP_OK) {
-                failure(p, err, "audio output write/resampling failed");
-                return err;
-            }
-            *until = a.time + (double)a.frames / a.sample_rate;
+        if (!ended && (err = write_audio(p, &a)) != ESP_OK) {
+            failure(p, err, "audio output write/resampling failed");
+            p->stop = true;
+            break;
+        }
+    }
+    if (ended && !p->stop) {
+        esp_err_t err = solar_os_audio_player_finish(p->audio, &p->stop);
+        if (err != ESP_OK) {
+            failure(p, err, "audio output drain failed");
+            p->stop = true;
         } else {
-            /* Signal the finite tail immediately, without waiting for video. */
-            err = solar_os_audio_player_end_input(p->audio);
-            if (err != ESP_OK) {
-                failure(p, err, "audio output end-of-input failed");
-                return err;
-            }
             xSemaphoreTake(p->mutex, portMAX_DELAY);
+            p->sink_time = p->sink_frames * 1000000ULL / p->sample_rate;
+            p->sink_at = esp_timer_get_time();
             p->audio_eof = true;
             xSemaphoreGive(p->mutex);
         }
     }
-    return ESP_OK;
+    p->audio_done = true;
+    for (;;)
+        vTaskSuspend(NULL);
 }
 static void worker(void *user)
 {
     mpeg_player_t *p = user;
+    TaskHandle_t audio_task = NULL;
     char detail[96] = {0};
     p->simd = p->color && solar_os_mpeg_simd_selftest();
     if (p->color && solar_os_mpeg_simd_available() && !p->simd)
@@ -227,7 +237,13 @@ static void worker(void *user)
     p->layout_dirty = true;
     xSemaphoreGive(p->mutex);
     if (info.audio) {
-        p->pcm = solar_os_memory_alloc(1152 * 2 * sizeof(int16_t),
+        err = solar_os_mpeg_split_audio(p->decoder, p->path, &p->audio_decoder,
+                                       detail, sizeof(detail));
+        if (err != ESP_OK) {
+            failure(p, err, detail);
+            goto end;
+        }
+        p->pcm = solar_os_memory_alloc(MP2_SAMPLES_PER_FRAME * 2 * sizeof(int16_t),
                                        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "vplay.mp2");
         p->converted = solar_os_memory_alloc(2048 * sizeof(int16_t),
                                              SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "vplay.pcm");
@@ -240,7 +256,7 @@ static void worker(void *user)
                                                    .buffered = true,
                                                    .external_buffer_bytes = 32768,
                                                    .internal_buffer_bytes = 4096,
-                                                   .target_ms = 250,
+                                                   .target_ms = AUDIO_PREFILL_MS,
                                                    .open_timeout_ms = 1000,
                                                    .state = audio_state,
                                                    .samples = audio_samples,
@@ -261,6 +277,13 @@ static void worker(void *user)
         p->sink_frames = (uint64_t)(p->start_time * p->sample_rate);
         p->sink_time = (int64_t)(p->start_time * 1000000);
         xSemaphoreGive(p->mutex);
+        const BaseType_t audio_core = (xPortGetCoreID() + 1) % configNUMBER_OF_CORES;
+        if (solar_os_task_create_pinned_internal(audio_worker, "vplay-audio", VPLAY_AUDIO_STACK,
+                                                 p, tskIDLE_PRIORITY + 2, &audio_task,
+                                                 audio_core, SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
+            failure(p, ESP_ERR_NO_MEM, "insufficient memory for MPEG audio decoder task");
+            goto end;
+        }
     }
     if (p->start_time > 0 && !info.audio) {
         xSemaphoreTake(p->mutex, portMAX_DELAY);
@@ -268,15 +291,20 @@ static void worker(void *user)
         if (paused(p)) p->pause_start = esp_timer_get_time();
         xSemaphoreGive(p->mutex);
     }
-    bool video_end = false, audio_end = !info.audio;
-    double audio_until = 0, video_until = 0;
+    bool video_end = false;
+    double video_until = 0;
     int64_t last_staged_us = 0;
     while (!p->stop && !video_end) {
         if (!wait_running(p))
             break;
+        xSemaphoreTake(p->mutex, portMAX_DELAY);
+        double skip_before = (clock_locked(p) - LATE_US) / 1000000.0;
+        xSemaphoreGive(p->mutex);
         int64_t started = esp_timer_get_time();
         solar_os_mpeg_frame_t frame;
-        err = solar_os_mpeg_video(p->decoder, &frame, &video_end);
+        unsigned skipped = 0;
+        err = solar_os_mpeg_video_late(p->decoder, skip_before, &skipped, &frame, &video_end);
+        p->dropped += skipped;
         if (err != ESP_OK) {
             failure(p, err, solar_os_mpeg_error(p->decoder));
             break;
@@ -286,28 +314,15 @@ static void worker(void *user)
         p->decode_us += esp_timer_get_time() - started;
         p->decoded++;
         video_until = frame.time + 1.0 / info.fps;
-        xSemaphoreTake(p->mutex, portMAX_DELAY);
-        double audio_deadline = clock_locked(p) / 1000000.0;
-        xSemaphoreGive(p->mutex);
-        if (audio_deadline < frame.time)
-            audio_deadline = frame.time;
-        if (feed_audio(p, &audio_end, &audio_until, audio_deadline + AUDIO_LEAD) != ESP_OK)
-            goto end;
         bool free_slot = false;
         while (!p->stop && !free_slot) {
             if (!wait_running(p))
                 break;
             xSemaphoreTake(p->mutex, portMAX_DELAY);
             free_slot = !p->pending;
-            double pending_deadline = clock_locked(p) / 1000000.0 + AUDIO_LEAD;
             xSemaphoreGive(p->mutex);
-            if (!free_slot) {
-                /* A slow display must not stop replenishing the audio clock.
-                 * Audio decoding leaves this track's video planes intact. */
-                if (feed_audio(p, &audio_end, &audio_until, pending_deadline) != ESP_OK)
-                    goto end;
-                vTaskDelay(pdMS_TO_TICKS(5));
-            }
+            if (!free_slot)
+                ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
         }
         if (p->stop)
             break;
@@ -379,40 +394,31 @@ static void worker(void *user)
     }
     if (!p->decoded && p->error == ESP_OK && !p->stop)
         failure(p, ESP_ERR_INVALID_ARG, "MPEG file contains no complete video pictures");
-    /* Drain the remaining finite audio track, then wait for the last staged
-     * video frame to reach its deadline before returning to the shell. */
-    while (!p->stop && !audio_end && p->error == ESP_OK) {
-        solar_os_mpeg_audio_t a;
-        err = solar_os_mpeg_audio(p->decoder, &a, &audio_end);
-        if (err != ESP_OK) {
-            failure(p, err, solar_os_mpeg_error(p->decoder));
-            break;
-        }
-        if (!audio_end && (err = write_audio(p, &a)) != ESP_OK) {
-            failure(p, err, "audio output write failed");
-            break;
-        }
-    }
-    if (p->audio && p->error == ESP_OK && !p->stop) {
-        err = solar_os_audio_player_finish(p->audio, &p->stop);
-        if (err != ESP_OK)
-            failure(p, err, "audio output drain failed");
-    }
+    /* Finish both tracks, including any last frame waiting for presentation. */
     while (!p->stop && p->error == ESP_OK) {
         xSemaphoreTake(p->mutex, portMAX_DELAY);
         bool pending = p->pending;
         int64_t clock = clock_locked(p);
         xSemaphoreGive(p->mutex);
-        if (!pending && clock >= (int64_t)(video_until * 1000000))
+        if ((!audio_task || p->audio_done) && !pending &&
+            clock >= (int64_t)(video_until * 1000000))
             break;
         vTaskDelay(pdMS_TO_TICKS(5));
     }
 end:
+    if (audio_task) {
+        p->stop = true;
+        while (!p->audio_done)
+            vTaskDelay(pdMS_TO_TICKS(5));
+        solar_os_task_delete_internal(audio_task);
+    }
     solar_os_media_preferences_device(NULL, p->preferences);
     solar_os_audio_player_destroy(p->audio);
     p->audio = NULL;
     solar_os_mpeg_close(p->decoder);
     p->decoder = NULL;
+    solar_os_mpeg_close(p->audio_decoder);
+    p->audio_decoder = NULL;
     solar_os_memory_free(p->pcm);
     p->pcm = NULL;
     solar_os_memory_free(p->converted);
@@ -477,8 +483,9 @@ static esp_err_t mpeg_player_start(solar_os_context_t *ctx,
     snprintf(p->path, sizeof(p->path), "%s", path);
     (void)solar_os_gfx_display_target_name(gfx, p->display_target, sizeof(p->display_target));
     *out = p;
+    const BaseType_t video_core = (xPortGetCoreID() + 1) % configNUMBER_OF_CORES;
     if (solar_os_task_create_pinned_internal(worker, "vplay-decode", VPLAY_STACK, p,
-                                             tskIDLE_PRIORITY + 1, &p->task, tskNO_AFFINITY,
+                                             tskIDLE_PRIORITY + 1, &p->task, video_core,
                                              SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
         p->done = true;
         mpeg_player_destroy(p);
@@ -634,7 +641,8 @@ static void mpeg_player_event(solar_os_context_t *ctx, mpeg_player_t *p,
     if (!p->wall_start && p->pending && !p->info.audio)
         p->wall_start = esp_timer_get_time();
     int64_t clock = clock_locked(p);
-    if (p->pending && !p->stopped && !paused(p) && p->next_time <= clock + 5000) {
+    bool consumed = p->pending && !p->stopped && !paused(p) && p->next_time <= clock + 5000;
+    if (consumed) {
         uint8_t *old = p->current;
         size_t capacity = p->current_capacity;
         p->current = p->next;
@@ -651,6 +659,8 @@ static void mpeg_player_event(solar_os_context_t *ctx, mpeg_player_t *p,
     p->dirty = false;
     p->layout_dirty = false;
     xSemaphoreGive(p->mutex);
+    if (consumed)
+        xTaskNotifyGive(p->task);
     if (p->playlist_visible) return;
     solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
     if (chrome)
@@ -1135,5 +1145,5 @@ const solar_os_app_t solar_os_vplay_app = {
     .state_storage = SOLAR_OS_APP_STATE_TRANSIENT,
     .state_release_ready = vplay_release_ready,
     .state_release_cleanup = vplay_release_cleanup,
-    .tick_interval_ms = 20,
+    .tick_interval_ms = 10,
 };

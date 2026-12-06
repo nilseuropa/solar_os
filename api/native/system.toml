@@ -4386,7 +4386,15 @@ review = "0ef7014cf37b755c56c184f8fb0ca8e68d454c902dd43040e0cf73eec4809291"
 
 [internal.solar_os_mpeg_set_cancel]
 reason = "The decoder polls a private cancellation callback while parsing and seeking. Public open, seek and decode provide call-scoped cancellation."
-review = "48911cb1aaa80c58485d8349f50ab0f69ff760fa85246520f46e4f0f1766d3b0"
+review = "ebb470279fcab4490bf8b4677dd42a7c8af19c626bf7d1970d431ac657eed0a6"
+
+[internal.solar_os_mpeg_split_audio]
+reason = "VPlay transfers ownership of buffered audio to a separate decoder task after seeking."
+review = "418f0ae516b404b616f3d1cceb2b2fa784317d7df2a378b92b44dd2980ae6730"
+
+[internal.solar_os_mpeg_video_late]
+reason = "VPlay uses the audio clock to skip late B pictures. The native decoder returns all pictures."
+review = "5a82ed36a3ac57114f196d93baf37e68f0f7e0b18c1282d0397c39e2f4dcf289"
 
 [internal.solar_os_port_shell_is_app_session_id]
 reason = "Tests the reserved numeric range used by the private port-shell dispatcher, including unallocated slots. The sessions table exposes live session records and kind instead."

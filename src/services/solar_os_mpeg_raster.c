@@ -13,15 +13,20 @@ void solar_os_mpeg_rgb565_s3(const int16_t *planes, uint8_t *output);
 
 bool solar_os_mpeg_simd_available(void) { return MPEG_SIMD != 0; }
 static uint8_t clamp(int value) { return value < 0 ? 0 : value > 255 ? 255 : value; }
-static void pixel(uint8_t *out, int y, int cb, int cr)
+static inline void rgb565(uint8_t *out, int y, int red, int green, int blue)
 {
-    int c = 298 * (y - 16), d = cb - 128, e = cr - 128;
-    uint8_t r = clamp((c + 409 * e + 128) >> 8);
-    uint8_t g = clamp((c - 100 * d - 208 * e + 128) >> 8);
-    uint8_t b = clamp((c + 516 * d + 128) >> 8);
+    int c = 298 * (y - 16) + 128;
+    uint8_t r = clamp((c + red) >> 8);
+    uint8_t g = clamp((c + green) >> 8);
+    uint8_t b = clamp((c + blue) >> 8);
     uint16_t rgb = ((r & 248) << 8) | ((g & 252) << 3) | (b >> 3);
     out[0] = rgb >> 8;
     out[1] = rgb;
+}
+static inline void pixel(uint8_t *out, int y, int cb, int cr)
+{
+    int d = cb - 128, e = cr - 128;
+    rgb565(out, y, 409 * e, -100 * d - 208 * e, 516 * d);
 }
 bool solar_os_mpeg_simd_selftest(void)
 {
@@ -55,6 +60,7 @@ void solar_os_mpeg_raster(const solar_os_mpeg_frame_t *f, uint8_t *out, uint32_t
     if (!f || !out || !w || !h || !f->width || !f->height)
         return;
     unsigned bpp = color ? 2 : 1;
+    uint32_t step = f->width / w, fraction = f->width % w;
     uint32_t last_sy = UINT32_MAX;
     for (uint32_t y = 0; y < h; y++) {
         uint32_t sy = (uint64_t)y * f->height / h;
@@ -65,6 +71,10 @@ void solar_os_mpeg_raster(const solar_os_mpeg_frame_t *f, uint8_t *out, uint32_t
         }
         last_sy = sy;
         const uint8_t *luma = f->y + (size_t)sy * f->y_stride;
+        if (!color && w == f->width) {
+            memcpy(row, luma, w);
+            continue;
+        }
         const uint8_t *cb = f->cb + (size_t)(sy / 2) * f->chroma_stride;
         const uint8_t *cr = f->cr + (size_t)(sy / 2) * f->chroma_stride;
         uint32_t sx = 0, remainder = 0, x = 0;
@@ -80,8 +90,9 @@ void solar_os_mpeg_raster(const solar_os_mpeg_frame_t *f, uint8_t *out, uint32_t
                     lanes[i] = (int)luma[sx] - 16;
                     lanes[8 + i] = (int)cb[sx / 2] - 128;
                     lanes[16 + i] = (int)cr[sx / 2] - 128;
-                    remainder += f->width;
-                    while (remainder >= w) {
+                    sx += step;
+                    remainder += fraction;
+                    if (remainder >= w) {
                         remainder -= w;
                         sx++;
                     }
@@ -93,13 +104,26 @@ void solar_os_mpeg_raster(const solar_os_mpeg_frame_t *f, uint8_t *out, uint32_t
 #else
         (void)simd;
 #endif
+        if (color && w == f->width) {
+            /* Each pair in an unscaled row shares the same chroma samples. */
+            for (; x + 1 < w; x += 2) {
+                int d = cb[x / 2] - 128, e = cr[x / 2] - 128;
+                int red = 409 * e, green = -100 * d - 208 * e, blue = 516 * d;
+                rgb565(row + x * 2, luma[x], red, green, blue);
+                rgb565(row + (x + 1) * 2, luma[x + 1], red, green, blue);
+            }
+            if (x < w)
+                pixel(row + x * 2, luma[x], cb[x / 2], cr[x / 2]);
+            continue;
+        }
         for (; x < w; x++) {
             if (color)
                 pixel(row + x * 2, luma[sx], cb[sx / 2], cr[sx / 2]);
             else
                 row[x] = luma[sx];
-            remainder += f->width;
-            while (remainder >= w) {
+            sx += step;
+            remainder += fraction;
+            if (remainder >= w) {
                 remainder -= w;
                 sx++;
             }

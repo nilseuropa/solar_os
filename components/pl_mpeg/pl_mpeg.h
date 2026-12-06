@@ -1381,12 +1381,21 @@ enum plm_buffer_mode {
 	PLM_BUFFER_MODE_APPEND
 };
 
+enum {
+	PLM_ERROR_ALLOC = 1,
+	PLM_ERROR_BUFFER_LIMIT,
+	PLM_ERROR_IO,
+	PLM_ERROR_INVALID_VIDEO,
+	PLM_ERROR_VIDEO_SIZE
+};
+
 struct plm_buffer_t {
 	int error;
 	size_t bit_index;
 	size_t capacity;
 	size_t length;
 	size_t total_size;
+	size_t load_bytes;
 	int discard_read_bytes;
 	int has_ended;
 	int free_when_done;
@@ -1452,11 +1461,11 @@ plm_buffer_t *plm_buffer_create_with_file(FILE *fh, int close_when_done) {
 	self->mode = PLM_BUFFER_MODE_FILE;
 	self->discard_read_bytes = TRUE;
 
-	if (fseek(self->fh, 0, SEEK_END)) self->error = 3;
+	if (fseek(self->fh, 0, SEEK_END)) self->error = PLM_ERROR_IO;
 	long file_size = ftell(self->fh);
-	if (file_size < 0) self->error = 3;
+	if (file_size < 0) self->error = PLM_ERROR_IO;
 	else self->total_size = (size_t)file_size;
-	if (fseek(self->fh, 0, SEEK_SET)) self->error = 3;
+	if (fseek(self->fh, 0, SEEK_SET)) self->error = PLM_ERROR_IO;
 
 	self->load_callback = plm_buffer_load_file_callback;
 	self->seek_callback = plm_buffer_seek_file_callback;
@@ -1564,11 +1573,11 @@ size_t plm_buffer_write(plm_buffer_t *self, uint8_t *bytes, size_t length) {
 	if (bytes_available < length) {
 		size_t new_size = self->capacity;
 		do {
-			if (new_size >= 256 * 1024) { self->error = 2; return 0; }
+			if (new_size >= 256 * 1024) { self->error = PLM_ERROR_BUFFER_LIMIT; return 0; }
 			new_size *= 2;
 		} while (new_size - self->length < length);
 		uint8_t *grown = (uint8_t *)PLM_REALLOC(self->bytes, new_size);
-		if (!grown) { self->error = 1; return 0; }
+		if (!grown) { self->error = PLM_ERROR_ALLOC; return 0; }
 		self->bytes = grown;
 		self->capacity = new_size;
 	}
@@ -1647,14 +1656,14 @@ void plm_buffer_load_file_callback(plm_buffer_t *self, void *user) {
 	self->length += bytes_read;
 
 	if (bytes_read == 0) {
-		if (ferror(self->fh)) self->error = 3;
+		if (ferror(self->fh)) self->error = PLM_ERROR_IO;
 		self->has_ended = TRUE;
 	}
 }
 
 void plm_buffer_seek_file_callback(plm_buffer_t *self, size_t offset, void *user) {
 	PLM_UNUSED(user);
-	fseek(self->fh, offset, SEEK_SET);
+	if (fseek(self->fh, offset, SEEK_SET)) self->error = PLM_ERROR_IO;
 }
 
 size_t plm_buffer_tell_file_callback(plm_buffer_t *self, void *user) {
@@ -1670,11 +1679,13 @@ int plm_buffer_has_ended(plm_buffer_t *self) {
 
 int plm_buffer_has(plm_buffer_t *self, size_t count) {
 	if (self->error) return FALSE;
-	if (((self->length << 3) - self->bit_index) >= count) {
+	size_t available = (self->length << 3) - self->bit_index;
+	if (available >= count) {
 		return TRUE;
 	}
 
 	if (self->load_callback) {
+		self->load_bytes = ((count - available) + 7) >> 3;
 		self->load_callback(self, self->load_callback_user_data);
 
 		if (((self->length << 3) - self->bit_index) >= count) {
@@ -1736,15 +1747,19 @@ int plm_buffer_next_start_code(plm_buffer_t *self) {
 
 	while (plm_buffer_has(self, (5 << 3))) {
 		size_t byte_index = (self->bit_index) >> 3;
-		if (
-			self->bytes[byte_index] == 0x00 &&
-			self->bytes[byte_index + 1] == 0x00 &&
-			self->bytes[byte_index + 2] == 0x01
-		) {
-			self->bit_index = (byte_index + 4) << 3;
-			return self->bytes[byte_index + 3];
+		size_t end = self->length - 4;
+		for (; byte_index < end; byte_index++) {
+			if (
+				self->bytes[byte_index] == 0x00 &&
+				self->bytes[byte_index + 1] == 0x00 &&
+				self->bytes[byte_index + 2] == 0x01
+			) {
+				self->bit_index = (byte_index + 4) << 3;
+				return self->bytes[byte_index + 3];
+			}
 		}
-		self->bit_index += 8;
+		// Leave the boundary bytes available for the next refill.
+		self->bit_index = byte_index << 3;
 	}
 	return -1;
 }
@@ -1760,12 +1775,13 @@ int plm_buffer_find_start_code(plm_buffer_t *self, int code) {
 	return -1;
 }
 
-int plm_buffer_has_start_code(plm_buffer_t *self, int code) {
+int plm_buffer_has_start_code(plm_buffer_t *self, int code, size_t *end_index) {
 	size_t previous_bit_index = self->bit_index;
 	int previous_discard_read_bytes = self->discard_read_bytes;
 
 	self->discard_read_bytes = FALSE;
 	int current = plm_buffer_find_start_code(self, code);
+	*end_index = self->bit_index;
 
 	self->bit_index = previous_bit_index;
 	self->discard_read_bytes = previous_discard_read_bytes;
@@ -1785,7 +1801,12 @@ int plm_buffer_peek_non_zero(plm_buffer_t *self, int bit_count) {
 int16_t plm_buffer_read_vlc(plm_buffer_t *self, const plm_vlc_t *table) {
 	plm_vlc_t state = {0, 0};
 	do {
-		state = table[state.index + plm_buffer_read(self, 1)];
+		int bit = 0;
+		if (!self->error && ((self->bit_index >> 3) < self->length || plm_buffer_has(self, 1))) {
+			size_t index = self->bit_index++;
+			bit = (self->bytes[index >> 3] >> (7 - (index & 7))) & 1;
+		}
+		state = table[state.index + bit];
 	} while (state.index > 0);
 	return state.value;
 }
@@ -2876,7 +2897,7 @@ int plm_video_has_ended(plm_video_t *self) {
 	return plm_buffer_has_ended(self->buffer);
 }
 
-plm_frame_t *plm_video_decode(plm_video_t *self) {
+static plm_frame_t *plm_video_decode_until(plm_video_t *self, double skip_before, unsigned *skipped) {
 	if (!plm_video_has_header(self)) {
 		return NULL;
 	}
@@ -2908,11 +2929,23 @@ plm_buffer_has_ended(self->buffer)
 		// of the next picture. Also, if we didn't find the start code for the
 		// next picture, but the source has ended, we assume that this last
 		// picture is in the buffer.
-		if (
-			plm_buffer_has_start_code(self->buffer, PLM_START_PICTURE) == -1 &&
-			!plm_buffer_has_ended(self->buffer)
-		) {
+		size_t next_picture;
+		int next_code = plm_buffer_has_start_code(self->buffer, PLM_START_PICTURE, &next_picture);
+		if (next_code == -1 && !plm_buffer_has_ended(self->buffer)) {
 			return NULL;
+		}
+		// A late B picture is not used as a reference by another picture.
+		// Keep its display time in the timeline while skipping reconstruction.
+		if (skipped && next_code == PLM_START_PICTURE && self->has_reference_frame &&
+			!self->assume_no_b_frames && self->time < skip_before &&
+			next_picture - self->buffer->bit_index >= 6U * 8U &&
+			(self->buffer->bytes[(self->buffer->bit_index >> 3) + 1] & 0x38) == 0x18
+		) {
+			self->buffer->bit_index = next_picture;
+			self->frames_decoded++;
+			self->time = (double)self->frames_decoded / self->framerate;
+			++*skipped;
+			continue;
 		}
 		plm_buffer_discard_read_bytes(self->buffer);
 
@@ -2938,6 +2971,10 @@ plm_buffer_has_ended(self->buffer)
 	self->time = (double)self->frames_decoded / self->framerate;
 
 	return frame;
+}
+
+plm_frame_t *plm_video_decode(plm_video_t *self) {
+	return plm_video_decode_until(self, 0.0, NULL);
 }
 
 int plm_video_has_header(plm_video_t *self) {
@@ -2972,7 +3009,7 @@ int plm_video_decode_sequence_header(plm_video_t *self) {
 		return FALSE;
 	}
 
-	if (self->width > 640 || self->height > 480) { self->buffer->error = 2; return FALSE; }
+	if (self->width > 640 || self->height > 480) { self->buffer->error = PLM_ERROR_VIDEO_SIZE; return FALSE; }
 
 	// Get pixel aspect ratio
 	int pixel_aspect_ratio_code;
@@ -2991,7 +3028,7 @@ int plm_video_decode_sequence_header(plm_video_t *self) {
 
 	// Get frame rate
 	self->framerate = PLM_VIDEO_PICTURE_RATE[plm_buffer_read(self->buffer, 4)];
-	if (self->framerate <= 0) { self->buffer->error = 4; return FALSE; }
+	if (self->framerate <= 0) { self->buffer->error = PLM_ERROR_INVALID_VIDEO; return FALSE; }
 
 	// Skip bit_rate, marker, buffer_size and constrained bit
 	plm_buffer_skip(self->buffer, 18 + 1 + 10 + 1);
@@ -3035,7 +3072,7 @@ int plm_video_decode_sequence_header(plm_video_t *self) {
 	size_t frame_data_size = (luma_plane_size + 2 * chroma_plane_size);
 
 	self->frames_data = (uint8_t*)PLM_MALLOC(frame_data_size * 3);
-	if (!self->frames_data) { self->buffer->error = 1; return FALSE; }
+	if (!self->frames_data) { self->buffer->error = PLM_ERROR_ALLOC; return FALSE; }
 	memset(self->frames_data, 0, frame_data_size * 3);
 	plm_video_init_frame(self, &self->frame_current, self->frames_data + frame_data_size * 0);
 	plm_video_init_frame(self, &self->frame_forward, self->frames_data + frame_data_size * 1);
@@ -3071,7 +3108,7 @@ void plm_video_decode_picture(plm_video_t *self) {
 
 	// D frames or unknown coding type
 	if (self->picture_type <= 0 || self->picture_type > PLM_VIDEO_PICTURE_TYPE_B) {
-		self->buffer->error = 4;
+		self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 		return;
 	}
 
@@ -3083,7 +3120,7 @@ void plm_video_decode_picture(plm_video_t *self) {
 		self->motion_forward.full_px = plm_buffer_read(self->buffer, 1);
 		int f_code = plm_buffer_read(self->buffer, 3);
 		if (f_code == 0) {
-			self->buffer->error = 4;
+			self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 			return;
 		}
 		self->motion_forward.r_size = f_code - 1;
@@ -3094,7 +3131,7 @@ void plm_video_decode_picture(plm_video_t *self) {
 		self->motion_backward.full_px = plm_buffer_read(self->buffer, 1);
 		int f_code = plm_buffer_read(self->buffer, 3);
 		if (f_code == 0) {
-			self->buffer->error = 4;
+			self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 			return;
 		}
 		self->motion_backward.r_size = f_code - 1;
@@ -3119,7 +3156,7 @@ void plm_video_decode_picture(plm_video_t *self) {
 
 	// Decode all slices
 	while (PLM_START_IS_SLICE(self->start_code)) {
-		if ((self->start_code & 0xff) > self->mb_height) { self->buffer->error = 4; return; }
+		if ((self->start_code & 0xff) > self->mb_height) { self->buffer->error = PLM_ERROR_INVALID_VIDEO; return; }
 		plm_video_decode_slice(self, self->start_code & 0x000000FF);
 		if (self->buffer->error) return;
 		if (self->macroblock_address >= self->mb_size - 1) {
@@ -3181,7 +3218,7 @@ void plm_video_decode_macroblock(plm_video_t *self) {
 	}
 	increment += t;
 	if (increment <= 0 || self->macroblock_address + increment >= self->mb_size) {
-		self->buffer->error = 4;
+		self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 		return;
 	}
 
@@ -3392,7 +3429,7 @@ void plm_video_process_macroblock(
 	int sy = self->mb_row * block_size + vp;
 	if (sx < 0 || sy < 0 || sx + block_size + odd_h > dw ||
 		sy + block_size + odd_v > self->mb_height * block_size) {
-		self->buffer->error = 4;
+		self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 		return;
 	}
 
@@ -3410,7 +3447,15 @@ void plm_video_process_macroblock(
 			break
 
 	switch ((interpolate << 2) | (odd_h << 1) | (odd_v)) {
-		PLM_MB_CASE(0, 0, 0, (s[si]));
+		case 0:
+			// Full-pixel motion copies between separate decoded reference
+			// and destination pictures. Copy each contiguous row at once.
+			for (int row = 0; row < block_size; row++) {
+				memcpy(d + di, s + si, block_size);
+				di += dw;
+				si += dw;
+			}
+			break;
 		PLM_MB_CASE(0, 0, 1, (s[si] + s[si + dw] + 1) >> 1);
 		PLM_MB_CASE(0, 1, 0, (s[si] + s[si + 1] + 1) >> 1);
 		PLM_MB_CASE(0, 1, 1, (s[si] + s[si + 1] + s[si + dw] + s[si + dw + 1] + 2) >> 2);
@@ -3455,7 +3500,7 @@ void plm_video_decode_block(plm_video_t *self, int block) {
 
 		// Save predictor value
 		if (self->block_data[0] < -2048 || self->block_data[0] > 2047) {
-			self->buffer->error = 4;
+			self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 			return;
 		}
 		self->dc_predictor[plane_index] = self->block_data[0];
@@ -3504,7 +3549,7 @@ void plm_video_decode_block(plm_video_t *self, int block) {
 
 		n += run;
 		if (n < 0 || n >= 64) {
-			self->buffer->error = 4;
+			self->buffer->error = PLM_ERROR_INVALID_VIDEO;
 			return; // invalid
 		}
 
