@@ -107,6 +107,22 @@ esp_err_t solar_os_shell_run_native_builtin(solar_os_context_t *ctx,
                             argc, argv, NULL, ctx, entry);
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
+esp_err_t solar_os_shell_run_livescript(solar_os_context_t *ctx, char *script)
+{
+    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    esp_err_t err = solar_os_module_package_path(
+        SOLAR_OS_MODULE_TYPE_APP, "livescript", path, sizeof(path));
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    char *argv[] = {"livescript", "run", script};
+    return native_shell_run(solar_os_shell_command_io(ctx),
+                            argv[0], path, 3, argv, NULL, ctx, NULL);
+}
+#endif
+
 void solar_os_shell_cmd_load(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);

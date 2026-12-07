@@ -3,9 +3,10 @@
 ## 4.x
 
 - **4.19.3** — 2026-12-07 — Added support for the optional LiveScript module
-  on ESP32-S3 boards with PSRAM, with command completion and `.sc` syntax
-  highlighting in `edit`. Added MCP23017 GPIO expansion and TAB5 navigation
-  keys. Arrow keys now cross EPUB chapter boundaries, and messaging state stays
+  on ESP32-S3 boards with PSRAM, with command completion, `.sc` highlighting
+  in `edit`, and downloadable Playground scripts. Added MCP23017 GPIO
+  expansion and TAB5 navigation keys. Arrow keys now cross EPUB chapter
+  boundaries, and messaging state stays
   on the selected storage volume. Fixed VPlay stalls, immediate wake after
   shutdown, Sticky touch startup, and pulse-controlled backlights. Improved
   T-Deck Plus trackball and USB behavior in Battery mode, added speaker-key

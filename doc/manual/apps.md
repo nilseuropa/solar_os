@@ -1877,7 +1877,7 @@ Controls:
 ## playground
 
 Browse the configured community catalog as a foldable category tree, search
-applications, and install, update, uninstall, or run Python and Lua scripts.
+applications, and install, update, uninstall, or run Python, Lua, and LiveScript scripts.
 
 Usage:
 
@@ -1910,12 +1910,11 @@ The shell subcommands use the local catalog for browsing and installation:
 `refresh` downloads and saves it, `reload` loads that saved copy without network
 access, `search` prints matches, and `install` downloads and verifies an
 application by ID. `run` reads an installed application's own manifest, so it
-does not require a catalog reload. It launches the declared Python or Lua
-runtime without creating a Playground session. Installation also adds the app
+does not require a catalog reload. It launches the declared runtime from the
+shell. Install LiveScript with `pkg install livescript` on supported firmware. Installation also adds the app
 ID to the managed `/.shell/playground` aliases, so `qr-share --file
 /notes/wifi.txt` is equivalent to `playground run qr-share --file
-/notes/wifi.txt`. Uninstalling removes the generated alias. Arguments are
-forwarded unchanged to the selected script. Opening the TUI reloads the saved
+/notes/wifi.txt`. Uninstalling removes the generated alias. Python and Lua accept script arguments. Opening the TUI reloads the saved
 catalog automatically and does not refresh it. At the top-level catalog tree,
 `Esc`, `q`, and the app-exit key exit Playground.
 

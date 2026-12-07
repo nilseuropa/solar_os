@@ -59,4 +59,5 @@ esp_err_t solar_os_playground_uninstall(
     void *progress_user);
 
 const char *solar_os_playground_runtime_name(solar_os_playground_runtime_t runtime);
+bool solar_os_playground_runtime_available(solar_os_playground_runtime_t runtime);
 const char *solar_os_playground_target_name(solar_os_playground_target_t target);

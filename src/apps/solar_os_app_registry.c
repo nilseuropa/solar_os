@@ -19,6 +19,9 @@
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
 #include "solar_os_playground.h"
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+#include "solar_os_shell_commands.h"
+#endif
 #endif
 #if SOLAR_OS_PACKAGE_APP_APLAY || SOLAR_OS_PACKAGE_APP_ARECORD
 #include "solar_os_audio_apps.h"
@@ -744,6 +747,22 @@ static esp_err_t app_registry_request_native_launch(
                                               SOLAR_OS_LAUNCH_CHILD_RETURN);
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND && SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+static esp_err_t app_registry_start_livescript(solar_os_context_t *ctx)
+{
+    const esp_err_t err = solar_os_shell_run_livescript(ctx, ctx->argv[1]);
+    solar_os_context_finish(ctx, err == ESP_OK ? 0 : 1,
+                            err == ESP_OK ? NULL : "LiveScript could not run the script");
+    return ESP_OK;
+}
+
+static const solar_os_app_t playground_livescript_app = {
+    .name = "livescript",
+    .app_class = SOLAR_OS_APP_CLASS_COMMAND,
+    .start = app_registry_start_livescript,
+};
+#endif
+
 esp_err_t solar_os_app_registry_request_launch(solar_os_context_t *ctx,
                                                const char *name,
                                                size_t arg_count,
@@ -772,17 +791,31 @@ esp_err_t solar_os_app_registry_request_launch(solar_os_context_t *ctx,
         return ESP_ERR_INVALID_ARG;
     }
 
+    char path[SOLAR_OS_APP_ARG_LEN];
+    esp_err_t err = solar_os_playground_entry_path(&app, path, sizeof(path));
+    if (err != ESP_OK) {
+        return err;
+    }
+
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    if (app.runtime == SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT) {
+        if (arg_count != 0U) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (!solar_os_playground_runtime_available(app.runtime)) {
+            return ESP_ERR_NOT_SUPPORTED;
+        }
+        char *argv[] = {"livescript", path};
+        return solar_os_context_request_launch_ex(ctx, &playground_livescript_app, 2,
+                                                  argv, SOLAR_OS_LAUNCH_CHILD_RETURN);
+    }
+#endif
+
     const char *runtime_name = solar_os_playground_runtime_name(app.runtime);
     const solar_os_app_registry_entry_t *runtime =
         solar_os_app_registry_find(runtime_name);
     if (runtime == NULL || runtime->app == NULL) {
         return ESP_ERR_NOT_SUPPORTED;
-    }
-
-    char path[SOLAR_OS_APP_ARG_LEN];
-    esp_err_t err = solar_os_playground_entry_path(&app, path, sizeof(path));
-    if (err != ESP_OK) {
-        return err;
     }
 
     const char *runtime_args[SOLAR_OS_APP_ARG_MAX - 1U] = {path};

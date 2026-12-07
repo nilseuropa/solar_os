@@ -20,6 +20,8 @@ typedef enum {
     SOLAR_OS_PLAYGROUND_RUNTIME_LUA,
 } solar_os_playground_runtime_t;
 
+#define SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT ((solar_os_playground_runtime_t)2)
+
 typedef enum {
     SOLAR_OS_PLAYGROUND_TARGET_AUTO,
     SOLAR_OS_PLAYGROUND_TARGET_FLASH,

@@ -10969,6 +10969,19 @@ static bool shell_launch_playground_script(
 
     const char *runtime_name =
         solar_os_playground_runtime_name(script.runtime);
+    if (script.runtime == SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT) {
+        if (argc != 3) {
+            solar_os_shell_io_writeln(io, "playground: LiveScript does not accept script arguments");
+        } else if (!solar_os_playground_runtime_available(script.runtime)) {
+            solar_os_shell_io_writeln(io, "playground: LiveScript unavailable (pkg install livescript)");
+        }
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+        else {
+            (void)solar_os_shell_run_livescript(ctx, path);
+        }
+#endif
+        return true;
+    }
     const solar_os_app_registry_entry_t *runtime =
         solar_os_app_registry_find(runtime_name);
     if (runtime == NULL || runtime->app == NULL) {
