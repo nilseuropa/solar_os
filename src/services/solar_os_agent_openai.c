@@ -922,11 +922,10 @@ static esp_err_t agent_openai_build_body(const solar_os_agent_provider_config_t 
             "{\"model\":\"%s\",\"stream\":true,%s"
             "\"stream_options\":{\"include_usage\":true},"
             "\"messages\":["
-            "{\"role\":\"system\",\"content\":\"" AGENT_OPENAI_INSTRUCTIONS "\"}"
+            "{\"role\":\"system\",\"content\":\"" AGENT_OPENAI_INSTRUCTIONS
+            "%s%s\"}"
             "%s,"
             "{\"role\":\"user\",\"content\":%s},"
-            "{\"role\":\"system\",\"content\":\"Earlier tool results in this "
-            "request:\\n%s\"},"
             "{\"role\":\"assistant\",\"tool_calls\":[{\"id\":\"%s\","
             "\"type\":\"function\",\"function\":{\"name\":\"%s\","
             "\"arguments\":\"%s\"}}]},"
@@ -935,9 +934,12 @@ static esp_err_t agent_openai_build_body(const solar_os_agent_provider_config_t 
             "\"parallel_tool_calls\":false}",
             model,
             chat_options,
+            /* Many chat templates accept a system message only first. */
+            tool_context[0] != '\0' ?
+                "\\n\\nEarlier tool results in this request:\\n" : "",
+            tool_context,
             history,
             prompt,
-            tool_context,
             call_id,
             tool_name,
             arguments,
