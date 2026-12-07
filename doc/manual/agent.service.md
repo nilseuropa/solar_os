@@ -162,9 +162,10 @@ an attachment notice and text, with audio bytes omitted.
 ## Typed tools
 
 `agent tools` shows the canonical registry, domain and risk metadata, runtime
-availability, current policy disposition, and any required capability. The
-registry can be larger than the schema set sent to the provider. Every request
-starts with only three bootstrap tools:
+availability, current policy disposition, and any required capability. Every
+provider turn advertises all tools that are installed, available to the
+request, and not denied by the current tool policy. The agent rejects calls to
+tools outside that set. The tools are:
 
 - `system_status`: board ID, SolarOS version, uptime, free and largest internal
   RAM blocks, and free PSRAM.
@@ -183,26 +184,11 @@ starts with only three bootstrap tools:
   Install or refresh the manual with `help update` before using APIs whose
   topics return download instructions. A retained manual from an earlier
   firmware version is marked as potentially outdated by `help status`.
-- `tool_search`: find and activate up to five installed tools relevant to an
-  exact task. A later search replaces the previous dynamic selection while
-  retaining the three bootstrap tools, so no provider turn advertises more
-  than eight schemas.
-
-Selected workflow dependencies such as `script_run_file` may activate on
-demand when they were not selected for the current request. SolarOS advertises
-the schema and asks the provider to retry. The first call is not executed and
-cannot bypass normal confirmation. Other inactive tools still require
-`tool_search`, preventing a model from activating an unsuitable operation by
-guessing its name.
-
-The package- and policy-gated tools discoverable through `tool_search` are:
-
 - `storage_list`: up to 16 file or directory entries for one path, including
   type and size. Results report when the output was truncated.
 - `storage_stat`: check one exact relative or absolute path and return whether
   it exists, its resolved path, type, and size. This is the required operation
-  for file-existence questions. Prompts containing a path-like token such as
-  `mandel.py` or `/config.lua` select this schema before fuzzy tool matching.
+  for file-existence questions.
 - `storage_read`: read up to 3072 bytes from a text-file path. This is a
   sensitive read and requires confirmation under the default policy.
 - `storage_write`: create or replace a text-file path with up to 3072 bytes.
@@ -310,9 +296,8 @@ conversation files contain attachment notices rather than image bytes.
 - Stream-line buffer: 24 KiB, PSRAM preferred. Responses completion events
   contain the assembled output as one event.
 - Prompt: 1023 bytes.
-- Tool discovery query: 159 bytes.
-- Tool descriptor buffer: 6 KiB, allocated in PSRAM. At most three bootstrap
-  plus five discovered tool schemas are serialized per provider turn.
+- Tool descriptor buffer: 16 KiB, allocated in PSRAM. Every allowed tool
+  schema is serialized per provider turn.
 - Tool arguments: 4095 bytes, held in PSRAM for a request.
 - Tool result: 4095 bytes, allocated in PSRAM.
 - API-reference matches: at most three topic Quick references per lookup,
@@ -334,7 +319,7 @@ conversation files contain attachment notices rather than image bytes.
 - Manual script output: 4095 bytes, allocated in PSRAM.
 - Manual script deadline: 30 seconds.
 - Model output: 16 KiB per provider turn.
-- Text-only provider request body: 32 KiB in PSRAM, including at most 8 KiB of raw local
+- Text-only provider request body: 48 KiB in PSRAM, including at most 8 KiB of raw local
   history serialized into a 16 KiB history fragment for Chat Completions.
 - Assistant capture for a completed turn: 16 KiB in PSRAM.
 - Conversation file: 10 KiB on internal flash or 48 KiB on SD; three flash
