@@ -28,6 +28,9 @@ solar_os_syntax_language_t solar_os_syntax_language_for_path(const char *path)
     if (syntax_has_suffix(path, ".c") || syntax_has_suffix(path, ".h")) {
         return SOLAR_OS_SYNTAX_C;
     }
+    if (syntax_has_suffix(path, ".sc")) {
+        return SOLAR_OS_SYNTAX_LIVESCRIPT;
+    }
     return SOLAR_OS_SYNTAX_NONE;
 }
 
@@ -561,6 +564,21 @@ static bool c_keyword(const char *word, size_t len)
     return syntax_keyword_match(word, len, keywords, sizeof(keywords) / sizeof(keywords[0]));
 }
 
+static bool livescript_keyword(const char *word, size_t len)
+{
+    static const char *const keywords[] = {
+        "Args", "CRGB", "CRGBW", "__ASM__", "_content_", "_header_", "abs",
+        "and", "as", "bool", "break", "case", "char", "const", "continue",
+        "default", "do", "else", "enum", "external", "fabs", "false", "ffloat",
+        "float", "for", "from", "if", "import", "int", "int8_t", "json", "none",
+        "or", "override", "return", "s_int", "safe_mode", "save_reg", "save_reg_abs",
+        "shade", "shadeRows", "shader", "struct", "switch", "then", "true",
+        "uint8_t", "uint16_t", "uint32_t", "vint16", "void", "vrgb", "while",
+    };
+
+    return syntax_keyword_match(word, len, keywords, sizeof(keywords) / sizeof(keywords[0]));
+}
+
 static size_t c_parse_comment(solar_os_syntax_state_t *state,
                               const char *line, size_t line_len, size_t pos)
 {
@@ -576,14 +594,17 @@ static size_t c_parse_comment(solar_os_syntax_state_t *state,
 }
 
 static size_t c_parse_quote(solar_os_syntax_state_t *state,
-                            const char *line, size_t line_len, size_t pos, char quote)
+                            const char *line, size_t line_len, size_t pos, char quote,
+                            bool livescript)
 {
+    /* LiveScript double-quoted strings run to the next quote, even across a newline. */
+    const bool livescript_string = livescript && quote == '"';
     bool escaped = state->c_escaped;
     while (pos < line_len) {
         const char ch = line[pos++];
         if (escaped) {
             escaped = false;
-        } else if (ch == '\\') {
+        } else if (ch == '\\' && !livescript_string) {
             escaped = true;
         } else if (ch == quote) {
             state->mode = SOLAR_OS_SYNTAX_MODE_NORMAL;
@@ -593,14 +614,15 @@ static size_t c_parse_quote(solar_os_syntax_state_t *state,
     }
     /* C removes the final backslash and newline before interpreting escapes. */
     state->c_escaped = state->c_continued && !escaped;
-    if (!state->c_continued) state->mode = SOLAR_OS_SYNTAX_MODE_NORMAL;
+    if (!state->c_continued && !livescript_string) state->mode = SOLAR_OS_SYNTAX_MODE_NORMAL;
     return line_len;
 }
 
-static bool c_quote_start(const char *line, size_t line_len, size_t pos, size_t *quote)
+static bool c_quote_start(const char *line, size_t line_len, size_t pos, size_t *quote,
+                          bool livescript)
 {
     size_t i = pos;
-    if (line[i] == 'L' || line[i] == 'u' || line[i] == 'U') {
+    if (!livescript && (line[i] == 'L' || line[i] == 'u' || line[i] == 'U')) {
         i++;
         if (line[pos] == 'u' && i < line_len && line[i] == '8') i++;
     }
@@ -611,16 +633,17 @@ static bool c_quote_start(const char *line, size_t line_len, size_t pos, size_t 
     return false;
 }
 
-static void c_highlight_line(solar_os_syntax_state_t *state,
-                             const char *line, size_t line_len,
-                             size_t visible_offset, uint8_t *styles, size_t visible_len)
+static void c_like_highlight_line(solar_os_syntax_state_t *state,
+                                  const char *line, size_t line_len, size_t visible_offset,
+                                  uint8_t *styles, size_t visible_len, bool livescript)
 {
     size_t i = 0;
+    bool (*const is_keyword)(const char *, size_t) = livescript ? livescript_keyword : c_keyword;
     bool line_start = !state->c_continued;
     bool directive = state->c_directive;
     bool include = state->c_include;
     if (line_len > 0 && line[line_len - 1] == '\r') line_len--;
-    state->c_continued = line_len > 0 && line[line_len - 1] == '\\';
+    state->c_continued = !livescript && line_len > 0 && line[line_len - 1] == '\\';
     state->c_directive = false;
     state->c_include = false;
 
@@ -638,7 +661,7 @@ static void c_highlight_line(solar_os_syntax_state_t *state,
     } else if (state->mode == SOLAR_OS_SYNTAX_MODE_C_STRING ||
                state->mode == SOLAR_OS_SYNTAX_MODE_C_CHARACTER) {
         const char quote = state->mode == SOLAR_OS_SYNTAX_MODE_C_STRING ? '"' : '\'';
-        i = c_parse_quote(state, line, line_len, 0, quote);
+        i = c_parse_quote(state, line, line_len, 0, quote, livescript);
         syntax_mark(visible_offset, styles, visible_len, 0, i, SOLAR_OS_SYNTAX_STYLE_STRING);
         line_start = false;
         if (state->mode != SOLAR_OS_SYNTAX_MODE_NORMAL) goto done;
@@ -675,8 +698,9 @@ static void c_highlight_line(solar_os_syntax_state_t *state,
             const size_t start = i++;
             while (i < line_len && syntax_ident(line[i])) i++;
             syntax_mark(visible_offset, styles, visible_len, start, i, SOLAR_OS_SYNTAX_STYLE_KEYWORD);
-            include = (i - start == 7 && strncmp(&line[start], "include", 7) == 0) ||
-                (i - start == 12 && strncmp(&line[start], "include_next", 12) == 0);
+            include = !livescript &&
+                ((i - start == 7 && strncmp(&line[start], "include", 7) == 0) ||
+                 (i - start == 12 && strncmp(&line[start], "include_next", 12) == 0));
             directive = false;
             continue;
         }
@@ -691,12 +715,12 @@ static void c_highlight_line(solar_os_syntax_state_t *state,
         }
         include = false;
         size_t quote;
-        if (c_quote_start(line, line_len, i, &quote)) {
+        if (c_quote_start(line, line_len, i, &quote, livescript)) {
             const size_t start = i;
             state->mode = line[quote] == '"' ? SOLAR_OS_SYNTAX_MODE_C_STRING :
                 SOLAR_OS_SYNTAX_MODE_C_CHARACTER;
             state->c_escaped = false;
-            i = c_parse_quote(state, line, line_len, quote + 1, line[quote]);
+            i = c_parse_quote(state, line, line_len, quote + 1, line[quote], livescript);
             syntax_mark(visible_offset, styles, visible_len, start, i, SOLAR_OS_SYNTAX_STYLE_STRING);
             if (state->mode != SOLAR_OS_SYNTAX_MODE_NORMAL) break;
             continue;
@@ -711,7 +735,7 @@ static void c_highlight_line(solar_os_syntax_state_t *state,
         if (syntax_ident_start(ch)) {
             const size_t start = i++;
             while (i < line_len && syntax_ident(line[i])) i++;
-            if (c_keyword(&line[start], i - start)) {
+            if (is_keyword(&line[start], i - start)) {
                 syntax_mark(visible_offset, styles, visible_len, start, i, SOLAR_OS_SYNTAX_STYLE_KEYWORD);
             }
             continue;
@@ -746,7 +770,9 @@ void solar_os_syntax_highlight_line(solar_os_syntax_language_t language,
         lua_highlight_line(state, line, line_len, visible_offset, styles, visible_len);
         break;
     case SOLAR_OS_SYNTAX_C:
-        c_highlight_line(state, line, line_len, visible_offset, styles, visible_len);
+    case SOLAR_OS_SYNTAX_LIVESCRIPT:
+        c_like_highlight_line(state, line, line_len, visible_offset, styles, visible_len,
+                              language == SOLAR_OS_SYNTAX_LIVESCRIPT);
         break;
     case SOLAR_OS_SYNTAX_NONE:
     default:
