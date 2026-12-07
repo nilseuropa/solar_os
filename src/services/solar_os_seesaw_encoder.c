@@ -7,7 +7,6 @@
 #include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_log.h"
-#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -35,10 +34,11 @@
  */
 
 #define SEESAW_DEVICE_MAX 4U
-#define SEESAW_POLL_MS 15U
+#define SEESAW_POLL_MS 15U              /* while the knob is in use */
+#define SEESAW_IDLE_POLL_MS 60U         /* after SEESAW_IDLE_AFTER_MS without input */
+#define SEESAW_IDLE_AFTER_MS 2000U
 #define SEESAW_TASK_STACK 3072U
 #define SEESAW_TASK_PRIORITY (tskIDLE_PRIORITY + 1)
-#define SEESAW_READ_DELAY_US 500U
 #define SEESAW_RESET_WAIT_MS 10U
 #define SEESAW_RESET_RETRIES 10U
 #define SEESAW_STEP_LIMIT 16
@@ -216,7 +216,9 @@ static esp_err_t seesaw_read_raw(const solar_os_seesaw_device_t *device,
     if (err != ESP_OK) {
         return err;
     }
-    esp_rom_delay_us(SEESAW_READ_DELAY_US);
+    /* The helper MCU needs about 250 us. Sleep one 1 ms tick instead of
+     * spinning, so the wait costs no CPU time. */
+    vTaskDelay(1);
     return solar_os_bus_i2c_receive(device->i2c_bus, device->address, data, len);
 }
 
@@ -377,7 +379,8 @@ static void send_key(solar_os_seesaw_device_t *device, uint8_t key, uint32_t *co
     }
 }
 
-static esp_err_t poll_once(solar_os_seesaw_device_t *device)
+/* One poll. *active is true when the knob turned or the button is busy. */
+static esp_err_t poll_once(solar_os_seesaw_device_t *device, bool *active)
 {
     uint32_t raw = 0;
     esp_err_t err = seesaw_read_be32(device, SOLAR_OS_SEESAW_ENCODER_BASE, SOLAR_OS_SEESAW_ENCODER_DELTA, &raw);
@@ -385,6 +388,7 @@ static esp_err_t poll_once(solar_os_seesaw_device_t *device)
         return err;
     }
     int32_t steps = solar_os_seesaw_clockwise_steps((int32_t)raw, device->invert, SEESAW_STEP_LIMIT);
+    *active = steps != 0;
     if (steps != 0) {
         led_flash(device, 0x0040ffUL, SEESAW_LED_FLASH_MS);
     }
@@ -400,6 +404,7 @@ static esp_err_t poll_once(solar_os_seesaw_device_t *device)
         return err;
     }
     const bool pressed = solar_os_seesaw_button_pressed(raw, SOLAR_OS_SEESAW_ROTARY_BUTTON_PIN);
+    *active = *active || pressed || pressed != device->button.stable;
     switch (solar_os_seesaw_button_update(&device->button, pressed, now_ms(),
                                           SEESAW_BUTTON_DEBOUNCE_MS, device->long_ms)) {
     case SOLAR_OS_SEESAW_BUTTON_CLICK:
@@ -421,10 +426,19 @@ static void seesaw_worker(void *arg)
 {
     solar_os_seesaw_device_t *device = arg;
     bool error_reported = false;
+    uint32_t last_active = now_ms();
 
     while (!device->stop_requested) {
-        uint32_t wait_ms = SEESAW_POLL_MS;
-        const esp_err_t err = poll_once(device);
+        bool active = false;
+        const esp_err_t err = poll_once(device, &active);
+        const uint32_t now = now_ms();
+        if (active) {
+            last_active = now;
+        }
+        uint32_t wait_ms = now - last_active < SEESAW_IDLE_AFTER_MS ? SEESAW_POLL_MS : SEESAW_IDLE_POLL_MS;
+        if (device->led_color != 0U && wait_ms > SEESAW_LED_FLASH_MS) {
+            wait_ms = SEESAW_POLL_MS;   /* end LED flashes on time */
+        }
         if (err == ESP_OK) {
             error_reported = false;
         } else {
