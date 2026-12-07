@@ -374,29 +374,6 @@ bool solar_os_agent_tools_get(size_t index, solar_os_agent_tool_info_t *info)
     return true;
 }
 
-bool solar_os_agent_tools_is_discovery(const char *name)
-{
-    assert(!strcmp(name, fixture_tool.name));
-    return false;
-}
-
-size_t solar_os_agent_tools_activate(const char *name, const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy, solar_os_agent_tool_descriptor_t *descriptors,
-    size_t count, size_t capacity)
-{
-    (void)name; (void)request; (void)policy; (void)descriptors; (void)count; (void)capacity;
-    assert(0);
-    return 0;
-}
-
-size_t solar_os_agent_tools_collect_discovered(const char *arguments, const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy, solar_os_agent_tool_descriptor_t *descriptors, size_t capacity)
-{
-    (void)arguments; (void)request; (void)policy; (void)descriptors; (void)capacity;
-    assert(0);
-    return 0;
-}
-
 esp_err_t solar_os_agent_tools_execute(const char *name, const char *arguments,
     const solar_os_agent_request_t *request, solar_os_agent_tool_policy_t policy,
     bool confirmed, char *result, size_t capacity)

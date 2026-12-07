@@ -4729,20 +4729,8 @@ reason = "Frees the built-in scripting adapter capture buffer. The system ABI ca
 review = "e0077992ccc8f3459989f777b82a2b55ab52f97fdb24909c5dbf9247f3b8fbb8"
 
 [internal.solar_os_agent_tools_collect]
-reason = "Selects the initial tool descriptors for the provider transport from the current request and tool policy."
-review = "c531279db855fe59a31a1881c704a687366ff6f8bddb268954b8f9a21db41325"
-
-[internal.solar_os_agent_tools_collect_discovered]
-reason = "Adds tool descriptors during the provider continuation after a discovery response. The Agent engine maintains this set."
-review = "7c68132294214afaf8397c4934540bcf0d91f1f2ebbea7f3bc5d6fb50d5ee4e3"
-
-[internal.solar_os_agent_tools_activate]
-reason = "Updates the provider's active tool set during a continuation after validating demand and policy."
-review = "1840311ded406181c9b165890c5b56934e5f7b84999ecea4a8664ee7be1c67a4"
-
-[internal.solar_os_agent_tools_is_discovery]
-reason = "Identifies the discovery command that updates provider tool descriptions during the run. Public callers can describe and invoke tools."
-review = "67ef060872eccd19dee2c87f33db2c6dbf945034ebb551573236ca41222a8eb8"
+reason = "Selects the tool descriptors for the provider transport from the current request and tool policy."
+review = "bbd78bd09fbf79cd9bac213918e32205ed7a88c7f8a89da44f65babd69b9f738"
 
 [internal.solar_os_buttons_set_long_press_handler]
 reason = "Boot binds the board-defined long-press actions for pairing, Escape, or application exit. Apps consume ordinary input events."

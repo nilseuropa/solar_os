@@ -60,11 +60,6 @@
 #define AGENT_TOOL_SCRIPT_SOURCE_MAX 640U
 #define AGENT_TOOL_SCRIPT_OUTPUT_MAX 384U
 #define AGENT_TOOL_JSON_ESCAPE_FACTOR 6U
-#define AGENT_TOOL_SEARCH_QUERY_MAX 159U
-#define AGENT_TOOL_SEARCH_MATCH_MAX \
-    (SOLAR_OS_AGENT_TOOL_ACTIVE_MAX - 3U)
-#define AGENT_TOOL_PROMPT_MATCH_MAX 2U
-#define AGENT_TOOL_SEARCH_TOKEN_MAX 31U
 #define AGENT_TOOL_JOB_NAME_MAX 32U
 
 #define AGENT_TOOL_SCHEMA_EMPTY \
@@ -120,10 +115,6 @@
 #define AGENT_TOOL_SCHEMA_REFERENCE \
     "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"," \
     "\"minLength\":1,\"maxLength\":64}},\"required\":[\"query\"]," \
-    "\"additionalProperties\":false}"
-#define AGENT_TOOL_SCHEMA_SEARCH \
-    "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"," \
-    "\"minLength\":1,\"maxLength\":159}},\"required\":[\"query\"]," \
     "\"additionalProperties\":false}"
 #define AGENT_TOOL_SCHEMA_GPIO_READ \
     "{\"type\":\"object\",\"properties\":{\"pin\":{\"type\":\"integer\"," \
@@ -230,15 +221,6 @@
     "\"additionalProperties\":false}}},\"required\":[\"guidance\",\"count\"," \
     "\"matches\"]," \
     "\"additionalProperties\":false}"
-#define AGENT_TOOL_OUTPUT_SEARCH \
-    "{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\"}," \
-    "\"count\":{\"type\":\"integer\"},\"tools\":{\"type\":\"array\"," \
-    "\"items\":{\"type\":\"object\",\"properties\":{\"name\":" \
-    "{\"type\":\"string\"},\"domain\":{\"type\":\"string\"}," \
-    "\"description\":{\"type\":\"string\"},\"risk\":{\"type\":\"string\"}}," \
-    "\"required\":[\"name\",\"domain\",\"description\",\"risk\"]," \
-    "\"additionalProperties\":false}}},\"required\":[\"query\",\"count\"," \
-    "\"tools\"],\"additionalProperties\":false}"
 #define AGENT_TOOL_OUTPUT_HARDWARE_DESCRIBE \
     "{\"type\":\"object\",\"properties\":{\"board\":{\"type\":\"string\"}," \
     "\"name\":{\"type\":\"string\"},\"capabilities\":{\"type\":\"string\"}," \
@@ -283,13 +265,10 @@ typedef bool (*agent_tool_available_fn)(void);
 typedef struct {
     solar_os_agent_tool_descriptor_t provider;
     const char *domain;
-    const char *search_terms;
     const char *output_schema_json;
     const char *required_capability;
     solar_os_agent_tool_risk_t risk;
     uint32_t required_script_language;
-    bool bootstrap;
-    bool activate_on_demand;
     agent_tool_available_fn available;
     agent_tool_execute_fn execute;
 } agent_tool_definition_t;
@@ -299,11 +278,6 @@ typedef struct {
     size_t capacity;
     size_t length;
 } agent_tool_output_t;
-
-typedef struct {
-    const agent_tool_definition_t *definition;
-    unsigned score;
-} agent_tool_search_match_t;
 
 typedef struct {
     uint32_t offset;
@@ -320,10 +294,6 @@ static esp_err_t agent_tool_solaros_reference(
     const solar_os_agent_request_t *request,
     char *result,
     size_t result_len);
-static esp_err_t agent_tool_search(const char *arguments,
-                                   const solar_os_agent_request_t *request,
-                                   char *result,
-                                   size_t result_len);
 static esp_err_t agent_tool_storage_list(const char *arguments,
                                          const solar_os_agent_request_t *request,
                                          char *result,
@@ -485,10 +455,8 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "system",
-        .search_terms = "status memory ram psram uptime board version",
         .output_schema_json = AGENT_TOOL_OUTPUT_SYSTEM_STATUS,
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
-        .bootstrap = true,
         .execute = agent_tool_system_status,
     },
     {
@@ -506,29 +474,9 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "reference",
-        .search_terms = "manual documentation api python lua coding help",
         .output_schema_json = AGENT_TOOL_OUTPUT_REFERENCE,
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
-        .bootstrap = true,
         .execute = agent_tool_solaros_reference,
-    },
-    {
-        .provider = {
-            .name = "tool_search",
-            .description =
-                "Find and activate up to five installed SolarOS tools relevant "
-                "to a task. Call this before attempting storage, display, "
-                "hardware, GPIO, bus, network, sensor, or script operations "
-                "whose tools are not currently visible.",
-            .parameters_json = AGENT_TOOL_SCHEMA_SEARCH,
-            .strict = true,
-        },
-        .domain = "tools",
-        .search_terms = "discover find activate capabilities operations",
-        .output_schema_json = AGENT_TOOL_OUTPUT_SEARCH,
-        .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
-        .bootstrap = true,
-        .execute = agent_tool_search,
     },
     {
         .provider = {
@@ -542,7 +490,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms = "files directories filesystem inspect browse",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_LIST,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -561,8 +508,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms =
-            "see exists existence locate exact filename path stat metadata size",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_STAT,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -580,7 +525,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms = "file content open inspect load text",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_READ,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_SENSITIVE_READ,
@@ -598,7 +542,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms = "file content edit modify create save replace",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_WRITE,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_MUTATING,
@@ -617,8 +560,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms =
-            "search find grep text code configuration files directories debug",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_SEARCH,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_SENSITIVE_READ,
@@ -636,8 +577,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms =
-            "read inspect range chunk offset large file code sha256 edit debug",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_READ_RANGE,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_SENSITIVE_READ,
@@ -657,8 +596,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "storage",
-        .search_terms =
-            "patch edit modify replace insert delete code file sha256 safe",
         .output_schema_json = AGENT_TOOL_OUTPUT_STORAGE_PATCH,
         .required_capability = "storage",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_MUTATING,
@@ -678,7 +615,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "jobs",
-        .search_terms = "background workers tasks process memory state",
         .output_schema_json = AGENT_TOOL_OUTPUT_JOBS_LIST,
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
         .execute = agent_tool_jobs_list,
@@ -695,7 +631,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "display",
-        .search_terms = "graphics gfx screen oled lcd target attached",
         .output_schema_json = AGENT_TOOL_OUTPUT_DISPLAY_LIST,
         .required_capability = "gfx",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -712,8 +647,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "hardware",
-        .search_terms =
-            "board capabilities peripherals gpio buses wifi battery sensors",
         .output_schema_json = AGENT_TOOL_OUTPUT_HARDWARE_DESCRIBE,
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
         .execute = agent_tool_hardware_describe,
@@ -728,7 +661,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "gpio",
-        .search_terms = "pins digital input output level claims expansion",
         .output_schema_json = AGENT_TOOL_OUTPUT_GPIO_LIST,
         .required_capability = "gpio",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -746,7 +678,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "gpio",
-        .search_terms = "pin digital input level state inspect",
         .output_schema_json = AGENT_TOOL_OUTPUT_GPIO_READ,
         .required_capability = "gpio",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -763,8 +694,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "buses",
-        .search_terms =
-            "bus i2c spi uart midi onewire ps2 serial pins names leases hardware",
         .output_schema_json = AGENT_TOOL_OUTPUT_BUSES_LIST,
         .required_capability = "resources",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -781,8 +710,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "network",
-        .search_terms =
-            "wifi wireless connection ip gateway ssid rssi access point nat",
         .output_schema_json = AGENT_TOOL_OUTPUT_NETWORK_STATUS,
         .required_capability = "wifi",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -799,8 +726,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "sensors",
-        .search_terms =
-            "battery voltage percent power temperature humidity environment",
         .output_schema_json = AGENT_TOOL_OUTPUT_SENSORS_READ,
         .required_capability = "battery-or-environment",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_READ_ONLY,
@@ -818,7 +743,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "script",
-        .search_terms = "python micropython execute run code program",
         .output_schema_json = AGENT_TOOL_OUTPUT_SCRIPT_RUN,
         .required_capability = "python",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_DISRUPTIVE,
@@ -837,7 +761,6 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "script",
-        .search_terms = "lua execute run code program",
         .output_schema_json = AGENT_TOOL_OUTPUT_SCRIPT_RUN,
         .required_capability = "lua",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_DISRUPTIVE,
@@ -855,14 +778,11 @@ static const agent_tool_definition_t AGENT_TOOL_REGISTRY[] = {
             .strict = true,
         },
         .domain = "script",
-        .search_terms =
-            "run execute saved file python lua test debug program arguments",
         .output_schema_json = AGENT_TOOL_OUTPUT_SCRIPT_RUN,
         .required_capability = "python-or-lua",
         .risk = SOLAR_OS_AGENT_TOOL_RISK_DISRUPTIVE,
         .required_script_language =
             SOLAR_OS_AGENT_SCRIPT_PYTHON | SOLAR_OS_AGENT_SCRIPT_LUA,
-        .activate_on_demand = true,
         .available = agent_tool_script_file_available,
         .execute = agent_tool_script_run_file,
     },
@@ -902,197 +822,6 @@ static bool agent_tool_contains_ci(const char *text, const char *needle)
         }
     }
     return false;
-}
-
-static bool agent_tool_search_stop_word(const char *token)
-{
-    static const char *const words[] = {
-        "a", "an", "and", "for", "how", "in", "of", "on", "the", "to",
-        "tool", "tools", "use", "with",
-    };
-    for (size_t i = 0U; i < sizeof(words) / sizeof(words[0]); i++) {
-        if (strcmp(token, words[i]) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool agent_tool_query_has_name(const char *query, const char *name)
-{
-    if (query == NULL || name == NULL || name[0] == '\0') {
-        return false;
-    }
-    const size_t name_len = strlen(name);
-    for (const char *cursor = query; *cursor != '\0'; cursor++) {
-        if (strncasecmp(cursor, name, name_len) != 0) {
-            continue;
-        }
-        const unsigned char before = cursor == query
-            ? '\0'
-            : (unsigned char)cursor[-1];
-        const unsigned char after = (unsigned char)cursor[name_len];
-        const bool before_boundary =
-            before == '\0' || (!isalnum(before) && before != '_');
-        const bool after_boundary =
-            after == '\0' || (!isalnum(after) && after != '_');
-        if (before_boundary && after_boundary) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool agent_tool_prompt_has_path(const char *prompt)
-{
-    if (prompt == NULL) {
-        return false;
-    }
-    for (const unsigned char *cursor = (const unsigned char *)prompt;
-         *cursor != '\0';
-         cursor++) {
-        if (*cursor == '/') {
-            return true;
-        }
-        if (*cursor == '.' && cursor > (const unsigned char *)prompt &&
-            isalnum(cursor[-1]) && isalnum(cursor[1])) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static bool agent_tool_append_named(
-    const char *name,
-    const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy,
-    solar_os_agent_tool_descriptor_t *descriptors,
-    size_t *count,
-    size_t capacity)
-{
-    if (name == NULL || descriptors == NULL || count == NULL ||
-        *count >= capacity) {
-        return false;
-    }
-    for (size_t i = 0U; i < *count; i++) {
-        if (descriptors[i].name != NULL &&
-            strcmp(descriptors[i].name, name) == 0) {
-            return true;
-        }
-    }
-    for (size_t i = 0U; i < AGENT_TOOL_COUNT; i++) {
-        const agent_tool_definition_t *definition = &AGENT_TOOL_REGISTRY[i];
-        if (strcmp(definition->provider.name, name) != 0) {
-            continue;
-        }
-        if (!agent_tool_is_available(definition, request) ||
-            solar_os_agent_tools_policy_decision(policy, definition->risk) ==
-                SOLAR_OS_AGENT_TOOL_POLICY_DENY) {
-            return false;
-        }
-        descriptors[(*count)++] = definition->provider;
-        return true;
-    }
-    return false;
-}
-
-static unsigned agent_tool_search_score(
-    const agent_tool_definition_t *definition,
-    const char *query)
-{
-    if (definition == NULL || query == NULL || query[0] == '\0') {
-        return 0U;
-    }
-    if (agent_tool_query_has_name(query, definition->provider.name)) {
-        return 100000U;
-    }
-    if (strcasecmp(definition->domain, query) == 0) {
-        return 50000U;
-    }
-
-    unsigned score = 0U;
-    char token[AGENT_TOOL_SEARCH_TOKEN_MAX + 1U];
-    size_t token_len = 0U;
-    for (const unsigned char *cursor = (const unsigned char *)query;; cursor++) {
-        const bool separator = *cursor == '\0' || !isalnum(*cursor);
-        if (!separator && token_len < AGENT_TOOL_SEARCH_TOKEN_MAX) {
-            token[token_len++] = (char)tolower(*cursor);
-        }
-        if (separator && token_len > 0U) {
-            token[token_len] = '\0';
-            if (!agent_tool_search_stop_word(token)) {
-                if (agent_tool_contains_ci(definition->provider.name, token)) {
-                    score += 900U;
-                }
-                if (agent_tool_contains_ci(definition->domain, token)) {
-                    score += 700U;
-                }
-                if (agent_tool_contains_ci(definition->search_terms, token)) {
-                    score += 500U;
-                }
-                if (agent_tool_contains_ci(definition->provider.description,
-                                           token)) {
-                    score += 100U;
-                }
-            }
-            token_len = 0U;
-        }
-        if (*cursor == '\0') {
-            break;
-        }
-    }
-    return score;
-}
-
-static size_t agent_tool_search_matches(
-    const char *query,
-    const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy,
-    agent_tool_search_match_t *matches,
-    size_t capacity)
-{
-    if (query == NULL || query[0] == '\0' ||
-        matches == NULL || capacity == 0U) {
-        return 0U;
-    }
-
-    size_t count = 0U;
-    for (size_t candidate = 0U; candidate < AGENT_TOOL_COUNT; candidate++) {
-        const agent_tool_definition_t *definition =
-            &AGENT_TOOL_REGISTRY[candidate];
-        if (definition->bootstrap ||
-            !agent_tool_is_available(definition, request) ||
-            solar_os_agent_tools_policy_decision(policy, definition->risk) ==
-                SOLAR_OS_AGENT_TOOL_POLICY_DENY) {
-            continue;
-        }
-        const unsigned score = agent_tool_search_score(definition, query);
-        if (score == 0U) {
-            continue;
-        }
-        size_t insert = 0U;
-        while (insert < count &&
-               (matches[insert].score > score ||
-                (matches[insert].score == score &&
-                 strcmp(matches[insert].definition->provider.name,
-                        definition->provider.name) < 0))) {
-            insert++;
-        }
-        if (insert >= capacity) {
-            continue;
-        }
-        if (count < capacity) {
-            count++;
-        }
-        for (size_t move = count - 1U; move > insert; move--) {
-            matches[move] = matches[move - 1U];
-        }
-        matches[insert] = (agent_tool_search_match_t){
-            .definition = definition,
-            .score = score,
-        };
-    }
-    return count;
 }
 
 static esp_err_t agent_tool_parse_object(const char *arguments,
@@ -1420,87 +1149,6 @@ static esp_err_t agent_tool_solaros_reference(
         return err;
     }
     return solar_os_agent_reference_search(query, result, result_len);
-}
-
-static esp_err_t agent_tool_search_with_policy(
-    const char *arguments,
-    const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy,
-    char *result,
-    size_t result_len)
-{
-    char query[AGENT_TOOL_SEARCH_QUERY_MAX + 1U];
-    esp_err_t err =
-        agent_tool_parse_query(arguments, query, sizeof(query));
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    agent_tool_search_match_t matches[AGENT_TOOL_SEARCH_MATCH_MAX] = {0};
-    const size_t count =
-        agent_tool_search_matches(query,
-                                  request,
-                                  policy,
-                                  matches,
-                                  AGENT_TOOL_SEARCH_MATCH_MAX);
-    char escaped_query[(AGENT_TOOL_SEARCH_QUERY_MAX *
-                        AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
-    err = solar_os_json_escape_string(query,
-                                      escaped_query,
-                                      sizeof(escaped_query));
-    agent_tool_output_t output = {
-        .buffer = result,
-        .capacity = result_len,
-    };
-    if (err == ESP_OK) {
-        err = agent_tool_output_append(&output,
-                                       "{\"query\":\"%s\",\"count\":%u,"
-                                       "\"tools\":[",
-                                       escaped_query,
-                                       (unsigned)count);
-    }
-    for (size_t i = 0U; err == ESP_OK && i < count; i++) {
-        const agent_tool_definition_t *definition = matches[i].definition;
-        char escaped_name[128];
-        char escaped_domain[128];
-        char escaped_description[1024];
-        if (solar_os_json_escape_string(definition->provider.name,
-                                        escaped_name,
-                                        sizeof(escaped_name)) != ESP_OK ||
-            solar_os_json_escape_string(definition->domain,
-                                        escaped_domain,
-                                        sizeof(escaped_domain)) != ESP_OK ||
-            solar_os_json_escape_string(definition->provider.description,
-                                        escaped_description,
-                                        sizeof(escaped_description)) != ESP_OK) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        err = agent_tool_output_append(
-            &output,
-            "%s{\"name\":\"%s\",\"domain\":\"%s\","
-            "\"description\":\"%s\",\"risk\":\"%s\"}",
-            i == 0U ? "" : ",",
-            escaped_name,
-            escaped_domain,
-            escaped_description,
-            solar_os_agent_tool_risk_name(definition->risk));
-    }
-    if (err == ESP_OK) {
-        err = agent_tool_output_append(&output, "]}");
-    }
-    return err;
-}
-
-static esp_err_t agent_tool_search(const char *arguments,
-                                   const solar_os_agent_request_t *request,
-                                   char *result,
-                                   size_t result_len)
-{
-    return agent_tool_search_with_policy(arguments,
-                                         request,
-                                         SOLAR_OS_AGENT_TOOL_POLICY_ALL,
-                                         result,
-                                         result_len);
 }
 
 static esp_err_t agent_tool_storage_list(const char *arguments,
@@ -3477,32 +3125,6 @@ static esp_err_t agent_tool_script_run_file(
                                      result_len);
 }
 
-static size_t agent_tool_collect_bootstrap(
-    const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy,
-    solar_os_agent_tool_descriptor_t *descriptors,
-    size_t capacity)
-{
-    if (descriptors == NULL || capacity == 0) {
-        return 0;
-    }
-    if (capacity > SOLAR_OS_AGENT_TOOL_ACTIVE_MAX) {
-        capacity = SOLAR_OS_AGENT_TOOL_ACTIVE_MAX;
-    }
-    size_t count = 0;
-    for (size_t i = 0; i < AGENT_TOOL_COUNT && count < capacity; i++) {
-        const agent_tool_definition_t *definition = &AGENT_TOOL_REGISTRY[i];
-        if (!definition->bootstrap ||
-            !agent_tool_is_available(definition, request) ||
-            solar_os_agent_tools_policy_decision(policy, definition->risk) ==
-                SOLAR_OS_AGENT_TOOL_POLICY_DENY) {
-            continue;
-        }
-        descriptors[count++] = definition->provider;
-    }
-    return count;
-}
-
 size_t solar_os_agent_tools_collect(
     const solar_os_agent_request_t *request,
     solar_os_agent_tool_policy_t policy,
@@ -3512,137 +3134,17 @@ size_t solar_os_agent_tools_collect(
     if (descriptors == NULL || capacity == 0U) {
         return 0U;
     }
-    if (capacity > SOLAR_OS_AGENT_TOOL_ACTIVE_MAX) {
-        capacity = SOLAR_OS_AGENT_TOOL_ACTIVE_MAX;
-    }
-    size_t count =
-        agent_tool_collect_bootstrap(request, policy, descriptors, capacity);
-
-    if (request != NULL && request->prompt != NULL &&
-        request->prompt[0] != '\0' && count < capacity) {
-        if (agent_tool_prompt_has_path(request->prompt)) {
-            (void)agent_tool_append_named("storage_stat",
-                                          request,
-                                          policy,
-                                          descriptors,
-                                          &count,
-                                          capacity);
-        }
-        agent_tool_search_match_t matches[AGENT_TOOL_PROMPT_MATCH_MAX] = {0};
-        size_t match_capacity = capacity - count;
-        if (match_capacity > AGENT_TOOL_PROMPT_MATCH_MAX) {
-            match_capacity = AGENT_TOOL_PROMPT_MATCH_MAX;
-        }
-        const size_t match_count =
-            agent_tool_search_matches(request->prompt,
-                                      request,
-                                      policy,
-                                      matches,
-                                      match_capacity);
-        for (size_t i = 0U; i < match_count; i++) {
-            (void)agent_tool_append_named(
-                matches[i].definition->provider.name,
-                request,
-                policy,
-                descriptors,
-                &count,
-                capacity);
-        }
-    }
-    return count;
-}
-
-size_t solar_os_agent_tools_collect_discovered(
-    const char *arguments,
-    const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy,
-    solar_os_agent_tool_descriptor_t *descriptors,
-    size_t capacity)
-{
-    if (arguments == NULL || descriptors == NULL || capacity == 0U) {
-        return 0U;
-    }
-    if (capacity > SOLAR_OS_AGENT_TOOL_ACTIVE_MAX) {
-        capacity = SOLAR_OS_AGENT_TOOL_ACTIVE_MAX;
-    }
-    size_t count =
-        agent_tool_collect_bootstrap(request,
-                                     policy,
-                                     descriptors,
-                                     capacity);
-    char query[AGENT_TOOL_SEARCH_QUERY_MAX + 1U];
-    if (agent_tool_parse_query(arguments, query, sizeof(query)) != ESP_OK ||
-        count >= capacity) {
-        return count;
-    }
-
-    agent_tool_search_match_t matches[AGENT_TOOL_SEARCH_MATCH_MAX] = {0};
-    const size_t match_count =
-        agent_tool_search_matches(query,
-                                  request,
-                                  policy,
-                                  matches,
-                                  AGENT_TOOL_SEARCH_MATCH_MAX);
-    for (size_t i = 0U; i < match_count; i++) {
-        bool duplicate = false;
-        for (size_t j = 0U; j < count; j++) {
-            if (strcmp(descriptors[j].name,
-                       matches[i].definition->provider.name) == 0) {
-                duplicate = true;
-                break;
-            }
-        }
-        if (!duplicate && count < capacity) {
-            descriptors[count++] = matches[i].definition->provider;
-        }
-    }
-    return count;
-}
-
-size_t solar_os_agent_tools_activate(
-    const char *name,
-    const solar_os_agent_request_t *request,
-    solar_os_agent_tool_policy_t policy,
-    solar_os_agent_tool_descriptor_t *descriptors,
-    size_t count,
-    size_t capacity)
-{
-    if (name == NULL || name[0] == '\0' || descriptors == NULL ||
-        capacity == 0U || count > capacity) {
-        return count;
-    }
-    if (capacity > SOLAR_OS_AGENT_TOOL_ACTIVE_MAX) {
-        capacity = SOLAR_OS_AGENT_TOOL_ACTIVE_MAX;
-    }
-    if (count >= capacity) {
-        return count;
-    }
-    for (size_t i = 0U; i < count; i++) {
-        if (descriptors[i].name != NULL &&
-            strcmp(descriptors[i].name, name) == 0) {
-            return count;
-        }
-    }
-    for (size_t i = 0U; i < AGENT_TOOL_COUNT; i++) {
+    size_t count = 0U;
+    for (size_t i = 0U; i < AGENT_TOOL_COUNT && count < capacity; i++) {
         const agent_tool_definition_t *definition = &AGENT_TOOL_REGISTRY[i];
-        if (strcmp(definition->provider.name, name) != 0) {
-            continue;
-        }
-        if (!definition->activate_on_demand ||
-            !agent_tool_is_available(definition, request) ||
+        if (!agent_tool_is_available(definition, request) ||
             solar_os_agent_tools_policy_decision(policy, definition->risk) ==
                 SOLAR_OS_AGENT_TOOL_POLICY_DENY) {
-            return count;
+            continue;
         }
         descriptors[count++] = definition->provider;
-        return count;
     }
     return count;
-}
-
-bool solar_os_agent_tools_is_discovery(const char *name)
-{
-    return name != NULL && strcmp(name, "tool_search") == 0;
 }
 
 size_t solar_os_agent_tools_count(void)
@@ -3695,12 +3197,7 @@ esp_err_t solar_os_agent_tools_execute(const char *name,
             return ESP_ERR_NOT_ALLOWED;
         }
         result[0] = '\0';
-        esp_err_t err = solar_os_agent_tools_is_discovery(name) ?
-            agent_tool_search_with_policy(arguments,
-                                          request,
-                                          policy,
-                                          result,
-                                          result_len) :
+        esp_err_t err =
             definition->execute(arguments, request, result, result_len);
         if (err == ESP_OK) {
             err = agent_tool_validate_result(result);
