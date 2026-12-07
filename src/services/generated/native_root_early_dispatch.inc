@@ -3,6 +3,11 @@
 _Static_assert(__builtin_types_compatible_p(__typeof__(native_time_api), const solar_os_native_time_api_v1_t), "native service table type");
 if (name && !strcmp(name, "time") && abi == 1U &&
     minimum <= sizeof(native_time_api)) return &native_time_api;
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+_Static_assert(__builtin_types_compatible_p(__typeof__(native_code_api), const solar_os_native_code_api_v1_t), "native service table type");
+if (name && !strcmp(name, "code") && abi == 1U &&
+    minimum <= sizeof(native_code_api)) return &native_code_api;
+#endif
 _Static_assert(__builtin_types_compatible_p(__typeof__(native_thread_api), const solar_os_native_thread_api_v1_t), "native service table type");
 if (name && !strcmp(name, "thread") && abi == 1U &&
     minimum <= sizeof(native_thread_api)) return &native_thread_api;

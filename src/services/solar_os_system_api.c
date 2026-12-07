@@ -28,6 +28,12 @@
 #endif
 #include "solar_os_storage.h"
 
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+#include "esp_cache.h"
+#include "soc/soc.h"
+#include "solar_os_native_code_abi.h"
+#endif
+
 #ifndef SOLAR_OS_VERSION
 #define SOLAR_OS_VERSION "0.0.0"
 #endif
@@ -86,6 +92,42 @@ static const solar_os_native_time_api_v1_t native_time_api = {
     .abi_version = SOLAR_OS_NATIVE_TIME_ABI, .struct_size = sizeof(native_time_api),
     .now_us = esp_timer_get_time, .sleep_ms = native_time_sleep_ms,
 };
+
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+static void *native_code_publish(void *buffer, size_t bytes)
+{
+    const uintptr_t data = (uintptr_t)buffer;
+    if (bytes == 0 || data < SOC_DROM_LOW || data >= SOC_DROM_HIGH ||
+        bytes > SOC_DROM_HIGH - data ||
+        !solar_os_memory_is_external(buffer) ||
+        !solar_os_memory_is_external((const void *)(data + bytes - 1U))) {
+        return NULL;
+    }
+
+    if (esp_cache_msync(buffer, bytes, ESP_CACHE_MSYNC_FLAG_DIR_C2M |
+                                      ESP_CACHE_MSYNC_FLAG_UNALIGNED) != ESP_OK) {
+        return NULL;
+    }
+
+    /* ESP32-S3 shares the PSRAM MMU between the data and instruction buses. */
+    const uintptr_t entry = data + (SOC_IROM_LOW - SOC_DROM_LOW);
+    const uintptr_t line_mask = CONFIG_ESP32S3_INSTRUCTION_CACHE_LINE_SIZE - 1U;
+    const uintptr_t begin = entry & ~line_mask;
+    const uintptr_t end = (entry + bytes + line_mask) & ~line_mask;
+    if (esp_cache_msync((void *)begin, end - begin, ESP_CACHE_MSYNC_FLAG_DIR_M2C |
+                                                  ESP_CACHE_MSYNC_FLAG_TYPE_INST) != ESP_OK) {
+        return NULL;
+    }
+    return (void *)entry;
+}
+
+static const solar_os_native_code_api_v1_t native_code_api = {
+    .abi_version = SOLAR_OS_NATIVE_CODE_ABI,
+    .struct_size = sizeof(native_code_api),
+    .publish = native_code_publish,
+};
+#endif
+
 static const solar_os_native_libc_api_v1_t native_libc_api = {
     .abi_version = SOLAR_OS_NATIVE_LIBC_ABI, .struct_size = sizeof(native_libc_api),
     .format = vsnprintf, .parse_float = strtof, .floor_value = floor,

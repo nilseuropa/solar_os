@@ -752,12 +752,10 @@ messages and `gateway-sync` consumes only gateway requests. Start it explicitly 
 not disconnect an already-running synchronizer. Incoming messages remain in the
 shared bounded messaging store and publish bounded notifications to the
 universal inbox; reopening the app replays retained conversations from every
-provider. With SD storage, full messages are retained under
-`/.messages/messages.bin`. On
-internal flash, Chat
-restores the compact message copy already retained in `/.inbox/messages.bin`,
-so it consumes no second flash ring. Both backends deduplicate transport replays
-by stable message identity and keep linked Inbox read state aligned.
+provider. Chat saves full messages in `.messages/history.bin` on the volume
+selected at boot. It deduplicates transport replays by stable message identity
+and keeps linked Inbox read state aligned. See [Messaging storage](messaging.md)
+for switching cards or starting fresh.
 
 Unlike `email-sync`, `gateway-sync` takes no interval argument: it waits for Wi-Fi
 and reconnects with exponential backoff while remaining in the running state.
@@ -1007,11 +1005,12 @@ selection, clipboard operations, text-size changes, and syntax highlighting for
 known source files. The editor supports files up to 256 KiB on boards with
 PSRAM and 32 KiB on boards without PSRAM. Use `hexedit` for binary files.
 
-Highlighting follows the filename: C source and headers (`.c`, `.h`), Python
-(`.py`, `.pyw`), and Lua (`.lua`). C highlighting covers keywords and standard
-types, preprocessor directives, comments, string and character literals, and
-numbers. Multiline comments and continued literals retain their highlighting
-when scrolling. It works in the display editor and port terminals.
+`edit` selects highlighting by file extension. It supports C (`.c`, `.h`),
+Python (`.py`, `.pyw`), Lua (`.lua`), and LiveScript (`.sc`). C and LiveScript
+highlighting covers keywords, types, directives, comments, strings, character
+literals, and numbers. LiveScript also highlights shader declarations and vector
+types. Multiline tokens retain their highlighting when scrolling in the display
+editor and port terminals.
 
 Usage:
 
@@ -1878,7 +1877,7 @@ Controls:
 ## playground
 
 Browse the configured community catalog as a foldable category tree, search
-applications, and install, update, uninstall, or run Python and Lua scripts.
+applications, and install, update, uninstall, or run Python, Lua, and LiveScript scripts.
 
 Usage:
 
@@ -1911,12 +1910,11 @@ The shell subcommands use the local catalog for browsing and installation:
 `refresh` downloads and saves it, `reload` loads that saved copy without network
 access, `search` prints matches, and `install` downloads and verifies an
 application by ID. `run` reads an installed application's own manifest, so it
-does not require a catalog reload. It launches the declared Python or Lua
-runtime without creating a Playground session. Installation also adds the app
+does not require a catalog reload. It launches the declared runtime from the
+shell. Install LiveScript with `pkg install livescript` on supported firmware. Installation also adds the app
 ID to the managed `/.shell/playground` aliases, so `qr-share --file
 /notes/wifi.txt` is equivalent to `playground run qr-share --file
-/notes/wifi.txt`. Uninstalling removes the generated alias. Arguments are
-forwarded unchanged to the selected script. Opening the TUI reloads the saved
+/notes/wifi.txt`. Uninstalling removes the generated alias. Python and Lua accept script arguments. Opening the TUI reloads the saved
 catalog automatically and does not refresh it. At the top-level catalog tree,
 `Esc`, `q`, and the app-exit key exit Playground.
 
@@ -1975,6 +1973,9 @@ Controls:
 
 - `Up`/`Down` scroll by layout row, or page when `--pager` is active.
 - `Page Up`/`Page Down` page with the same precise row overlap.
+- In an EPUB, pressing `Up` or `Page Up` at the top of a chapter opens the end
+  of the previous chapter. Pressing `Down` or `Page Down` at the bottom opens
+  the start of the next chapter.
 - `Home`/`End` jump to start/end.
 - `+`/`-` adjust zoom.
 - `Ctrl+F` or `/` opens Find. `F3` or `n` jumps to the next

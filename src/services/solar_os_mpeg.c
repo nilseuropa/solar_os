@@ -25,11 +25,13 @@ static void *mpeg_realloc(void *ptr, size_t size)
 /* A PES packet can contain 65535 bytes after its length field. Allow room for
  * start codes and headers around the largest packet. */
 #define PLM_BUFFER_DEFAULT_SIZE (68U * 1024U)
+#define MPEG_READ_CHUNK 4096U
 #define PL_MPEG_IMPLEMENTATION
 #include "pl_mpeg.h"
 
 struct solar_os_mpeg {
     FILE *file;
+    uint8_t *read_staging;
     plm_buffer_t *input, *video_buffer, *audio_buffer;
     plm_demux_t *demux;
     plm_video_t *video;
@@ -68,11 +70,15 @@ static bool check(solar_os_mpeg_t *d)
     plm_buffer_t *buffers[] = {d->input, d->video_buffer, d->audio_buffer};
     for (unsigned i = 0; i < 3; i++) {
         int error = buffers[i] ? buffers[i]->error : 0;
-        if (error == 1)
+        if (error == PLM_ERROR_ALLOC)
             fail(d, ESP_ERR_NO_MEM, "MPEG decoder buffer allocation failed");
-        else if (error == 2)
-            fail(d, ESP_ERR_INVALID_SIZE, "MPEG exceeds 640x480 or 256 KiB compressed-track limit");
-        else if (error == 3)
+        else if (error == PLM_ERROR_BUFFER_LIMIT)
+            fail(d, ESP_ERR_INVALID_SIZE, buffers[i] == d->audio_buffer
+                     ? "MPEG compressed audio exceeds 256 KiB buffer limit"
+                     : "MPEG compressed video exceeds 256 KiB buffer limit");
+        else if (error == PLM_ERROR_VIDEO_SIZE)
+            fail(d, ESP_ERR_INVALID_SIZE, "MPEG video resolution exceeds 640x480");
+        else if (error == PLM_ERROR_IO)
             fail(d, ESP_FAIL, "MPEG file read failed");
         else if (error)
             fail(d, ESP_ERR_INVALID_ARG, "invalid MPEG-1 video data");
@@ -89,7 +95,32 @@ static void load_file(plm_buffer_t *buffer, void *user)
         plm_buffer_signal_end(buffer);
         return;
     }
-    plm_buffer_load_file_callback(buffer, NULL);
+    if (!d->read_staging) {
+        plm_buffer_load_file_callback(buffer, NULL);
+        return;
+    }
+
+    /* A large fread into PSRAM can tie up the SD/display bus. Keep the
+     * demuxer's full PES capacity and refill through short DMA-capable reads. */
+    if (buffer->discard_read_bytes)
+        plm_buffer_discard_read_bytes(buffer);
+    size_t available = buffer->capacity - buffer->length;
+    size_t needed = buffer->load_bytes > MPEG_READ_CHUNK ? buffer->load_bytes : MPEG_READ_CHUNK;
+    if (needed > available)
+        needed = available;
+    while (needed) {
+        size_t chunk = needed > MPEG_READ_CHUNK ? MPEG_READ_CHUNK : needed;
+        size_t received = fread(d->read_staging, 1, chunk, d->file);
+        memcpy(buffer->bytes + buffer->length, d->read_staging, received);
+        buffer->length += received;
+        needed -= received;
+        if (received < chunk) {
+            if (ferror(d->file))
+                buffer->error = PLM_ERROR_IO;
+            buffer->has_ended = TRUE;
+            break;
+        }
+    }
 }
 static void load_track(plm_buffer_t *buffer, void *user)
 {
@@ -102,14 +133,15 @@ static void load_track(plm_buffer_t *buffer, void *user)
         plm_packet_t *packet = plm_demux_decode(d->demux);
         if (!packet) {
             d->eof = true;
-            plm_buffer_signal_end(d->video_buffer);
+            if (d->video_buffer)
+                plm_buffer_signal_end(d->video_buffer);
             if (d->audio_buffer)
                 plm_buffer_signal_end(d->audio_buffer);
             buffer->has_ended = TRUE;
             break;
         }
         plm_buffer_t *target = NULL;
-        if (packet->type == PLM_DEMUX_PACKET_VIDEO_1) {
+        if (packet->type == PLM_DEMUX_PACKET_VIDEO_1 && d->video_buffer) {
             target = d->video_buffer;
             if (!d->video_pts_set && packet->pts != PLM_PACKET_INVALID_TS) {
                 d->video_pts = packet->pts;
@@ -175,13 +207,14 @@ void solar_os_mpeg_close(solar_os_mpeg_t *d)
     plm_buffer_destroy(d->video_buffer);
     plm_buffer_destroy(d->audio_buffer);
     plm_buffer_destroy(d->input);
+    solar_os_memory_free(d->read_staging);
     if (d->file)
         fclose(d->file);
     solar_os_memory_free(d);
 }
 
-esp_err_t solar_os_mpeg_open(const char *path, solar_os_mpeg_cancel_t cancel, void *user,
-                             solar_os_mpeg_t **out, char *detail, size_t detail_size)
+static esp_err_t open_program(const char *path, solar_os_mpeg_cancel_t cancel, void *user,
+                              solar_os_mpeg_t **out, char *detail, size_t detail_size)
 {
     if (!path || !out)
         return ESP_ERR_INVALID_ARG;
@@ -214,6 +247,27 @@ esp_err_t solar_os_mpeg_open(const char *path, solar_os_mpeg_cancel_t cancel, vo
         fail(d, ESP_ERR_NOT_SUPPORTED, "expected an MPEG-1 program stream (.mpg/.mpeg)");
         goto error;
     }
+    *out = d;
+    return ESP_OK;
+memory:
+    fail(d, ESP_ERR_NO_MEM, "MPEG decoder buffer allocation failed");
+error:;
+    esp_err_t err = d->error;
+    if (detail && detail_size)
+        snprintf(detail, detail_size, "%s", d->detail);
+    solar_os_mpeg_close(d);
+    return err;
+}
+
+esp_err_t solar_os_mpeg_open(const char *path, solar_os_mpeg_cancel_t cancel, void *user,
+                             solar_os_mpeg_t **out, char *detail, size_t detail_size)
+{
+    solar_os_mpeg_t *d;
+    esp_err_t err = open_program(path, cancel, user, out, detail, detail_size);
+    if (err != ESP_OK)
+        return err;
+    d = *out;
+    *out = NULL;
     if (plm_demux_get_num_video_streams(d->demux) != 1 ||
         plm_demux_get_num_audio_streams(d->demux) > 1) {
         fail(d, ESP_ERR_NOT_SUPPORTED, "expected one MPEG-1 video and at most one MP2 audio track");
@@ -270,12 +324,57 @@ esp_err_t solar_os_mpeg_open(const char *path, solar_os_mpeg_cancel_t cancel, vo
     return ESP_OK;
 memory:
     fail(d, ESP_ERR_NO_MEM, "MPEG decoder buffer allocation failed");
-error:;
-    esp_err_t err = d->error;
+error:
+    err = d->error;
     if (detail && detail_size)
         snprintf(detail, detail_size, "%s", d->detail);
     solar_os_mpeg_close(d);
     return err;
+}
+
+esp_err_t solar_os_mpeg_split_audio(solar_os_mpeg_t *video, const char *path,
+                                    solar_os_mpeg_t **audio, char *detail, size_t detail_size)
+{
+    if (!video || !video->audio || !audio)
+        return ESP_ERR_INVALID_ARG;
+    solar_os_mpeg_t *track;
+    esp_err_t err = open_program(path, video->cancel, video->user, &track, detail, detail_size);
+    if (err != ESP_OK)
+        return err;
+    /* Each compressed queue already contains every packet up to the shared
+     * demuxer's cursor. Start reading fresh packets just past the last one. */
+    size_t position = plm_buffer_tell(video->input) + video->demux->current_packet.length;
+    plm_demux_buffer_seek(track->demux, position);
+    if (!check(track)) {
+        err = track->error;
+        if (detail && detail_size)
+            snprintf(detail, detail_size, "%s", track->detail);
+        solar_os_mpeg_close(track);
+        return err;
+    }
+    track->eof = video->eof;
+    track->audio = video->audio;
+    track->audio_buffer = video->audio_buffer;
+    track->audio_pending = video->audio_pending;
+    track->seek_audio = video->seek_audio;
+    track->audio_pts = video->audio_pts;
+    track->audio_pts_set = video->audio_pts_set;
+    track->seek_audio_sync = video->seek_audio_sync;
+    track->seek_audio_base = video->seek_audio_base;
+    track->info.audio = true;
+    track->info.sample_rate = video->info.sample_rate;
+    track->read_staging = solar_os_memory_alloc(MPEG_READ_CHUNK, SOLAR_OS_MEMORY_DMA,
+                                                "mpeg.audio.read");
+    video->read_staging = solar_os_memory_alloc(MPEG_READ_CHUNK, SOLAR_OS_MEMORY_DMA,
+                                                "mpeg.video.read");
+    plm_buffer_set_load_callback(track->audio_buffer, load_track, track);
+    video->audio = NULL;
+    video->audio_buffer = NULL;
+    video->audio_pending = false;
+    video->info.audio = false;
+    video->info.sample_rate = 0;
+    *audio = track;
+    return ESP_OK;
 }
 
 void solar_os_mpeg_info(const solar_os_mpeg_t *d, solar_os_mpeg_info_t *info)
@@ -295,11 +394,14 @@ const char *solar_os_mpeg_error(const solar_os_mpeg_t *d)
 {
     return d ? d->detail : "MPEG decoder unavailable";
 }
-esp_err_t solar_os_mpeg_video(solar_os_mpeg_t *d, solar_os_mpeg_frame_t *frame, bool *ended)
+esp_err_t solar_os_mpeg_video_late(solar_os_mpeg_t *d, double skip_before, unsigned *skipped,
+                                   solar_os_mpeg_frame_t *frame, bool *ended)
 {
-    if (!d || !frame || !ended)
+    if (!d || !d->video || !frame || !ended)
         return ESP_ERR_INVALID_ARG;
     *ended = false;
+    if (skipped)
+        *skipped = 0;
     if (!check(d))
         return d->error;
     if (d->video_pending) {
@@ -307,7 +409,8 @@ esp_err_t solar_os_mpeg_video(solar_os_mpeg_t *d, solar_os_mpeg_frame_t *frame, 
         d->video_pending = false;
         return ESP_OK;
     }
-    plm_frame_t *f = plm_video_decode(d->video);
+    plm_frame_t *f = plm_video_decode_until(d->video, skip_before - d->time_offset,
+                                           d->seek_video_sync ? NULL : skipped);
     if (!check(d))
         return d->error;
     if (!f) {
@@ -336,6 +439,10 @@ esp_err_t solar_os_mpeg_video(solar_os_mpeg_t *d, solar_os_mpeg_frame_t *frame, 
                                      .chroma_stride = f->cb.width,
                                      .time = f->time + d->time_offset};
     return ESP_OK;
+}
+esp_err_t solar_os_mpeg_video(solar_os_mpeg_t *d, solar_os_mpeg_frame_t *frame, bool *ended)
+{
+    return solar_os_mpeg_video_late(d, 0, NULL, frame, ended);
 }
 esp_err_t solar_os_mpeg_audio(solar_os_mpeg_t *d, solar_os_mpeg_audio_t *audio, bool *ended)
 {
@@ -369,7 +476,7 @@ esp_err_t solar_os_mpeg_audio(solar_os_mpeg_t *d, solar_os_mpeg_audio_t *audio, 
 
 esp_err_t solar_os_mpeg_seek(solar_os_mpeg_t *d, double seconds, double *position)
 {
-    if (!d || !isfinite(seconds) || !position)
+    if (!d || !d->video || !isfinite(seconds) || !position)
         return ESP_ERR_INVALID_ARG;
     if (!check(d)) return d->error;
     if (seconds < 0) seconds = 0;

@@ -223,6 +223,37 @@ expansion detach battery0
 Use a high-impedance divider suitable for the expected battery voltage. The
 divided voltage must remain inside the ESP32 ADC input range.
 
+## MCP23017 GPIO expansion
+
+Attach an MCP23017 to a named I2C bus with the `mcp23017` driver. The
+`full` flavor includes this driver on compatible boards. Custom flavors
+can enable the `mcp23017` group.
+
+```text
+expansion attach mcp23017 gpiox0 i2c=i2c0 addr=0x20
+gpio list
+gpio mode gpiox0:0 in up
+gpio read gpiox0:0
+gpio write gpiox0:8 1
+```
+
+Lines 0–7 map to GPA0–GPA7 and lines 8–15 map to GPB0–GPB7. Inputs support
+`none` and `up` pull settings. GPA7 and GPB7 are output-only. By default,
+the driver starts those two lines low and leaves the other 14 lines as inputs
+with their pull-ups off. Set `direction` and `output` on attach to choose the
+initial directions and output levels. A 1 bit in `direction` selects input.
+Keep bits 7 and 15 clear. [Microchip MCP23017 data sheet](https://ww1.microchip.com/downloads/aemDocuments/documents/APID/ProductDocuments/DataSheets/MCP23017-Data-Sheet-DS20001952.pdf)
+
+`gpio write` sets the output latch and enables output. Each shell operation
+releases its line claim when it finishes and leaves the pin configuration in
+effect. Expansion drivers that accept digital controller lines can also use
+`gpiox0:<line>` in their bindings. Detach those devices before detaching
+`gpiox0`. Detaching the controller retains its pin configuration and output
+levels.
+
+Use `mcp23017-keyboard` for matrix scanning. Each attachment claims the I2C
+address, so a chip serves one mode at a time.
+
 ## GPIO keyboard matrices
 
 `gpio-matrix` scans a passive switch matrix directly using native ESP32 GPIOs.

@@ -2,6 +2,15 @@
 
 ## 4.x
 
+- **4.19.3** — 2026-12-07 — Added support for the optional LiveScript module
+  on ESP32-S3 boards with PSRAM, with command completion, `.sc` highlighting
+  in `edit`, and downloadable Playground scripts. Added MCP23017 GPIO
+  expansion and TAB5 navigation keys. Arrow keys now cross EPUB chapter
+  boundaries, and messaging state stays
+  on the selected storage volume. Fixed VPlay stalls, immediate wake after
+  shutdown, Sticky touch startup, and pulse-controlled backlights. Improved
+  T-Deck Plus trackball and USB behavior in Battery mode, added speaker-key
+  mute, and made the Grove UART detachable.
 - **4.19.2** — 2026-12-02 — Includes Seeed Studio reTerminal E1001 support.
   Email now opens full messages and sends mail over SMTP. Added compact
   app layouts and 5×3 and 7×5 terminal fonts for small displays. Foreground

@@ -56,6 +56,7 @@
 #include "solar_os_display.h"
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
 #include "solar_os_expansion.h"
+#include "solar_os_gpio_controller.h"
 #include "solar_os_pins.h"
 #include "solar_os_resources.h"
 #endif
@@ -254,6 +255,7 @@ enum {
     SHELL_COMPLETION_FLAG_SCALAR_SINKS = 1U << 4,
     SHELL_COMPLETION_FLAG_OPTION_PREFIX = 1U << 5,
     SHELL_COMPLETION_FLAG_MANUAL_PREFIX = 1U << 6,
+    SHELL_COMPLETION_FLAG_GPIO_CONTROLLER_LINES = 1U << 7,
 };
 
 typedef struct {
@@ -1972,6 +1974,14 @@ static const char * const path_rtsp_after_option[] = {"rtsp", SHELL_COMPLETION_A
 static const char * const path_rtsp_after_options[] = {"rtsp", SHELL_COMPLETION_ANY, SHELL_COMPLETION_ANY};
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+static const char * const livescript_subcommands[] = {"run", "check", "compile"};
+static const char * const livescript_compile_options[] = {"-o"};
+static const char * const path_livescript[] = {"livescript"};
+static const char * const path_livescript_run[] = {"livescript", "run"};
+static const char * const path_livescript_check[] = {"livescript", "check"};
+static const char * const path_livescript_compile[] = {"livescript", "compile"};
+static const char * const path_livescript_after_source[] = {"livescript", "compile", SHELL_COMPLETION_ANY};
+static const char * const path_livescript_output[] = {"livescript", "compile", SHELL_COMPLETION_ANY, "-o"};
 static const char * const path_mac[] = {"mac"};
 static const char * const path_mac_after_rom[] = {"mac", SHELL_COMPLETION_ANY};
 static const char * const path_mac_floppy[] = {"mac", SHELL_COMPLETION_ANY, "--floppy"};
@@ -3221,12 +3231,14 @@ static const char * const path_ota_boot[] = {"ota", "boot"};
         .source = SHELL_COMPLETION_SOURCE_INPUT_SOURCES, \
         .flags = (absolute_only) ? SHELL_COMPLETION_FLAG_ABSOLUTE_POINTERS : 0U, \
     }
-#define SHELL_COMPLETION_GPIO_PINS(path_array) \
+#define SHELL_COMPLETION_GPIO_TARGETS(path_array, controller_lines) \
     { \
         .path = path_array, \
         .path_count = SHELL_ARRAY_COUNT(path_array), \
         .source = SHELL_COMPLETION_SOURCE_GPIO_PINS, \
+        .flags = (controller_lines) ? SHELL_COMPLETION_FLAG_GPIO_CONTROLLER_LINES : 0U, \
     }
+#define SHELL_COMPLETION_GPIO_PINS(path_array) SHELL_COMPLETION_GPIO_TARGETS(path_array, false)
 #define SHELL_COMPLETION_PWM_OUTPUTS(path_array) \
     { \
         .path = path_array, \
@@ -3547,6 +3559,13 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_PATH(path_rtsp_after_options, false),
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    SHELL_COMPLETION_STATIC(path_livescript, livescript_subcommands),
+    SHELL_COMPLETION_PATH(path_livescript, false),
+    SHELL_COMPLETION_PATH(path_livescript_run, false),
+    SHELL_COMPLETION_PATH(path_livescript_check, false),
+    SHELL_COMPLETION_PATH(path_livescript_compile, false),
+    SHELL_COMPLETION_STATIC(path_livescript_after_source, livescript_compile_options),
+    SHELL_COMPLETION_PATH(path_livescript_output, false),
     SHELL_COMPLETION_OPTIONS(path_mac, mac_options),
     SHELL_COMPLETION_PATH(path_mac, false),
     SHELL_COMPLETION_OPTIONS(path_mac_after_rom, mac_media_options),
@@ -4051,11 +4070,11 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_led, led_subcommands),
 #endif
     SHELL_COMPLETION_STATIC(path_gpio, gpio_subcommands),
-    SHELL_COMPLETION_GPIO_PINS(path_gpio_mode),
+    SHELL_COMPLETION_GPIO_TARGETS(path_gpio_mode, true),
     SHELL_COMPLETION_STATIC(path_gpio_mode_pin, gpio_mode_values),
     SHELL_COMPLETION_STATIC(path_gpio_mode_pin_mode, gpio_pull_values),
-    SHELL_COMPLETION_GPIO_PINS(path_gpio_read),
-    SHELL_COMPLETION_GPIO_PINS(path_gpio_write),
+    SHELL_COMPLETION_GPIO_TARGETS(path_gpio_read, true),
+    SHELL_COMPLETION_GPIO_TARGETS(path_gpio_write, true),
     SHELL_COMPLETION_STATIC(path_gpio_write_pin, bit_values),
     SHELL_COMPLETION_GPIO_PINS(path_gpio_release),
     SHELL_COMPLETION_STATIC(path_onewire, onewire_subcommands),
@@ -4389,6 +4408,7 @@ static uint16_t shell_completion_rule_next(uint16_t index, const char *command)
 #undef SHELL_COMPLETION_DISPLAY_TARGETS
 #undef SHELL_COMPLETION_INPUT_SOURCES
 #undef SHELL_COMPLETION_GPIO_PINS
+#undef SHELL_COMPLETION_GPIO_TARGETS
 #undef SHELL_COMPLETION_PWM_OUTPUTS
 #undef SHELL_COMPLETION_SERVO_NAMES
 #undef SHELL_COMPLETION_MOTOR_NAMES
@@ -7418,7 +7438,7 @@ static void shell_completion_emit_display_modes(shell_completion_match_t *state,
     }
 }
 
-static void shell_completion_emit_gpio_pins(shell_completion_match_t *state)
+static void shell_completion_emit_gpio_pins(shell_completion_match_t *state, bool controller_lines)
 {
 #if SOLAR_OS_PACKAGE_SERVICE_GPIO
     char value[8];
@@ -7433,6 +7453,25 @@ static void shell_completion_emit_gpio_pins(shell_completion_match_t *state)
     }
 #else
     (void)state;
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
+    if (!controller_lines) return;
+    const size_t count = solar_os_gpio_controller_count();
+    for (size_t i = 0; i < count; ++i) {
+        solar_os_gpio_controller_info_t controller;
+        if (!solar_os_gpio_controller_get(i, &controller)) continue;
+        for (unsigned line = 0; line < controller.line_count; ++line) {
+            solar_os_resource_claim_t claim;
+            if (solar_os_resource_find_claim(SOLAR_OS_RESOURCE_GPIO_LINE, controller.id, line, &claim)) {
+                continue;
+            }
+            char target[SOLAR_OS_GPIO_CONTROLLER_NAME_MAX + 4];
+            snprintf(target, sizeof(target), "%s:%u", controller.name, line);
+            shell_completion_emit(state, target);
+        }
+    }
+#else
+    (void)controller_lines;
 #endif
 }
 
@@ -9349,7 +9388,8 @@ static bool shell_completion_collect_matches(solar_os_context_t *ctx,
                 (rule->flags & SHELL_COMPLETION_FLAG_ABSOLUTE_POINTERS) != 0U);
             break;
         case SHELL_COMPLETION_SOURCE_GPIO_PINS:
-            shell_completion_emit_gpio_pins(state);
+            shell_completion_emit_gpio_pins(state,
+                (rule->flags & SHELL_COMPLETION_FLAG_GPIO_CONTROLLER_LINES) != 0U);
             break;
         case SHELL_COMPLETION_SOURCE_PWM_OUTPUTS:
             shell_completion_emit_pwm_outputs(state);
@@ -10929,6 +10969,19 @@ static bool shell_launch_playground_script(
 
     const char *runtime_name =
         solar_os_playground_runtime_name(script.runtime);
+    if (script.runtime == SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT) {
+        if (argc != 3) {
+            solar_os_shell_io_writeln(io, "playground: LiveScript does not accept script arguments");
+        } else if (!solar_os_playground_runtime_available(script.runtime)) {
+            solar_os_shell_io_writeln(io, "playground: LiveScript unavailable (pkg install livescript)");
+        }
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+        else {
+            (void)solar_os_shell_run_livescript(ctx, path);
+        }
+#endif
+        return true;
+    }
     const solar_os_app_registry_entry_t *runtime =
         solar_os_app_registry_find(runtime_name);
     if (runtime == NULL || runtime->app == NULL) {

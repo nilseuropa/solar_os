@@ -154,13 +154,18 @@ static void reboot_gateway(void)
 int main(void)
 {
     assert(mkdtemp(test_root));
+    solar_os_chat_config_t config;
+    test_sd_root = test_root;
+    assert(solar_os_chat_init() == ESP_OK);
+    assert(solar_os_chat_get_config(&config) == ESP_OK && !config.configured && !config.token[0]);
+    assert(legacy_url && legacy_token && legacy_enabled && legacy_user && !nvs_writes);
+    test_sd_root = NULL;
     /* A failed staged promotion must retain every legacy key. */
     fail_migration_promotion = true;
-    assert(solar_os_chat_init() == ESP_OK);
+    reboot_gateway();
     assert(legacy_url && legacy_token && legacy_enabled && legacy_user && nvs_writes == 0);
     reboot_gateway();
     assert(!legacy_url && !legacy_token && !legacy_enabled && !legacy_user && nvs_writes == 1);
-    solar_os_chat_config_t config;
     assert(solar_os_chat_get_config(&config) == ESP_OK);
     assert(config.enabled && strcmp(config.url, "chats://example.org:7443") == 0);
     assert(strcmp(config.token, "retained-token") == 0);
@@ -258,7 +263,7 @@ int main(void)
     assert(solar_os_chat_get_config(&config) == ESP_ERR_NOT_FOUND);
     assert(!solar_os_messaging_provider_find("gateway"));
     char path[160];
-    const char *files[] = {".chat/profiles/001.bin", ".chat/profiles/004.bin", ".chat/profiles/005.bin", ".messages/history.bin", ".messages/location"};
+    const char *files[] = {".chat/profiles/001.bin", ".chat/profiles/004.bin", ".chat/profiles/005.bin", ".messages/history.bin"};
     for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); i++) {
         assert(solar_os_storage_default_path(files[i], path, sizeof(path)) == ESP_OK);
         assert(unlink(path) == 0);

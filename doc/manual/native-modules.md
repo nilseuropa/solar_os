@@ -28,6 +28,12 @@ and firmware versions, UTF-8 shell output, and optional versioned services;
 see [Native media and inference](native-media.md). The original output-only
 prefix remains compatible; arbitrary firmware internals are not exported.
 
+On ESP32-S3 builds with native-module support, the `code` service ABI 1
+publishes machine code from a caller-owned, pinned PSRAM buffer. Its
+`publish` method synchronizes the data and instruction caches and returns an
+executable address on success. Publish again after changing the bytes. Keep
+the buffer allocated until execution has stopped.
+
 ELFs declaring lifecycle-2 app metadata launch through the
 [foreground app runtime](native-app.md), retaining their image while suspended.
 Installed apps launch by module name.

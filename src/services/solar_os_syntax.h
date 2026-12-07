@@ -9,6 +9,7 @@ typedef enum {
     SOLAR_OS_SYNTAX_PYTHON,
     SOLAR_OS_SYNTAX_LUA,
     SOLAR_OS_SYNTAX_C,
+    SOLAR_OS_SYNTAX_LIVESCRIPT,
 } solar_os_syntax_language_t;
 
 typedef enum {

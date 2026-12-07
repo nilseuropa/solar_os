@@ -38,5 +38,8 @@ void solar_os_tab5_keyboard_map(solar_os_input_keymap_t *map)
     }
     map->keys[0][43].flags = SOLAR_OS_INPUT_KEYMAP_LAYER_TAP;
     map->keys[0][43].layer = 1U;
-    /* Layer selectors are valid only in the base layer. */
+    map->keys[1][54].usage = 0x4b; /* Sym + Up: Page Up */
+    map->keys[1][67].usage = 0x4a; /* Sym + Left: Home */
+    map->keys[1][68].usage = 0x4e; /* Sym + Down: Page Down */
+    map->keys[1][69].usage = 0x4d; /* Sym + Right: End */
 }

@@ -49,7 +49,7 @@ The current tree includes these board targets:
 | `thinknode_m9` | `thinknode_m9` | [Elecrow ThinkNode M9](https://www.elecrow.com/wiki/ThinkNode_M9_Meshtastic_Communication_Terminal_with_Full_Keyboard.html) | ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 ST7789 display, a 37-key STC8H-scanned QWERTY keypad with backlight, microSD over SDSPI, PCF8563 RTC, ATGM336H or BM72A GNSS over NMEA, battery ADC, passive buzzer, CH340C-class (CH340K) USB/UART console, Wi-Fi, and BLE. The keypad I2C address identifies the board revision (0x6c is v1.0, 0x6d is v1.1). The GNSS enable rail is active-low on v1.0, which the manifest declares; a v1.1 board, active-high, sets `active = 1` on `gnss0`. GNSS power starts disabled and is enabled with `gnss power on`. The keypad's Home key exits the foreground app, Back is escape, Messages/Maps/Pin are F1/F2/F3, long-press Pin is F4, and the Message key arms the one-shot compose layer that supplies tab, pipe, backslash, brackets, and the other characters the keypad cannot type directly. Composed up and down page through the scrollback and composed right is tab (see the `stc8h-keyboard` driver reference). The onboard LR1110 LoRa radio is driven by the `lr11xx` driver as `radio0` on the shared SPI bus, declared at 915 MHz with a 3.3 V TCXO and the board's own DIO5/DIO6 antenna-switch table; an 868 MHz unit changes the `freq` binding. It has exchanged LoRa packets with an RNode on the bench; 2.4 GHz, GNSS scanning, and Wi-Fi scanning are out of scope (the board has a separate ATGM336H GNSS receiver). |
 | `t_deck_plus` | `t_deck_plus` | LilyGO T-Deck Plus | ESP32-S3FN16R8 target with a 320x240 ST7789 display, GT911 touch, I2C keyboard, five-way trackball, separate I2S speaker output and ES7210 microphone capture, SX1262 LoRa radio, microSD over SDSPI, battery ADC, internal GPS UART, native USB CDC, Wi-Fi, and BLE. |
 | `waveshare_esp32_s3_sim7670g_4g` | `waveshare_esp32_s3_sim7670g_4g` | [Waveshare ESP32-S3-SIM7670G-4G V2.0](https://www.waveshare.com/esp32-s3-sim7670g-4g.htm) | Headless ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, CH343/UART console, SIM7670G AT, GNSS, and IPv4 PPP access over UART1, MAX17048 battery gauge, one-bit SDMMC, one WS2812B, Wi-Fi, BLE, and expansion GPIO/ADC/PWM/SPI/I2S. Set the DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. With CAM off, the unused camera signal pins are available as expansion GPIOs and can form runtime SPI or I2S buses; GPIO15/GPIO16 remain the shared MAX17048 I2C bus and GPIO46 remains blocked as an input-only strapping pin. SolarOS drives GPIO21 active-high to control the modem VBAT rail; leave the 4G switch OFF to avoid contention and permit software power-off/reset. The modem UART belongs exclusively to PPP while connected; disconnect it before AT or GNSS use. Camera support is not included. |
-| `waveshare_esp32_s3_sim7670g_4g_epaper` | `waveshare_esp32_s3_sim7670g_4g` with `SOLAR_OS_BOARD=waveshare_esp32_s3_sim7670g_4g_epaper` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2 and M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14. The rotary switch provides Up on GPIO41, Down on GPIO40, and KEY on GPIO39. |
+| `waveshare_esp32_s3_sim7670g_4g_epaper` | `solar_term_lte` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2 and M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14. The rotary switch provides Up on GPIO41, Down on GPIO40, and KEY on GPIO39. |
 
 Build `pio run -e cl_32` for either CL-32 screen. The board-owned
 `cl32-display` adapter identifies ST7305 RLCD or SSD1685 e-paper at startup and
@@ -69,8 +69,8 @@ onboard NFC reader.
 The Grove connector is the T-Deck's only expansion connector. Its UART signals
 (ESP32 TX GPIO43, RX GPIO44) are shared with the onboard GNSS receiver. The I/O
 map shows this connector, not the internal display, radio, or audio wiring.
-`gnss0` attaches automatically with `origin=board`, but can be detached to
-release `uart0`:
+`gnss0` attaches automatically with `origin=board`. Detach it to let another
+client use the existing `uart0` bus.
 
 ```text
 expansion detach gnss0
@@ -84,8 +84,8 @@ expansion attach gnss0
 ```
 
 Restoring it uses the board's original bindings and retains `origin=board`.
-If an external device changed the bus rate, run `uart baud uart0 9600` before
-restoring GNSS so detection starts at the factory rate and can try 38400.
+If an external device changed the bus rate, run `uart baud uart0 38400` before
+restoring GNSS so detection starts at the board default.
 Detachment lasts until restoration or reboot, including while other board
 devices retry attachment. Detaching stops the GNSS reader and releases the
 software UART claim; the receiver remains powered and electrically connected.
@@ -97,6 +97,11 @@ are changed in receiver RAM only, without changing sentence rates or baud.
 Software silencing does not guarantee that the receiver's TX pin becomes high
 impedance. An external transmitter on the same signal still needs electrical
 isolation unless the receiver's hardware specifies a suitable disconnected state.
+
+To release GPIO43 and GPIO44 for another use, detach `gnss0`, close any other
+user of `uart0`, and run `expansion bus detach uart0`. After releasing any
+temporary pin claims, run `expansion bus attach uart0` followed by
+`expansion attach gnss0` to restore the board receiver.
 
 ## Define a custom board
 
@@ -1309,6 +1314,8 @@ Build with `pio run -e solar_writer`. The target uses the same 8 MB OTA and
 serial partition layouts as the base CrowPanel.
 
 ## Waveshare 4G E-paper
+
+Build SolarTerm LTE with `pio run -e solar_term_lte`.
 
 The rotary switch has active-low Up, Down, and KEY inputs with internal
 pull-ups. Use the BOOT button on GPIO0 to wake from system sleep.

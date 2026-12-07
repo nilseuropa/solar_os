@@ -278,6 +278,9 @@ static size_t playground_visible_rows(void)
 static const char *playground_runtime_short(
     solar_os_playground_runtime_t runtime)
 {
+    if (runtime == SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT) {
+        return "LS";
+    }
     return runtime == SOLAR_OS_PLAYGROUND_RUNTIME_PYTHON ? "Py" : "Lua";
 }
 
@@ -666,21 +669,12 @@ static esp_err_t playground_launch_app(
     solar_os_context_t *ctx,
     const solar_os_playground_app_info_t *app)
 {
-    char path[SOLAR_OS_APP_ARG_LEN];
     if (app == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    esp_err_t err = solar_os_playground_entry_path(app, path, sizeof(path));
-    if (err != ESP_OK) {
-        return err;
-    }
-    const char *runtime = solar_os_playground_runtime_name(app->runtime);
-    const char *args[] = {path};
-    err = solar_os_app_registry_request_launch(ctx, runtime, 1U, args);
-    if (err == ESP_ERR_NOT_FOUND) {
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    return err;
+    char name[sizeof("playground:") + SOLAR_OS_PLAYGROUND_ID_MAX];
+    snprintf(name, sizeof(name), "playground:%s", app->id);
+    return solar_os_app_registry_request_launch(ctx, name, 0U, NULL);
 }
 
 static bool playground_launch_selected(solar_os_context_t *ctx)
@@ -1304,7 +1298,7 @@ static bool playground_event(solar_os_context_t *ctx,
 
 const solar_os_app_t solar_os_playground_app = {
     .name = "playground",
-    .summary = "browse and run community Python and Lua apps",
+    .summary = "browse, install and run community scripts",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
     .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
     .start = playground_start,

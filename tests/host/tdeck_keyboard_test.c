@@ -333,6 +333,13 @@ static void test_keyrate(void)
     now_us += 1000; expect_event('a', SOLAR_OS_INPUT_KEY_REPEAT, 0, 0x04);
     clear_matrix(); expect_event('a', SOLAR_OS_INPUT_KEY_RELEASE, 0, 0x04);
 
+    matrix[0] = 1U << 2; matrix[4] = 1U << 4; scan();
+    expect_event(SOLAR_OS_KEY_AUDIO_MUTE_TOGGLE, SOLAR_OS_INPUT_KEY_PRESS, 0, 0);
+    now_us += 500000; scan(); expect_none();
+    matrix[0] = 0; scan(); expect_none();
+    clear_matrix();
+    expect_event(SOLAR_OS_KEY_AUDIO_MUTE_TOGGLE, SOLAR_OS_INPUT_KEY_RELEASE, 0, 0);
+
     assert(solar_os_input_set_repeat(20, 100) == ESP_OK);
     matrix[0] = 1U << 3; scan(); expect_event('a', SOLAR_OS_INPUT_KEY_PRESS, 0, 0x04);
     now_us += 100000; expect_event('a', SOLAR_OS_INPUT_KEY_REPEAT, 0, 0x04);

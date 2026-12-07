@@ -123,6 +123,7 @@ one pressed wins. This override is not part of the shipped default;
 | Tap microphone-icon key (Mic) | Tab on release — complete a shell command or argument; tap twice to list matches. |
 | Shift + microphone-icon key | Ctrl — keep Mic held while pressing the other key. |
 | Sym + microphone-icon key | Type `0`. |
+| Sym + `$` (speaker icon) | Toggle audio mute. |
 | Shift + trackball arrows | Extend the text selection in the editor. |
 | Shift + Mic + trackball left / right | Move the cursor one word left / right. |
 | Alt+C | Escape — back/cancel where supported. |

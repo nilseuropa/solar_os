@@ -11,6 +11,7 @@
 #include "solar_os_config.h"
 #include "solar_os_contacts.h"
 #include "solar_os_memory.h"
+#include "solar_os_storage.h"
 
 typedef struct meshcore_instance {
     struct meshcore_instance *next;
@@ -470,11 +471,16 @@ esp_err_t solar_os_meshcore_instances_init(void)
             solar_os_meshcore_instance_config_t config = {.version = 1, .public_channel = true};
             error = solar_os_messaging_profile_load(cursor, &config, sizeof(config));
             if (error == ESP_ERR_NOT_FOUND && cursor == SOLAR_OS_MESSAGING_PROVIDER_MESHCORE) {
-                error = migrate_default(&config);
-                if (error == ESP_OK && solar_os_messaging_profile_save(cursor, &config, sizeof(config)) == ESP_OK) erase_default_legacy();
+                error = ESP_OK;
+                if (!solar_os_storage_sd_is_mounted()) {
+                    error = migrate_default(&config);
+                    if (error == ESP_OK && solar_os_messaging_profile_save(cursor, &config, sizeof(config)) == ESP_OK)
+                        erase_default_legacy();
+                }
             }
             if (error == ESP_OK && !config_valid(&config)) error = ESP_ERR_INVALID_ARG;
-            if (error == ESP_OK && cursor == SOLAR_OS_MESSAGING_PROVIDER_MESHCORE) {
+            if (error == ESP_OK && cursor == SOLAR_OS_MESSAGING_PROVIDER_MESHCORE &&
+                !solar_os_storage_sd_is_mounted()) {
                 solar_os_meshcore_instance_config_t checked;
                 if (solar_os_messaging_profile_load(cursor, &checked, sizeof(checked)) == ESP_OK) erase_default_legacy();
                 wipe(&checked, sizeof(checked));

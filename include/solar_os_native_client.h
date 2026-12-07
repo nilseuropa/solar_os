@@ -24,6 +24,7 @@
 #include "solar_os_native_bus_abi.h"
 #include "solar_os_native_camera_abi.h"
 #include "solar_os_native_clock_abi.h"
+#include "solar_os_native_code_abi.h"
 #include "solar_os_native_components_abi.h"
 #include "solar_os_native_contacts_abi.h"
 #include "solar_os_native_controllers_abi.h"
