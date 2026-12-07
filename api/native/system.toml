@@ -4314,11 +4314,15 @@ review = "97b28dc004c81984f49b359dd3fdc98fe02bd8974111c517a80a3fe7a1ccb0bf"
 
 [internal.solar_os_playground_init]
 reason = "The Core service initializes stored Playground source and storage preferences and refreshes shell aliases. The public preference and catalog operations initialize it on demand."
-review = "644061e52a2da32009d5ce00f1d425cf52c5b84d87055b6ee426fb66ac9df7f7"
+review = "f4d8dc8c18b80fd91ecec7fd4cfc739314eeb0362665a80a3d84ad54a3662ff9"
 
 [internal.solar_os_playground_runtime_available]
 reason = "Core checks whether the runtime can launch an installed Playground app. The public catalog API reports compatibility in its app records."
-review = "1ed86c99205da531239599ec6a8e9b7313ff6d51c45f77d2bfd17dd07c4ad576"
+review = "f3eb17b59fdffe832fff94113f574f12658be64317eea9162d2cfabd3f67af12"
+
+[internal.solar_os_playground_get_app_metadata]
+reason = "The Playground browser reads catalog records while arranging rows. The public catalog API also checks the installed runtime."
+review = "9fb6c0baae4f480f80f3e0dd66882530cb4b31296d85e8392a8b13b6544cc518"
 
 [internal.solar_os_aogmaneo_active]
 reason = "Interpreter teardown checks whether its local AoGmaNeo adapter is executing a library call before terminating the interpreter task."

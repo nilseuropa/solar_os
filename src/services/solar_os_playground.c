@@ -2037,8 +2037,8 @@ size_t solar_os_playground_app_count(void)
     return count;
 }
 
-bool solar_os_playground_get_app(size_t index,
-                                 solar_os_playground_app_info_t *app)
+bool solar_os_playground_get_app_metadata(size_t index,
+                                         solar_os_playground_app_info_t *app)
 {
     if (app == NULL) {
         return false;
@@ -2050,10 +2050,17 @@ bool solar_os_playground_get_app(size_t index,
         *app = playground_catalog->apps[index];
     }
     portEXIT_CRITICAL(&playground_lock);
-    if (found) {
-        playground_check_runtime(app);
-    }
     return found;
+}
+
+bool solar_os_playground_get_app(size_t index,
+                                 solar_os_playground_app_info_t *app)
+{
+    if (!solar_os_playground_get_app_metadata(index, app)) {
+        return false;
+    }
+    playground_check_runtime(app);
+    return true;
 }
 
 bool solar_os_playground_get_installed_app_id(size_t index,

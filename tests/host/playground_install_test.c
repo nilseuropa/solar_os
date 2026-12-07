@@ -127,6 +127,8 @@ static void test_portable_catalog(void)
     size_t index;
     assert(api->find("lua-tool", &index, &app) && !app.compatible);
     assert(strstr(app.incompatibility, "pkg install lua") != NULL);
+    assert(solar_os_playground_get_app_metadata(index, &app) &&
+           app.compatible && !app.incompatibility[0]);
     assert(api->install("lua-tool", SOLAR_OS_PLAYGROUND_TARGET_AUTO, NULL, NULL) ==
            SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED);
     lua_installed = true;

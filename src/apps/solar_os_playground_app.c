@@ -124,7 +124,7 @@ static size_t playground_category_app_count(
     const size_t app_count = solar_os_playground_app_count();
     for (size_t i = 0U; i < app_count; i++) {
         solar_os_playground_app_info_t app;
-        if (solar_os_playground_get_app(i, &app) &&
+        if (solar_os_playground_get_app_metadata(i, &app) &&
             strcmp(app.category, category->id) == 0 &&
             playground_app_matches(&app)) {
             count++;
@@ -251,7 +251,7 @@ static bool playground_node_at(size_t visible_index,
         }
         for (size_t app_index = 0U; app_index < app_count; app_index++) {
             solar_os_playground_app_info_t app;
-            if (!solar_os_playground_get_app(app_index, &app) ||
+            if (!solar_os_playground_get_app_metadata(app_index, &app) ||
                 strcmp(app.category, category.id) != 0 ||
                 !playground_app_matches(&app)) {
                 continue;
