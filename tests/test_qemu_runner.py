@@ -152,6 +152,29 @@ class LauncherTests(unittest.TestCase):
         self.assertEqual(command[command.index("-monitor") + 1], "stdio")
         self.assertFalse(any("mux=on" in arg for arg in command))
 
+    @unittest.skipIf(sys.platform == "win32", "QEMU PTYs require a POSIX host")
+    def test_control_socket_replaces_the_terminal_monitor(self):
+        control = Path("build with spaces,and comma/qmp")
+        command = qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", Path("flash.bin"),
+                                    uart0_mode="pty", control=control)
+        self.assertEqual(command[command.index("-qmp") + 1],
+                         "unix:build with spaces,,and comma/qmp,server=on,wait=off")
+        self.assertEqual(command[command.index("-monitor") + 1], "none")
+        self.assertEqual(command.count("-serial"), 1)
+        without = qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", Path("flash.bin"), uart0_mode="pty")
+        self.assertNotIn("-qmp", without)
+
+    def test_hidden_display_keeps_the_panel_refreshing_without_a_window(self):
+        with patch.dict(os.environ, {"SDL_VIDEODRIVER": "wayland"}):
+            self.assertEqual(qemu.qemu_environment("hidden")["SDL_VIDEODRIVER"], "dummy")
+            self.assertEqual(qemu.qemu_environment("window")["SDL_VIDEODRIVER"], "wayland")
+            self.assertEqual(qemu.qemu_environment()["SDL_VIDEODRIVER"], "wayland")
+        # The display device itself is unchanged: a hidden window, not none.
+        command = qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", Path("flash.bin"))
+        self.assertEqual(command[command.index("-display") + 1], "sdl,zoom=2")
+        with self.assertRaises(ValueError):
+            qemu.qemu_environment("none")
+
     def test_invalid_uart_mode_is_rejected(self):
         with self.assertRaises(ValueError):
             qemu.qemu_command(Path("qemu"), "qemu_esp32s3", Path("flash.bin"), uart0_mode="unknown")

@@ -4,7 +4,7 @@ title = "Running SolarOS in QEMU"
 section = "build"
 summary = "Build and launch the qemu_esp32s3 boards in Espressif's QEMU, with native input, host storage, audio output, and networking"
 aliases = ["emulator", "qemu_esp32s3", "qemu_esp32s3_mono", "qemu_esp32s3_mono_120x32", "qemu_esp32s3_rgb"]
-keywords = "qemu emulator virtual esp32s3 qemu_esp32s3 qemu_esp32s3_mono qemu_esp32s3_rgb monochrome color zoom open_eth esp_rgb sdl uart keyboard audio playback host storage"
+keywords = "headless hidden qmp screenshot automation qemu emulator virtual esp32s3 qemu_esp32s3 qemu_esp32s3_mono qemu_esp32s3_rgb monochrome color zoom open_eth esp_rgb sdl uart keyboard audio playback host storage"
 packages_any = []
 +++
 # Running SolarOS in QEMU
@@ -115,6 +115,44 @@ there. Use WSL for a virtual serial device. To select the original console mode
 on any host, add `custom_qemu_uart0 = stdio` to the environment. In that mode,
 Ctrl+A, then X exits QEMU, and Ctrl+A, then C switches to its monitor. These
 shortcuts apply in the host console, independently of the graphical window.
+
+## Run without a window
+
+A graphical target can run with its display hidden, for scripts, tests, and
+machines with no desktop. The guest still draws to its virtual panel; only the
+desktop window is missing. Set these in the target's `platformio.ini`
+environment, or as environment variables for one run:
+
+| Option | Environment variable | Values |
+| --- | --- | --- |
+| `custom_qemu_display` | `SOLAROS_QEMU_DISPLAY` | `window` (default) or `hidden` |
+| `custom_qemu_control` | `SOLAROS_QEMU_CONTROL` | `none` (default) or `qmp` |
+
+```sh
+SOLAROS_QEMU_DISPLAY=hidden SOLAROS_QEMU_CONTROL=qmp pio run -e qemu_esp32s3_rgb -t qemu
+```
+
+`qmp` opens QEMU's machine protocol on the Unix socket
+`.pio/build/<env>/qmp`, in place of the monitor in the launching terminal, so
+the emulator needs no terminal and can run in the background. A program
+connects, sends `{"execute": "qmp_capabilities"}`, and then controls the
+virtual board:
+
+| QMP command | Use |
+| --- | --- |
+| `screendump` with `filename` | Save the display as a PPM image. |
+| `send-key` with `keys` | Press keys on the display, as if typed in the window. |
+| `input-send-event` | Send touch or mouse events. |
+| `system_reset` | Reboot the guest. |
+| `quit` | Stop QEMU. |
+
+UART0 stays on `.pio/build/<env>/uart0`, so a script can run shell commands
+there and read their output while it drives the display through QMP.
+
+Use `hidden`, not a target without a display, to test graphical applications.
+The virtual panel is copied to the host when the display refreshes, and the
+guest waits for that copy; the hidden display keeps refreshing with no window.
+The control socket requires Linux, macOS, or WSL.
 
 ## Host directory storage
 
@@ -310,4 +348,6 @@ Run `pio run -e qemu_esp32s3_rgb -t qemu` for the color target,
 `pio run -e qemu_esp32s3 -t qemu` for headless. PlatformIO builds the firmware,
 prepares the emulator and flash image, and starts the virtual board. Type
 directly into the QEMU window for display input; connect a serial terminal to
-`.pio/build/<env>/uart0` for UART0 on Linux and macOS.
+`.pio/build/<env>/uart0` for UART0 on Linux and macOS. Set
+`SOLAROS_QEMU_DISPLAY=hidden` and `SOLAROS_QEMU_CONTROL=qmp` to run a graphical
+target with no window and control it over the QMP socket `.pio/build/<env>/qmp`.

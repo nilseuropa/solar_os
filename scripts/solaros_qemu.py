@@ -99,23 +99,38 @@ def prepare_uart0(build: Path, mode: str) -> None:
         raise RuntimeError(f"UART0 path already exists: {port}; stop the other emulator first")
 
 
-def launch_qemu(command: list[str], build: Path) -> int:
+def qemu_environment(display: str = "window") -> dict[str, str]:
+    """The emulator's environment for a visible or a hidden display window."""
+    if display not in ("window", "hidden"):
+        raise ValueError("QEMU display must be 'window' or 'hidden'")
+    environment = dict(os.environ)
+    if display == "hidden":
+        # The virtual panel reaches the host only when a display backend
+        # refreshes it, and the guest waits for that. SDL's dummy video driver
+        # keeps the refresh running without opening a window.
+        environment["SDL_VIDEODRIVER"] = "dummy"
+    return environment
+
+
+def launch_qemu(command: list[str], build: Path, environment: dict[str, str] | None = None) -> int:
     # PlatformIO filters SCons output through line-buffered build pipes. QEMU's
     # interactive monitor/stdio console must use the real terminal directly.
-    if not sys.stdin.isatty():
-        return subprocess.call(command, cwd=build)
+    if not sys.stdin.isatty() or "-qmp" in command:
+        return subprocess.call(command, cwd=build, env=environment)
     with ExitStack() as stack:
         if sys.platform == "win32":
             incoming = stack.enter_context(open("CONIN$", "rb", buffering=0))
             outgoing = stack.enter_context(open("CONOUT$", "wb", buffering=0))
         else:
             incoming = outgoing = stack.enter_context(open("/dev/tty", "r+b", buffering=0))
-        return subprocess.call(command, cwd=build, stdin=incoming, stdout=outgoing, stderr=outgoing)
+        return subprocess.call(command, cwd=build, stdin=incoming, stdout=outgoing, stderr=outgoing,
+                               env=environment)
 
 
 def qemu_command(executable: Path, board: str, image: Path,
                  pointer_mode: str = "touch", uart0_mode: str = DEFAULT_UART0_MODE,
-                 storage: Path | None = None, audio: str = "off", zoom: int = 2) -> list[str]:
+                 storage: Path | None = None, audio: str = "off", zoom: int = 2,
+                 control: Path | None = None) -> list[str]:
     if board not in QEMU_BOARDS:
         raise ValueError(f"Not a QEMU board: {board}")
     graphical = board in QEMU_GRAPHICAL_BOARDS
@@ -139,11 +154,17 @@ def qemu_command(executable: Path, board: str, image: Path,
     if uart0_mode == "pty":
         port = str(image.parent / "uart0").replace(",", ",,")
         command += ["-chardev", f"pty,id=uart0,path={port},logfile={log}",
-                    "-serial", "chardev:uart0", "-monitor", "stdio"]
+                    "-serial", "chardev:uart0"]
+        # A control socket is for programs; it takes the place of the
+        # terminal monitor so the emulator needs no terminal at all.
+        command += ["-monitor", "none" if control is not None else "stdio"]
     else:
         command += ["-monitor", "none",
                     "-chardev", f"stdio,id=console,mux=on,signal=off,logfile={log}",
                     "-serial", "chardev:console", "-mon", "chardev=console,mode=readline"]
+    if control is not None:
+        socket = str(control).replace(",", ",,")
+        command += ["-qmp", f"unix:{socket},server=on,wait=off"]
     if graphical:
         command += ["-global", "solar-os-input.absolute=" + ("on" if pointer_mode == "touch" else "off"),
                     "-nic", "user,model=open_eth"]

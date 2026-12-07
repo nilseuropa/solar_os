@@ -1,6 +1,7 @@
 """Add build-and-run targets to the SolarOS virtual board environments."""
 
 from pathlib import Path
+import os
 import subprocess
 import sys
 
@@ -8,7 +9,8 @@ Import("env")
 
 sys.path.insert(0, str(Path(env.subst("$PROJECT_DIR")) / "scripts"))
 from solaros_qemu import (DEFAULT_UART0_MODE, QEMU_GRAPHICAL_BOARDS, ensure_qemu, launch_qemu,
-                          prepare_audio_backend, prepare_flash, prepare_host_storage, prepare_uart0, qemu_command)
+                          prepare_audio_backend, prepare_flash, prepare_host_storage, prepare_uart0, qemu_command,
+                          qemu_environment)
 from solaros_qemu_build import ensure_input_qemu
 
 
@@ -42,17 +44,33 @@ def run_qemu(source, target, env):
         pointer_mode = env.GetProjectOption("custom_qemu_pointer", "touch")
         uart0_mode = env.GetProjectOption("custom_qemu_uart0", DEFAULT_UART0_MODE)
         zoom = int(env.GetProjectOption("custom_qemu_zoom", "2"))
-        command = qemu_command(executable, env["PIOENV"], image, pointer_mode, uart0_mode, storage, audio, zoom)
+        # The environment variables let a script choose these for one run
+        # without editing platformio.ini.
+        display = os.environ.get("SOLAROS_QEMU_DISPLAY") or env.GetProjectOption("custom_qemu_display", "window")
+        control_mode = os.environ.get("SOLAROS_QEMU_CONTROL") or env.GetProjectOption("custom_qemu_control", "none")
+        if control_mode not in ("none", "qmp"):
+            raise ValueError("QEMU control must be 'none' or 'qmp'")
+        if control_mode == "qmp" and sys.platform == "win32":
+            raise ValueError("The QEMU control socket requires Linux/macOS or WSL")
+        control = build / "qmp" if control_mode == "qmp" else None
+        environment = qemu_environment(display)
+        command = qemu_command(executable, env["PIOENV"], image, pointer_mode, uart0_mode, storage, audio, zoom,
+                               control)
         prepare_uart0(build, uart0_mode)
         if storage is not None:
             print(f"SolarOS /host directory: {storage}", flush=True)
         if audio != "off": print(f"SolarOS audio output: {audio}", flush=True)
+        if control is not None:
+            print(f"SolarOS QEMU control socket (QMP): {control}", flush=True)
         if uart0_mode == "pty":
             print(f"SolarOS UART0 serial device: {build / 'uart0'}", flush=True)
-            print("Open UART0 in a serial terminal. QEMU monitor here: 'quit' exits, 'system_reset' reboots.", flush=True)
+            if control is None:
+                print("Open UART0 in a serial terminal. QEMU monitor here: 'quit' exits, 'system_reset' reboots.", flush=True)
+            else:
+                print("Open UART0 in a serial terminal. Send 'quit' on the control socket to stop QEMU.", flush=True)
         else:
             print("Starting SolarOS in QEMU. UART0 console here; Ctrl+A then X exits.", flush=True)
-        return launch_qemu(command, build)
+        return launch_qemu(command, build, environment)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"SolarOS QEMU: {error}", file=sys.stderr)
         return 1
