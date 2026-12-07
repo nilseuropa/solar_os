@@ -1974,6 +1974,14 @@ static const char * const path_rtsp_after_option[] = {"rtsp", SHELL_COMPLETION_A
 static const char * const path_rtsp_after_options[] = {"rtsp", SHELL_COMPLETION_ANY, SHELL_COMPLETION_ANY};
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+static const char * const livescript_subcommands[] = {"run", "check", "compile"};
+static const char * const livescript_compile_options[] = {"-o"};
+static const char * const path_livescript[] = {"livescript"};
+static const char * const path_livescript_run[] = {"livescript", "run"};
+static const char * const path_livescript_check[] = {"livescript", "check"};
+static const char * const path_livescript_compile[] = {"livescript", "compile"};
+static const char * const path_livescript_after_source[] = {"livescript", "compile", SHELL_COMPLETION_ANY};
+static const char * const path_livescript_output[] = {"livescript", "compile", SHELL_COMPLETION_ANY, "-o"};
 static const char * const path_mac[] = {"mac"};
 static const char * const path_mac_after_rom[] = {"mac", SHELL_COMPLETION_ANY};
 static const char * const path_mac_floppy[] = {"mac", SHELL_COMPLETION_ANY, "--floppy"};
@@ -3551,6 +3559,13 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_PATH(path_rtsp_after_options, false),
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    SHELL_COMPLETION_STATIC(path_livescript, livescript_subcommands),
+    SHELL_COMPLETION_PATH(path_livescript, false),
+    SHELL_COMPLETION_PATH(path_livescript_run, false),
+    SHELL_COMPLETION_PATH(path_livescript_check, false),
+    SHELL_COMPLETION_PATH(path_livescript_compile, false),
+    SHELL_COMPLETION_STATIC(path_livescript_after_source, livescript_compile_options),
+    SHELL_COMPLETION_PATH(path_livescript_output, false),
     SHELL_COMPLETION_OPTIONS(path_mac, mac_options),
     SHELL_COMPLETION_PATH(path_mac, false),
     SHELL_COMPLETION_OPTIONS(path_mac_after_rom, mac_media_options),
