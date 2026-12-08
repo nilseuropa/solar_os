@@ -1877,7 +1877,7 @@ Controls:
 ## playground
 
 Browse the configured community catalog as a foldable category tree, search
-applications, and install, update, uninstall, or run Python, Lua, and LiveScript scripts.
+applications, and install, update, uninstall, or run Python, Lua, LiveScript, and C apps.
 
 Usage:
 

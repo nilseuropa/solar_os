@@ -10982,6 +10982,18 @@ static bool shell_launch_playground_script(
 #endif
         return true;
     }
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    if (script.runtime == SOLAR_OS_PLAYGROUND_RUNTIME_C) {
+        char *native_argv[SOLAR_OS_APP_ARG_MAX] = {path};
+        if (argc - 2 > SOLAR_OS_APP_ARG_MAX) {
+            solar_os_shell_io_writeln(io, "playground: too many application arguments");
+            return true;
+        }
+        for (int i = 3; i < argc; ++i) native_argv[i - 2] = argv[i];
+        (void)solar_os_shell_run_playground_elf(ctx, path, argc - 2, native_argv);
+        return true;
+    }
+#endif
     const solar_os_app_registry_entry_t *runtime =
         solar_os_app_registry_find(runtime_name);
     if (runtime == NULL || runtime->app == NULL) {

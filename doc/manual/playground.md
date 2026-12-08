@@ -2,17 +2,17 @@
 id = "playground"
 title = "Playground"
 section = "app"
-summary = "Browse, install, uninstall, and run community Python, Lua, and LiveScript applications"
+summary = "Browse, install, uninstall, and run community Python, Lua, LiveScript, and C applications"
 aliases = ["community-apps"]
-keywords = "playground catalog python lua livescript games utilities hacking download install run"
+keywords = "playground catalog python lua livescript c tinycc games utilities download install run"
 packages_any = ["app_playground"]
 +++
 # Playground
 
-`playground` is the catalog browser for community Python, Lua, and LiveScript applications.
-It downloads one catalog from the configured repository and presents its
-categories as a foldable tree. Applications are scripts and assets, not
-firmware packages.
+`playground` is the catalog browser for community Python, Lua, LiveScript, and C
+applications. It downloads one catalog from the configured repository and
+presents its categories as a foldable tree. The catalog distributes source and
+assets.
 
 On ESP32-S3 firmware with native modules, use `pkg install lua` to add Lua
 when it is absent. Playground detects either the installed or built-in
@@ -30,6 +30,11 @@ playground run hello-livescript
 
 See the [LiveScript guide](https://github.com/nilseuropa/solaros-livescript#readme)
 for language and display support.
+
+On ESP32-S3 with PSRAM, Playground can also build C projects using the
+built-in `cc` compiler or the `cc` package. Try `playground install hello-c`
+followed by `playground run hello-c`. See the [C guide](c.md#build-a-project)
+for project files and installed library dependencies.
 
 Start the browser:
 
@@ -61,8 +66,8 @@ downloads and verifies one ID to the configured filesystem, or to an explicit
 `flash` or `sd` target. The omitted and `auto` targets both use the persistent
 Playground storage setting. `run` resolves the installed manifest and launches
 the matching runtime directly from local storage. Python receives additional
-arguments through `sys.argv` and Lua through `arg`. LiveScript scripts
-currently take no script arguments.
+arguments through `sys.argv`, Lua through `arg`, and C through `main(argc, argv)`.
+LiveScript scripts currently take no script arguments.
 For example:
 
 ```text
@@ -130,6 +135,7 @@ Installed files live on the selected filesystem:
 <filesystem>/playground/python/APP-ID/
 <filesystem>/playground/lua/APP-ID/
 <filesystem>/playground/livescript/APP-ID/
+<filesystem>/playground/c/APP-ID/
 ```
 
 SD installations take precedence when the same application also exists in
@@ -147,18 +153,21 @@ either its GitHub repository URL or the URL of its generated catalog.
 ```text
 playground source
 playground source https://github.com/example/solar_os_playground
-playground source https://example.invalid/path/dist/catalog-v2.json
+playground source https://example.invalid/path/dist/catalog-v3.json
 playground source reset
 ```
 
-Use the full URL to a fork or self-hosted `catalog-v2.json` to include
-LiveScript entries. GitHub repository shorthand resolves to
+Use the full URL to a fork or self-hosted `catalog-v3.json` to include
+C entries. Version 2 includes LiveScript, Python, and Lua. GitHub repository shorthand resolves to
 `main/dist/catalog.json`. The official source selects the extended catalog
 automatically. SolarOS remembers the selected source. Each archive is checked
 against the exact size and SHA-256
 digest declared by the downloaded catalog before installation.
-Installation is staged and replaces the prior version only after extraction
-and entry-file validation.
+Playground stages each installation and builds LiveScript and C apps after
+extraction. The previous installation remains usable if the build fails or
+installation is cancelled. Successful builds launch their locally generated
+executables. LiveScript rebuilds a missing or stale binary from the installed
+source when the app launches.
 
 Playground scripts run with the privileges of their runtime. Only use
 repositories and applications whose maintainers you trust.

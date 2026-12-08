@@ -1601,7 +1601,7 @@ depends = [
   "service_json",
   "service_zip",
 ]
-sources = ["services/solar_os_playground.c"]
+sources = ["services/solar_os_playground.c", "services/solar_os_playground_build.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
 

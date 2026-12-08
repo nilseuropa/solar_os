@@ -4312,17 +4312,37 @@ review = "0e8fadceee77cd4cd61b5bb5c80d43c316bcc32dd8d97dc47393be52b6529542"
 reason = "The scheduler releases an app claim when session cleanup finishes."
 review = "97b28dc004c81984f49b359dd3fdc98fe02bd8974111c517a80a3fe7a1ccb0bf"
 
+[internal.solar_os_playground_build_package]
+reason = "Builds verified source in the private installer staging directory before the app is published."
+review = "bea0a9a6aa5ee9cfc07a7df2eb88dd6edd0ce9c6b950f7a6ff37a6d6264e6d78"
+
+[internal.solar_os_playground_compiler_available]
+reason = "The installer checks whether the required on-device compiler is present. Public callers use the app compatibility record."
+review = "20e601e0993b463e6172bb81952c5592ca6d98d106b5fcff72a14132226133de"
+
+[internal.solar_os_playground_install_with_detail]
+reason = "The built-in browser receives compiler diagnostics from the same package transaction as the public install operation."
+review = "1a92e583581fbc3443b872133945e80bbdc6b8b96ce82452a0ffa23846d5bbd1"
+
+[internal.solar_os_playground_livescript_binary]
+reason = "Validates the local compiled artifact and rebuilds it from the installed source under Core transaction ownership."
+review = "8881f01521b5b752621c8caac746594fe32ff123d67be4f610e75348eb0507f2"
+
+[internal.solar_os_playground_prepare_livescript]
+reason = "The launch path uses the Core transaction lock while validating or rebuilding a compiled LiveScript entry."
+review = "31470a0c05e3ee6f3b26c7c0b2dd6ec9be9f7c9d91da00d0ec5d13dc9dc64338"
+
 [internal.solar_os_playground_init]
 reason = "The Core service initializes stored Playground source and storage preferences and refreshes shell aliases. The public preference and catalog operations initialize it on demand."
-review = "f4d8dc8c18b80fd91ecec7fd4cfc739314eeb0362665a80a3d84ad54a3662ff9"
+review = "968b4ff39030e7aa378e8fa6b51936d2fed0f29ea29f08f5c83673f19b1e5b44"
 
 [internal.solar_os_playground_runtime_available]
-reason = "Core checks whether the runtime can launch an installed Playground app. The public catalog API reports compatibility in its app records."
-review = "f3eb17b59fdffe832fff94113f574f12658be64317eea9162d2cfabd3f67af12"
+reason = "Core checks the interpreter or compiler required by a Playground app. The public catalog API reports compatibility in its app records."
+review = "b84197b89dcc692e1c4b2aec2515839f7a5fad5c4ca85382c24d78ec89c033ff"
 
 [internal.solar_os_playground_get_app_metadata]
 reason = "The Playground browser reads catalog records while arranging rows. The public catalog API also checks the installed runtime."
-review = "9fb6c0baae4f480f80f3e0dd66882530cb4b31296d85e8392a8b13b6544cc518"
+review = "0956da6cf9be97434655564648fc829a5d15e34863859c831023b101b1a8f476"
 
 [internal.solar_os_aogmaneo_active]
 reason = "Interpreter teardown checks whether its local AoGmaNeo adapter is executing a library call before terminating the interpreter task."

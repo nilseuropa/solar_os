@@ -14,6 +14,9 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_storage.h"
+#if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
+#include "solar_os_playground_build.h"
+#endif
 
 static esp_err_t native_shell_write(const char *text, size_t text_len, void *user)
 {
@@ -108,6 +111,23 @@ esp_err_t solar_os_shell_run_native_builtin(solar_os_context_t *ctx,
 }
 
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
+typedef struct {
+    solar_os_shell_io_t *io;
+    bool active;
+} native_shell_build_t;
+
+static void native_shell_build_progress(const solar_os_playground_progress_t *progress, void *user)
+{
+    native_shell_build_t *build = user;
+    build->active = true;
+    solar_os_shell_io_t *io = build->io;
+    if (progress->total_known)
+        solar_os_shell_io_printf(io, "\rBuilding %3u%% ", (unsigned)progress->bytes_read);
+    else
+        solar_os_shell_io_write(io, "\rBuilding...   ");
+    solar_os_shell_io_flush(io);
+}
+
 esp_err_t solar_os_shell_run_livescript(solar_os_context_t *ctx, char *script)
 {
     char path[SOLAR_OS_STORAGE_PATH_MAX];
@@ -117,9 +137,41 @@ esp_err_t solar_os_shell_run_livescript(solar_os_context_t *ctx, char *script)
         return err;
     }
 
-    char *argv[] = {"livescript", "run", script};
-    return native_shell_run(solar_os_shell_command_io(ctx),
+    solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
+    char binary[SOLAR_OS_STORAGE_PATH_MAX], detail[96] = {0};
+    native_shell_build_t build = {.io = io};
+    const solar_os_playground_build_options_t options = {
+        .cancel = native_shell_cancelled, .cancel_user = ctx,
+        .progress = native_shell_build_progress, .progress_user = &build,
+        .detail = detail, .detail_len = sizeof(detail),
+    };
+    err = solar_os_playground_prepare_livescript(script, binary, sizeof(binary), &options);
+    if (build.active) {
+        solar_os_shell_io_write(io, "\r              \r");
+        solar_os_shell_io_flush(io);
+    }
+    if (err != ESP_OK) {
+        solar_os_shell_diag_esp(io, "playground", err, detail[0] ? detail : "could not build LiveScript", NULL);
+        return err;
+    }
+    char *argv[] = {"livescript", "run", binary};
+    return native_shell_run(io,
                             argv[0], path, 3, argv, NULL, ctx, NULL);
+}
+
+esp_err_t solar_os_shell_run_playground_elf(solar_os_context_t *ctx,
+    const char *path, int argc, char **argv)
+{
+    solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
+    const solar_os_app_t *app = NULL;
+    char detail[160] = {0};
+    const esp_err_t err = solar_os_native_foreground_resolve(path, &app, detail, sizeof(detail));
+    if (err != ESP_OK) {
+        solar_os_shell_diag_esp(io, "playground", err, detail, NULL);
+        return err;
+    }
+    if (app) return native_shell_launch_foreground(ctx, "playground", path, app, argc, argv);
+    return native_shell_run(io, "playground", path, argc, argv, NULL, ctx, NULL);
 }
 #endif
 

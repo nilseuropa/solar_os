@@ -761,6 +761,23 @@ static const solar_os_app_t playground_livescript_app = {
     .app_class = SOLAR_OS_APP_CLASS_COMMAND,
     .start = app_registry_start_livescript,
 };
+
+static esp_err_t app_registry_start_playground_command(solar_os_context_t *ctx)
+{
+    char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
+    for (int i = 1; i < ctx->argc; ++i) argv[i - 1] = ctx->argv[i];
+    const esp_err_t err = solar_os_shell_run_playground_elf(ctx, ctx->argv[1],
+        ctx->argc - 1, argv);
+    solar_os_context_finish(ctx, err == ESP_OK ? 0 : 1,
+                            err == ESP_OK ? NULL : "Playground could not run the application");
+    return ESP_OK;
+}
+
+static const solar_os_app_t playground_c_app = {
+    .name = "playground-c",
+    .app_class = SOLAR_OS_APP_CLASS_COMMAND,
+    .start = app_registry_start_playground_command,
+};
 #endif
 
 esp_err_t solar_os_app_registry_request_launch(solar_os_context_t *ctx,
@@ -808,6 +825,23 @@ esp_err_t solar_os_app_registry_request_launch(solar_os_context_t *ctx,
         char *argv[] = {"livescript", path};
         return solar_os_context_request_launch_ex(ctx, &playground_livescript_app, 2,
                                                   argv, SOLAR_OS_LAUNCH_CHILD_RETURN);
+    }
+    if (app.runtime == SOLAR_OS_PLAYGROUND_RUNTIME_C) {
+        const solar_os_app_t *foreground = NULL;
+        err = solar_os_native_foreground_resolve(path, &foreground, NULL, 0U);
+        if (err != ESP_OK) return err;
+        char *argv[SOLAR_OS_APP_ARG_MAX] = {app.id, path};
+        for (size_t i = 0; i < arg_count; ++i) {
+            if (!args || !args[i]) return ESP_ERR_INVALID_ARG;
+            argv[i + 2U] = (char *)args[i];
+        }
+        if (!foreground) {
+            return solar_os_context_request_launch_ex(ctx, &playground_c_app,
+                (int)arg_count + 2, argv, SOLAR_OS_LAUNCH_CHILD_RETURN);
+        }
+        err = solar_os_native_foreground_launch(ctx, foreground, (int)arg_count + 1, argv + 1);
+        if (err == ESP_OK) ctx->launch_policy = SOLAR_OS_LAUNCH_CHILD_RETURN;
+        return err;
     }
 #endif
 

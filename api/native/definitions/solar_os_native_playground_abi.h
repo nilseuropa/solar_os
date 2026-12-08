@@ -21,6 +21,7 @@ typedef enum {
 } solar_os_playground_runtime_t;
 
 #define SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT ((solar_os_playground_runtime_t)2)
+#define SOLAR_OS_PLAYGROUND_RUNTIME_C ((solar_os_playground_runtime_t)3)
 
 typedef enum {
     SOLAR_OS_PLAYGROUND_TARGET_AUTO,
@@ -36,6 +37,9 @@ typedef enum {
     SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL,
     SOLAR_OS_PLAYGROUND_PROGRESS_DONE,
 } solar_os_playground_progress_stage_t;
+
+/* Build progress uses the counters as a fraction of compilation. */
+#define SOLAR_OS_PLAYGROUND_PROGRESS_BUILD ((solar_os_playground_progress_stage_t)6)
 
 typedef struct {
     char id[SOLAR_OS_PLAYGROUND_ID_MAX];
