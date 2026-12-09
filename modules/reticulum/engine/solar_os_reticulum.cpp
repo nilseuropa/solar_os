@@ -832,13 +832,13 @@ esp_err_t solar_os_reticulum_get_status(solar_os_reticulum_status_t *status)
     status->initialized = initialized;
     status->running = running;
     status->identity_set = identity_set;
-    strncpy(status->host, host, sizeof(status->host) - 1U);
+    strlcpy(status->host, host, sizeof(status->host));
     status->port = port;
     if (identity_set) {
         text_hash(identity.hash(), status->identity_hash_hex);
     }
-    strncpy(status->radio, radio_name, sizeof(status->radio) - 1U);
-    strncpy(status->profile, profile_name, sizeof(status->profile) - 1U);
+    strlcpy(status->radio, radio_name, sizeof(status->radio));
+    strlcpy(status->profile, profile_name, sizeof(status->profile));
     if (running && destination) {
         text_hash(destination.hash(), status->destination_hex);
         status->interface_online = any_interface_online();
