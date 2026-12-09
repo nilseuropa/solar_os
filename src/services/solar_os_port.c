@@ -649,11 +649,12 @@ esp_err_t solar_os_port_flush(const solar_os_port_handle_t *handle,
         port_unlock();
         return ESP_OK;
     }
+    const int index = handle->index;
     entry->inflight++;
     port_unlock();
 
     ret = flush_fn(user, timeout_ms);
-    port_io_done(handle->index);
+    port_io_done(index);
     return ret;
 }
 
