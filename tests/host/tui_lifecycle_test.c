@@ -17,9 +17,17 @@ int main(void)
     }
     fail_at=UINT_MAX;
     assert(!solar_os_tui_screen_begin(&tui,&ctx) && attached_tui==&tui && live_allocations==4);
+    const unsigned flushes_before = port_flush_calls;
     assert(!solar_os_tui_addstr(&tui,0,0,"test",SOLAR_OS_TUI_ATTR_BOLD));
     assert(!solar_os_tui_box(&tui, 2, 1, 3, 4, SOLAR_OS_TUI_ATTR_NORMAL));
+    assert(port_flush_calls == flushes_before);
     solar_os_tui_refresh(&tui);
+    assert(port_flush_calls == flushes_before + 1);
+    assert(port_write_calls > 0);
+    assert(port_flush_write_calls == port_write_calls);
+    assert(port_flush_wire_length == wire_length);
+    solar_os_tui_refresh(&tui);
+    assert(port_flush_calls == flushes_before + 2);
     assert(strstr(wire,"test"));
     assert(strstr(wire, "\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90"));
     solar_os_tui_end(&tui);assert(!attached_tui && !live_allocations && io.bold && !io.cursor_visible);
