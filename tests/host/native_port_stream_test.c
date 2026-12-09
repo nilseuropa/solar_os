@@ -96,11 +96,21 @@ static void check_port_flush(void)
     assert(!solar_os_port_claim("flush0", "test", &handle));
     assert(!solar_os_port_flush(&handle, 47));
     assert(flush_calls == 1 && flush_timeout == 47 && flush_user == &port_opened);
+    const solar_os_port_handle_t stale = handle;
+    assert(!solar_os_port_release(&handle));
+
+    /* Reusing the slot must issue a new token; the old handle stays dead. */
+    assert(!solar_os_port_claim("flush0", "test", &handle));
+    assert(handle.index == stale.index && handle.token != stale.token);
+    assert(solar_os_port_flush(&stale, 0) == ESP_ERR_INVALID_ARG);
+    assert(flush_calls == 1);
+    assert(!solar_os_port_flush(&handle, 0));
+    assert(flush_calls == 2);
     assert(!solar_os_port_release(&handle));
 
     assert(!solar_os_port_claim("flush-null", "test", &handle));
     assert(!solar_os_port_flush(&handle, 0));
-    assert(flush_calls == 1);
+    assert(flush_calls == 2);
     assert(!solar_os_port_release(&handle));
 
     assert(!solar_os_port_claim("flush-timeout", "test", &handle));
