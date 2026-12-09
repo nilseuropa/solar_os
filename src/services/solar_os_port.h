@@ -63,6 +63,9 @@ typedef esp_err_t (*solar_os_port_write_fn)(void *user,
                                             const uint8_t *data,
                                             size_t len,
                                             size_t *written);
+/* Best-effort flush of transport-side output. A NULL callback means the
+ * driver has no buffered output. */
+typedef esp_err_t (*solar_os_port_flush_fn)(void *user, uint32_t timeout_ms);
 typedef esp_err_t (*solar_os_port_open_fn)(void *user);
 typedef esp_err_t (*solar_os_port_close_fn)(void *user);
 
@@ -72,6 +75,7 @@ typedef struct {
     uint32_t capabilities;
     solar_os_port_read_fn read;
     solar_os_port_write_fn write;
+    solar_os_port_flush_fn flush;
     solar_os_port_open_fn open;
     solar_os_port_close_fn close;
     void *user;
@@ -111,6 +115,10 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *handle,
                               const uint8_t *data,
                               size_t len,
                               size_t *written);
+/* Drain transport-side output. A driver without buffered output accepts this
+ * as a no-op. timeout_ms=0 flushes only what the transport can take now. */
+esp_err_t solar_os_port_flush(const solar_os_port_handle_t *handle,
+                              uint32_t timeout_ms);
 esp_err_t solar_os_port_get_info(const char *name, solar_os_port_info_t *info);
 size_t solar_os_port_list(solar_os_port_info_t *ports, size_t max_ports);
 esp_err_t solar_os_port_serial_get(const solar_os_port_handle_t *handle, solar_os_port_serial_config_t *config);
