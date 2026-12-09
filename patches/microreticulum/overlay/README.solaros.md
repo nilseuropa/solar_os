@@ -66,7 +66,7 @@ copied. Nothing else in this directory differs from the pinned revisions.
 | `microReticulum/Cryptography/AES.h` | AES-CBC on mbedtls |
 | `microReticulum/Cryptography/Ed25519.h` | Ed25519 on the orlp code SolarOS already carries for MeshCore (`src/vendor/meshcore/ed25519`), with input sizes checked |
 | `microReticulum/Cryptography/X25519.h` | X25519 on the reference code in `components/wireguard_lwip`, with input sizes checked |
-| `microReticulum/Cryptography/Random.h` | Every random byte from SolarOS's CTR-DRBG (`src/services/solar_os_reticulum_random.c`); upstream's `randomnum` has 8 bits of entropy per call |
+| `microReticulum/Cryptography/Random.h` | Every random byte from SolarOS's CTR-DRBG (`modules/reticulum/engine/solar_os_reticulum_random.c`); upstream's `randomnum` has 8 bits of entropy per call |
 | `RNG.h` | Seeds that generator when the Reticulum instance is made, in place of rweather's software RNG |
 | `microReticulum/Utilities/Memory.{h,cpp}` | No TLSF pools: containers use `operator new`, heap statistics come from `heap_caps_*` |
 | `microReticulum.h` | The umbrella header without Provisioning, which is not vendored |

@@ -6,6 +6,10 @@
 #include <exception>
 #include <new>
 
+#if SOLAR_OS_RETICULUM_EXTERNAL
+extern "C" void solar_os_espdl_port_leave_task(void);
+#endif
+
 #include "esp_attr.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -371,7 +375,10 @@ struct {
     uint32_t stamp_cost;
 } propagation_status;
 /* The message being taken in. Receiving is one at a time on the worker. */
-EXT_RAM_BSS_ATTR char inbound_body[SOLAR_OS_MESSAGING_BODY_MAX];
+#if !SOLAR_OS_RETICULUM_EXTERNAL
+EXT_RAM_BSS_ATTR
+#endif
+char inbound_body[SOLAR_OS_MESSAGING_BODY_MAX];
 
 class Guard {
 public:
@@ -2683,22 +2690,47 @@ void class_remove_finish(void *context, bool removed)
     xSemaphoreGive(edit_lock);
 }
 
+#if SOLAR_OS_RETICULUM_EXTERNAL
+template <auto Callback, typename... Args>
+esp_err_t provider_call(Args... args)
+{
+    esp_err_t result = ESP_FAIL;
+    try {
+        result = Callback(args...);
+    } catch (const std::exception &error) {
+        SOLAR_OS_LOGE(TAG, "provider callback failed: %s", error.what());
+    } catch (...) {
+        SOLAR_OS_LOGE(TAG, "provider callback failed");
+    }
+    solar_os_espdl_port_leave_task();
+    return result;
+}
+#define LXMF_CALLBACK(name) provider_call<name>
+bool restore_needed;
+#else
+#define LXMF_CALLBACK(name) name
+#endif
+
 const solar_os_messaging_provider_class_t lxmf_class = {
     .name = SOLAR_OS_LXMF_CLASS,
     .capabilities = SOLAR_OS_ENDPOINT_CAP_DIRECT | SOLAR_OS_ENDPOINT_CAP_ROOM |
                     SOLAR_OS_ENDPOINT_CAP_ACK,
     .connection_oriented = false,
-    .join = class_join,
+    .join = LXMF_CALLBACK(class_join),
     .join_open = nullptr,
-    .leave = class_leave,
-    .direct_open = class_direct,
-    .connect = class_connect,
-    .create = class_create,
-    .configure = class_configure,
-    .normalize_target = class_normalize,
-    .remove_prepare = class_remove_prepare,
+    .leave = LXMF_CALLBACK(class_leave),
+    .direct_open = LXMF_CALLBACK(class_direct),
+    .connect = LXMF_CALLBACK(class_connect),
+    .create = LXMF_CALLBACK(class_create),
+    .configure = LXMF_CALLBACK(class_configure),
+    .normalize_target = LXMF_CALLBACK(class_normalize),
+    .remove_prepare = LXMF_CALLBACK(class_remove_prepare),
     .remove_finish = class_remove_finish,
+#if SOLAR_OS_RETICULUM_EXTERNAL
+    .owner = &class_registered,
+#endif
 };
+#undef LXMF_CALLBACK
 
 }  // namespace
 
@@ -2708,14 +2740,24 @@ esp_err_t solar_os_lxmf_init(void)
     if (error != ESP_OK) {
         return error;
     }
-    if (class_registered) {
+    if (!class_registered) {
+        error = solar_os_messaging_class_register(&lxmf_class);
+        if (error != ESP_OK) {
+            return error;
+        }
+        class_registered = true;
+    } else {
+#if SOLAR_OS_RETICULUM_EXTERNAL
+        if (!restore_needed) {
+            return ESP_OK;
+        }
+#else
         return ESP_OK;
+#endif
     }
-    error = solar_os_messaging_class_register(&lxmf_class);
-    if (error != ESP_OK) {
-        return error;
-    }
-    class_registered = true;
+#if SOLAR_OS_RETICULUM_EXTERNAL
+    restore_needed = false;
+#endif
     solar_os_messaging_provider_id_t cursor = 0;
     solar_os_messaging_provider_status_t status = {};
     while (solar_os_messaging_provider_next(&cursor, &status)) {
@@ -2843,9 +2885,49 @@ esp_err_t solar_os_lxmf_get_status(solar_os_messaging_provider_id_t id,
             sizeof(status->propagation_node_hex));
     status->propagation_node_hops = propagation_status.hops;
     status->propagation_stamp_cost = propagation_status.stamp_cost;
-    status->sync = in->sync_result;
+    strlcpy(status->sync, in->sync_result ? in->sync_result : "", sizeof(status->sync));
     return ESP_OK;
 }
+
+#if SOLAR_OS_RETICULUM_EXTERNAL
+extern "C" esp_err_t solar_os_lxmf_shutdown(void)
+{
+    if (!class_registered) {
+        return ESP_OK;
+    }
+    for (size_t i = 0; i < SOLAR_OS_LXMF_INSTANCE_MAX; ++i) {
+        solar_os_messaging_provider_id_t id;
+        {
+            Guard guard;
+            id = slots[i].id;
+        }
+        if (id == 0) {
+            continue;
+        }
+        const esp_err_t result = solar_os_messaging_instance_detach(id, &lxmf_class);
+        if (result != ESP_OK) {
+            restore_needed = true;
+            return result;
+        }
+    }
+    const esp_err_t result = solar_os_messaging_class_unregister(&lxmf_class);
+    if (result != ESP_OK) {
+        restore_needed = true;
+        return result;
+    }
+    class_registered = false;
+    char *bodies = slots[0].pending_body;
+    for (size_t i = 0; i < SOLAR_OS_LXMF_INSTANCE_MAX; ++i) {
+        slots[i].~Instance();
+    }
+    solar_os_memory_free(bodies);
+    solar_os_memory_free(slots);
+    solar_os_memory_free(delivered);
+    slots = nullptr;
+    delivered = nullptr;
+    return ESP_OK;
+}
+#endif
 
 esp_err_t solar_os_lxmf_sync(solar_os_messaging_provider_id_t id)
 {

@@ -244,7 +244,7 @@ static void reticulum_lxmf_status(solar_os_shell_io_t *io,
     }
     solar_os_shell_io_printf(io, "  Collected: %lu; last sync: %s\n",
                              (unsigned long)status.collected,
-                             status.sync != NULL ? status.sync : "not yet");
+                             status.sync[0] != '\0' ? status.sync : "not yet");
     solar_os_shell_io_printf(io, "  Announces sent: %lu\n",
                              (unsigned long)status.announces_sent);
 }

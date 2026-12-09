@@ -44,9 +44,9 @@ class ReticulumJobTest(unittest.TestCase):
 
 
 class ReticulumBuildTest(unittest.TestCase):
-    def test_host_build_takes_the_firmware_resource_limit(self):
+    def test_host_build_takes_the_module_resource_limit(self):
         define = "RNS_RESOURCE_MAX_TRANSFER_SIZE=131072"
-        self.assertIn(define, (ROOT / "src/CMakeLists.txt").read_text())
+        self.assertIn(define, (ROOT / "modules/reticulum/build.py").read_text())
         self.assertIn("-D" + define, (HOST / "Makefile").read_text())
 
 

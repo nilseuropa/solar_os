@@ -3,7 +3,7 @@
  * microReticulum: which collected messages the node is told to delete when
  * the message store refuses some of them.
  */
-#include "../../src/services/solar_os_lxmf.cpp"
+#include "../../modules/reticulum/engine/solar_os_lxmf.cpp"
 
 #include <assert.h>
 #include <fcntl.h>
@@ -38,6 +38,9 @@ void random_bytes(void *out, size_t length)
 std::vector<std::string> stored;
 std::string refuse_body;
 std::string blocked_body;
+std::vector<solar_os_messaging_provider_id_t> detached;
+solar_os_messaging_provider_id_t busy_instance;
+bool class_closed;
 bool refuse_all = false;
 std::vector<uint32_t> stored_flags;
 
@@ -282,6 +285,31 @@ esp_err_t solar_os_messaging_class_register(const solar_os_messaging_provider_cl
 {
     return ESP_OK;
 }
+esp_err_t solar_os_messaging_class_unregister(const solar_os_messaging_provider_class_t *type)
+{
+    assert(type == &lxmf_class);
+    class_closed = true;
+    return ESP_OK;
+}
+esp_err_t solar_os_messaging_instance_detach(solar_os_messaging_provider_id_t id,
+                                             const solar_os_messaging_provider_class_t *type)
+{
+    assert(type == &lxmf_class);
+    if (id == busy_instance) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    Instance *instance = find_locked(id);
+    assert(instance != nullptr);
+    const auto error = type->remove_prepare(instance);
+    if (error == ESP_OK) {
+        type->remove_finish(instance, true);
+        detached.push_back(id);
+    }
+    return error;
+}
+
+void solar_os_espdl_port_leave_task(void) {}
+
 void solar_os_credentials_wipe(void *buffer, size_t length) { memset(buffer, 0, length); }
 esp_err_t solar_os_credentials_read_secret(solar_os_credential_id_t, void *, size_t,
                                            size_t *)
@@ -447,6 +475,19 @@ int main()
 
     test_store_failure_leaves_messages_on_the_node(me, peer);
     test_mixed_batch(me, peer, stranger);
+
+    // A leased instance defers unload. An unleased retry closes the class
+    // after detaching each context from its persisted messaging instance.
+    assert(solar_os_lxmf_init() == ESP_OK);
+    busy_instance = peer.id;
+    assert(solar_os_lxmf_shutdown() == ESP_ERR_INVALID_STATE);
+    assert(!class_closed && slots != nullptr);
+    assert((detached == std::vector<solar_os_messaging_provider_id_t>{11U}));
+    busy_instance = 0;
+    assert(solar_os_lxmf_shutdown() == ESP_OK);
+    assert(class_closed && slots == nullptr);
+    assert((detached == std::vector<solar_os_messaging_provider_id_t>{11U, 12U, 13U}));
+
     puts("lxmf sync tests passed");
     return 0;
 }

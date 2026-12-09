@@ -11,10 +11,10 @@
 #include "solar_os_log.h"
 #include "solar_os_wifi.h"
 
-#if CONFIG_BT_ENABLED
+#if CONFIG_BT_ENABLED || SOLAR_OS_RETICULUM_EXTERNAL
 #include "esp_bt.h"
 #endif
-#if SOLAR_OS_BOARD_HAS_ADC
+#if SOLAR_OS_BOARD_HAS_ADC || SOLAR_OS_RETICULUM_EXTERNAL
 #include "adc_port.h"
 #endif
 
@@ -34,7 +34,7 @@ static bool borrowed_adc;
 static bool radio_running(void)
 {
     bool running = solar_os_wifi_radio_started();
-#if CONFIG_BT_ENABLED
+#if CONFIG_BT_ENABLED || SOLAR_OS_RETICULUM_EXTERNAL
     running = running ||
               esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED;
 #endif
@@ -53,7 +53,7 @@ static int gather_entropy(void *context, unsigned char *out, size_t len)
         esp_fill_random(out, len);
         return 0;
     }
-#if SOLAR_OS_BOARD_HAS_ADC
+#if SOLAR_OS_BOARD_HAS_ADC || SOLAR_OS_RETICULUM_EXTERNAL
     if (adc_port_lock() != ESP_OK) {
         return MBEDTLS_ERR_CTR_DRBG_ENTROPY_SOURCE_FAILED;
     }
@@ -61,7 +61,7 @@ static int gather_entropy(void *context, unsigned char *out, size_t len)
     bootloader_random_enable();
     esp_fill_random(out, len);
     bootloader_random_disable();
-#if SOLAR_OS_BOARD_HAS_ADC
+#if SOLAR_OS_BOARD_HAS_ADC || SOLAR_OS_RETICULUM_EXTERNAL
     adc_port_unlock();
 #endif
     borrowed_adc = true;
@@ -142,3 +142,13 @@ esp_err_t solar_os_reticulum_random(uint8_t *out, size_t len)
     xSemaphoreGive(lock);
     return error;
 }
+
+#if SOLAR_OS_RETICULUM_EXTERNAL
+void solar_os_reticulum_random_shutdown(void)
+{
+    if (seeded) {
+        mbedtls_ctr_drbg_free(&drbg);
+        seeded = false;
+    }
+}
+#endif
