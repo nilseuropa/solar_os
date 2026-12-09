@@ -2,6 +2,12 @@
 
 ## 4.x
 
+- **4.19.4** — 2026-12-09 — Added Reticulum as an optional module with
+  LXMF messaging in Chat over TCP or LoRa and message delivery via
+  propagation nodes. MeshCore moves to an installable ESP32-S3 module
+  for radio and BLE companion messaging and streams. Playground can build
+  C projects during installation on ESP32-S3 devices with PSRAM and a
+  C compiler.
 - **4.19.3** — 2026-12-07 — Added support for the optional LiveScript module
   on ESP32-S3 boards with PSRAM, with command completion, `.sc` highlighting
   in `edit`, and downloadable Playground scripts. Added MCP23017 GPIO
