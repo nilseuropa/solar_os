@@ -26,6 +26,14 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *port,const uint8_t *
     assert(solar_os_port_handle_valid(port) && wire_length+size<sizeof(wire));
     memcpy(wire+wire_length,bytes,size);wire_length+=size;wire[wire_length]=0;*written=size;return ESP_OK;
 }
+esp_err_t solar_os_port_flush(const solar_os_port_handle_t *port,
+                              uint32_t timeout_ms)
+{
+    (void)port;
+    (void)timeout_ms;
+    return ESP_OK;
+}
+
 void solar_os_sessions_attach_tui(solar_os_shell_io_t *io,solar_os_tui_t *tui)
 { assert(io && tui);attached_tui=tui;++attaches; }
 void solar_os_sessions_detach_tui(solar_os_shell_io_t *io,const solar_os_tui_t *tui)

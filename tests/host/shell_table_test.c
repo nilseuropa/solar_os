@@ -30,6 +30,14 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *port,
     *written = len;
     return ESP_OK;
 }
+esp_err_t solar_os_port_flush(const solar_os_port_handle_t *port,
+                              uint32_t timeout_ms)
+{
+    (void)port;
+    (void)timeout_ms;
+    return ESP_OK;
+}
+
 
 size_t solar_os_terminal_cols(const solar_os_terminal_t *term)
 {

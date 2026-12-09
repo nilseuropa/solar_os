@@ -32,6 +32,14 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *port, const uint8_t 
     *written=short_write && size ? size-1 : size;
     memcpy(wire+wire_length,bytes,*written);wire_length+=*written;wire[wire_length]=0;return ESP_OK;
 }
+esp_err_t solar_os_port_flush(const solar_os_port_handle_t *port,
+                              uint32_t timeout_ms)
+{
+    (void)port;
+    (void)timeout_ms;
+    return ESP_OK;
+}
+
 static const solar_os_native_shell_io_api_v1_t *api;
 static void *foreign(void *unused) { (void)unused;assert(!api->current());return NULL; }
 static int vformat(solar_os_shell_io_t *io, const char *format, ...)
