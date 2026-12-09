@@ -49,6 +49,13 @@ static esp_err_t port_flush_timeout(void *user, uint32_t timeout_ms)
     return ESP_ERR_TIMEOUT;
 }
 
+static esp_err_t port_flush_zero_timeout(void *user, uint32_t timeout_ms)
+{
+    assert(user == &port_opened);
+    assert(timeout_ms == 0);
+    return ESP_ERR_TIMEOUT;
+}
+
 static solar_os_port_handle_t release_handle;
 
 static esp_err_t port_flush_release(void *user, uint32_t timeout_ms)
@@ -69,10 +76,12 @@ static void check_port_flush(void)
          .write = port_write, .user = &port_opened},
         {.name = "flush-timeout", .label = "flush timeout", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
          .write = port_write, .flush = port_flush_timeout, .user = &port_opened},
+        {.name = "flush-zero", .label = "flush zero", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
+         .write = port_write, .flush = port_flush_zero_timeout, .user = &port_opened},
         {.name = "flush-release", .label = "flush release", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
          .write = port_write, .flush = port_flush_release, .user = &release_handle},
     };
-    assert(!solar_os_port_register_many(drivers, 4));
+    assert(!solar_os_port_register_many(drivers, 5));
 
     solar_os_port_handle_t handle = SOLAR_OS_PORT_HANDLE_INIT;
     assert(!solar_os_port_claim("flush0", "test", &handle));
@@ -89,6 +98,10 @@ static void check_port_flush(void)
     assert(solar_os_port_flush(&handle, 5) == ESP_ERR_TIMEOUT);
     assert(!solar_os_port_release(&handle));
 
+    assert(!solar_os_port_claim("flush-zero", "test", &handle));
+    assert(solar_os_port_flush(&handle, 0) == ESP_ERR_TIMEOUT);
+    assert(!solar_os_port_release(&handle));
+
     release_handle = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
     assert(!solar_os_port_claim("flush-release", "test", &release_handle));
     assert(!solar_os_port_flush(&release_handle, 0));
@@ -97,8 +110,8 @@ static void check_port_flush(void)
     solar_os_port_handle_t invalid = SOLAR_OS_PORT_HANDLE_INIT;
     assert(solar_os_port_flush(&invalid, 0) == ESP_ERR_INVALID_ARG);
 
-    const char *names[] = {"flush0", "flush-null", "flush-timeout", "flush-release"};
-    assert(!solar_os_port_unregister_many(names, 4));
+    const char *names[] = {"flush0", "flush-null", "flush-timeout", "flush-zero", "flush-release"};
+    assert(!solar_os_port_unregister_many(names, 5));
     puts("Port flush: callback receives user/timeout, no-op drivers succeed, errors propagate");
 }
 

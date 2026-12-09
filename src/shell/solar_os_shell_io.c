@@ -1253,8 +1253,9 @@ esp_err_t solar_os_shell_io_flush(solar_os_shell_io_t *io)
         return ESP_OK;
     }
     if (io->kind == SOLAR_OS_SHELL_IO_KIND_PORT) {
-        /* Non-blocking: mark the frame boundary and drain everything the
-         * transport can accept now. The port read path retries later. */
+        /* Non-blocking frame boundary: drain what the transport accepts now.
+         * On ESP_ERR_TIMEOUT the driver retains the pending bytes and owns
+         * the later transmission; the port service does not retry for it. */
         const esp_err_t err = solar_os_port_flush(&io->port, 0);
         return err == ESP_ERR_TIMEOUT ? ESP_OK : err;
     }

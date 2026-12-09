@@ -115,8 +115,17 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *handle,
                               const uint8_t *data,
                               size_t len,
                               size_t *written);
-/* Drain transport-side output. A driver without buffered output accepts this
- * as a no-op. timeout_ms=0 flushes only what the transport can take now. */
+/* Drain transport-side output for a claimed port.
+ *
+ * timeout_ms == 0 must not block: the driver drains only what the transport
+ * accepts immediately. A larger timeout may wait up to that limit.
+ *
+ * ESP_OK means the driver accepted all buffered output; it does not guarantee
+ * delivery to the peer. ESP_ERR_TIMEOUT means output is still pending. The
+ * driver retains that output and is responsible for transmitting it later;
+ * the port service does not retry the flush or keep a retry queue. Drivers
+ * without buffered output leave the flush callback NULL and accept this as a
+ * no-op. Other errors may also leave output pending. */
 esp_err_t solar_os_port_flush(const solar_os_port_handle_t *handle,
                               uint32_t timeout_ms);
 esp_err_t solar_os_port_get_info(const char *name, solar_os_port_info_t *info);
