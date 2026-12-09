@@ -30,6 +30,8 @@ void solar_os_native_driver_unpin(void *pin);
 bool solar_os_native_driver_has_binding(const char *owner, solar_os_expansion_binding_kind_t kind, const char *target);
 
 /* Stable native service results, usable by firmware consumers as well. */
+/* Shutdown can be called within an allocation's pressure callback. */
+bool solar_os_native_library_reclaiming(void);
 int solar_os_native_library_acquire(const char *id, uint32_t abi_version,
                                     uint32_t minimum_struct_size,
                                     uint32_t *lease, const void **api);

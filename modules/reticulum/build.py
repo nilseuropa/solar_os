@@ -3,7 +3,6 @@
 
 import argparse
 import concurrent.futures
-import json
 import os
 from pathlib import Path
 import shlex
@@ -18,35 +17,13 @@ ENGINE = HERE / "engine"
 RUNTIME = HERE.parent / "espdl"
 
 
-def prepare(root, environment):
-    from solaros_build_lock import acquire_project_build_lock
-
-    sdk = root / ".pio/reticulum-sdk"
-    sdk.mkdir(parents=True, exist_ok=True)
-    env = {key: value for key, value in os.environ.items() if not key.startswith("SOLAR_OS_")}
-    env.update(PLATFORMIO_BUILD_DIR=str(sdk / "build"), SOLAR_OS_FLAVOR="full",
-               SOLAR_OS_FLAVOR_FILE=str(root / "flavors/full.toml"), SOLAR_OS_LAYOUT="ota")
-    core = Path(os.environ.get("PLATFORMIO_CORE_DIR", Path.home() / ".platformio"))
-    pio = os.environ.get("SOLAROS_PIO") or str(core / "penv/bin/pio")
-    log = sdk / "configure.log"
-    with log.open("w") as stream:
-        result = subprocess.run([pio, "run", "--project-dir", str(root), "-e", environment,
-                                 "-t", "envdump"], env=env, stdout=stream, stderr=subprocess.STDOUT)
-    if result.returncode:
-        raise ValueError(f"SDK configuration failed; see {log}\n{log.read_text()}")
-    acquire_project_build_lock(root, "reticulum-library")
-    return sdk / "build" / environment
-
-
 def build(root, sdk, output):
     from fix_frames import fix
     from verify import remove_noop_relocations, verify
 
-    commands = json.loads((sdk / "compile_commands.json").read_text())
-    src_commands = {Path(entry["file"]).name: entry for entry in commands
-                    if Path(entry["file"]).parent.name == "services"}
-    cpp = next(entry for entry in src_commands.values() if entry["file"].endswith(".cpp"))
-    cc = next(entry for entry in src_commands.values() if entry["file"].endswith(".c"))
+    from build_sdk import service_commands
+
+    src_commands, cc, cpp = service_commands(sdk)
     compiler = shlex.split(cpp["command"])[0]
     if "xtensa-esp32s3-elf-g++" not in compiler:
         raise ValueError("Reticulum requires an ESP32-S3 SDK")
@@ -129,5 +106,7 @@ if __name__ == "__main__":
     options = parser.parse_args()
     root = options.firmware_project.resolve()
     sys.path[:0] = [str(root / "scripts"), str(RUNTIME)]
-    sdk = options.sdk_build_dir.resolve() if options.sdk_build_dir else prepare(root, options.environment)
+    from build_sdk import prepare
+
+    sdk = options.sdk_build_dir.resolve() if options.sdk_build_dir else prepare(root, options.environment, "reticulum")
     build(root, sdk, options.output.resolve())

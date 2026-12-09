@@ -1,4 +1,4 @@
-#include "solar_os_messaging.h"
+#include "solar_os_messaging_lifecycle.h"
 
 #include <errno.h>
 #include <dirent.h>

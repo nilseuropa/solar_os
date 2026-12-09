@@ -612,7 +612,7 @@ meshcore_instances_test: private MESSAGES_NATIVE = $(ROOT)/src/services/solar_os
 meshcore_instances_test: $(ROOT)/src/services/solar_os_native_meshcore.c $(ROOT)/include/solar_os_native_meshcore_abi.h
 
 messaging_service_test gateway_config_test link_messaging_test chat_settings_test meshcore_instances_test messages_app_test: %: %.c $(ROOT)/src/services/solar_os_contacts.c \
-        $(ROOT)/src/services/solar_os_meshcore_instances.c $(ROOT)/src/services/solar_os_meshcore_instances.h \
+        $(ROOT)/modules/meshcore/engine/solar_os_meshcore_instances.c $(ROOT)/modules/meshcore/engine/meshcore_instances.h $(ROOT)/src/services/solar_os_meshcore_instances.h \
         $(ROOT)/src/services/solar_os_saved_config.h $(ROOT)/src/services/solar_os_credentials.c \
         $(ROOT)/src/services/solar_os_link_messaging.c $(ROOT)/src/services/solar_os_link_messaging.h \
         $(ROOT)/src/services/solar_os_chat.c messaging_service_test.c \
@@ -1580,34 +1580,34 @@ wireguard_crypto_test: wireguard_crypto_test.c $(ROOT)/components/wireguard_lwip
 		$(ROOT)/components/wireguard_lwip/src/crypto/refc/x25519.c -o $@
 
 meshcore_channel_key_test: meshcore_channel_key_test.cpp \
-		$(ROOT)/src/services/solar_os_meshcore_channel_key.cpp \
-		$(ROOT)/src/services/solar_os_meshcore_channel_key.h \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_channel_key.cpp \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_channel_key.h \
 		$(ROOT)/src/vendor/meshcore/crypto/SHA256.cpp \
 		$(ROOT)/src/vendor/meshcore/crypto/SHA256.h \
 		$(ROOT)/src/vendor/meshcore/crypto/Hash.cpp \
 		$(ROOT)/src/vendor/meshcore/crypto/Hash.h \
 		$(ROOT)/src/vendor/meshcore/crypto/Crypto.cpp
 	$(CXX) $(CXXFLAGS) -std=c++17 -Wall -Wextra -Werror \
-		-I$(ROOT)/src/services -I$(ROOT)/src/vendor/meshcore/crypto \
+		-I$(ROOT)/modules/meshcore/engine -I$(ROOT)/src/services -I$(ROOT)/src/vendor/meshcore/crypto \
 		meshcore_channel_key_test.cpp \
-		$(ROOT)/src/services/solar_os_meshcore_channel_key.cpp \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_channel_key.cpp \
 		$(ROOT)/src/vendor/meshcore/crypto/SHA256.cpp \
 		$(ROOT)/src/vendor/meshcore/crypto/Hash.cpp \
 		$(ROOT)/src/vendor/meshcore/crypto/Crypto.cpp -o $@
 
 meshcore_stream_codec_test: meshcore_stream_codec_test.c \
-		$(ROOT)/src/services/solar_os_meshcore_stream_codec.c \
-		$(ROOT)/src/services/solar_os_meshcore_stream_codec.h
-	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_stream_codec.c \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_stream_codec.h
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/modules/meshcore/engine -I$(ROOT)/src/services \
 		meshcore_stream_codec_test.c \
-		$(ROOT)/src/services/solar_os_meshcore_stream_codec.c -o $@
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_stream_codec.c -o $@
 
 meshcore_ble_protocol_test: meshcore_ble_protocol_test.c \
-		$(ROOT)/src/services/solar_os_meshcore_ble_protocol.c \
-		$(ROOT)/src/services/solar_os_meshcore_ble_protocol.h
-	$(CC) $(CFLAGS) -I$(ROOT)/src/services \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_ble_protocol.c \
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_ble_protocol.h
+	$(CC) $(CFLAGS) -I$(ROOT)/modules/meshcore/engine -I$(ROOT)/src/services \
 		meshcore_ble_protocol_test.c \
-		$(ROOT)/src/services/solar_os_meshcore_ble_protocol.c -o $@
+		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_ble_protocol.c -o $@
 
 lxmf_format_test: lxmf_format_test.c \
 		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c \

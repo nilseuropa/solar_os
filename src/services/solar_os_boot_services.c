@@ -246,7 +246,9 @@ void solar_os_boot_services_init(uint32_t now_ms)
 
 #if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
     const esp_err_t meshcore_instances_err = solar_os_meshcore_instances_init();
-    if (meshcore_instances_err != ESP_OK) SOLAR_OS_LOGW(TAG, "MeshCore instances unavailable: %s", esp_err_to_name(meshcore_instances_err));
+    if (meshcore_instances_err != ESP_OK && meshcore_instances_err != ESP_ERR_NOT_FOUND) {
+        SOLAR_OS_LOGW(TAG, "MeshCore instances unavailable: %s", esp_err_to_name(meshcore_instances_err));
+    }
 #endif
 
 #if SOLAR_OS_PACKAGE_SERVICE_UART

@@ -63,7 +63,7 @@ esp_err_t solar_os_messaging_class_register(const solar_os_messaging_provider_cl
     return ESP_OK;
 }
 
-esp_err_t solar_os_messaging_class_unregister(const solar_os_messaging_provider_class_t *type)
+static esp_err_t messaging_class_close(const solar_os_messaging_provider_class_t *type, bool detach)
 {
     if (!type || !type->owner) return ESP_ERR_INVALID_ARG;
     esp_err_t error = solar_os_messaging_init();
@@ -82,7 +82,7 @@ esp_err_t solar_os_messaging_class_unregister(const solar_os_messaging_provider_
     }
     for (const messaging_provider_node_t *node = messaging.providers; node; node = node->next) {
         if (!strcmp(node->status.class_name, type->name) &&
-            (node->context || node->operations || node->removing)) {
+            ((node->context && !detach) || node->operations || node->removing)) {
             messaging_unlock();
             return ESP_ERR_INVALID_STATE;
         }
@@ -92,12 +92,29 @@ esp_err_t solar_os_messaging_class_unregister(const solar_os_messaging_provider_
         if (!strcmp(node->status.class_name, type->name)) {
             node->status.capabilities = 0;
             node->status.connection_oriented = false;
+            if (detach && node->context) {
+                node->context = NULL;
+                node->status.running = false;
+                node->status.connected = false;
+                node->status.last_error = ESP_OK;
+                node->status.detail[0] = '\0';
+            }
         }
     }
     messaging_note_generation_locked();
     messaging_unlock();
     solar_os_memory_free(removed);
     return ESP_OK;
+}
+
+esp_err_t solar_os_messaging_class_unregister(const solar_os_messaging_provider_class_t *type)
+{
+    return messaging_class_close(type, false);
+}
+
+esp_err_t solar_os_messaging_class_detach_all(const solar_os_messaging_provider_class_t *type)
+{
+    return messaging_class_close(type, true);
 }
 
 bool solar_os_messaging_class_next(const char *after, solar_os_messaging_class_status_t *status)
