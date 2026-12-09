@@ -8,6 +8,9 @@ static unsigned live_allocations;
 static unsigned fail_at=UINT_MAX;
 static char wire[32768];
 static size_t wire_length;
+static unsigned port_write_calls, port_flush_calls;
+static unsigned port_flush_write_calls;
+static size_t port_flush_wire_length;
 static solar_os_tui_t *attached_tui;
 static unsigned attaches, detaches;
 void *solar_os_memory_alloc(size_t size,solar_os_memory_class_t kind,const char *tag)
@@ -24,13 +27,17 @@ bool solar_os_port_handle_valid(const solar_os_port_handle_t *port)
 esp_err_t solar_os_port_write(const solar_os_port_handle_t *port,const uint8_t *bytes,size_t size,size_t *written)
 {
     assert(solar_os_port_handle_valid(port) && wire_length+size<sizeof(wire));
+    ++port_write_calls;
     memcpy(wire+wire_length,bytes,size);wire_length+=size;wire[wire_length]=0;*written=size;return ESP_OK;
 }
 esp_err_t solar_os_port_flush(const solar_os_port_handle_t *port,
                               uint32_t timeout_ms)
 {
-    (void)port;
+    assert(solar_os_port_handle_valid(port));
     (void)timeout_ms;
+    ++port_flush_calls;
+    port_flush_write_calls = port_write_calls;
+    port_flush_wire_length = wire_length;
     return ESP_OK;
 }
 
