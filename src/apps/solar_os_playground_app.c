@@ -62,7 +62,9 @@ typedef struct {
     solar_os_playground_target_t target;
     solar_os_playground_app_info_t operation_app;
     solar_os_playground_progress_t progress;
+    int displayed_build_percent;
     esp_err_t operation_result;
+    char build_detail[96];
     char status[96];
 } playground_app_state_t;
 
@@ -281,6 +283,9 @@ static const char *playground_runtime_short(
     if (runtime == SOLAR_OS_PLAYGROUND_RUNTIME_LIVESCRIPT) {
         return "LS";
     }
+    if (runtime == SOLAR_OS_PLAYGROUND_RUNTIME_C) {
+        return "C";
+    }
     return runtime == SOLAR_OS_PLAYGROUND_RUNTIME_PYTHON ? "Py" : "Lua";
 }
 
@@ -305,18 +310,17 @@ static void playground_app_marker(
 static void playground_render_header(void)
 {
     char header[PLAYGROUND_APP_LINE_MAX];
-    if (playground.searching || playground.search[0] != '\0') {
-        snprintf(header,
-                 sizeof(header),
-                 "Playground /%s%s",
-                 playground.search,
-                 playground.searching ? "_" : "");
-    } else if (playground.busy) {
+    if (playground.busy) {
         solar_os_playground_progress_t progress;
         portENTER_CRITICAL(&playground_app_lock);
         progress = playground.progress;
         portEXIT_CRITICAL(&playground_app_lock);
-        if (progress.total_known && progress.bytes_total > 0U) {
+        if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_BUILD) {
+            if (progress.total_known)
+                snprintf(header, sizeof(header), "Building %u%%", (unsigned)progress.bytes_read);
+            else
+                strlcpy(header, "Building...", sizeof(header));
+        } else if (progress.total_known && progress.bytes_total > 0U) {
             const unsigned percent =
                 (unsigned)((uint64_t)progress.bytes_read * 100U /
                            progress.bytes_total);
@@ -324,6 +328,9 @@ static void playground_render_header(void)
         } else {
             strlcpy(header, "Playground working...", sizeof(header));
         }
+    } else if (playground.searching || playground.search[0] != '\0') {
+        snprintf(header, sizeof(header), "Playground /%s%s", playground.search,
+                 playground.searching ? "_" : "");
     } else {
         strlcpy(header, "Playground", sizeof(header));
     }
@@ -522,11 +529,9 @@ static void playground_operation_task(void *arg)
                                           NULL);
         break;
     case PLAYGROUND_OPERATION_INSTALL:
-        err = solar_os_playground_install(&playground.operation_app,
-                                          playground.target,
-                                          &playground.stop_requested,
-                                          playground_progress,
-                                          NULL);
+        err = solar_os_playground_install_with_detail(&playground.operation_app,
+            playground.target, &playground.stop_requested, playground_progress, NULL,
+            playground.build_detail, sizeof(playground.build_detail));
         break;
     case PLAYGROUND_OPERATION_UNINSTALL:
         err = solar_os_playground_uninstall(&playground.operation_app,
@@ -560,6 +565,8 @@ static bool playground_start_operation(
         memset(&playground.operation_app, 0, sizeof(playground.operation_app));
     }
     memset(&playground.progress, 0, sizeof(playground.progress));
+    playground.displayed_build_percent = -2;
+    playground.build_detail[0] = '\0';
     playground.operation_result = ESP_OK;
     playground.task_done = false;
     playground.stop_requested = false;
@@ -609,6 +616,8 @@ static void playground_finish_operation(void)
         strlcpy(playground.status, message, sizeof(playground.status));
     } else if (playground.stop_requested) {
         strlcpy(playground.status, "cancelled", sizeof(playground.status));
+    } else if (playground.build_detail[0]) {
+        snprintf(playground.status, sizeof(playground.status), "Build failed: %.81s", playground.build_detail);
     } else {
         snprintf(playground.status,
                  sizeof(playground.status),
@@ -619,6 +628,8 @@ static void playground_finish_operation(void)
     playground.operation = PLAYGROUND_OPERATION_NONE;
     if (!playground.tui_active) {
         solar_os_shell_io_t *io = playground_io(playground.ctx);
+        if (playground.displayed_build_percent != -2)
+            solar_os_shell_io_write(io, "\r              \r");
         if (completed_operation == PLAYGROUND_OPERATION_INSTALL &&
             result == ESP_OK) {
             solar_os_shell_io_printf(io,
@@ -1158,7 +1169,21 @@ static bool playground_event(solar_os_context_t *ctx,
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {
         playground_finish_operation();
-        if (playground.busy) {
+        if (playground.busy && !playground.tui_active) {
+            portENTER_CRITICAL(&playground_app_lock);
+            const solar_os_playground_progress_t progress = playground.progress;
+            portEXIT_CRITICAL(&playground_app_lock);
+            if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_BUILD) {
+                const int percent = progress.total_known ? (int)progress.bytes_read : -1;
+                if (percent != playground.displayed_build_percent) {
+                    playground.displayed_build_percent = percent;
+                    solar_os_shell_io_t *io = playground_io(ctx);
+                    if (percent < 0) solar_os_shell_io_write(io, "\rBuilding...   ");
+                    else solar_os_shell_io_printf(io, "\rBuilding %3d%% ", percent);
+                    solar_os_shell_io_flush(io);
+                }
+            }
+        } else if (playground.busy) {
             playground_render();
         }
         return true;

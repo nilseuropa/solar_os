@@ -6,7 +6,7 @@
 #include "solar_os_native_link_abi.h"
 #include "solar_os_queue.h"
 #include "solar_os_link.h"
-#include "solar_os_meshcore_stream.h"
+#include "meshcore_stream.h"
 #include "solar_os_contacts.h"
 #include "solar_os_messaging.h"
 #include "solar_os_native_client.h"

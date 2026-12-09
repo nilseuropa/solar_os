@@ -23,6 +23,16 @@ static int storage_result(esp_err_t code)
 }
 static bool path_valid(const char *path)
 { return path && path[0] == '/' && strnlen(path, SOLAR_OS_STORAGE_PATH_MAX) < SOLAR_OS_STORAGE_PATH_MAX; }
+static bool write_path_allowed(const solar_os_native_storage_context_t *context,
+                               const char *path, bool allow_root)
+{
+    if (!context->write_root) return true;
+    char normalized[SOLAR_OS_STORAGE_PATH_MAX];
+    const size_t len = strlen(context->write_root);
+    return solar_os_storage_resolve_path_at(context->cwd, path, normalized, sizeof(normalized)) == ESP_OK &&
+           strcmp(path, normalized) == 0 && strncmp(path, context->write_root, len) == 0 &&
+           (path[len] == '/' || (allow_root && path[len] == '\0'));
+}
 static bool stop_requested(void *opaque)
 {
     solar_os_native_storage_context_t *context = opaque;
@@ -72,6 +82,7 @@ static int replace_file(void *opaque, const char *path, const void *buffer, size
 {
     if (!opaque || !path_valid(path) || (!buffer && bytes) || bytes > SOLAR_OS_NATIVE_STORAGE_REPLACE_MAX)
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    if (!write_path_allowed(opaque, path, false)) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     if (stop_requested(opaque)) return SOLAR_OS_NATIVE_ERROR_TIMEOUT;
     if (solar_os_disk_image_path_busy(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     if (atomic_exchange(&write_busy, true)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
@@ -125,12 +136,14 @@ static int directory_entry(void *opaque, const char *path, uint32_t cursor,
 static int make_directories(void *opaque, const char *path, bool exist_ok)
 {
     if (!opaque || !path_valid(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    if (!write_path_allowed(opaque, path, true)) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     if (stop_requested(opaque)) return SOLAR_OS_NATIVE_ERROR_TIMEOUT;
     return storage_result(solar_os_storage_makedirs(path, exist_ok));
 }
 static int remove_path(void *opaque, const char *path, bool directory)
 {
     if (!opaque || !path_valid(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    if (!write_path_allowed(opaque, path, false)) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     if (solar_os_disk_image_path_busy(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     bool exists = false;
     esp_err_t err = solar_os_storage_exists(path, &exists);

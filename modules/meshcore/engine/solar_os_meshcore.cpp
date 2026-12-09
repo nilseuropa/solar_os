@@ -1,4 +1,4 @@
-#include "solar_os_meshcore.h"
+#include "meshcore.h"
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +14,8 @@
 #include "ed_25519.h"
 
 extern "C" {
+#include "../platform.h"
+#include "solar_os_config.h"
 #include "esp_check.h"
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
@@ -26,9 +28,9 @@ extern "C" {
 #include "solar_os_identity.h"
 #include "solar_os_memory.h"
 #include "solar_os_messaging.h"
-#include "solar_os_meshcore_instances.h"
+#include "meshcore_instances.h"
 #include "solar_os_meshcore_channel_key.h"
-#include "solar_os_meshcore_stream.h"
+#include "meshcore_stream.h"
 #include "solar_os_radio.h"
 #include "solar_os_time.h"
 }
@@ -1321,7 +1323,7 @@ static MeshcoreService &current_service()
 }
 #define service current_service()
 
-portMUX_TYPE service_init_mux = portMUX_INITIALIZER_UNLOCKED;
+#define service_init_mux (*solar_os_meshcore_platform->radio_lock)
 #define service_initializing service.initializing
 #define service_initialized service.initialized
 

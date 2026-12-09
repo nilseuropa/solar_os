@@ -3,7 +3,7 @@
 packages = ["core_runtime", "service_*"]
 exclude_packages = ["service_native_modules", "service_system_api"]
 exclude_paths = ["src/vendor/**"]
-extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h", "src/services/solar_os_audio_output.h"]
+extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h", "src/services/solar_os_audio_output.h", "src/services/solar_os_meshcore.h", "src/services/solar_os_meshcore_ble.h", "src/services/solar_os_meshcore_instances.h", "src/services/solar_os_meshcore_stream.h", "src/services/solar_os_messaging_lifecycle.h"]
 
 # These public operation(s) provide the named OS capability.
 [operation]
@@ -3138,7 +3138,7 @@ review = "6709f002e483fa2cc5ff85cb90ec4e9a44de7f888b175a5473c6a2ca1cac457b"
 
 [internal.solar_os_wifi_init]
 reason = "Boot creates the Wi-Fi transport and its event coordination before clients use network services."
-review = "c05ee4cf98c7d81c8a698915c4ad4929fded2f2f539fa567c0dfff99750c9739"
+review = "2cb2b1759e00dc9a55c1a16f48b3c2fc4cb6d75c13a747b852cfebe19f8ac139"
 
 [internal.solar_os_wireguard_init]
 reason = "Boot initializes WireGuard network event handling and restores the saved profile summary."
@@ -3374,7 +3374,7 @@ review = "1ee13ea0597663e579e78ceb8c0815050d24c33ca38497a47fcdb0aa6435aa2f"
 
 [internal.solar_os_credentials_init]
 reason = "Boot or a built-in provider initializes the credential cache and loads persisted records before serving requests."
-review = "c504775b0a48353cbe748a34b67b71b8f8591fc425b592c5253c25187a8e402b"
+review = "8c728132fad11371247115ab95ec8f3c2edba9d03da3d155f35140bcedd1f2bc"
 
 [internal.solar_os_docs_init]
 reason = "Boot revalidates the saved manual catalog and activates the local documentation index."
@@ -3388,17 +3388,25 @@ review = "ac01412c406b063472dcb4459af247d3f0b78cfb686d33c8142250640fd1ac90"
 reason = "Boot attaches controller-backed board defaults before it configures their input pins."
 review = "cbb088d4d2f952c0ec62af70f9bb0740f36e12aa17624288a723cd301b96d157"
 
-[internal.solar_os_meshcore_init]
-reason = "The Core radio MeshCore implementation initializes the selected backend instance and its storage lazily before its operations."
-review = "8606202debadc4ea94ce2651666b6c7ed6d5805875a48b33843d8438e30244cd"
+[internal.solar_os_messaging_class_detach_all]
+reason = "A native provider atomically closes dispatch before freeing its own instance contexts."
+review = "3b14c9997858351636599b2aaca75ce690eed84db5d9c5dd9f64aeef3bf2fd0b"
+
+[internal.solar_os_meshcore_worker_open]
+reason = "The job launcher leases the external MeshCore library while its transport worker is alive."
+review = "6dc4eb2c297ff2d9328755fc0b074ddd899c567a3b0dc50a1854763af4c4b7fd"
+
+[internal.solar_os_meshcore_worker_poll]
+reason = "The MeshCore worker dispatches background transport work through its retained library interface."
+review = "808223b95a954720e7d16bb58f7e48e9159368af44df006a65c89ef476642348"
+
+[internal.solar_os_meshcore_worker_close]
+reason = "The MeshCore worker stops its transport before releasing its library lease."
+review = "0bcd2b4bc068b4608aa8242bef14baa1e1bdc00e98094e573b7aa4a9b56f697e"
 
 [internal.solar_os_meshcore_instances_init]
-reason = "Boot or a Core MeshCore job installs built-in backends, loads saved instances and prepares their worker locks."
-review = "8e6d63d7700b7a9e6e3344b31ea6e067d1fbafd5afd192315cfaffbdbac8f111"
-
-[internal.solar_os_meshcore_instances_poll]
-reason = "The Core radio and Bluetooth MeshCore workers serialize backend dispatch and reconnect polling."
-review = "7e6d68fc3a26b62ca762abc1df27b7d4bda04e4c5e1d6f1d3276c478a7aa148b"
+reason = "Boot loads the installed MeshCore library and restores its messaging profiles."
+review = "94ffdc296d61b85e936a26a6b356f897ca82017a28a61cf6c40eebe0d83077e2"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
@@ -3410,7 +3418,7 @@ review = "9f087942d1f049bf55fa5aa7e3e93b68a475f5c225d06843067bf6ee2febb801"
 
 [internal.solar_os_radio_init]
 reason = "Boot initializes the registry shared by the Core radio service and its hardware providers."
-review = "44828913f2156f18423cb1b68ad05910e2cc35de0b00f610f967affd46f879b5"
+review = "2885ad175f9cb8697719ade1211957d2d30694c32f465cd74f105bdf50faf86e"
 
 [internal.solar_os_resources_init]
 reason = "Boot and expansion make the shared hardware claim registry ready. Public claim operations ensure the registry on demand."
@@ -3442,19 +3450,19 @@ review = "cea3548553e17dc2b569c39b99b7fd91308f2150c4c545e696f0b776a57d1990"
 
 [internal.solar_os_wifi_prepare_sleep]
 reason = "The power coordinator quiesces the Wi-Fi station across the system sleep and shutdown sequence."
-review = "e8f9bcbdcbd6feb121b2ffff867ee5d10398d4d73c9b14d078cb4eff51249c95"
+review = "b7e28b68b7a23163f5bb6306df401009fad8a3b8ce7a157329d8b9f783b359b0"
 
 [internal.solar_os_wifi_resume]
 reason = "The power coordinator restores the Wi-Fi station configuration and runtime work after system sleep."
-review = "1ae82a7c80f3e2479d6de214b35dacd2ecd736ec98d56b06a4d1629e8f84480e"
+review = "fb2219cce9bd9e6a1952c959b3d31ee8a94173bd82395213ec4f708cc6546e91"
 
 [internal.solar_os_wifi_get_sta_netif]
 reason = "An ESP-IDF station interface pointer is part of the Wi-Fi backend. Public network interfaces are copied records and named routing paths."
-review = "daa9e80b5ae0a20e0edc33f2a322a080d9d9c4850a090f4a0ceaf10beeed7fff"
+review = "1bf881bdd654ab5651764c8bc79988c41df9483edb18ae9ba026e1d6ee8e60f4"
 
 [internal.solar_os_wifi_set_status_override]
 reason = "The QEMU Ethernet backend supplies Wi-Fi status emulation to Core. Application status readers receive the resulting copied record."
-review = "f60d1261825de070295f993624ff53ce543e977fc760948f6353ef56eee56522"
+review = "7b53c0a1c598f10f2f810e086984559a20c9f737cb78ed9632afac271c325df0"
 
 [internal.solar_os_power_apply_runtime_policy]
 reason = "Core power policy and Bluetooth wakeup handling apply the effective ESP-IDF power-management state."
@@ -3487,78 +3495,6 @@ review = "ad96a46939b752de595d7b3f5c13df6e01812433a646869cd046362dea8d422a"
 [internal.solar_os_identity_init]
 reason = "Core loads and migrates saved identity before network boot. Reading and setting the identity ensure initialization as needed."
 review = "7f819e40cac48fbd34a583ade86bdc93bed7e388d290a5781fe852645fb9747f"
-
-[internal.solar_os_meshcore_ble_build_app_start]
-reason = "The MeshCore BLE provider encodes its companion handshake before submitting messaging requests."
-review = "a9bdf60a0433a1cbb0fd96ceafa8fba2c0130e122391373f33e03778e2c4627b"
-
-[internal.solar_os_meshcore_ble_build_device_query]
-reason = "The MeshCore BLE provider requests companion feature and firmware limits during its wire handshake."
-review = "d3aeb2d0c7fcced2c03bc0d85d421dc3be031f570cef2bcd1ea34f9582a55c4e"
-
-[internal.solar_os_meshcore_ble_build_set_time]
-reason = "The MeshCore BLE provider encodes its companion clock sync request using the system clock."
-review = "25f4b4d1923fce8966e9cc8af0d260950828e46363aed0851e4095f371020e4f"
-
-[internal.solar_os_meshcore_ble_build_get_contacts]
-reason = "The MeshCore BLE provider requests wire contact records before importing their normalized endpoints."
-review = "f5ad34e8ed4afafb18e60ccaf0559f285738c4ca50ad0de8064a6e52e5245be8"
-
-[internal.solar_os_meshcore_ble_build_get_channel]
-reason = "The MeshCore BLE provider asks the companion for one wire channel record before publishing its conversation."
-review = "5a740ce4782595f4089582eaf5beffa56db2748367dfb0330de5eb50722f63e8"
-
-[internal.solar_os_meshcore_ble_build_sync_next]
-reason = "The MeshCore BLE provider advances its companion message synchronization exchange."
-review = "a61ae8afdaefd4065502ba7e8c800d3302c7d732d58ec275b751cab8d3fcc029"
-
-[internal.solar_os_meshcore_ble_build_send_direct]
-reason = "The MeshCore BLE provider encodes an outbox item using its destination wire public key."
-review = "277ff28d68673a920dafdf7dfe1da700502dea88a918ba03418bf640ccd5888d"
-
-[internal.solar_os_meshcore_ble_build_send_channel]
-reason = "The MeshCore BLE provider encodes an outbox item for a companion channel index."
-review = "ba042a9472af766af0a16b61f8770bf1a75951e727c16357b1f2cf8f0652a072"
-
-[internal.solar_os_meshcore_ble_parse_contact]
-reason = "The MeshCore BLE provider validates a wire contact frame before converting it to a shared endpoint record."
-review = "b3499b966617548bdf014d3cc00758cd66fc61653740da293ee8ac26d8abeac6"
-
-[internal.solar_os_meshcore_ble_parse_channel]
-reason = "The MeshCore BLE provider decodes a companion channel and its private transport key before updating conversation state."
-review = "1547885550762b77449339aeefde61bed1976bca16a4bfe2628c6c9df637156b"
-
-[internal.solar_os_meshcore_ble_parse_device_info]
-reason = "The MeshCore BLE provider reads wire feature limits used while negotiating its companion connection."
-review = "2a0cdea101760fe90fa147cd37c0ac528369df4b227c61a3a23fbcbc556d3692"
-
-[internal.solar_os_meshcore_ble_parse_contact_message]
-reason = "The MeshCore BLE provider decodes companion direct-message variants before publishing normalized text."
-review = "d8b58843dc08ebfe1629c7da86efbbbc8b73274e9c67ed9054571eb74e963915"
-
-[internal.solar_os_meshcore_ble_parse_channel_message]
-reason = "The MeshCore BLE provider decodes companion channel-message variants before publishing normalized text."
-review = "fae2b98ea9abe88a3da8564e40aefe2916c51cff46c6d6a0f52fa34e489616d6"
-
-[internal.solar_os_meshcore_ble_message_key]
-reason = "The MeshCore BLE provider hashes a wire message to deduplicate incoming frames before publishing them."
-review = "b5470fe197c49246776a49eac6d7a0793a50ce77e0aaa27ad7f3f89576c373f7"
-
-[internal.solar_os_meshcore_stream_peer_id]
-reason = "The MeshCore stream backend derives its compact transport address from a peer wire public key."
-review = "97422b3d31e90e2faf04fe2aeecc7a452aba3880ed15c3ff9e8ee725c6883e2b"
-
-[internal.solar_os_meshcore_stream_envelope_matches]
-reason = "The MeshCore radio backend recognizes the private stream envelope before dispatching its payload."
-review = "103edc11f6dcaa85232da811ebf2432a714b9fc438160206f7ff13d0aa85ea76"
-
-[internal.solar_os_meshcore_stream_envelope_encode]
-reason = "The MeshCore stream backend wraps a payload in its private radio envelope before sending."
-review = "1a9bf73f241d5a401fc37dd3755d961569776a68dd8ab8906d916795ed0fa7f1"
-
-[internal.solar_os_meshcore_stream_envelope_decode]
-reason = "The MeshCore stream backend validates its private radio envelope and borrows the enclosed bytes for dispatch."
-review = "56e332185345e49a64cd61f58465ab7c7996c49b29c9f097d695df8a63043a7e"
 
 [internal.solar_os_irc_parse]
 reason = "The IRC provider parses its mutable wire line into borrowed fields before dispatching a message or protocol reply."
@@ -4312,17 +4248,37 @@ review = "0e8fadceee77cd4cd61b5bb5c80d43c316bcc32dd8d97dc47393be52b6529542"
 reason = "The scheduler releases an app claim when session cleanup finishes."
 review = "97b28dc004c81984f49b359dd3fdc98fe02bd8974111c517a80a3fe7a1ccb0bf"
 
+[internal.solar_os_playground_build_package]
+reason = "Builds verified source in the private installer staging directory before the app is published."
+review = "bea0a9a6aa5ee9cfc07a7df2eb88dd6edd0ce9c6b950f7a6ff37a6d6264e6d78"
+
+[internal.solar_os_playground_compiler_available]
+reason = "The installer checks whether the required on-device compiler is present. Public callers use the app compatibility record."
+review = "20e601e0993b463e6172bb81952c5592ca6d98d106b5fcff72a14132226133de"
+
+[internal.solar_os_playground_install_with_detail]
+reason = "The built-in browser receives compiler diagnostics from the same package transaction as the public install operation."
+review = "1a92e583581fbc3443b872133945e80bbdc6b8b96ce82452a0ffa23846d5bbd1"
+
+[internal.solar_os_playground_livescript_binary]
+reason = "Validates the local compiled artifact and rebuilds it from the installed source under Core transaction ownership."
+review = "8881f01521b5b752621c8caac746594fe32ff123d67be4f610e75348eb0507f2"
+
+[internal.solar_os_playground_prepare_livescript]
+reason = "The launch path uses the Core transaction lock while validating or rebuilding a compiled LiveScript entry."
+review = "31470a0c05e3ee6f3b26c7c0b2dd6ec9be9f7c9d91da00d0ec5d13dc9dc64338"
+
 [internal.solar_os_playground_init]
 reason = "The Core service initializes stored Playground source and storage preferences and refreshes shell aliases. The public preference and catalog operations initialize it on demand."
-review = "f4d8dc8c18b80fd91ecec7fd4cfc739314eeb0362665a80a3d84ad54a3662ff9"
+review = "968b4ff39030e7aa378e8fa6b51936d2fed0f29ea29f08f5c83673f19b1e5b44"
 
 [internal.solar_os_playground_runtime_available]
-reason = "Core checks whether the runtime can launch an installed Playground app. The public catalog API reports compatibility in its app records."
-review = "f3eb17b59fdffe832fff94113f574f12658be64317eea9162d2cfabd3f67af12"
+reason = "Core checks the interpreter or compiler required by a Playground app. The public catalog API reports compatibility in its app records."
+review = "b84197b89dcc692e1c4b2aec2515839f7a5fad5c4ca85382c24d78ec89c033ff"
 
 [internal.solar_os_playground_get_app_metadata]
 reason = "The Playground browser reads catalog records while arranging rows. The public catalog API also checks the installed runtime."
-review = "9fb6c0baae4f480f80f3e0dd66882530cb4b31296d85e8392a8b13b6544cc518"
+review = "0956da6cf9be97434655564648fc829a5d15e34863859c831023b101b1a8f476"
 
 [internal.solar_os_aogmaneo_active]
 reason = "Interpreter teardown checks whether its local AoGmaNeo adapter is executing a library call before terminating the interpreter task."
@@ -4426,7 +4382,7 @@ review = "6940e0bb5767517f8f20cb836a2e7161219e130250f9d3f9886d81b392a1cb02"
 
 [internal.solar_os_radio_scan_poll]
 reason = "The Core sampling worker performs each tune, settling wait, and sample using the receiver clock. The public scanner schedules the same work and copies readings independently of UI cadence."
-review = "fcc613046dbaff94dbf95cca1b7a7ab3555cf27bfc96647293d89b6f2c908ac6"
+review = "45c58101f58818133bdd720c4298275bc387536ff007dfa80763db4a5de12576"
 
 [internal.solar_os_wifi_repeater_on_ap_started]
 reason = "The Wi-Fi driver binds the repeater when the SDK reports AP startup. Users start the shared repeater through wifi.repeater_start."
@@ -4508,133 +4464,17 @@ review = "98d180a4af72a2a784778ee29135e86dd4da1ed89a4a0f7a7cea8d4425e15654"
 reason = "Core transport adapters verify their backing Link stream still owns its name before copying public counters."
 review = "3f9ca70ce7a93f16f0409f793284e6892e0007cee3891405621470782ea329bf"
 
-[internal.solar_os_meshcore_stream_init]
-reason = "The radio backend prepares the reliable stream registry before entering its worker. Creating a public MeshCore stream checks initialization."
-review = "c9659d88e90da099d50e52486ad67121919fd552c9797297dfc58894fdb38fc4"
-
-[internal.solar_os_meshcore_stream_instance_has_bindings]
-reason = "The MeshCore instance manager checks its private stream dependents before detaching the associated radio provider."
-review = "24044a068740c3ecec481eaa1397ce1390f360e4372cd21a4f46798f8b5203d1"
-
-[internal.solar_os_meshcore_stream_transport_start]
-reason = "The radio backend provisions its encrypted Link transport from the active instance identity when the worker starts."
-review = "2c647470c3618b70e80a68ca89dee4b4055e0a0a36eb79213cb4cef54c623807"
-
-[internal.solar_os_meshcore_stream_transport_stop]
-reason = "The radio backend parks the Link endpoints and retires its private packet queues as part of instance shutdown."
-review = "5575219ff02948172b39a20e54e472d25469b1d46830e5c63047861f3808605b"
-
-[internal.solar_os_meshcore_stream_process]
-reason = "The radio worker advances the internal reliable stream clock while pumping MeshCore radio messages."
-review = "c9174ef1965fcecdb99d749168c5e380877e28bb992eb443a2981f4372f83b60"
-
-[internal.solar_os_meshcore_stream_take_tx]
-reason = "The radio worker takes private Link bytes and encodes the MeshCore envelope for an encrypted request to a trusted peer."
-review = "9ea8d0a54b2bc4f9a0943235cdbea61f072025ba4868f8d9e497a53d9ba3246b"
-
-[internal.solar_os_meshcore_stream_note_tx]
-reason = "The radio worker attributes request completion to the linked contact before clients read the public stream counters."
-review = "06d383c0858176b237a3136b5f77d424513b1c2645be8409a0bf4bfd1f5e6fb7"
-
-[internal.solar_os_meshcore_stream_ingest]
-reason = "The radio backend validates decrypted wire data against the trusted peer, then dispatches the enclosed frame to its Link transport."
-review = "5e0b9fed9dc0d7d1ec60378c73937ea08599307ee987d0b1549c3e3297d8c56d"
-
-[internal.solar_os_meshcore_backend_register]
-reason = "Boot installs the Core radio and BLE implementations into the MeshCore manager. Other messaging transports have a separate provider registry."
-review = "c25a5d4baf67162e9f71961873d163334f9ddf5229be35fc9042201a2dc15355"
-
-[internal.solar_os_meshcore_current_id]
-reason = "A Core MeshCore backend uses the worker's selected instance ID when it routes an inbound message or publishes state."
-review = "18341fb7247e09cf534df24affdc6b2ec2f259c8b887ed162252f50d4f3fec72"
-
-[internal.solar_os_meshcore_current_state]
-reason = "Core backend code obtains its private task-scoped runtime state. ABI callers select a provider ID and use copied status and typed operations."
-review = "689cd83579de487236d534ca286012115231177d1f2a9360b9bceddf882db684"
-
-[internal.solar_os_meshcore_current_state_free]
-reason = "Core backend destruction frees the state retained by the instance manager after its worker has stopped."
-review = "1a1534f2c9755bb1d6c7b9da707a445e52d4d742d7807892f4319549c6486ce4"
-
-[internal.solar_os_meshcore_current_config]
-reason = "The selected backend reads the persisted binding, including private pairing state. Public clients use the messaging settings form with protected fields."
-review = "45f772c3452aec6f1a657583206ab716cb957ab83417ddbdfc9cffc3b4090e8e"
-
-[internal.solar_os_meshcore_current_name_set]
-reason = "The backend persists its scoped name. The public radio setting also updates active status and the messaging settings form handles BLE names."
-review = "9d9838fcad8d62a9826d42a9ad0f2d25b7d38845500f448e8cf27f5b4bd02aa7"
-
-[internal.solar_os_meshcore_current_public_set]
-reason = "The backend persists its scoped public channel flag as part of updating the provider's active channels."
-review = "8e20a903b1088d1e9ec83cc707c37814260d1504f4e9fdb0b3637f57e7f98d9a"
-
-[internal.solar_os_meshcore_current_pause]
-reason = "A backend parks its worker while it writes a subscription configuration. The instance manager restarts it when the saved configuration is enabled."
-review = "61b81e30a29d8d960e5c417b7fe0c0bc7ebeaf752a193891610c844e32197ba2"
-
-[internal.solar_os_meshcore_legacy_begin]
-reason = "The Core legacy call bridge selects the default or sole matching runtime and borrows it until the call returns."
-review = "bdeee28eed120da791fe0615ba80a8d4a4c3a4f7b7de16d8e3b97910bea8a3a5"
-
 [internal.solar_os_meshcore_instance_begin]
 reason = "The Core ABI adapter obtains a task-local lease on one matching runtime. It interprets provider IDs and releases the lease before returning the result."
-review = "205db6a85ff9c1514c804bc515d72f680e9cfcebae8d50044d198ecbce7f7911"
+review = "28cb8665ab8e0625b0634efbc250905e05e448a5b612d5d49bff36f1bce36e03"
 
 [internal.solar_os_meshcore_legacy_end]
-reason = "The manager releases the internal worker and edit locks for the completed operation's runtime selection."
-review = "7e178928a9baab68c8030c017c338445c7f8ec268417fd6293f29c411f0cd329"
-
-[internal.solar_os_meshcore_instances_bind]
-reason = "The job launcher resolves command-line radio and BLE bindings to existing or new profiles. The messaging provider operations edit and connect named instances."
-review = "d8c9d8709ea63cd5abea30bfe2a5cf3cdb22072763ec21f77bc52a9c704efbe7"
+reason = "The firmware adapter releases the active library lease after ending the scoped provider operation."
+review = "a96094297f2951261556d52433ef4a7ac08aa0fd53305001c1fcfae2bf4a93c8"
 
 [internal.solar_os_meshcore_instances_cancel]
 reason = "The Core job cancels pending backend I/O before joining its worker. Clients request job cancellation through the scheduler."
-review = "9a3c9e912df719d9184e8c66eb5f3e2406399687f99320566b69d1bedfe11068"
-
-[internal.solar_os_meshcore_instances_stop]
-reason = "The Core job stops the active runtimes for its transport after its worker has left the poll loop."
-review = "ebd0e87f484ffa07ba8a1cf8b7b79e6d8abec3691707d7f0f1a1553c515adb07"
-
-[internal.solar_os_meshcore_start]
-reason = "The radio instance manager creates its packet and identity context at worker startup using the selected messaging profile."
-review = "edf9a7ca06848a50a6a146d6800812cc7876af27616740e608f2a5ed324b3e68"
-
-[internal.solar_os_meshcore_loop_once]
-reason = "The Core radio worker polls its transport, dispatches messages and advances internal timers."
-review = "31689ec8b1595ea66e35ee362728aec633336d978c7d4cf9f13a950078757d22"
-
-[internal.solar_os_meshcore_note_stack_watermark]
-reason = "The radio worker measures its own FreeRTOS stack and publishes the diagnostic in its copied status."
-review = "619319031b6c9f4816a59a47e6ff4a01e11bda42ba4d44d10f83035cf49a83e1"
-
-[internal.solar_os_meshcore_stop]
-reason = "The worker parks the radio transport and releases its active connection state during instance shutdown."
-review = "7c8fea00ccd2c659cc85c4903291a09526c9fea66090f62064d1ce1b0ea0546b"
-
-[internal.solar_os_meshcore_ble_start]
-reason = "The BLE worker opens its bound companion and configures its private pairing session from the saved profile."
-review = "e00e178510a004b59adc9f460baacb78b7015a395459a0798420c17bde507fe0"
-
-[internal.solar_os_meshcore_ble_loop_once]
-reason = "The Core BLE companion worker advances its handshake, synchronization, and transport events."
-review = "a21a95f36dcac9ac5b261cc20f7e3a4aef85bdb0320e767da1a54f020809370e"
-
-[internal.solar_os_meshcore_ble_cancel]
-reason = "The instance manager signals the BLE operation to stop pending transport calls before shutdown."
-review = "9a030ac8d880fa14cba259d739e913a8cc17764212950a75822de32e8695e6ca"
-
-[internal.solar_os_meshcore_ble_stop]
-reason = "The companion worker releases its pairing and connection state when the managed provider stops."
-review = "ec954f95ec167eae2278d75ee34b773c3981db76e5f09a4c02efba536afabf99"
-
-[internal.solar_os_meshcore_ble_note_stack_watermark]
-reason = "The companion worker measures its own FreeRTOS stack and publishes the result in copied diagnostics."
-review = "b85b69213a50188999e116fa9034fdc506733d643ebdeaa721548000b52769ea"
-
-[internal.solar_os_meshcore_channel_key_derive_hashtag]
-reason = "The MeshCore radio service derives the protocol's shared hashtag key during channel creation. Clients add a hashtag channel with no explicit key."
-review = "346a8d0a09c0bce90b81a060856a33df30a4b08580fbdf6079ad90644c653cd3"
+review = "92ffafa3bf3f298e597ca7ae5dadd3d21644ae88d043cce43247d3edacf739ac"
 
 [internal.solar_os_gateway_instances_init]
 reason = "Boot prepares the Gateway stores and restores their profiles before the managed synchronizer starts."
@@ -4935,3 +4775,95 @@ review = "319d4e8aec89dafe9692dabe5072b353d6aa66f42fe2daa9173330847d8c3c48"
 [internal.solar_os_tui_screen_begin_minimum]
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
 review = "fb3bd9cb49d27b9c90a4e4c6673cf9fa0764c9afec866d0f612135fcccbb1cbe"
+
+[internal.solar_os_credentials_location]
+reason = "Core services name the credentials file in an error when a stored identity is missing. Modules use the credential record operations."
+review = "87cf559452829418767b4e45c269af3351dd4da15f16f0a172cedf20c7b7fad1"
+
+[internal.solar_os_reticulum_announce]
+reason = "The built-in reticulum command announces the node destination."
+review = "110e061595abe5eee0a5328d8657cc14927e36e5fa3efa14d1b3b80a7aeb4660"
+
+[internal.solar_os_reticulum_announce_snapshot]
+reason = "The built-in reticulum command lists the announces the node has heard."
+review = "5770f1863c1d3c6c1a06ebf12576910a0c11e6a04ecb045ee40c2d6ab1f7d53d"
+
+[internal.solar_os_reticulum_get_status]
+reason = "The built-in reticulum command reports node, interface and counter state."
+review = "16b025a54c5d13c0f10975ff4ebb7c0badf2c6c4ac537bea49bd960f839f3c7c"
+
+[internal.solar_os_reticulum_identity_export_private]
+reason = "The reticulum command exports the private node identity through its firmware controller on explicit request."
+review = "2c22345f57da9b88831b11bfb96e0dbd786a1d755271ac195a1fe08ac7aea34c"
+
+[internal.solar_os_reticulum_identity_generate]
+reason = "The built-in reticulum command replaces the private node identity on explicit request."
+review = "6d696a600574eaef4cf9a48756a869eff93d360f16a6be783e75bfbf1e432d17"
+
+[internal.solar_os_reticulum_identity_hash]
+reason = "The built-in reticulum command shows the node identity hash."
+review = "fe4b152c5666f655fd6223128756635c6e4b5136149cc7ae3d44ff75886de43e"
+
+[internal.solar_os_reticulum_identity_import]
+reason = "The reticulum command imports a private node identity through its firmware controller on explicit request."
+review = "1cdda5cb563b880bd7aa986daef841f21e0d2d8c3397e0a447108d118675a248"
+
+[internal.solar_os_reticulum_loop_once]
+reason = "The Reticulum job worker drives one pass of the node from its own task."
+review = "1ecb2ba49c7460181325bd13e67d895d908e0ed49c289cc2470c5649c4460bea"
+
+[internal.solar_os_reticulum_note_stack_watermark]
+reason = "The Reticulum job worker records its stack use for the status report."
+review = "6b813fa7b8eecc03ee52f8e27f0de36129709464931b3d68b3450c69afd99fc0"
+
+[internal.solar_os_reticulum_start]
+reason = "The Reticulum job worker starts the node with the interfaces chosen on the job command line."
+review = "d73bce92b2357967576e6e8e69fa939f3e37fc74720a04541fe99d4df28f93fc"
+
+[internal.solar_os_reticulum_start_error]
+reason = "The job reports why the last Reticulum start failed through its own error detail."
+review = "15989a0638b0ad5851efc6fa3992eb7e77edaf67085ea6933b25c9963db0ef9f"
+
+[internal.solar_os_reticulum_stop]
+reason = "The Reticulum job worker stops the node and releases its radio and sockets."
+review = "8ba535bdc6e8337d6657bd9f8692d683d95b980beb57570a72bc220f11593859"
+
+[internal.solar_os_wifi_radio_started]
+reason = "The Reticulum random generator asks whether the Wi-Fi radio is powered before it trusts the hardware entropy source."
+review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
+
+[internal.solar_os_lxmf_announce]
+reason = "The built-in reticulum command announces an LXMF delivery destination."
+review = "2c04c98aa137aefcb58ca50c18b73d981774b0f4b9271804899bc28b6adc381a"
+
+[internal.solar_os_lxmf_get_status]
+reason = "The built-in reticulum command reports each LXMF instance."
+review = "0c54b41ff39522e514d50eabe941503e75d09e3fe55c9c06ef4df93cec6b9872"
+
+[internal.solar_os_lxmf_identity_generate]
+reason = "The built-in reticulum command replaces an LXMF instance identity on explicit request."
+review = "32b1b7290020553ed874d9ffabe1d646e4cd6ce1a52ecff2f14d28e609880ffc"
+
+[internal.solar_os_lxmf_open]
+reason = "The built-in reticulum command opens a conversation with a peer. Modules use the conversation operations."
+review = "560fb8526cca57abc589b696294fd32b9d5f62df2eb8a75be057c3299a8c5460"
+
+[internal.solar_os_crypto_sha256_clone]
+reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
+review = "b515c02834a964b3797ccc4932a720e78581de9e87663071336889faab557bac"
+
+[internal.solar_os_lxmf_sync]
+reason = "The built-in reticulum command collects messages from the propagation node."
+review = "75db539552874b09ffec9ad2cd635749e01dec091802a7fb910883f5dec2d713"
+
+[internal.solar_os_lxmf_settings_get]
+reason = "The built-in reticulum command shows the device propagation settings."
+review = "47be38a9dee5e7903c2f1a9168f85619b5f72e6d90d2f1486fa0eeed73b11afc"
+
+[internal.solar_os_lxmf_settings_set]
+reason = "The built-in reticulum command stores the device propagation settings."
+review = "21adf16065c3372cf40509be1d1d0c3dfd9fc469c689a25ce6d23610c0f8d1ea"
+
+[internal.solar_os_lxmf_normalize_hash]
+reason = "The reticulum command validates LXMF destination hashes through its firmware controller."
+review = "a7dad13b5c1ac6371ae7a3f9235ad7e36e588e236f242f3bb078c5ad4d7c8061"

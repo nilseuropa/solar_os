@@ -8,6 +8,7 @@
 #include <pthread.h>
 #include <errno.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <math.h>
 
 #include "esp_timer.h"
@@ -417,8 +418,12 @@ static esp_err_t native_run_firmware(int (*entry)(int, char **), int argc,
 esp_err_t solar_os_native_run_builtin(int (*entry)(int, char **), int argc,
     char **argv, const solar_os_native_run_options_t *options, int *exit_status)
 {
+    static atomic_bool running;
     if (!options || options->expected_manifest) return ESP_ERR_INVALID_ARG;
-    return native_run_firmware(entry, argc, argv, options, exit_status);
+    if (atomic_exchange(&running, true)) return ESP_ERR_INVALID_STATE;
+    const esp_err_t result = native_run_firmware(entry, argc, argv, options, exit_status);
+    atomic_store(&running, false);
+    return result;
 }
 
 esp_err_t solar_os_native_run_compiled_app(const solar_os_component_t *component,

@@ -110,7 +110,13 @@ bool esp_ptr_external_ram(const void *pointer) { return memory->is_external(poin
 /* DTO/model-file allocations belong directly to the host and may outlive this
  * library. Runtime allocations above are private, with no escaped pointers. */
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t cls, const char *tag)
-{ (void)tag; return cls == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED ? memory->alloc(size) : NULL; }
+{
+    (void)tag;
+#ifdef SOLAR_OS_PRIVATE_CXX_RUNTIME_ONLY
+    if (cls == SOLAR_OS_MEMORY_TRANSIENT) return memory->alloc(size);
+#endif
+    return cls == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED ? memory->alloc(size) : NULL;
+}
 void solar_os_memory_free(void *buffer) { memory->free(buffer); }
 int64_t esp_timer_get_time(void) { return clock_api->now_us(); }
 void vTaskDelay(TickType_t ticks)
@@ -124,8 +130,10 @@ int strcmp(const char *a, const char *b)
 { while (*a && *a == *b) { ++a; ++b; } return (unsigned char)*a-(unsigned char)*b; }
 size_t strlcpy(char *dst, const char *src, size_t n)
 { size_t bytes = strlen(src); if (n) { size_t take=bytes<n-1?bytes:n-1; memcpy(dst,src,take); dst[take]=0; } return bytes; }
+#ifndef SOLAR_OS_PRIVATE_CXX_RUNTIME_ONLY
 static int private_errno;
 int *__errno(void) { return &private_errno; }
+#endif
 char *getenv(const char *name) { (void)name; return NULL; }
 float strtof(const char *text, char **end) { return libc_api->parse_float(text,end); }
 double floor(double value) { return libc_api->floor_value(value); }
@@ -288,6 +296,7 @@ __attribute__((noreturn)) void _esp_error_check_failed(int result,const char*fil
 /* FbsLoader's file/partition/crypto methods share archive objects with model
  * support. This provider only accepts validated, unencrypted memory buffers.
  * The adapter never invokes these unavailable model-source operations. */
+#ifndef SOLAR_OS_PRIVATE_CXX_RUNTIME_ONLY
 FILE *fopen(const char *path,const char *mode) { (void)path;(void)mode;private_errno=ENOTSUP;return NULL; }
 size_t fread(void *data,size_t size,size_t count,FILE *file)
 { (void)data;(void)size;(void)count;(void)file;private_errno=ENOTSUP;return 0; }
@@ -308,3 +317,4 @@ unsigned long strtoul(const char *text,char **end,int base)
 { (void)text;(void)end;(void)base;abort(); }
 int getentropy(void *buffer,size_t size) { (void)buffer;(void)size;private_errno=ENOTSUP;return -1; }
 int read(int file,void *buffer,size_t size) { (void)file;(void)buffer;(void)size;private_errno=ENOTSUP;return -1; }
+#endif

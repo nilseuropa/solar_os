@@ -6,6 +6,8 @@
 typedef struct {
     solar_os_native_storage_api_v1_t api;
     char cwd[SOLAR_OS_STORAGE_PATH_MAX];
+    /* Optional normalized directory that owns every permitted write. */
+    const char *write_root;
     solar_os_native_cancel_fn cancel;
     void *cancel_user;
     atomic_bool stopped;

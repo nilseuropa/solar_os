@@ -49,7 +49,8 @@ class LinkStreamTest(unittest.TestCase):
                      '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
                      '-include', str(ROOT / 'tests/host/compat.h'),
                      '-I' + directory, '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
-                     '-I' + str(ROOT / 'src'), '-I' + str(ROOT / 'src/services')]
+                     '-I' + str(ROOT / 'src'), '-I' + str(ROOT / 'src/services'),
+                     '-I' + str(ROOT / 'modules/meshcore/engine')]
             cases = {
                 'stream': [ROOT / 'tests/host/link_stream_test.c'],
                 'close-and-abi': [
@@ -58,8 +59,8 @@ class LinkStreamTest(unittest.TestCase):
                     ROOT / 'src/services/solar_os_link_stream.c',
                     ROOT / 'src/services/solar_os_native_link.c',
                     ROOT / 'src/services/solar_os_link_repeater.c',
-                    ROOT / 'src/services/solar_os_meshcore_stream.c',
-                    ROOT / 'src/services/solar_os_meshcore_stream_codec.c',
+                    ROOT / 'modules/meshcore/engine/solar_os_meshcore_stream.c',
+                    ROOT / 'modules/meshcore/engine/solar_os_meshcore_stream_codec.c',
                     ROOT / 'src/services/solar_os_native_handles.c',
                 ],
             }

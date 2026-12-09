@@ -490,6 +490,11 @@ label = "MeshCore BLE companion"
 category = "Radio"
 members = ["job_meshcore_ble"]
 
+[groups.reticulum]
+label = "Reticulum"
+category = "Network"
+members = ["job_reticulum", "service_lxmf"]
+
 [groups.audio_commands]
 label = "Audio playback and recording commands"
 category = "Audio"
@@ -1373,6 +1378,10 @@ label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
 
+[packages.service_lxmf]
+label = "service.lxmf"
+depends = ["service_reticulum"]
+
 [packages.service_contacts]
 label = "service.contacts"
 sources = ["services/solar_os_contacts.c"]
@@ -1601,7 +1610,7 @@ depends = [
   "service_json",
   "service_zip",
 ]
-sources = ["services/solar_os_playground.c"]
+sources = ["services/solar_os_playground.c", "services/solar_os_playground_build.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
 
@@ -2080,62 +2089,30 @@ requires = ["esp_hw_support"]
 
 [packages.service_meshcore_common]
 label = "service.meshcore-common"
-depends = ["service_contacts", "service_messaging"]
-sources = ["services/solar_os_meshcore_instances.c"]
-requires = ["nvs_flash"]
+depends = ["service_contacts", "service_messaging", "service_native_modules"]
+sources = ["services/solar_os_meshcore_client.c"]
+requires = ["mbedtls", "nvs_flash"]
+targets = ["esp32s3"]
 capabilities = ["psram"]
 
 [packages.service_meshcore]
 label = "service.meshcore"
-depends = [
-  "service_meshcore_common",
-  "service_contacts",
-  "service_credentials",
-  "service_link",
-  "service_messaging",
-  "service_radio",
-]
-sources = [
-  "services/solar_os_meshcore.cpp",
-  "services/solar_os_meshcore_channel_key.cpp",
-  "services/solar_os_meshcore_stream.c",
-  "services/solar_os_meshcore_stream_codec.c",
-  "vendor/meshcore/Dispatcher.cpp",
-  "vendor/meshcore/Identity.cpp",
-  "vendor/meshcore/Mesh.cpp",
-  "vendor/meshcore/Packet.cpp",
-  "vendor/meshcore/Utils.cpp",
-  "vendor/meshcore/helpers/AdvertDataHelpers.cpp",
-  "vendor/meshcore/helpers/BaseChatMesh.cpp",
-  "vendor/meshcore/helpers/TxtDataHelpers.cpp",
-  "vendor/meshcore/crypto/AESEsp32.cpp",
-  "vendor/meshcore/crypto/BlockCipher.cpp",
-  "vendor/meshcore/crypto/Crypto.cpp",
-  "vendor/meshcore/crypto/Hash.cpp",
-  "vendor/meshcore/crypto/SHA256.cpp",
-  "vendor/meshcore/ed25519/add_scalar.c",
-  "vendor/meshcore/ed25519/fe.c",
-  "vendor/meshcore/ed25519/ge.c",
-  "vendor/meshcore/ed25519/key_exchange.c",
-  "vendor/meshcore/ed25519/keypair.c",
-  "vendor/meshcore/ed25519/sc.c",
-  "vendor/meshcore/ed25519/seed.c",
-  "vendor/meshcore/ed25519/sha512.c",
-  "vendor/meshcore/ed25519/sign.c",
-  "vendor/meshcore/ed25519/verify.c",
-]
-requires = ["mbedtls", "nvs_flash"]
+depends = ["service_meshcore_common", "service_credentials", "service_link", "service_radio"]
 capabilities = ["psram"]
 any_capabilities = ["expansion_spi", "expansion_gpio", "expansion_uart"]
 
 [packages.service_meshcore_ble]
 label = "service.meshcore-ble"
-depends = ["service_ble", "service_contacts", "service_messaging", "service_meshcore_common"]
-sources = [
-  "services/solar_os_meshcore_ble.c",
-  "services/solar_os_meshcore_ble_protocol.c",
-]
+depends = ["service_meshcore_common", "service_ble"]
 capabilities = ["ble", "psram"]
+
+[packages.service_reticulum]
+label = "service.reticulum"
+depends = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_wifi"]
+sources = ["services/solar_os_reticulum_client.c"]
+requires = ["bootloader_support", "bt", "esp_timer", "lwip", "mbedtls", "nvs_flash"]
+targets = ["esp32s3"]
+capabilities = ["psram", "sd", "wifi"]
 
 [packages.expansion_rfm69]
 label = "expansion.rfm69"
@@ -4039,6 +4016,15 @@ label = "job.ntp-sync"
 depends = ["service_net"]
 sources = ["jobs/solar_os_ntp_sync_job.c"]
 capabilities = ["wifi"]
+
+[packages.job_reticulum]
+label = "job.reticulum"
+depends = ["service_reticulum"]
+sources = [
+  "jobs/solar_os_reticulum_job.c",
+  "shell/solar_os_shell_reticulum.c",
+]
+capabilities = ["psram", "sd", "wifi"]
 
 [packages.service_speech]
 label = "service.speech"

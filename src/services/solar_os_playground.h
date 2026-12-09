@@ -56,6 +56,10 @@ esp_err_t solar_os_playground_install(const solar_os_playground_app_info_t *app,
                                       volatile bool *cancel,
                                       solar_os_playground_progress_fn progress_fn,
                                       void *progress_user);
+esp_err_t solar_os_playground_install_with_detail(const solar_os_playground_app_info_t *app,
+    solar_os_playground_target_t target, volatile bool *cancel,
+    solar_os_playground_progress_fn progress_fn, void *progress_user,
+    char *detail, size_t detail_len);
 esp_err_t solar_os_playground_uninstall(
     const solar_os_playground_app_info_t *app,
     solar_os_playground_progress_fn progress_fn,
