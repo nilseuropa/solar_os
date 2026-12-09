@@ -822,6 +822,11 @@ esp_err_t solar_os_app_registry_request_launch(solar_os_context_t *ctx,
         if (!solar_os_playground_runtime_available(app.runtime)) {
             return ESP_ERR_NOT_SUPPORTED;
         }
+        if (ctx->gfx) {
+            err = solar_os_shell_run_livescript(ctx, path);
+            if (err == ESP_OK) ctx->launch_policy = SOLAR_OS_LAUNCH_CHILD_RETURN;
+            return err;
+        }
         char *argv[] = {"livescript", path};
         return solar_os_context_request_launch_ex(ctx, &playground_livescript_app, 2,
                                                   argv, SOLAR_OS_LAUNCH_CHILD_RETURN);

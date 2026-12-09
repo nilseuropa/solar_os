@@ -4,6 +4,8 @@
 
 esp_err_t solar_os_native_foreground_resolve(const char *path,
     const solar_os_app_t **app, char *detail, size_t detail_size);
+esp_err_t solar_os_native_foreground_resolve_livescript(const char *path,
+    const solar_os_app_t **app);
 esp_err_t solar_os_native_foreground_launch(solar_os_context_t *ctx,
     const solar_os_app_t *app, int argc, char **argv);
 const solar_os_app_registry_entry_t *solar_os_native_foreground_find(const char *id);

@@ -29,7 +29,7 @@ typedef struct { void **state_slot; } solar_os_app_t;
 typedef struct { solar_os_app_t *app; void *gfx; bool streaming; } solar_os_context_t;
 typedef struct { int unused; } solar_os_app_registry_entry_t;
 typedef struct { solar_os_native_app_manifest_v2_t manifest; atomic_bool active;
-    solar_os_app_registry_entry_t registry; char owner[32]; } foreground_slot_t;
+    solar_os_app_registry_entry_t registry; char owner[32]; bool command; } foreground_slot_t;
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 static int foreground_slots_lock;
@@ -49,6 +49,7 @@ typedef struct {
     bool worker_started, keyboard_captured, themed_index2;
     int result, exit_code;
     char detail[160];
+    int command_storage;
     void *gfx, *keys, *pointers, *axes, *presenter, *audio, *console;
 } foreground_state_t;
 static foreground_state_t first, second;
@@ -72,6 +73,11 @@ static unsigned sequence, audio_order, presenter_order, release_order, deletions
 static bool presenter_fail;
 static jmp_buf reboot;
 static const solar_os_native_foreground_api_v1_t foreground_api = {0};
+static const void *solar_os_native_storage_get_service(const char *name, uint32_t abi,
+    uint32_t size, void *storage)
+{
+    return !strcmp(name, "storage") && abi == 1 && size <= sizeof(int) ? storage : NULL;
+}
 static void *solar_os_native_run_service_user(void) { return scope; }
 static TaskHandle_t xTaskGetCurrentTaskHandle(void) { return current; }
 static uint64_t foreground_time_us(void) { return clock_us; }
@@ -188,6 +194,11 @@ static void setup(void) {
 }
 int main(void) {
     setup(); char busy[32];
+    assert(!foreground_get_service("storage", 1, sizeof(int), &first));
+    slots[0].command = true;
+    assert(foreground_get_service("storage", 1, sizeof(int), &first) == &first.command_storage);
+    assert(!foreground_get_service("storage", 1, sizeof(int), &second));
+    slots[0].command = false;
     assert(foreground_set_memory_reclaimer(release_cache, &first) == SOLAR_OS_NATIVE_OK);
     assert(foreground_set_memory_reclaimer(release_cache, &first) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
     assert(foreground_cache_reclaim(NULL, &first) == 0 && cache_calls == 0);
