@@ -20,6 +20,70 @@ static esp_err_t port_read(void *user, uint8_t *data, size_t capacity, uint32_t 
     assert(user == &port_opened); (void)timeout;
     *count = capacity ? 1 : 0; if (capacity) data[0] = 42; return ESP_OK;
 }
+static unsigned flush_calls;
+static uint32_t flush_timeout;
+static void *flush_user;
+
+static esp_err_t port_write(void *user, const uint8_t *data, size_t len,
+                            size_t *written)
+{
+    assert(user == &port_opened);
+    (void)data;
+    *written = len;
+    return ESP_OK;
+}
+
+static esp_err_t port_flush_ok(void *user, uint32_t timeout_ms)
+{
+    assert(user == &port_opened);
+    flush_calls++;
+    flush_timeout = timeout_ms;
+    flush_user = user;
+    return ESP_OK;
+}
+
+static esp_err_t port_flush_timeout(void *user, uint32_t timeout_ms)
+{
+    assert(user == &port_opened);
+    assert(timeout_ms == 5);
+    return ESP_ERR_TIMEOUT;
+}
+
+static void check_port_flush(void)
+{
+    const solar_os_port_driver_t drivers[] = {
+        {.name = "flush0", .label = "flush", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
+         .write = port_write, .flush = port_flush_ok, .user = &port_opened},
+        {.name = "flush-null", .label = "flush null", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
+         .write = port_write, .user = &port_opened},
+        {.name = "flush-timeout", .label = "flush timeout", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
+         .write = port_write, .flush = port_flush_timeout, .user = &port_opened},
+    };
+    assert(!solar_os_port_register_many(drivers, 3));
+
+    solar_os_port_handle_t handle = SOLAR_OS_PORT_HANDLE_INIT;
+    assert(!solar_os_port_claim("flush0", "test", &handle));
+    assert(!solar_os_port_flush(&handle, 47));
+    assert(flush_calls == 1 && flush_timeout == 47 && flush_user == &port_opened);
+    assert(!solar_os_port_release(&handle));
+
+    assert(!solar_os_port_claim("flush-null", "test", &handle));
+    assert(!solar_os_port_flush(&handle, 0));
+    assert(flush_calls == 1);
+    assert(!solar_os_port_release(&handle));
+
+    assert(!solar_os_port_claim("flush-timeout", "test", &handle));
+    assert(solar_os_port_flush(&handle, 5) == ESP_ERR_TIMEOUT);
+    assert(!solar_os_port_release(&handle));
+
+    solar_os_port_handle_t invalid = SOLAR_OS_PORT_HANDLE_INIT;
+    assert(solar_os_port_flush(&invalid, 0) == ESP_ERR_INVALID_ARG);
+
+    const char *names[] = {"flush0", "flush-null", "flush-timeout"};
+    assert(!solar_os_port_unregister_many(names, 3));
+    puts("Port flush: callback receives user/timeout, no-op drivers succeed, errors propagate");
+}
+
 static void check_port_group(void)
 {
     solar_os_port_driver_t drivers[] = {
@@ -124,8 +188,12 @@ static void check_native_port_group(void)
     assert(!solar_os_port_unregister("native1"));
     assert(!solar_os_stream_unregister("native0"));
 }
-int main(void)
+int main(int argc, char **argv)
 {
+    if (argc > 1 && strcmp(argv[1], "flush") == 0) {
+        check_port_flush();
+        return 0;
+    }
     assert(!stream_baseline_checks());
     check_port_group();
     check_native_port_group();
