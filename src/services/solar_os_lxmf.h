@@ -56,10 +56,10 @@ typedef struct {
     uint8_t propagation_node_hops;
     uint32_t propagation_stamp_cost;
     /* Messages collected from the propagation node, and how the last
-     * collection went: "collecting", "done", or why not. Null before the
+     * collection went: "collecting", "done", or why not. Empty before the
      * first. */
     uint32_t collected;
-    const char *sync;
+    char sync[48];
 } solar_os_lxmf_status_t;
 
 /* NomadNet's default, six hours, and at most a week. */

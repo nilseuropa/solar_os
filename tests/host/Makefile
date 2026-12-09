@@ -1610,32 +1610,32 @@ meshcore_ble_protocol_test: meshcore_ble_protocol_test.c \
 		$(ROOT)/src/services/solar_os_meshcore_ble_protocol.c -o $@
 
 lxmf_format_test: lxmf_format_test.c \
-		$(ROOT)/src/services/solar_os_lxmf_format.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c \
 		$(ROOT)/src/services/solar_os_lxmf_format.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
 		lxmf_format_test.c \
-		$(ROOT)/src/services/solar_os_lxmf_format.c -o $@
+		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c -o $@
 
 lxmf_stamp_test: lxmf_stamp_test.c \
-		$(ROOT)/src/services/solar_os_lxmf_stamp.c \
-		$(ROOT)/src/services/solar_os_lxmf_stamp.h
+		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_stamp.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_stamp.h
 	$(CC) $(CFLAGS) -Imodel_bundle_stubs -I. -I$(ROOT)/src/services \
-		lxmf_stamp_test.c \
-		$(ROOT)/src/services/solar_os_lxmf_stamp.c -lcrypto -o $@
+		-I$(ROOT)/modules/reticulum/engine lxmf_stamp_test.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_stamp.c -lcrypto -o $@
 
 reticulum_hdlc_test: reticulum_hdlc_test.c \
-		$(ROOT)/src/services/solar_os_reticulum_hdlc.c \
-		$(ROOT)/src/services/solar_os_reticulum_hdlc.h
+		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_hdlc.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_hdlc.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
-		reticulum_hdlc_test.c \
-		$(ROOT)/src/services/solar_os_reticulum_hdlc.c -o $@
+		-I$(ROOT)/modules/reticulum/engine reticulum_hdlc_test.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_hdlc.c -o $@
 
 reticulum_lora_frame_test: reticulum_lora_frame_test.c \
-		$(ROOT)/src/services/solar_os_reticulum_lora_frame.c \
-		$(ROOT)/src/services/solar_os_reticulum_lora_frame.h
+		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_lora_frame.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_lora_frame.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
-		reticulum_lora_frame_test.c \
-		$(ROOT)/src/services/solar_os_reticulum_lora_frame.c -o $@
+		-I$(ROOT)/modules/reticulum/engine reticulum_lora_frame_test.c \
+		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_lora_frame.c -o $@
 
 link_repeater_test: link_repeater_test.c \
 		$(ROOT)/src/services/solar_os_link_repeater.c \
@@ -2161,7 +2161,8 @@ RETICULUM_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
 # c++, not make's g++: the dev container's c++ sends sanitized builds to clang.
 RETICULUM_CXX ?= c++
 RETICULUM_INC := $(RETICULUM_SANITIZE) -D_GNU_SOURCE -include $(RETICULUM_STUBS)/host_compat.h -idirafter $(ROOT)/include \
-	-I$(RETICULUM_STUBS) -I. -I$(ROOT)/src -I$(ROOT)/src/jobs -I$(ROOT)/src/services
+	-I$(RETICULUM_STUBS) -I. -I$(ROOT)/src -I$(ROOT)/src/jobs -I$(ROOT)/src/services \
+	-I$(ROOT)/modules/reticulum/engine
 RETICULUM_FREERTOS := $(RETICULUM_STUBS)/host_platform.c $(RETICULUM_STUBS)/host_platform.h \
 	$(wildcard $(RETICULUM_STUBS)/freertos/*.h)
 
@@ -2174,7 +2175,7 @@ TARGETS += reticulum_job_test
 RETICULUM_MBEDTLS_DIR ?= $(firstword $(wildcard $(HOME)/.platformio/packages/framework-espidf/components/mbedtls/mbedtls))
 RNS_DIR := $(ROOT)/src/vendor/microreticulum
 RNS_OBJ := reticulum_obj
-# RNS_RESOURCE_MAX_TRANSFER_SIZE matches src/CMakeLists.txt.
+# RNS_RESOURCE_MAX_TRANSFER_SIZE matches the external module build.
 RNS_DEFS := -DUSTORE_USE_UNIVERSALFS=1 -DRNS_USE_FS=1 -DRNS_LOG_LEVEL=4 \
 	-DRNS_PERSIST_PATHS=0 -DRNS_PERSIST_KNOWN_DESTINATIONS=0 \
 	-DRNS_PERSIST_HASHLIST=0 \
@@ -2193,9 +2194,9 @@ RNS_MBEDTLS_SRCS := $(addprefix $(RETICULUM_MBEDTLS_DIR)/library/,md.c sha256.c 
 RNS_LIB_OBJS := $(patsubst $(ROOT)/%.cpp,$(RNS_OBJ)/%.o,$(RNS_LIB_SRCS)) \
 	$(patsubst $(ROOT)/%.c,$(RNS_OBJ)/%.o,$(RNS_C_SRCS)) \
 	$(addprefix $(RNS_OBJ)/mbedtls/,$(notdir $(RNS_MBEDTLS_SRCS:.c=.o)))
-RETICULUM_SERVICE_SRCS := $(addprefix $(ROOT)/src/services/,solar_os_reticulum.cpp \
+RETICULUM_SERVICE_SRCS := $(addprefix $(ROOT)/modules/reticulum/engine/,solar_os_reticulum.cpp \
 	solar_os_reticulum_lora.cpp solar_os_reticulum_tcp.cpp)
-RETICULUM_SERVICE_C_SRCS := $(addprefix $(ROOT)/src/services/,solar_os_reticulum_lora_frame.c \
+RETICULUM_SERVICE_C_SRCS := $(addprefix $(ROOT)/modules/reticulum/engine/,solar_os_reticulum_lora_frame.c \
 	solar_os_reticulum_hdlc.c) $(ROOT)/src/jobs/solar_os_reticulum_job.c
 
 $(RNS_OBJ)/%.o: $(ROOT)/%.cpp $(RETICULUM_STUBS)/rns_mbedtls_config.h
@@ -2215,7 +2216,7 @@ $(RNS_OBJ)/mbedtls/%.o: $(RETICULUM_MBEDTLS_DIR)/library/%.c $(RETICULUM_STUBS)/
 RETICULUM_TEST_C_SRCS := $(RETICULUM_SERVICE_C_SRCS) $(RETICULUM_STUBS)/host_platform.c
 RETICULUM_TEST_C_OBJS := $(addprefix $(RNS_OBJ)/test/,$(notdir $(RETICULUM_TEST_C_SRCS:.c=.o)))
 define RETICULUM_TEST_C_RULE
-$(RNS_OBJ)/test/$(notdir $(1:.c=.o)): $(1) $(RETICULUM_FREERTOS) $(wildcard $(ROOT)/src/services/solar_os_reticulum*.h)
+$(RNS_OBJ)/test/$(notdir $(1:.c=.o)): $(1) $(RETICULUM_FREERTOS) $(wildcard $(ROOT)/modules/reticulum/engine/solar_os_reticulum*.h) $(ROOT)/src/services/solar_os_reticulum.h
 	@mkdir -p $(RNS_OBJ)/test
 	$$(CC) $$(CFLAGS) $$(RETICULUM_INC) -c $(1) -o $$@
 endef
@@ -2223,23 +2224,23 @@ $(foreach s,$(RETICULUM_TEST_C_SRCS),$(eval $(call RETICULUM_TEST_C_RULE,$(s))))
 
 reticulum_service_test: reticulum_service_test.cpp $(RETICULUM_SERVICE_SRCS) \
 		$(RETICULUM_TEST_C_OBJS) $(RNS_LIB_OBJS) \
-		$(wildcard $(ROOT)/src/services/solar_os_reticulum*.h)
+		$(wildcard $(ROOT)/modules/reticulum/engine/solar_os_reticulum*.h) $(ROOT)/src/services/solar_os_reticulum.h
 	@test -n "$(RETICULUM_MBEDTLS_DIR)" || { echo "set RETICULUM_MBEDTLS_DIR to an mbedTLS 3.x source tree"; exit 1; }
 	$(RETICULUM_CXX) $(filter-out -std=%,$(CFLAGS)) -std=gnu++17 $(RNS_DEFS) $(RNS_INC) \
 		reticulum_service_test.cpp $(RETICULUM_SERVICE_SRCS) \
 		$(RETICULUM_TEST_C_OBJS) $(RNS_LIB_OBJS) -lpthread -o $@
 
 # The LXMF service is included whole, so a test reaches its internals.
-LXMF_SYNC_C_SRCS := $(ROOT)/src/services/solar_os_lxmf_format.c
+LXMF_SYNC_C_SRCS := $(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c
 LXMF_SYNC_C_OBJS := $(addprefix $(RNS_OBJ)/test/,$(notdir $(LXMF_SYNC_C_SRCS:.c=.o)))
 $(foreach s,$(LXMF_SYNC_C_SRCS),$(eval $(call RETICULUM_TEST_C_RULE,$(s))))
 
-lxmf_sync_test: lxmf_sync_test.cpp $(ROOT)/src/services/solar_os_lxmf.cpp \
+lxmf_sync_test: lxmf_sync_test.cpp $(ROOT)/modules/reticulum/engine/solar_os_lxmf.cpp \
 		$(LXMF_SYNC_C_OBJS) $(RNS_OBJ)/test/host_platform.o $(RNS_LIB_OBJS) \
-		$(wildcard $(ROOT)/src/services/solar_os_lxmf*.h)
+		$(wildcard $(ROOT)/modules/reticulum/engine/solar_os_lxmf*.h) $(wildcard $(ROOT)/src/services/solar_os_lxmf*.h)
 	@test -n "$(RETICULUM_MBEDTLS_DIR)" || { echo "set RETICULUM_MBEDTLS_DIR to an mbedTLS 3.x source tree"; exit 1; }
 	$(RETICULUM_CXX) $(filter-out -std=%,$(CFLAGS)) -std=gnu++17 -Wno-deprecated-declarations \
-		-Wno-missing-field-initializers -Wno-extra $(RNS_DEFS) $(RNS_INC) \
+		-Wno-missing-field-initializers -Wno-extra -DSOLAR_OS_RETICULUM_EXTERNAL=1 $(RNS_DEFS) $(RNS_INC) \
 		lxmf_sync_test.cpp $(LXMF_SYNC_C_OBJS) $(RNS_OBJ)/test/host_platform.o \
 		$(RNS_LIB_OBJS) -lpthread -o $@
 

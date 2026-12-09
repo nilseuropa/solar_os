@@ -9,23 +9,28 @@ packages_any = ["service_reticulum", "job_reticulum"]
 +++
 # Reticulum network stack
 
-SolarOS embeds the microReticulum implementation of the Reticulum protocol
-and connects it to the network through a TCP client interface to an existing
-node, a LoRa packet radio framed the way an RNode frames the air, or both.
+The Reticulum module uses microReticulum to connect to an existing node over
+TCP, a LoRa packet radio using RNode framing, or both. Install it separately
+on supported ESP32-S3 builds with PSRAM, SD storage, and the Reticulum job.
 The node is a leaf: it does not forward traffic for other nodes. It carries
 identity, announces, path discovery, and LXMF messaging.
 
 ## Quick start
 
-Join Wi-Fi, ensure the clock is set, and start the job with the address of a
-Reticulum `TCPServerInterface`:
+Install the module, join Wi-Fi, set the clock, and start the job with the
+address of a Reticulum `TCPServerInterface`.
 
 ```text
+pkg install reticulum
 job start reticulum HOST 4242
 reticulum status
 reticulum announce
 reticulum announces
 ```
+
+Starting the job loads the module and restores saved LXMF instances. Stop
+the job before using `pkg unload reticulum` or `pkg remove reticulum`.
+Unloading preserves messaging history, profiles, and identities.
 
 The clock must be set (RTC or NTP) because announces carry timestamps that
 other nodes validate. The TCP connection is reconnected with a backoff from
