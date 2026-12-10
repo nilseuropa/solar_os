@@ -47,6 +47,19 @@ static esp_err_t native_shell_launch_foreground(solar_os_context_t *ctx,
     return err;
 }
 
+static esp_err_t native_shell_launch_livescript(solar_os_context_t *ctx,
+    const char *path, int argc, char **argv)
+{
+    const solar_os_app_t *app = NULL;
+    const esp_err_t err = solar_os_native_foreground_resolve_livescript(path, &app);
+    if (err != ESP_OK) {
+        solar_os_shell_diag_esp(solar_os_shell_command_io(ctx), "livescript",
+            err, "could not prepare foreground session", NULL);
+        return err;
+    }
+    return native_shell_launch_foreground(ctx, "livescript", path, app, argc, argv);
+}
+
 static bool native_shell_cancelled(void *user)
 {
     solar_os_context_t *ctx = user;
@@ -153,6 +166,10 @@ esp_err_t solar_os_shell_run_livescript(solar_os_context_t *ctx, char *script)
     if (err != ESP_OK) {
         solar_os_shell_diag_esp(io, "playground", err, detail[0] ? detail : "could not build LiveScript", NULL);
         return err;
+    }
+    if (ctx->gfx) {
+        char *argv[] = {"livescript", binary};
+        return native_shell_launch_livescript(ctx, path, 2, argv);
     }
     char *argv[] = {"livescript", "run", binary};
     return native_shell_run(io,
@@ -278,6 +295,27 @@ bool solar_os_shell_try_native_module(solar_os_context_t *ctx,
     }
     if (app != NULL) {
         return native_shell_launch_foreground(ctx, argv[0], path, app, argc, argv) != ESP_OK;
+    }
+    if (ctx->gfx && !strcmp(argv[0], "livescript") && argc > 1) {
+        const int file_index = !strcmp(argv[1], "run") ? 2 : 1;
+        if (argc > file_index) {
+            const char *filename = argv[file_index];
+            const size_t length = strlen(filename);
+            const bool script = (length >= 3U && !strcmp(filename + length - 3U, ".sc")) ||
+                (length >= 4U && !strcmp(filename + length - 4U, ".bin"));
+            const int launch_argc = argc - file_index + 1;
+            if (script && launch_argc <= SOLAR_OS_APP_ARG_MAX) {
+                char *launch_argv[SOLAR_OS_APP_ARG_MAX] = {argv[0]};
+                bool fits = true;
+                for (int i = 1; i < launch_argc; ++i) {
+                    launch_argv[i] = argv[file_index + i - 1];
+                    if (strlen(launch_argv[i]) >= SOLAR_OS_APP_ARG_LEN) fits = false;
+                }
+                if (fits) {
+                    return native_shell_launch_livescript(ctx, path, launch_argc, launch_argv) != ESP_OK;
+                }
+            }
+        }
     }
     (void)native_shell_run(solar_os_shell_command_io(ctx),
                            argv[0],

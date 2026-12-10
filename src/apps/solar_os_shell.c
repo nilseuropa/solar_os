@@ -5525,12 +5525,11 @@ static bool shell_alias_expand_callback(const char *name, int argc, char **argv,
     return false;
 }
 
-static bool SHELL_NOINLINE shell_try_alias(solar_os_context_t *ctx,
-                                           int argc,
-                                           char **argv,
-                                           const char *source,
-                                           size_t line_number,
-                                           bool *matched)
+static bool SHELL_NOINLINE shell_expand_alias(solar_os_context_t *ctx,
+                                              int argc,
+                                              char **argv,
+                                              char command[SHELL_INPUT_MAX],
+                                              bool *expanded)
 {
     solar_os_shell_io_t *term = terminal(ctx);
     shell_alias_expand_t expand = {
@@ -5539,17 +5538,9 @@ static bool SHELL_NOINLINE shell_try_alias(solar_os_context_t *ctx,
         .user_argv = argv,
     };
 
-    if (matched != NULL) {
-        *matched = false;
-    }
-
     (void)shell_for_each_alias(shell_alias_expand_callback, &expand);
     if (!expand.found) {
-        return true;
-    }
-
-    if (matched != NULL) {
-        *matched = true;
+        return false;
     }
 
     if (shell_session(ctx)->alias_depth >= SHELL_ALIAS_MAX_DEPTH) {
@@ -5561,11 +5552,10 @@ static bool SHELL_NOINLINE shell_try_alias(solar_os_context_t *ctx,
         return true;
     }
 
+    strlcpy(command, expand.expanded, SHELL_INPUT_MAX);
     shell_session(ctx)->alias_depth++;
-    const bool should_prompt =
-        shell_execute_line(ctx, expand.expanded, false, source, line_number);
-    shell_session(ctx)->alias_depth--;
-    return should_prompt;
+    *expanded = true;
+    return true;
 }
 
 typedef struct {
@@ -11438,19 +11428,20 @@ static bool SHELL_NOINLINE shell_python_headless(solar_os_context_t *ctx,
 }
 #endif
 
-static bool shell_execute_line(solar_os_context_t *ctx,
-                               const char *line,
-                               bool add_history,
-                               const char *source,
-                               size_t line_number)
+static bool shell_execute_line_step(solar_os_context_t *ctx,
+                                    const char *line,
+                                    bool add_history,
+                                    const char *source,
+                                    size_t line_number,
+                                    char command[SHELL_INPUT_MAX],
+                                    bool *expanded)
 {
-    char command[SHELL_INPUT_MAX];
     char *argv[SHELL_ARG_MAX];
 
     shell_session(ctx)->builtin_suppressed_prompt = false;
 
     solar_os_shell_io_t *io = terminal(ctx);
-    if (line == NULL || strlen(line) >= sizeof(command)) {
+    if (line == NULL || strlen(line) >= SHELL_INPUT_MAX) {
         if (source != NULL) {
             solar_os_shell_io_printf(io, "%s:%u: ", source, (unsigned)line_number);
         }
@@ -11476,7 +11467,9 @@ static bool shell_execute_line(solar_os_context_t *ctx,
     }
 #endif
 
-    strlcpy(command, line, sizeof(command));
+    if (line != command) {
+        strlcpy(command, line, SHELL_INPUT_MAX);
+    }
     const solar_os_shell_parse_result_t parsed =
         solar_os_shell_tokenize(command, argv, SHELL_ARG_MAX);
     if (parsed.error != SOLAR_OS_SHELL_PARSE_OK) {
@@ -11560,11 +11553,8 @@ static bool shell_execute_line(solar_os_context_t *ctx,
                                            line_number);
     }
 
-    bool alias_matched = false;
-    const bool alias_should_prompt =
-        shell_try_alias(ctx, argc, argv, source, line_number, &alias_matched);
-    if (alias_matched) {
-        return alias_should_prompt;
+    if (shell_expand_alias(ctx, argc, argv, command, expanded)) {
+        return true;
     }
 
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
@@ -11583,6 +11573,31 @@ static bool shell_execute_line(solar_os_context_t *ctx,
 
     shell_report_unknown_command(io, argv[0], source, line_number);
     return true;
+}
+
+static bool shell_execute_line(solar_os_context_t *ctx,
+                               const char *line,
+                               bool add_history,
+                               const char *source,
+                               size_t line_number)
+{
+    solar_os_shell_session_t *session = shell_session(ctx);
+    const uint8_t alias_depth = session->alias_depth;
+    char command[SHELL_INPUT_MAX];
+    bool expanded;
+    bool should_prompt;
+
+    /* Reuse the command buffer and unwind dispatch before running an alias target. */
+    do {
+        expanded = false;
+        should_prompt = shell_execute_line_step(ctx, line, add_history, source,
+                                                line_number, command, &expanded);
+        line = command;
+        add_history = false;
+    } while (expanded);
+
+    session->alias_depth = alias_depth;
+    return should_prompt;
 }
 
 static bool shell_execute(solar_os_context_t *ctx, const char *line)
