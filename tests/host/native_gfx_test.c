@@ -2,6 +2,7 @@
 #include "native_ui_test.inc"
 #include "native_media_widgets_test.inc"
 extern const uint8_t test_pack_face[];
+extern const uint8_t test_latin_ext_face[];
 
 static void text_spans(const solar_os_native_gfx_api_v1_t *api, solar_os_gfx_t *gfx, u8g2_t *u)
 {
@@ -67,6 +68,40 @@ static void text_spans(const solar_os_native_gfx_api_v1_t *api, solar_os_gfx_t *
     assert(!memcmp(expected, u->tile_buf_ptr, sizeof(expected)) && u->font == base);
     fixture_fallback_font = NULL;
     assert(allocations == before);
+}
+
+static void indexed_accents(const solar_os_native_gfx_api_v1_t *api, solar_os_gfx_t *gfx, u8g2_t *u)
+{
+    const char text[] = "ŻÓŚ";
+    const unsigned left = 68, top = 72;
+    bool expected[24][32];
+    bool has_ink = false;
+    fixture_fallback_font = test_latin_ext_face;
+    api->set_font(gfx, SOLAR_OS_GFX_FONT_MONO_14);
+    api->clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    api->set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+    api->text(gfx, 10, 30, text);
+    for (unsigned y = 0; y < 24; y++) {
+        for (unsigned x = 0; x < 32; x++) {
+            expected[y][x] = mono_pixel(u, left + x, top + y);
+            has_ink |= expected[y][x];
+        }
+    }
+    assert(has_ink);
+
+    assert(!solar_os_gfx_enable_index8(gfx));
+    for (unsigned bounded = 0; bounded < 2; bounded++) {
+        api->clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+        if (bounded) api->text_span(gfx, 10, 30, text, sizeof(text) - 1);
+        else api->text(gfx, 10, 30, text);
+        for (unsigned y = 0; y < 24; y++) {
+            for (unsigned x = 0; x < 32; x++) {
+                const size_t index = (size_t)(top + y) * gfx->index8->surface.stride + left + x;
+                assert((gfx->index8->pixels[index] == gfx->index8->draw_index) == expected[y][x]);
+            }
+        }
+    }
+    fixture_fallback_font = NULL;
 }
 
 int main(void)
@@ -142,7 +177,7 @@ int main(void)
         .stride = 1, .format = SOLAR_OS_GFX_RASTER_GRAY8};
     assert(!api->blit_raster(&gfx, &raster, -60, 148, 1, 1, NULL) && mono_pixel(&u, 0, 208));
     assert(api->blit_raster(&gfx, NULL, 0, 0, 1, 1, NULL) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
-    assert(!solar_os_gfx_enable_index8(&gfx));
+    indexed_accents(api, &gfx, &u);
     const unsigned indexed_before = allocations;
     api->clear(&gfx, SOLAR_OS_GFX_COLOR_WHITE);
     api->set_color(&gfx, api->rgb(255, 0, 0));

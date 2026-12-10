@@ -331,7 +331,7 @@ static void check_dead_keys(void)
  * the byte is the text whenever a byte can carry it. */
 static void check_invariants(void)
 {
-    for (unsigned layout = 0; layout <= SOLAR_OS_INPUT_KEYBOARD_LAYOUT_RO; layout++) {
+    for (unsigned layout = 0; layout <= SOLAR_OS_INPUT_KEYBOARD_LAYOUT_PL; layout++) {
         assert(solar_os_input_set_keyboard_layout(layout) == ESP_OK);
         for (unsigned usage = 0x04; usage <= 0x89; usage++) {
             for (unsigned modifiers = 0; modifiers < 0x100U; modifiers += 0x11U) {
@@ -540,6 +540,43 @@ static void check_ukrainian(void)
     assert(text_of(0x2f, 0, false) == 0x0445);
 }
 
+static void check_polish(void)
+{
+    const uint8_t altgr = SOLAR_OS_INPUT_MOD_RIGHT_ALT;
+    const uint8_t shift = SOLAR_OS_INPUT_MOD_LEFT_SHIFT;
+    const struct { uint8_t usage; uint16_t lower, upper; } letters[] = {
+        {0x04, 0x0105, 0x0104}, /* A: ą Ą */
+        {0x06, 0x0107, 0x0106}, /* C: ć Ć */
+        {0x08, 0x0119, 0x0118}, /* E: ę Ę */
+        {0x0f, 0x0142, 0x0141}, /* L: ł Ł */
+        {0x11, 0x0144, 0x0143}, /* N: ń Ń */
+        {0x12, 0x00f3, 0x00d3}, /* O: ó Ó */
+        {0x16, 0x015b, 0x015a}, /* S: ś Ś */
+        {0x1b, 0x017a, 0x0179}, /* X: ź Ź */
+        {0x1d, 0x017c, 0x017b}, /* Z: ż Ż */
+    };
+    assert(solar_os_input_set_keyboard_layout_list("pl,us") == ESP_OK);
+    for (size_t i = 0; i < sizeof(letters) / sizeof(letters[0]); i++) {
+        assert(text_of(letters[i].usage, altgr, false) == letters[i].lower);
+        assert(text_of(letters[i].usage, altgr | shift, false) == letters[i].upper);
+        assert(text_of(letters[i].usage, altgr, true) == letters[i].upper);
+    }
+    assert(text_of(0x2f, shift, false) == '{');
+    assert(text_of(0x31, shift, false) == '|');
+    assert(typed(0x16, SOLAR_OS_INPUT_MOD_LEFT_CTRL, false, NULL) == 0x13);
+
+    solar_os_input_source_t keyboard = SOLAR_OS_INPUT_SOURCE_INVALID;
+    assert(solar_os_input_keyboard_source_open("layout-pl", true, &keyboard) == ESP_OK);
+    solar_os_input_key_event_t events[8];
+    while (solar_os_input_read_events(events, 8) != 0) {
+    }
+    press(keyboard, 0x0f, altgr, false);
+    assert(solar_os_input_set_keyboard_layout(SOLAR_OS_INPUT_KEYBOARD_LAYOUT_US) == ESP_OK);
+    assert(solar_os_input_read_events(events, 8) == 2);
+    assert(solar_os_input_resolve_layout_key(&events[0]).codepoint == 0x0142);
+    solar_os_input_source_close(keyboard);
+}
+
 static void check_shortcut_letters(void)
 {
     /* Ctrl+letter follows the letter on the key. */
@@ -632,6 +669,7 @@ int main(void)
     check_layout_switch_while_queued();
     check_dead_keys();
     check_ukrainian();
+    check_polish();
     check_shortcut_letters();
     assert(solar_os_input_set_keyboard_layout(SOLAR_OS_INPUT_KEYBOARD_LAYOUT_US) == ESP_OK);
     puts("keyboard_layout_test: ok");

@@ -25,14 +25,17 @@ class NativeGfxTest(unittest.TestCase):
             decoder = stage / 'utf8.c'
             decoder.write_text('#include <stdint.h>\n#include <stddef.h>\n' + production_functions(
                 (ROOT / 'src/services/solar_os_fonts.c').read_text(), ('solar_os_utf8_next',)))
-            pack = (ROOT / 'fonts/packs/cyrillic.sfp').read_bytes()
-            ranges, count = struct.unpack_from('<HH', pack, 4)
-            faces = [struct.unpack_from('<BB2xII', pack, 24 + ranges * 8 + i * 12)
-                     for i in range(count)]
-            _, _, offset, size = next(face for face in faces if face[0] == 0 and face[1] == 14)
             font = stage / 'pack.c'
-            font.write_text('#include <stdint.h>\nconst uint8_t test_pack_face[] = {' +
-                ','.join(map(str, pack[offset:offset + size])) + '};\n')
+            definitions = ['#include <stdint.h>']
+            for pack_name, symbol in [('cyrillic', 'test_pack_face'), ('latin-ext', 'test_latin_ext_face')]:
+                pack = (ROOT / 'fonts/packs' / f'{pack_name}.sfp').read_bytes()
+                ranges, count = struct.unpack_from('<HH', pack, 4)
+                faces = [struct.unpack_from('<BB2xII', pack, 24 + ranges * 8 + i * 12)
+                         for i in range(count)]
+                _, _, offset, size = next(face for face in faces if face[0] == 0 and face[1] == 14)
+                data = ','.join(map(str, pack[offset:offset + size]))
+                definitions.append(f'const uint8_t {symbol}[] = {{{data}}};')
+            font.write_text('\n'.join(definitions) + '\n')
             binary = stage / 'gfx'
             subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
                 '-DSOLAR_OS_PACKAGE_SERVICE_MEDIA_WIDGETS=1',

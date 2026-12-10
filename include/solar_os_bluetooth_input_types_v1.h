@@ -14,6 +14,8 @@ typedef enum {
     SOLAR_OS_BLE_KEYBOARD_LAYOUT_RO,
 } solar_os_ble_keyboard_layout_t;
 
+#define SOLAR_OS_BLE_KEYBOARD_LAYOUT_PL ((solar_os_ble_keyboard_layout_t)5)
+
 typedef enum {
     SOLAR_OS_BLE_KEYBOARD_BOOT_DEFAULT,
     SOLAR_OS_BLE_KEYBOARD_BOOT_ENABLED,

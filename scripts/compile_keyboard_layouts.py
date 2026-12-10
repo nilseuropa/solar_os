@@ -17,7 +17,7 @@ from generate_keyboard_layouts import HID_TO_EVDEV, LAYOUT_DIR, REQUIRED_VERSION
 
 # Built-in layouts in firmware order. The index of a layout is stored in NVS,
 # so append new layouts at the end and never reorder or remove one.
-BUILTIN_LAYOUTS = ("us", "de", "ua", "fr", "ro")
+BUILTIN_LAYOUTS = ("us", "de", "ua", "fr", "ro", "pl")
 
 
 class LayoutError(ValueError):

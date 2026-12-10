@@ -293,6 +293,7 @@ static const char *const input_keyboard_layout_names[] = {
     [SOLAR_OS_INPUT_KEYBOARD_LAYOUT_UA] = "ua",
     [SOLAR_OS_INPUT_KEYBOARD_LAYOUT_FR] = "fr",
     [SOLAR_OS_INPUT_KEYBOARD_LAYOUT_RO] = "ro",
+    [SOLAR_OS_INPUT_KEYBOARD_LAYOUT_PL] = "pl",
 };
 
 /* Layout indexes are stored in NVS and must match the generated table order. */
@@ -305,6 +306,8 @@ _Static_assert(SOLAR_OS_KEYBOARD_LAYOUT_INDEX_UA == SOLAR_OS_INPUT_KEYBOARD_LAYO
 _Static_assert(SOLAR_OS_KEYBOARD_LAYOUT_INDEX_FR == SOLAR_OS_INPUT_KEYBOARD_LAYOUT_FR,
                "keyboard layout table order");
 _Static_assert(SOLAR_OS_KEYBOARD_LAYOUT_INDEX_RO == SOLAR_OS_INPUT_KEYBOARD_LAYOUT_RO,
+               "keyboard layout table order");
+_Static_assert(SOLAR_OS_KEYBOARD_LAYOUT_INDEX_PL == SOLAR_OS_INPUT_KEYBOARD_LAYOUT_PL,
                "keyboard layout table order");
 _Static_assert(SOLAR_OS_KEYBOARD_LAYOUT_COUNT ==
                    sizeof(input_keyboard_layout_names) / sizeof(input_keyboard_layout_names[0]),
@@ -3439,7 +3442,7 @@ static solar_os_input_text_t input_resolve_layout_key(solar_os_input_key_event_t
     solar_os_input_text_t text = {0};
     uint8_t byte = 0;
     if (event->layout_tag != 0U &&
-        (unsigned)event->layout_tag - 1U <= (unsigned)SOLAR_OS_INPUT_KEYBOARD_LAYOUT_RO) {
+        (unsigned)event->layout_tag - 1U < SOLAR_OS_KEYBOARD_LAYOUT_COUNT) {
         layout = (solar_os_input_keyboard_layout_t)(event->layout_tag - 1U);
     }
     if (!input_layout_lookup(event->usage, event->modifiers,
