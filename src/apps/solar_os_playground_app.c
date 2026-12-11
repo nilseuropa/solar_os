@@ -54,6 +54,7 @@ typedef struct {
     bool searching;
     bool details;
     bool uninstall_prompt;
+    bool uninstall_confirmed;
     bool tui_active;
     bool busy;
     volatile bool stop_requested;
@@ -522,7 +523,9 @@ static void playground_render(void)
     }
     solar_os_tui_clear(&playground.tui);
     playground_render_header();
-    if (!playground.busy || playground.operation != PLAYGROUND_OPERATION_RELOAD) {
+    if (!playground.busy ||
+        (playground.operation != PLAYGROUND_OPERATION_RELOAD &&
+         playground.operation != PLAYGROUND_OPERATION_UNINSTALL)) {
         if (playground.details) {
             playground_render_details();
         } else {
@@ -790,11 +793,10 @@ static void playground_begin_install(void)
 
 static void playground_begin_uninstall(void)
 {
-    solar_os_playground_app_info_t app;
-    if (!playground_selected_app(&app)) {
+    if (!playground_selected_app(&playground.operation_app)) {
         return;
     }
-    if (!solar_os_playground_is_installed(&app, NULL, 0U)) {
+    if (!solar_os_playground_is_installed(&playground.operation_app, NULL, 0U)) {
         strlcpy(playground.status,
                 "application is not installed",
                 sizeof(playground.status));
@@ -1220,6 +1222,15 @@ static bool playground_event(solar_os_context_t *ctx,
         return false;
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {
+        if (playground.uninstall_confirmed) {
+            playground.uninstall_confirmed = false;
+            (void)playground_start_operation(
+                PLAYGROUND_OPERATION_UNINSTALL,
+                &playground.operation_app,
+                SOLAR_OS_PLAYGROUND_TARGET_AUTO);
+            playground_render();
+            return true;
+        }
         playground_finish_operation();
         if (playground.busy && !playground.tui_active) {
             portENTER_CRITICAL(&playground_app_lock);
@@ -1249,6 +1260,9 @@ static bool playground_event(solar_os_context_t *ctx,
         return true;
     }
     const uint8_t ch = (uint8_t)event->data.ch;
+    if (playground.uninstall_confirmed) {
+        return true;
+    }
     if (playground.busy && playground.tui_active && playground_operation_cancellable() &&
         (ch == SOLAR_OS_KEY_ESCAPE || ch == 0x03U)) {
         if (!playground.stop_requested) {
@@ -1266,13 +1280,9 @@ static bool playground_event(solar_os_context_t *ctx,
     if (playground.uninstall_prompt) {
         playground.uninstall_prompt = false;
         if (ch == 'y' || ch == 'Y') {
-            solar_os_playground_app_info_t app;
-            if (playground_selected_app(&app)) {
-                (void)playground_start_operation(
-                    PLAYGROUND_OPERATION_UNINSTALL,
-                    &app,
-                    SOLAR_OS_PLAYGROUND_TARGET_AUTO);
-            }
+            /* Start and draw the operation after the input dispatch unwinds. */
+            playground.uninstall_confirmed = true;
+            return true;
         }
         playground_render();
         return true;
