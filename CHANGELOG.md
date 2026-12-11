@@ -2,6 +2,10 @@
 
 ## 4.x
 
+- **4.19.5** — 2026-12-11 — Playground now shows progress for catalog
+  refreshes and app installations, including on-device C builds. Press `Esc`
+  to cancel a refresh or installation in progress. Fixed crashes when loading
+  the local catalog or confirming an app uninstall.
 - **4.19.4** — 2026-12-09 — Added Reticulum as an optional module with
   LXMF messaging in Chat over TCP or LoRa and message delivery via
   propagation nodes. MeshCore moves to an installable ESP32-S3 module
