@@ -451,15 +451,10 @@ static void pkg_tui_render_modal(void)
         const char *stage = pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? "Checking signed catalog" :
             pkg_tui.operation == PKG_TUI_OPERATION_REMOVE ? "Removing module" :
             total && bytes >= total ? "Verifying and installing" : "Downloading module";
-        snprintf(message, sizeof(message), "%s%s%s\n%s\n ", stage,
-            pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? "" : ": ",
-            pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? "" : pkg_tui.operation_package.id,
-            pkg_tui.stop_requested ? "Cancelling; please wait." : "Esc cancel");
-        solar_os_tui_rect_t popup = {0};
-        solar_os_tui_text_popup(&pkg_tui.tui, &bounds, "Working", message, &popup);
-        if (popup.height > 2U && popup.width > 4U)
-            solar_os_tui_progress_bar(&pkg_tui.tui, popup.row + popup.height - 2U,
-                popup.col + 2U, popup.width - 4U, stage, bytes, total, total > 0);
+        solar_os_tui_draw_progress_popup(&pkg_tui.tui, stage,
+            pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? NULL : pkg_tui.operation_package.id,
+            pkg_tui.stop_requested ? "Cancelling. Please wait." : "Esc cancel",
+            bytes, total, total > 0U);
     } else if (pkg_tui.prompt_operation != PKG_TUI_OPERATION_NONE) {
         bool installing = pkg_tui.prompt_operation == PKG_TUI_OPERATION_INSTALL;
         if (!installing && pkg_tui_prefers_builtin_app(&pkg_tui.operation_package)) {

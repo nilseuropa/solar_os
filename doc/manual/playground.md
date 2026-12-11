@@ -112,6 +112,10 @@ catalog tree. Press `u` to uninstall an installed application after
 confirmation. The same actions are available after pressing `Enter` or `Right`
 for details; `r` runs an installed copy.
 
+Playground shows progress in a popup during a catalog refresh or app
+installation. The popup names the current stage and shows a percentage when
+available. Press `Esc` to cancel a refresh or installation in progress.
+
 The catalog and default application installations live on the persistent
 storage target. Without a saved preference, Playground selects SD when it is
 mounted and flash otherwise. Inspect or change the setting with:

@@ -141,7 +141,7 @@ static bool playground_operation_cancelled(const volatile bool *cancel, uint32_t
 
 static void playground_report(solar_os_playground_progress_fn callback,
                               void *user,
-                              solar_os_playground_progress_t *progress)
+                              const solar_os_playground_progress_t *progress)
 {
     if (callback != NULL && progress != NULL) {
         callback(progress, user);
@@ -1980,12 +1980,20 @@ esp_err_t solar_os_playground_refresh(
         memset(parsed, 0, sizeof(*parsed));
     }
     if (err == ESP_OK) {
+        const solar_os_playground_progress_t progress = {
+            .stage = SOLAR_OS_PLAYGROUND_PROGRESS_VERIFY,
+        };
+        playground_report(progress_fn, progress_user, &progress);
         err = playground_parse_catalog(body, body_len, parsed);
     }
     if (err == ESP_OK && playground_operation_cancelled(cancel, cancel_generation)) {
         err = ESP_ERR_TIMEOUT;
     }
     if (err == ESP_OK) {
+        const solar_os_playground_progress_t progress = {
+            .stage = SOLAR_OS_PLAYGROUND_PROGRESS_INSTALL,
+        };
+        playground_report(progress_fn, progress_user, &progress);
         err = playground_save_catalog(source, body, body_len, storage);
     }
     if (err == ESP_OK) {
@@ -2197,10 +2205,12 @@ static esp_err_t playground_install_package(
     volatile bool *cancel,
     solar_os_playground_progress_fn progress_fn,
     void *progress_user,
+    solar_os_playground_build_progress_fn build_progress_fn,
     char *detail,
     size_t detail_len)
 {
 #if !SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    (void)build_progress_fn;
     (void)detail;
     (void)detail_len;
 #endif
@@ -2377,6 +2387,7 @@ static esp_err_t playground_install_package(
         const solar_os_playground_build_options_t build = {
             .cancel = playground_package_cancelled, .cancel_user = &state,
             .progress = progress_fn, .progress_user = progress_user,
+            .build_progress = build_progress_fn,
             .detail = detail, .detail_len = detail_len,
         };
         err = solar_os_playground_build_package(app, stage_path, &build);
@@ -2438,18 +2449,19 @@ esp_err_t solar_os_playground_install(const solar_os_playground_app_info_t *app,
     solar_os_playground_target_t target, volatile bool *cancel,
     solar_os_playground_progress_fn progress_fn, void *progress_user)
 {
-    return solar_os_playground_install_with_detail(app, target, cancel, progress_fn, progress_user, NULL, 0U);
+    return solar_os_playground_install_with_detail(app, target, cancel, progress_fn,
+                                                    progress_user, NULL, NULL, 0U);
 }
 
 esp_err_t solar_os_playground_install_with_detail(const solar_os_playground_app_info_t *app,
     solar_os_playground_target_t target, volatile bool *cancel,
     solar_os_playground_progress_fn progress_fn, void *progress_user,
-    char *detail, size_t detail_len)
+    solar_os_playground_build_progress_fn build_progress_fn, char *detail, size_t detail_len)
 {
     if (detail && detail_len) detail[0] = '\0';
     if (!playground_begin_transaction()) return ESP_ERR_INVALID_STATE;
     const esp_err_t result = playground_install_package(app, target, cancel, progress_fn,
-                                                        progress_user, detail, detail_len);
+                                                        progress_user, build_progress_fn, detail, detail_len);
     playground_end_transaction();
     return result;
 }

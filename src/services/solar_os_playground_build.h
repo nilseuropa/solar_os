@@ -8,6 +8,7 @@ typedef struct {
     solar_os_native_cancel_fn cancel;
     void *cancel_user;
     solar_os_playground_progress_fn progress;
+    solar_os_playground_build_progress_fn build_progress;
     void *progress_user;
     char *detail;
     size_t detail_len;

@@ -25,10 +25,11 @@ class PackageTuiTest(unittest.TestCase):
     def test_cached_catalog_and_modal_tree_workflow(self):
         tui = (ROOT / "src/shell/solar_os_shell_pkg_tui.c").read_text()
         tui = tui[tui.index("typedef enum {"):tui.index("static const solar_os_app_t pkg_tui_app")]
-        viewport = production_functions((ROOT / "src/services/solar_os_tui_widgets.c").read_text(), (
-            "solar_os_tui_viewport_reconcile", "solar_os_tui_viewport_key"))
+        widgets = production_functions((ROOT / "src/services/solar_os_tui_widgets.c").read_text(), (
+            "solar_os_tui_draw_progress_popup", "solar_os_tui_viewport_reconcile",
+            "solar_os_tui_viewport_key"))
         fixture = (ROOT / "tests/host/pkg_tui_test.inc").read_text()
-        self.compile_run("pkg-tui", fixture.replace("/* VIEWPORT */", viewport).replace("/* TUI */", tui))
+        self.compile_run("pkg-tui", fixture.replace("/* WIDGETS */", widgets).replace("/* TUI */", tui))
 
     def test_signed_catalog_fetch_cache_reload_and_failure_preservation(self):
         fixture = (ROOT / "tests/host/module_catalog_cache_test.inc").read_text()
