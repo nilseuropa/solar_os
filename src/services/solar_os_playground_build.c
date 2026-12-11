@@ -43,6 +43,8 @@ typedef struct {
     const solar_os_playground_build_options_t *options;
     char line[128];
     size_t length;
+    const char *last_phase;
+    unsigned last_percent;
 } compiler_output_t;
 
 static esp_err_t select_compiler(solar_os_playground_runtime_t runtime,
@@ -77,14 +79,56 @@ static bool cancelled(const solar_os_playground_build_options_t *options)
 }
 
 static void report_build(const solar_os_playground_build_options_t *options,
-                         bool known, unsigned percent)
+                         const char *phase, bool known, unsigned percent)
 {
-    if (!options->progress) return;
     const solar_os_playground_progress_t progress = {
         .stage = SOLAR_OS_PLAYGROUND_PROGRESS_BUILD,
         .bytes_read = percent, .bytes_total = 100U, .total_known = known,
     };
-    options->progress(&progress, options->progress_user);
+    if (options->build_progress) {
+        options->build_progress(&progress, phase, options->progress_user);
+    } else if (options->progress) {
+        options->progress(&progress, options->progress_user);
+    }
+}
+
+static void report_compiler_line(compiler_output_t *output)
+{
+    const char *line = output->line;
+    if (strncmp(line, "compiling ", 10U) != 0) return;
+    const char *percent_mark = strrchr(line, '%');
+    if (!percent_mark) return;
+    const char *digits = percent_mark;
+    while (digits > line && digits[-1] >= '0' && digits[-1] <= '9') digits--;
+    if (digits == percent_mark || percent_mark - digits > 3) return;
+    const unsigned long percent = strtoul(digits, NULL, 10);
+    if (percent > 100U) return;
+
+    static const struct { const char *token; const char *label; } phases[] = {
+        {"reading", "Reading source"},
+        {"parsing", "Parsing"},
+        {"generating", "Generating code"},
+        {"optimizing", "Optimizing"},
+        {"assembling", "Assembling"},
+        {"done", "Finalizing build"},
+    };
+    const char *token = percent_mark + 1U;
+    token += strspn(token, " ");
+    const size_t length = strcspn(token, " ");
+    const char *phase = NULL;
+    for (size_t i = 0; i < sizeof(phases) / sizeof(phases[0]); i++) {
+        if (strlen(phases[i].token) == length && strncmp(token, phases[i].token, length) == 0) {
+            phase = phases[i].label;
+            break;
+        }
+    }
+    /* A write can end after the percentage, before the phase arrives. */
+    if (!phase && output->last_phase && percent == output->last_percent) return;
+    if (phase != output->last_phase || percent != output->last_percent) {
+        output->last_phase = phase;
+        output->last_percent = (unsigned)percent;
+        report_build(output->options, phase, true, (unsigned)percent);
+    }
 }
 
 static void record_diagnostic(compiler_output_t *output)
@@ -106,20 +150,16 @@ static esp_err_t compiler_write(const char *text, size_t length, void *user)
     for (size_t i = 0; i < length; ++i) {
         const unsigned char ch = text[i];
         if (ch == '\r' || ch == '\n') {
+            report_compiler_line(output);
             record_diagnostic(output);
             output->length = 0;
             output->line[0] = '\0';
         } else if (ch >= ' ' && output->length + 1U < sizeof(output->line)) {
             output->line[output->length++] = (char)ch;
             output->line[output->length] = '\0';
-            if (ch == '%' && strncmp(output->line, "compiling ", 10U) == 0) {
-                const char *number = output->line + output->length - 1U;
-                while (number > output->line && number[-1] >= '0' && number[-1] <= '9') number--;
-                const unsigned long percent = strtoul(number, NULL, 10);
-                if (percent <= 100U) report_build(output->options, true, (unsigned)percent);
-            }
         }
     }
+    report_compiler_line(output);
     return ESP_OK;
 }
 
@@ -131,12 +171,12 @@ static esp_err_t run_compiler(const playground_compiler_t *compiler, const char 
     esp_err_t err = solar_os_native_storage_init(storage, root, options->cancel, options->cancel_user);
     if (err != ESP_OK) return err;
     storage->write_root = storage->cwd;
-    compiler_output_t output = {.options = options};
+    compiler_output_t output = {.options = options, .last_percent = 101U};
     const solar_os_native_run_options_t run = {
         .write = compiler_write, .write_user = &output,
         .get_service = solar_os_native_storage_get_service, .service_user = storage,
     };
-    report_build(options, false, 0U);
+    report_build(options, NULL, false, 0U);
     char loader_detail[128] = {0};
     if (compiler->builtin) {
         int status = 0;

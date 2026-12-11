@@ -58,6 +58,13 @@ esp_err_t solar_os_tui_draw_help(solar_os_tui_t *tui, const char *text);
 esp_err_t solar_os_tui_draw_footer(solar_os_tui_t *tui,
                                    const char *status,
                                    const char *help);
+esp_err_t solar_os_tui_draw_progress_popup(solar_os_tui_t *tui,
+                                           const char *stage,
+                                           const char *item,
+                                           const char *hint,
+                                           uint64_t value,
+                                           uint64_t total,
+                                           bool total_known);
 esp_err_t solar_os_tui_draw_tab(solar_os_tui_t *tui,
                                 size_t row,
                                 size_t col,

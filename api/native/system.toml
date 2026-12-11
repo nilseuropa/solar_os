@@ -4250,35 +4250,35 @@ review = "97b28dc004c81984f49b359dd3fdc98fe02bd8974111c517a80a3fe7a1ccb0bf"
 
 [internal.solar_os_playground_build_package]
 reason = "Builds verified source in the private installer staging directory before the app is published."
-review = "bea0a9a6aa5ee9cfc07a7df2eb88dd6edd0ce9c6b950f7a6ff37a6d6264e6d78"
+review = "1335f00cf74c175704db4acd6d10f94b5b1203b8facd2643754eff02852b52f1"
 
 [internal.solar_os_playground_compiler_available]
 reason = "The installer checks whether the required on-device compiler is present. Public callers use the app compatibility record."
-review = "20e601e0993b463e6172bb81952c5592ca6d98d106b5fcff72a14132226133de"
+review = "9a29fded7a4faba150670e5c5b2591c548891657e1218730e5e9cbc5b80b9841"
 
 [internal.solar_os_playground_install_with_detail]
-reason = "The built-in browser receives compiler diagnostics from the same package transaction as the public install operation."
-review = "1a92e583581fbc3443b872133945e80bbdc6b8b96ce82452a0ffa23846d5bbd1"
+reason = "The built-in browser receives compiler phases and diagnostics from the same transaction as the public install operation."
+review = "1a606334da2c115df68a55ad04fa8cee162adade5cc2008af538bbb902d6747b"
 
 [internal.solar_os_playground_livescript_binary]
 reason = "Validates the local compiled artifact and rebuilds it from the installed source under Core transaction ownership."
-review = "8881f01521b5b752621c8caac746594fe32ff123d67be4f610e75348eb0507f2"
+review = "6807797661eb0c29206bffbb3b251230acea5f01f284a8566be3474e491affa6"
 
 [internal.solar_os_playground_prepare_livescript]
 reason = "The launch path uses the Core transaction lock while validating or rebuilding a compiled LiveScript entry."
-review = "31470a0c05e3ee6f3b26c7c0b2dd6ec9be9f7c9d91da00d0ec5d13dc9dc64338"
+review = "ee5f7d4ace2211a7b32225a0b56eeb7626993179250d3c69c0507f079da94d5c"
 
 [internal.solar_os_playground_init]
 reason = "The Core service initializes stored Playground source and storage preferences and refreshes shell aliases. The public preference and catalog operations initialize it on demand."
-review = "968b4ff39030e7aa378e8fa6b51936d2fed0f29ea29f08f5c83673f19b1e5b44"
+review = "387511e46dd2515f38998e1a6881ba629734952738521990f245b6061c641e50"
 
 [internal.solar_os_playground_runtime_available]
 reason = "Core checks the interpreter or compiler required by a Playground app. The public catalog API reports compatibility in its app records."
-review = "b84197b89dcc692e1c4b2aec2515839f7a5fad5c4ca85382c24d78ec89c033ff"
+review = "0a94da4c2784abfac0b2ebcb0c40ab0d4416b5091eb9f56059a5678d0fdeedfa"
 
 [internal.solar_os_playground_get_app_metadata]
 reason = "The Playground browser reads catalog records while arranging rows. The public catalog API also checks the installed runtime."
-review = "0956da6cf9be97434655564648fc829a5d15e34863859c831023b101b1a8f476"
+review = "f0fcd4f62613258ce5678fab390e6407a00299da1266d64063ea79ec594fcbd3"
 
 [internal.solar_os_aogmaneo_active]
 reason = "Interpreter teardown checks whether its local AoGmaNeo adapter is executing a library call before terminating the interpreter task."
@@ -4760,6 +4760,10 @@ review = "82e70dd8feafbe6c6c62bf35f52be15c29a2b64bf54a1f427ab57cf388065e74"
 reason = "Display registration resolves factory defaults from the logical canvas while preserving saved preferences. Modules access the resolved profile and explicit preferences through the terminal ABI."
 review = "1238149a08517496c722043492e16ed1f653091e8fa845575277cbc44a01a423"
 
+[internal.solar_os_tui_draw_progress_popup]
+reason = "Built-in apps share a progress dialog composed from the public popup and progress bar widgets."
+review = "b77c120b4b1f954b6e5fcd37062f23d97eb99a6530591ff69cfd80bcaac3b13d"
+
 [internal.solar_os_tui_has_viewport]
 reason = "Core detects when a display can show a subset of the application screen."
 review = "8428613d6c8fcb50b8f4aae5da5f6edc44e70bca8f87a9b0a6f99e7cc8002972"
@@ -4770,11 +4774,11 @@ review = "e596fef738148752ab50c13564883e934580be0095aeef7ffdbbd60dd6148801"
 
 [internal.solar_os_tui_prefer_text]
 reason = "Built-in dual-mode apps choose their initial UI based on the display canvas."
-review = "319d4e8aec89dafe9692dabe5072b353d6aa66f42fe2daa9173330847d8c3c48"
+review = "2a68b3f003e6e619ec3cfa59560aa71714812a66ec21e6c93acf8fd83a6041a8"
 
 [internal.solar_os_tui_screen_begin_minimum]
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
-review = "fb3bd9cb49d27b9c90a4e4c6673cf9fa0764c9afec866d0f612135fcccbb1cbe"
+review = "020d893b8f046ed0de8c64b13ffa4ff7f515c6d536af02143f03ee0289b1936e"
 
 [internal.solar_os_credentials_location]
 reason = "Core services name the credentials file in an error when a stored identity is missing. Modules use the credential record operations."
