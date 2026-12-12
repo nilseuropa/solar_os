@@ -4921,5 +4921,5 @@ reason = "The private HID central transport forwards link security and passkey e
 review = "d7ace1acd9c1729d66b45186234c91bc49991ed75e7e876ef2d2ee2eb2b75c68"
 
 [internal.solar_os_port_flush]
-reason = "Shell and TUI code flush port-backed output at frame boundaries. The optional port callback drains transport-buffered output without changing the public stream API; drivers without buffers accept it as a no-op."
+reason = "Shell and TUI paths flush port-backed output at frame and prompt boundaries. Terminal identity and size probes flush before waiting for a reply. The optional port flush callback drains transport-buffered output without changing the public stream API; ports with a NULL flush callback treat the operation as a no-op."
 review = "090b3ebc74cfec3e397c8de9b204d5027a089299b928e9ba5981ddcefbb854fd"
