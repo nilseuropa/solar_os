@@ -17,6 +17,7 @@
 #include "solar_os_gfx.h"
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_storage.h"
 #include "solar_os_text_search.h"
 #include "solar_os_writer_buffer.h"
@@ -747,7 +748,7 @@ static void writer_begin_dialog(writer_dialog_t dialog, const char *initial)
     writer.render_pending = true;
 }
 
-static bool writer_find_from(const char *query, size_t *match_start)
+static bool writer_find_from(const char *query, solar_os_text_search_match_t *match)
 {
     if (query == NULL || query[0] == '\0') {
         return false;
@@ -757,17 +758,13 @@ static bool writer_find_from(const char *query, size_t *match_start)
     if (solar_os_writer_buffer_flatten(&writer.buffer, &flat, &len) != ESP_OK) {
         return false;
     }
-    solar_os_text_search_match_t match;
     const bool found = solar_os_text_search_find(flat,
                                                  len,
                                                  query,
                                                  writer.cursor,
                                                  false,
                                                  SOLAR_OS_TEXT_SEARCH_FORWARD,
-                                                 &match);
-    if (found) {
-        *match_start = match.offset;
-    }
+                                                 match);
     solar_os_memory_free(flat);
     return found;
 }
@@ -779,16 +776,15 @@ static void writer_submit_find(const char *query)
         writer.dialog = WRITER_DIALOG_NONE;
         return;
     }
-    size_t match = 0;
+    solar_os_text_search_match_t match;
     if (!writer_find_from(query, &match)) {
         writer_set_message("not found");
         writer.dialog = WRITER_DIALOG_NONE;
         return;
     }
-    writer.selection_anchor = match;
-    writer.cursor = match + strlen(query);
-    writer.search.match.offset = match;
-    writer.search.match.length = strlen(query);
+    writer.selection_anchor = match.offset;
+    writer.cursor = match.offset + match.length;
+    writer.search.match = match;
     writer.search.match_valid = true;
     writer.layout_pending = true;
     writer.render_pending = true;
@@ -851,6 +847,16 @@ static void writer_request_exit(solar_os_context_t *ctx)
     }
     writer.dialog = WRITER_DIALOG_EXIT;
     writer.render_pending = true;
+}
+
+static void writer_append_dialog_text(const char *text, size_t len)
+{
+    if (len < sizeof(writer.dialog_input) - writer.dialog_len) {
+        memcpy(writer.dialog_input + writer.dialog_len, text, len);
+        writer.dialog_len += len;
+        writer.dialog_input[writer.dialog_len] = '\0';
+        writer.render_pending = true;
+    }
 }
 
 static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
@@ -923,7 +929,8 @@ static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
     }
     if (ch == '\b' || ch == 0x7fU) {
         if (writer.dialog_len > 0) {
-            writer.dialog_input[--writer.dialog_len] = '\0';
+            writer.dialog_len = solar_os_ui_utf8_previous(writer.dialog_input, writer.dialog_len);
+            writer.dialog_input[writer.dialog_len] = '\0';
         }
         writer.render_pending = true;
         return true;
@@ -944,13 +951,13 @@ static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
             strlcpy(writer.replace_find, writer.dialog_input, sizeof(writer.replace_find));
             writer_begin_dialog(WRITER_DIALOG_REPLACE_WITH, "");
         } else if (submitted == WRITER_DIALOG_REPLACE_WITH) {
-            size_t match = 0;
+            solar_os_text_search_match_t match;
             if (writer_find_from(writer.replace_find, &match)) {
-                (void)writer_replace_range(match,
-                                           match + strlen(writer.replace_find),
+                (void)writer_replace_range(match.offset,
+                                           match.offset + match.length,
                                            writer.dialog_input,
                                            writer.dialog_len,
-                                           match + writer.dialog_len);
+                                           match.offset + writer.dialog_len);
                 writer_set_message("replaced");
             } else {
                 writer_set_message("not found");
@@ -959,10 +966,9 @@ static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
         writer.render_pending = true;
         return true;
     }
-    if (ch >= 0x20U && ch < 0x80U && writer.dialog_len + 1U < sizeof(writer.dialog_input)) {
-        writer.dialog_input[writer.dialog_len++] = (char)ch;
-        writer.dialog_input[writer.dialog_len] = '\0';
-        writer.render_pending = true;
+    if (ch >= 0x20U && ch < 0x80U) {
+        const char text = (char)ch;
+        writer_append_dialog_text(&text, 1U);
     }
     return true;
 }
@@ -1108,7 +1114,14 @@ static bool writer_handle_text(solar_os_context_t *ctx, const char *text)
     writer_wake_cursor();
     const size_t len = strlen(text);
     if (writer.dialog != WRITER_DIALOG_NONE) {
-        return len == 1U ? writer_handle_dialog(ctx, (uint8_t)text[0]) : true;
+        if (len == 1U) {
+            return writer_handle_dialog(ctx, (uint8_t)text[0]);
+        }
+        if (len > 1U && (writer.dialog == WRITER_DIALOG_SAVE_AS || writer.dialog == WRITER_DIALOG_FIND ||
+                        writer.dialog == WRITER_DIALOG_REPLACE_FIND || writer.dialog == WRITER_DIALOG_REPLACE_WITH)) {
+            writer_append_dialog_text(text, len);
+        }
+        return true;
     }
     if (len > 0U) {
         (void)writer_insert(text, len);

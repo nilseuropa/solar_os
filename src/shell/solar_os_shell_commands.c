@@ -2521,7 +2521,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             if (solar_os_input_keyboard_layout_list(layouts, sizeof(layouts)) == ESP_OK) {
                 solar_os_shell_io_printf(term, "layouts: %s\n", layouts);
             }
-            solar_os_shell_io_writeln(term, "values: us de ua fr ro");
+            solar_os_shell_io_writeln(term, "values: us de ua fr ro pl");
             solar_os_shell_io_writeln(term, "comma-separated list: Ctrl+Space switches layouts");
             return;
         }
@@ -2534,7 +2534,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
         const esp_err_t err = solar_os_input_set_keyboard_layout_list(argv[2]);
         if (err == ESP_ERR_INVALID_ARG) {
             solar_os_shell_diag_invalid(term, "setterm keyboard", "layout", argv[2],
-                                        "unique comma-separated layouts: us, de, ua, fr, ro",
+                                        "up to five unique comma-separated layouts: us, de, ua, fr, ro, pl",
                                         "setterm keyboard [<layout>[,<layout>...]]", false);
             return;
         }

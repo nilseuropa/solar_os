@@ -14,6 +14,7 @@
 #include "freertos/task.h"
 #include "solar_os_app_registry.h"
 #include "solar_os_log.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_port.h"
 #include "solar_os_queue.h"
 #include "solar_os_scheduler.h"
@@ -83,6 +84,9 @@ typedef struct {
     solar_os_shell_session_t *session;
     solar_os_context_t ctx;
     solar_os_vt100_input_t input;
+    char utf8[4];
+    uint8_t utf8_len;
+    uint8_t utf8_expected;
     port_app_session_t app_sessions[PORT_APP_SESSION_MAX];
     port_app_session_t *active_app_session;
     uint8_t last_app_session_id;
@@ -511,6 +515,7 @@ static void port_shell_reset_terminal_state(port_shell_state_t *state)
         return;
     }
 
+    state->utf8_len = 0;
     (void)solar_os_shell_io_set_bold(io, false);
     (void)solar_os_shell_io_set_italic(io, false);
     (void)solar_os_shell_io_set_underline(io, false);
@@ -563,6 +568,7 @@ static esp_err_t port_app_resume(port_shell_state_t *state,
     session->suspended = false;
     portEXIT_CRITICAL(&port_shells_lock);
     solar_os_shell_session_set_foreground_app(state->session, session->app);
+    state->utf8_len = 0;
     solar_os_context_set_app_class(&state->ctx, session->app_class);
     if (session->started && session->app->resume != NULL) {
         port_shell_reset_terminal_state(state);
@@ -832,15 +838,14 @@ static esp_err_t port_app_launch(port_shell_state_t *state,
     return start_err;
 }
 
-static bool port_shell_emit_char(char ch, void *user)
+static bool port_shell_emit_event(port_shell_state_t *state,
+                                  const solar_os_event_t *event)
 {
-    port_shell_state_t *state = (port_shell_state_t *)user;
-
     if (state == NULL || state->session == NULL || port_shell_should_stop(state)) {
         return false;
     }
 
-    if ((uint8_t)ch == PORT_APP_SUSPEND_CHAR &&
+    if (event->type == SOLAR_OS_EVENT_CHAR && (uint8_t)event->data.ch == PORT_APP_SUSPEND_CHAR &&
         state->active_app_session != NULL) {
         const esp_err_t err = port_app_suspend(state, true);
         if (err == ESP_ERR_NOT_SUPPORTED) {
@@ -852,16 +857,11 @@ static bool port_shell_emit_char(char ch, void *user)
         return !port_shell_should_stop(state);
     }
 
-    solar_os_event_t event = {
-        .type = SOLAR_OS_EVENT_CHAR,
-        .data.ch = ch,
-    };
-
     const solar_os_app_t *foreground_app = port_shell_foreground_app(state);
     if (foreground_app != NULL && foreground_app->event != NULL) {
-        (void)solar_os_app_event(foreground_app, &state->ctx, &event);
+        (void)solar_os_app_event(foreground_app, &state->ctx, event);
     } else {
-        (void)solar_os_shell_session_event(&state->ctx, state->session, &event);
+        (void)solar_os_shell_session_event(&state->ctx, state->session, event);
     }
 
     if (solar_os_context_take_sleep_request(&state->ctx)) {
@@ -874,6 +874,50 @@ static bool port_shell_emit_char(char ch, void *user)
     }
     port_shell_process_requests(state);
     return !port_shell_should_stop(state);
+}
+
+static bool port_shell_emit_char(char ch, void *user)
+{
+    const solar_os_event_t event = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = ch};
+    return port_shell_emit_event(user, &event);
+}
+
+static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
+{
+    const solar_os_app_t *app = port_shell_foreground_app(state);
+    if (byte < 0x80U || solar_os_vt100_input_pending(&state->input) ||
+        app == NULL || (app->flags & SOLAR_OS_APP_FLAG_TEXT_EVENTS) == 0) {
+        state->utf8_len = 0;
+        return solar_os_vt100_input_feed_byte(&state->input, byte, port_shell_emit_char, state);
+    }
+
+    /* A UTF-8 continuation byte can have the same value as a VT100 key code. */
+    if ((byte & 0xc0U) != 0x80U) {
+        state->utf8_len = 0;
+        state->utf8_expected = byte >= 0xc2U && byte <= 0xdfU ? 2U :
+            byte >= 0xe0U && byte <= 0xefU ? 3U : byte >= 0xf0U && byte <= 0xf4U ? 4U : 0U;
+        if (state->utf8_expected > 0) {
+            state->utf8[state->utf8_len++] = (char)byte;
+        }
+        return true;
+    }
+    if (state->utf8_len == 0) {
+        return true;
+    }
+
+    state->utf8[state->utf8_len++] = (char)byte;
+    if (state->utf8_len < state->utf8_expected) {
+        return true;
+    }
+    const size_t len = state->utf8_len;
+    state->utf8_len = 0;
+    uint32_t codepoint;
+    if (solar_os_ui_utf8_decode_n(state->utf8, len, &codepoint) != len) {
+        return true;
+    }
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
+    memcpy(event.data.text, state->utf8, len);
+    return port_shell_emit_event(state, &event);
 }
 
 static void port_shell_send_tick(port_shell_state_t *state, uint32_t now_ms)
@@ -1162,11 +1206,11 @@ static void port_shell_run(port_shell_state_t *state)
                                                  &read_len);
         const uint32_t now_ms = port_shell_now_ms();
         if (err == ESP_OK && read_len > 0) {
-            (void)solar_os_vt100_input_feed(&state->input,
-                                            buffer,
-                                            read_len,
-                                            port_shell_emit_char,
-                                            state);
+            for (size_t i = 0; i < read_len; i++) {
+                if (!port_shell_feed_byte(state, buffer[i])) {
+                    break;
+                }
+            }
             last_input_ms = now_ms;
         } else if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
             state->last_error = err;

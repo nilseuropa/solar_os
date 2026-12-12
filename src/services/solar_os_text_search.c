@@ -1,27 +1,150 @@
 #include "solar_os_text_search.h"
 
-#include <ctype.h>
 #include <stdint.h>
 #include <string.h>
 
-static bool text_search_matches_at(const char *text,
-                                   size_t text_len,
-                                   size_t offset,
-                                   const char *query,
-                                   size_t query_len)
+#include "solar_os_native_client_ui_utf8.h"
+
+#define TEXT_FOLD_MAX 3U
+
+typedef struct {
+    uint32_t first;
+    uint32_t last;
+    int32_t delta;
+    uint32_t stride;
+} text_fold_range_t;
+
+typedef struct {
+    uint32_t source;
+    uint32_t target[TEXT_FOLD_MAX];
+} text_fold_mapping_t;
+
+#include "solar_os_text_casefold.inc"
+
+typedef struct {
+    const char *text;
+    size_t len;
+    size_t offset;
+    uint32_t folded[TEXT_FOLD_MAX];
+    size_t index;
+    size_t count;
+} text_fold_stream_t;
+
+static uint32_t text_search_fold_ascii(uint32_t codepoint)
 {
-    if (text == NULL || query == NULL || query_len == 0U ||
-        offset > text_len || query_len > text_len - offset) {
-        return false;
+    return codepoint >= 'A' && codepoint <= 'Z' ? codepoint + ('a' - 'A') : codepoint;
+}
+
+static size_t text_search_fold(uint32_t codepoint, uint32_t folded[TEXT_FOLD_MAX])
+{
+    folded[0] = codepoint;
+    if (codepoint < 0x80U) {
+        folded[0] = text_search_fold_ascii(codepoint);
+        return 1;
+    }
+    if (codepoint > 0x10ffffU) {
+        return 1;
     }
 
-    for (size_t i = 0U; i < query_len; i++) {
-        if (tolower((unsigned char)text[offset + i]) !=
-            tolower((unsigned char)query[i])) {
-            return false;
+    size_t low = 0;
+    size_t high = sizeof(text_fold_ranges) / sizeof(text_fold_ranges[0]);
+    while (low < high) {
+        const size_t mid = low + (high - low) / 2U;
+        const text_fold_range_t *range = &text_fold_ranges[mid];
+        if (codepoint < range->first) {
+            high = mid;
+        } else if (codepoint > range->last) {
+            low = mid + 1U;
+        } else {
+            if (range->stride == 1U || ((codepoint - range->first) & 1U) == 0) {
+                folded[0] = (uint32_t)((int32_t)codepoint + range->delta);
+                return 1;
+            }
+            break;
         }
     }
+
+    low = 0;
+    high = sizeof(text_fold_mappings) / sizeof(text_fold_mappings[0]);
+    while (low < high) {
+        const size_t mid = low + (high - low) / 2U;
+        const text_fold_mapping_t *mapping = &text_fold_mappings[mid];
+        if (codepoint < mapping->source) {
+            high = mid;
+        } else if (codepoint > mapping->source) {
+            low = mid + 1U;
+        } else {
+            size_t count = 0;
+            while (count < TEXT_FOLD_MAX && mapping->target[count] != 0U) {
+                folded[count] = mapping->target[count];
+                count++;
+            }
+            return count;
+        }
+    }
+    return 1;
+}
+
+static bool text_fold_next(text_fold_stream_t *stream, uint32_t *value)
+{
+    if (stream->index == stream->count) {
+        if (stream->offset == stream->len) {
+            return false;
+        }
+        const char *text = stream->text + stream->offset;
+        const uint8_t byte = (uint8_t)*text;
+        uint32_t codepoint = byte;
+        size_t bytes = 1U;
+        if (byte >= 0x80U) {
+            bytes = solar_os_ui_utf8_decode_n(text, stream->len - stream->offset, &codepoint);
+            if (bytes == 1U) {
+                /* Compare malformed bytes literally, outside the Unicode range. */
+                codepoint = 0x110000U + byte;
+            }
+        }
+        stream->offset += bytes;
+        stream->index = 0;
+        stream->count = text_search_fold(codepoint, stream->folded);
+    }
+    *value = stream->folded[stream->index++];
     return true;
+}
+
+static size_t text_search_match_length(const char *text,
+                                       size_t text_len,
+                                       const char *query,
+                                       size_t query_len)
+{
+    size_t offset = 0;
+    while (offset < text_len && offset < query_len) {
+        const uint8_t actual = (uint8_t)text[offset];
+        const uint8_t wanted = (uint8_t)query[offset];
+        if ((actual | wanted) >= 0x80U) {
+            break;
+        }
+        if (text_search_fold_ascii(actual) != text_search_fold_ascii(wanted)) {
+            return 0;
+        }
+        offset++;
+    }
+    if (offset == query_len) {
+        return offset;
+    }
+    if (offset == text_len) {
+        return 0;
+    }
+
+    text_fold_stream_t actual = {.text = text, .len = text_len, .offset = offset};
+    text_fold_stream_t wanted = {.text = query, .len = query_len, .offset = offset};
+    uint32_t expected;
+    while (text_fold_next(&wanted, &expected)) {
+        uint32_t value;
+        if (!text_fold_next(&actual, &value) || value != expected) {
+            return 0;
+        }
+    }
+    /* A match ends on a source character boundary, including expansions. */
+    return actual.index == actual.count ? actual.offset : 0U;
 }
 
 void solar_os_text_search_reset(solar_os_text_search_state_t *state)
@@ -114,20 +237,18 @@ static bool text_search_forward(size_t segment_count,
     for (size_t segment_index = start_segment; segment_index < segment_count; segment_index++) {
         const char *text = NULL;
         size_t text_len = 0U;
-        if (!segment(user, segment_index, &text, &text_len) || text == NULL ||
-            query_len > text_len) {
+        if (!segment(user, segment_index, &text, &text_len) || text == NULL) {
             continue;
         }
         const size_t first = segment_index == start_segment ? start_offset : 0U;
-        if (first > text_len - query_len) {
-            continue;
-        }
-        for (size_t offset = first; offset <= text_len - query_len; offset++) {
-            if (text_search_matches_at(text, text_len, offset, query, query_len)) {
+        for (size_t offset = first; offset < text_len; offset++) {
+            const size_t length = text_search_match_length(text + offset, text_len - offset,
+                                                          query, query_len);
+            if (length != 0U) {
                 *match = (solar_os_text_search_match_t){
                     .segment_index = segment_index,
                     .offset = offset,
-                    .length = query_len,
+                    .length = length,
                 };
                 return true;
             }
@@ -148,21 +269,22 @@ static bool text_search_backward(solar_os_text_search_segment_fn segment,
         const size_t segment_index = segment_count - 1U;
         const char *text = NULL;
         size_t text_len = 0U;
-        if (!segment(user, segment_index, &text, &text_len) || text == NULL ||
-            query_len > text_len) {
+        if (!segment(user, segment_index, &text, &text_len) || text == NULL || text_len == 0U) {
             continue;
         }
-        size_t last = text_len - query_len;
+        size_t last = text_len - 1U;
         if (segment_index == start_segment && start_offset < last) {
             last = start_offset;
         }
         for (size_t offset_count = last + 1U; offset_count > 0U; offset_count--) {
             const size_t offset = offset_count - 1U;
-            if (text_search_matches_at(text, text_len, offset, query, query_len)) {
+            const size_t length = text_search_match_length(text + offset, text_len - offset,
+                                                          query, query_len);
+            if (length != 0U) {
                 *match = (solar_os_text_search_match_t){
                     .segment_index = segment_index,
                     .offset = offset,
-                    .length = query_len,
+                    .length = length,
                 };
                 return true;
             }

@@ -376,7 +376,7 @@ static bool less_source_highlighted(size_t offset)
 {
     return less_state.search.match_valid &&
         offset >= less_state.search.match.offset &&
-        offset < less_state.search.match.offset + less_state.search.query_len;
+        offset < less_state.search.match.offset + less_state.search.match.length;
 }
 
 static void less_write_source_byte(solar_os_shell_io_t *io,

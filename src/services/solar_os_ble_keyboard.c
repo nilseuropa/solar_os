@@ -432,6 +432,7 @@ static const char *keyboard_layout_names[] = {
     [SOLAR_OS_BLE_KEYBOARD_LAYOUT_UA] = "ua",
     [SOLAR_OS_BLE_KEYBOARD_LAYOUT_FR] = "fr",
     [SOLAR_OS_BLE_KEYBOARD_LAYOUT_RO] = "ro",
+    [SOLAR_OS_BLE_KEYBOARD_LAYOUT_PL] = "pl",
 };
 
 static const char *addr_type_name(uint8_t addr_type);

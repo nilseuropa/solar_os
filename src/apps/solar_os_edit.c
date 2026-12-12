@@ -13,6 +13,7 @@
 #include "solar_os_board_caps.h"
 #include "solar_os_clipboard.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_storage.h"
 #include "solar_os_syntax.h"
 #include "solar_os_terminal.h"
@@ -145,9 +146,48 @@ static size_t editor_index_for_line(size_t line)
     return editor.len;
 }
 
+/* Files and syntax spans use byte offsets. Each decoded character occupies
+ * one editor column. Keep displaying legacy single-byte text as before. */
+static size_t editor_decode(const char *text, size_t length, uint32_t *codepoint)
+{
+    const size_t bytes = solar_os_ui_utf8_decode_n(text, length, codepoint);
+    if (bytes <= 1U) {
+        *codepoint = editor_is_printable(*text) ? (uint8_t)*text : '.';
+        return 1U;
+    }
+    return bytes;
+}
+
+static size_t editor_next(size_t index)
+{
+    uint32_t codepoint;
+    return index + editor_decode(editor.buffer + index, editor.len - index, &codepoint);
+}
+
+static size_t editor_previous(const char *text, size_t index)
+{
+    const size_t first = index > 4U ? index - 4U : 0U;
+    const size_t start = first + solar_os_ui_utf8_previous(text + first, index - first);
+    uint32_t codepoint;
+    return editor_decode(text + start, index - start, &codepoint) == index - start ?
+        start : index - 1U;
+}
+
+static size_t editor_advance(size_t start, size_t end, size_t cells)
+{
+    while (start < end && cells-- > 0) {
+        start = editor_next(start);
+    }
+    return start;
+}
+
 static size_t editor_cursor_col(void)
 {
-    return editor.cursor - editor_line_start_for(editor.cursor);
+    size_t col = 0;
+    for (size_t i = editor_line_start_for(editor.cursor); i < editor.cursor; i = editor_next(i)) {
+        col++;
+    }
+    return col;
 }
 
 static void editor_update_preferred_col(void)
@@ -601,45 +641,29 @@ static void editor_render(solar_os_context_t *ctx)
         const size_t line_index = editor.top_line + row;
         const size_t start = editor_index_for_line(line_index);
         const size_t end = editor_line_end_for(start);
-        char line[SOLAR_OS_TERMINAL_MAX_COLS];
-        uint8_t styles[SOLAR_OS_TERMINAL_MAX_COLS];
-        size_t line_len = 0;
-        size_t visible_start = start + editor.left_col;
-        size_t copy_len = 0;
-
-        if (start < editor.len || line_index == 0) {
-            line_len = end >= start ? end - start : 0;
-            if (editor.left_col < line_len) {
-                copy_len = line_len - editor.left_col;
-                if (copy_len > cols) {
-                    copy_len = cols;
-                }
-                if (copy_len > SOLAR_OS_TERMINAL_MAX_COLS) {
-                    copy_len = SOLAR_OS_TERMINAL_MAX_COLS;
-                }
-                visible_start = start + editor.left_col;
-                memcpy(line, &editor.buffer[visible_start], copy_len);
-            }
-        }
+        uint8_t styles[4U * SOLAR_OS_TERMINAL_MAX_COLS];
+        const size_t visible_start = editor_advance(start, end, editor.left_col);
+        const size_t visible_cols = cols < SOLAR_OS_TERMINAL_MAX_COLS ? cols : SOLAR_OS_TERMINAL_MAX_COLS;
+        const size_t visible_end = editor_advance(visible_start, end, visible_cols);
+        const size_t visible_bytes = visible_end - visible_start;
         if (editor.syntax != SOLAR_OS_SYNTAX_NONE && (start < editor.len || line_index == 0)) {
             solar_os_syntax_highlight_line(editor.syntax,
                                            &syntax_state,
                                            &editor.buffer[start],
-                                           line_len,
-                                           editor.left_col,
+                                           end - start,
+                                           visible_start - start,
                                            styles,
-                                           copy_len);
-        } else if (copy_len > 0) {
-            memset(styles, SOLAR_OS_SYNTAX_STYLE_NORMAL, copy_len);
+                                           visible_bytes);
+        } else {
+            memset(styles, SOLAR_OS_SYNTAX_STYLE_NORMAL, visible_bytes);
         }
 
-        for (size_t col = 0; col < copy_len; col++) {
-            const size_t index = visible_start + col;
+        size_t col = 0;
+        for (size_t index = visible_start; index < visible_end; col++) {
             const bool selected = has_selection && index >= selection_start && index < selection_end;
-            const solar_os_syntax_style_t style = (solar_os_syntax_style_t)styles[col];
-            const uint32_t codepoint = editor_is_printable(line[col]) ?
-                (uint8_t)line[col] :
-                (uint32_t)'.';
+            const solar_os_syntax_style_t style = (solar_os_syntax_style_t)styles[index - visible_start];
+            uint32_t codepoint;
+            index += editor_decode(editor.buffer + index, visible_end - index, &codepoint);
             (void)solar_os_tui_putch(&editor.tui,
                                      row + header_rows,
                                      col,
@@ -656,8 +680,11 @@ static void editor_render(solar_os_context_t *ctx)
         } else if (editor.search.input_active) {
             const char *label = cols > 7U ? "Find: " : "";
             const size_t input_width = cols - strlen(label);
-            const size_t len = editor.search.input_len;
-            const size_t offset = len >= input_width ? len - input_width + 1U : 0U;
+            const size_t cells = solar_os_ui_utf8_width(editor.search.input);
+            size_t offset = 0;
+            for (size_t i = cells; i >= input_width; i--) {
+                offset = solar_os_ui_utf8_next(editor.search.input, offset);
+            }
             snprintf(footer, sizeof(footer), "%s%s_", label, editor.search.input + offset);
         } else if (editor.message[0] != '\0') {
             if (header_rows == 0U || cols < 32U) {
@@ -730,7 +757,7 @@ static bool editor_delete_selection(void)
     return editor_delete_range(start, end);
 }
 
-static bool editor_insert_char(char ch)
+static bool editor_insert_text(const char *text, size_t bytes)
 {
     size_t selection_start = 0;
     size_t selection_end = 0;
@@ -740,7 +767,7 @@ static bool editor_insert_char(char ch)
     }
 
     const size_t selection_len = replacing ? selection_end - selection_start : 0;
-    if (editor.len - selection_len + 1 >= editor.capacity) {
+    if (editor.len - selection_len + bytes >= editor.capacity) {
         editor_set_capacity_message("buffer full");
         return false;
     }
@@ -749,17 +776,24 @@ static bool editor_insert_char(char ch)
         editor_delete_range(selection_start, selection_end);
     }
 
-    memmove(&editor.buffer[editor.cursor + 1],
+    memmove(&editor.buffer[editor.cursor + bytes],
             &editor.buffer[editor.cursor],
             editor.len - editor.cursor);
-    editor.buffer[editor.cursor] = ch;
-    editor.cursor++;
-    editor.len++;
+    memcpy(&editor.buffer[editor.cursor], text, bytes);
+    editor.cursor += bytes;
+    editor.len += bytes;
     editor.buffer[editor.len] = '\0';
     editor.dirty = true;
     editor_update_cursor_column();
     editor_set_message("");
     return true;
+}
+
+static bool editor_insert_char(char ch)
+{
+    char text[4];
+    const size_t bytes = solar_os_ui_utf8_encode((uint8_t)ch, text);
+    return editor_insert_text(text, bytes);
 }
 
 static void editor_backspace(void)
@@ -772,15 +806,9 @@ static void editor_backspace(void)
         return;
     }
 
-    memmove(&editor.buffer[editor.cursor - 1],
-            &editor.buffer[editor.cursor],
-            editor.len - editor.cursor);
-    editor.cursor--;
-    editor.len--;
-    editor.buffer[editor.len] = '\0';
-    editor.dirty = true;
-    editor_update_cursor_column();
-    editor_set_message("");
+    const size_t start = editor.mode == EDITOR_MODE_HEX ? editor.cursor - 1U :
+        editor_previous(editor.buffer, editor.cursor);
+    editor_delete_range(start, editor.cursor);
 }
 
 static void editor_delete_forward(void)
@@ -792,7 +820,9 @@ static void editor_delete_forward(void)
         return;
     }
 
-    editor_delete_range(editor.cursor, editor.cursor + 1);
+    const size_t end = editor.mode == EDITOR_MODE_HEX ? editor.cursor + 1U :
+        editor_next(editor.cursor);
+    editor_delete_range(editor.cursor, end);
 }
 
 static bool editor_hex_append_byte(void)
@@ -899,7 +929,7 @@ static void editor_hex_write_byte(uint8_t value)
 static void editor_move_left(void)
 {
     if (editor.cursor > 0) {
-        editor.cursor--;
+        editor.cursor = editor_previous(editor.buffer, editor.cursor);
         editor_update_preferred_col();
     }
 }
@@ -907,7 +937,7 @@ static void editor_move_left(void)
 static void editor_move_right(void)
 {
     if (editor.cursor < editor.len) {
-        editor.cursor++;
+        editor.cursor = editor_next(editor.cursor);
         editor_update_preferred_col();
     }
 }
@@ -936,22 +966,26 @@ static void editor_move_document_end(void)
     editor_update_preferred_col();
 }
 
-static bool editor_is_word_char(char ch)
+static bool editor_is_word_char(size_t index)
 {
-    const unsigned char value = (unsigned char)ch;
-
-    return isalnum(value) || value >= 0xa0 || ch == '_';
+    uint32_t codepoint;
+    editor_decode(editor.buffer + index, editor.len - index, &codepoint);
+    return codepoint >= 0xa0U || isalnum((unsigned char)codepoint) || codepoint == '_';
 }
 
 static void editor_move_word_left(void)
 {
     size_t cursor = editor.cursor;
 
-    while (cursor > 0 && !editor_is_word_char(editor.buffer[cursor - 1])) {
-        cursor--;
+    while (cursor > 0) {
+        const size_t previous = editor_previous(editor.buffer, cursor);
+        if (editor_is_word_char(previous)) break;
+        cursor = previous;
     }
-    while (cursor > 0 && editor_is_word_char(editor.buffer[cursor - 1])) {
-        cursor--;
+    while (cursor > 0) {
+        const size_t previous = editor_previous(editor.buffer, cursor);
+        if (!editor_is_word_char(previous)) break;
+        cursor = previous;
     }
 
     editor.cursor = cursor;
@@ -962,11 +996,11 @@ static void editor_move_word_right(void)
 {
     size_t cursor = editor.cursor;
 
-    while (cursor < editor.len && editor_is_word_char(editor.buffer[cursor])) {
-        cursor++;
+    while (cursor < editor.len && editor_is_word_char(cursor)) {
+        cursor = editor_next(cursor);
     }
-    while (cursor < editor.len && !editor_is_word_char(editor.buffer[cursor])) {
-        cursor++;
+    while (cursor < editor.len && !editor_is_word_char(cursor)) {
+        cursor = editor_next(cursor);
     }
 
     editor.cursor = cursor;
@@ -982,9 +1016,7 @@ static void editor_move_up(void)
 
     const size_t previous_end = start - 1;
     const size_t previous_start = editor_line_start_for(previous_end);
-    const size_t previous_len = previous_end - previous_start;
-    const size_t col = editor.preferred_col < previous_len ? editor.preferred_col : previous_len;
-    editor.cursor = previous_start + col;
+    editor.cursor = editor_advance(previous_start, previous_end, editor.preferred_col);
 }
 
 static void editor_move_down(void)
@@ -997,9 +1029,7 @@ static void editor_move_down(void)
 
     const size_t next_start = end + 1;
     const size_t next_end = editor_line_end_for(next_start);
-    const size_t next_len = next_end - next_start;
-    const size_t col = editor.preferred_col < next_len ? editor.preferred_col : next_len;
-    editor.cursor = next_start + col;
+    editor.cursor = editor_advance(next_start, next_end, editor.preferred_col);
 }
 
 static void editor_page_up(void)
@@ -1501,6 +1531,15 @@ static bool editor_find_next(void)
     return true;
 }
 
+static void editor_search_insert(const char *text, size_t bytes)
+{
+    if (bytes < sizeof(editor.search.input) - editor.search.input_len) {
+        for (size_t i = 0; i < bytes; i++) {
+            solar_os_text_search_input_append(&editor.search, text[i]);
+        }
+    }
+}
+
 static bool editor_handle_search_input(solar_os_context_t *ctx, uint8_t key)
 {
     switch (key) {
@@ -1517,11 +1556,18 @@ static bool editor_handle_search_input(solar_os_context_t *ctx, uint8_t key)
         break;
     case '\b':
     case 0x7fU:
-        (void)solar_os_text_search_input_backspace(&editor.search);
+        if (editor.search.input_len > 0) {
+            const size_t previous = editor_previous(editor.search.input, editor.search.input_len);
+            while (editor.search.input_len > previous) {
+                solar_os_text_search_input_backspace(&editor.search);
+            }
+        }
         break;
     default:
         if (editor_is_printable((char)key)) {
-            (void)solar_os_text_search_input_append(&editor.search, (char)key);
+            char text[4];
+            const size_t bytes = solar_os_ui_utf8_encode(key, text);
+            editor_search_insert(text, bytes);
         }
         break;
     }
@@ -1662,7 +1708,26 @@ static bool editor_hex_event(solar_os_context_t *ctx, uint8_t key)
 
 static bool edit_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    if (event == NULL || event->type != SOLAR_OS_EVENT_CHAR) {
+    if (event == NULL) {
+        return false;
+    }
+    if (event->type == SOLAR_OS_EVENT_TEXT && editor.mode == EDITOR_MODE_TEXT) {
+        const char *text = event->data.text;
+        const size_t bytes = strnlen(text, sizeof(event->data.text));
+        if (bytes > 0 && bytes < sizeof(event->data.text)) {
+            if (editor.quit_pending) {
+                return bytes == 1U ? editor_handle_quit_confirmation(ctx, (uint8_t)text[0]) : true;
+            }
+            if (editor.search.input_active) {
+                editor_search_insert(text, bytes);
+            } else {
+                editor_insert_text(text, bytes);
+            }
+            editor_render(ctx);
+        }
+        return true;
+    }
+    if (event->type != SOLAR_OS_EVENT_CHAR) {
         return false;
     }
 
@@ -1828,7 +1893,7 @@ const solar_os_app_t solar_os_edit_app = {
     .name = "edit",
     .summary = "text editor",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = edit_start,
     .resume = edit_resume,
     .stop = edit_stop,

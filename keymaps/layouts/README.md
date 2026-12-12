@@ -92,7 +92,8 @@ or remove built-in layouts.
 
 ## Built-in layouts
 
-`us`, `de`, `ua` (Ukrainian), `fr` (French AZERTY) and `ro` (Romanian).
+`us`, `de`, `ua` (Ukrainian), `fr` (French AZERTY), `ro` (Romanian), and
+`pl` (Polish Programmer).
 
 `setterm keyboard us,ua` saves an ordered list. Ctrl+Space cycles through it
 once per press without writing NVS, and the status bar shows the active layout
@@ -101,7 +102,7 @@ the shortcut; exclusive raw keyboard captures retain their Ctrl+Space.
 
 ## How keys type
 
-- Apps with `SOLAR_OS_APP_FLAG_TEXT_EVENTS` (Writer) get every layout
+- Apps with `SOLAR_OS_APP_FLAG_TEXT_EVENTS` (including Writer and Edit) get every layout
   character as a UTF-8 `SOLAR_OS_EVENT_TEXT`, Cyrillic included. A dead key
   waits for the next character and types the composition (`^` then `e` is
   `ê`); dead key + space or the dead key twice types its spacing character,
@@ -124,8 +125,8 @@ the shortcut; exclusive raw keyboard captures retain their Ctrl+Space.
 
 ## Current limits
 
-- The built-in fonts cover Latin-1, so characters outside it (Cyrillic, `ș`,
-  `€`, ...) are stored as typed but not drawn yet.
+- The built-in fonts cover Latin-1. Load the `latin-ext` or `cyrillic` font
+  pack to draw additional glyphs. See [Font packs](../../fonts/README.md#font-packs).
 - Dead key sequences are two keys; longer Compose sequences (`^` `´` `a`) and
   a Compose key are not supported. Nothing on screen shows a pending dead key.
 - Input methods (CJK) and right-to-left or shaped text are out of scope.

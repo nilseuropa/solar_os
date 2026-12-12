@@ -967,6 +967,7 @@ gfx_icons_test: gfx_icons_test.c $(ROOT)/src/services/solar_os_gfx_icons.c \
 
 text_search_test: text_search_test.c $(ROOT)/src/services/solar_os_text_search.c \
         $(ROOT)/src/services/solar_os_text_search.h $(ROOT)/src/services/solar_os_native_ui.c \
+        $(ROOT)/src/services/solar_os_text_casefold.inc $(ROOT)/include/solar_os_native_client_ui_utf8.h \
         $(ROOT)/include/solar_os_native_text_search_abi.h
 	$(CC) $(CFLAGS) -DSOLAR_OS_PACKAGE_SERVICE_TEXT_SEARCH=1 -I. -I$(ROOT)/src/services \
 		$(filter %.c,$^) -o $@

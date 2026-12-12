@@ -16,7 +16,7 @@ routing. Each registered source starts with its built-in profile and maintains
 its own modifier, Caps, and layer state.
 
 Source mapping and keyboard language layout are separate settings.
-`setterm keyboard us|de|ua|fr|ro` selects how HID usages become characters. Its
+`setterm keyboard us|de|ua|fr|ro|pl` selects how HID usages become characters. Its
 `setterm keymap` alias selects the same language layout; it does not load a
 source mapping file. Language layouts are generated from xkeyboard-config;
 see `keymaps/layouts/README.md`.
@@ -278,7 +278,7 @@ in Python and no values in Lua; failures raise an exception or error.
 - `solaros.input.keymap_info(name)` reports supported features.
 - `solaros.input.load_keymap(name,path)` and `reset_keymap(name)` apply changes.
 - Mappings last until detach or reboot. Release and press held keys again
-  after applying a map. `setterm keyboard us|de|ua|fr|ro` selects language layout.
+  after applying a map. `setterm keyboard us|de|ua|fr|ro|pl` selects language layout.
 - `python3 scripts/keymap.py create --profile PROFILE --set KEY=ACTION --output PATH`
   creates a sparse mapping from a desktop source checkout.
 - `SOLAR_OS_KEYMAP_PROFILE` with `SOLAR_OS_KEYMAP_FILE`, or `SOLAR_OS_KEYMAPS_FILE`,

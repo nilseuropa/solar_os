@@ -35,8 +35,9 @@ typedef bool (*solar_os_text_search_segment_fn)(void *user,
                                                 const char **text,
                                                 size_t *text_len);
 
-/* Initialize caller-owned state with reset before use. Offsets and lengths are
- * bytes. Searches ignore ASCII letter case and wrap once. Segment callbacks
+/* Initialize caller-owned state with reset before use. Match offsets and
+ * lengths refer to bytes in the original text. Searches use default Unicode
+ * case folding on UTF-8 and wrap once. Segment callbacks
  * are synchronous. The returned characters must remain valid until the next
  * callback or the end of the search, whichever comes first. */
 typedef struct {
