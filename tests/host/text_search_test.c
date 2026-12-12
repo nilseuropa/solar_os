@@ -40,6 +40,44 @@ int main(void)
                               SOLAR_OS_TEXT_SEARCH_BACKWARD, &match));
     assert(match.segment_index == 0U && match.offset == 0U);
 
+    const char polish[] = "x ĄĆĘŁŃÓŚŹŻ ąćęłńóśźż";
+    const char lowercase[] = "ąćęłńóśźż";
+    const char uppercase[] = "ĄĆĘŁŃÓŚŹŻ";
+    assert(api->find(polish, strlen(polish), lowercase, 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(match.offset == 2U && match.length == strlen(uppercase));
+    assert(api->find(polish, strlen(polish), uppercase, strlen(polish), false,
+                     SOLAR_OS_TEXT_SEARCH_BACKWARD, &match));
+    assert(match.offset == 3U + strlen(uppercase) && match.length == strlen(lowercase));
+    assert(!api->find("Ż", strlen("Ż"), "z", 0U, false,
+                      SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    const char mixed[] = "Σ ς Ж ж 𐐀 𐐨";
+    assert(api->find(mixed, strlen(mixed), "σ σ ж Ж 𐐨 𐐀", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(match.offset == 0U && match.length == strlen(mixed));
+    assert(api->find("oﬃce", strlen("oﬃce"), "OFFICE", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(match.offset == 0U && match.length == strlen("oﬃce"));
+    assert(api->find("ﬃ", strlen("ﬃ"), "FFI", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(api->find("İ", strlen("İ"), "i\xcc\x87", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(match.offset == 0U && match.length == strlen("İ"));
+    assert(api->find("[K]", strlen("[K]"), "K", 3U, false,
+                     SOLAR_OS_TEXT_SEARCH_BACKWARD, &match));
+    assert(match.offset == 1U && match.length == 1U && !match.wrapped);
+    assert(api->find("K", strlen("K"), "k", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(match.offset == 0U && match.length == strlen("K"));
+    assert(api->find("Straße", strlen("Straße"), "STRASSE", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(!api->find("ß", strlen("ß"), "s", 0U, false,
+                      SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(!api->find("\xc5", 1U, "?", 0U, false,
+                      SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+    assert(api->find("\xc5", 1U, "\xc5", 0U, false,
+                     SOLAR_OS_TEXT_SEARCH_FORWARD, &match));
+
     solar_os_text_search_state_t state;
     api->reset(&state);
     api->begin_input(&state);
