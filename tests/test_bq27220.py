@@ -15,6 +15,7 @@ class BQ27220Test(unittest.TestCase):
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "src"), "-idirafter", str(ROOT / "include"),
                 "-I", str(ROOT / "tests/host/expansion_stubs"),
+                "-I", str(ROOT / "tests/host/e1003_stubs"),
                 str(ROOT / "tests/host/bq27220_test.c"),
                 str(ROOT / "src/services/solar_os_bq27220.c"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

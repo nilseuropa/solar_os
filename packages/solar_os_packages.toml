@@ -745,6 +745,11 @@ label = "BQ25896 battery charger"
 category = "Expansion hardware"
 members = ["bq25896"]
 
+[groups.bq25616]
+label = "BQ25616 charger enable line"
+category = "Expansion hardware"
+members = ["bq25616"]
+
 [groups.axp2101]
 label = "AXP2101 power manager"
 category = "Expansion hardware"
@@ -2532,6 +2537,18 @@ sources = ["drivers/sy6974.c", "services/solar_os_sy6974.c", "services/solar_os_
 requires = ["esp_driver_i2c", "esp_driver_gpio"]
 capabilities = ["expansion_i2c"]
 
+[packages.bq25616]
+label = "expansion.bq25616"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_bq25616_expansion_driver"]
+depends = ["service_charger", "service_expansion", "service_gpio", "service_battery"]
+sources = [
+  "services/solar_os_bq25616.c",
+  "services/solar_os_bq25616_driver.c",
+]
+requires = ["esp_driver_gpio", "esp_timer"]
+capabilities = ["gpio"]
+
 [packages.bq25896]
 label = "expansion.bq25896"
 targets = ["esp32", "esp32s3"]
@@ -2737,7 +2754,7 @@ sources = [
   "services/solar_os_bq27220.c",
   "services/solar_os_bq27220_driver.c",
 ]
-requires = ["esp_driver_i2c"]
+requires = ["esp_driver_gpio", "esp_driver_i2c"]
 capabilities = ["i2c"]
 
 [packages.max17048]

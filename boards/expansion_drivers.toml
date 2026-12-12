@@ -1299,6 +1299,36 @@ kind = "gpio"
 hint = "gpio"
 role = "power"
 
+[drivers.bq25616]
+summary = "TI BQ25616 battery charger (enable and STAT lines)"
+package = "bq25616"
+targets = ["esp32s3"]
+capabilities = ["gpio"]
+early = true
+default_name = "charger0"
+
+[[drivers.bq25616.bindings]]
+key = "pin"
+kind = "gpio"
+hint = "gpio"
+role = "pin"
+required = true
+
+[[drivers.bq25616.bindings]]
+key = "stat"
+kind = "gpio"
+hint = "gpio"
+role = "stat"
+
+[[drivers.bq25616.bindings]]
+key = "active"
+kind = "parameter"
+hint = "0|1"
+role = "active"
+required = true
+min = 0
+max = 1
+
 [drivers.bq25896]
 summary = "TI BQ25896 battery charger"
 package = "bq25896"
@@ -4350,6 +4380,20 @@ kind = "i2c_address"
 hint = "0x55"
 required = true
 allowed = [0x55]
+
+[[drivers.bq27220.bindings]]
+key = "power"
+kind = "gpio"
+hint = "gpio"
+role = "power_detect"
+
+[[drivers.bq27220.bindings]]
+key = "sense"
+kind = "parameter"
+hint = "1..1000"
+role = "sense_milliohms"
+min = 1
+max = 1000
 
 [drivers.max17048]
 summary = "MAX17048 fuel gauge"
