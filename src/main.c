@@ -198,6 +198,7 @@
 #define RUNTIME_CADENCE_LOG_INTERVAL_MS 60000U
 #define SESSION_OVERLAY_TITLE_MAX 48
 #define SESSION_OVERLAY_MS 900
+#define BLE_PAIRING_RESULT_MS 4000U
 #define SLEEP_REASON_MAX 32
 
 static const char *TAG = "solar_os";
@@ -264,6 +265,9 @@ static uint32_t last_terminal_draw_ms;
 static uint32_t last_session_overlay_draw_ms;
 static bool session_overlay_persistent;
 static bool session_overlay_after_next_frame;
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+static u8g2_t *pairing_overlay_u8g2;
+#endif
 static bool session_switch_alt_held;
 static uint8_t session_switch_nav_held;
 static solar_os_runtime_loop_stats_t runtime_loop_stats;
@@ -576,6 +580,120 @@ static void close_session_overlay(void)
     }
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+static void draw_pairing_line(u8g2_t *u8g2, const char *text, int x, int y, int width)
+{
+    const int text_width = u8g2_GetUTF8Width(u8g2, text);
+    u8g2_DrawUTF8(u8g2, text_width < width ? x + (width - text_width) / 2 : x, y, text);
+}
+
+static void draw_pairing_overlay(u8g2_t *u8g2, const solar_os_ble_pairing_progress_t *progress)
+{
+    u8g2_t canvas = *u8g2;
+    const int width = u8g2_GetDisplayWidth(&canvas);
+    const int height = u8g2_GetDisplayHeight(&canvas);
+    const bool compact = height < 80 || width < 160;
+    const int box_width = width > 276 ? 260 : width - (compact ? 4 : 16);
+    const int box_height = compact ? 30 : 74;
+    const int x = (width - box_width) / 2;
+    const int y = (height - box_height) / 2;
+    if (box_width < 8 || y < 0) return;
+
+    u8g2_SetMaxClipWindow(&canvas);
+    u8g2_SetDrawColor(&canvas, 1);
+    u8g2_DrawBox(&canvas, x, y, box_width, box_height);
+    u8g2_SetDrawColor(&canvas, 0);
+    u8g2_DrawFrame(&canvas, x, y, box_width, box_height);
+    u8g2_SetFontMode(&canvas, 1);
+    u8g2_SetFontPosBaseline(&canvas);
+    const int inset = compact ? 3 : 8;
+    const int left = x + inset;
+    const int text_width = box_width - 2 * inset;
+    u8g2_SetClipWindow(&canvas, left, y + 1, left + text_width, y + box_height - 1);
+    const char *stage = solar_os_ble_pairing_stage_text(progress->stage);
+    char detail[sizeof(progress->keyboard) + 8U] = "";
+    if (progress->keyboard[0]) {
+        snprintf(detail, sizeof(detail), "Found: %s", progress->keyboard);
+    } else if (progress->stage == SOLAR_OS_BLE_PAIR_SCANNING ||
+               progress->stage == SOLAR_OS_BLE_PAIR_NOT_FOUND) {
+        strlcpy(detail, compact ? "Use pairing mode" : "Put keyboard in pairing mode",
+                sizeof(detail));
+    }
+    if (compact && progress->stage == SOLAR_OS_BLE_PAIR_SCANNING) stage = "Scanning for BLE";
+    if (progress->stage == SOLAR_OS_BLE_PAIR_CONNECTING) stage = "Connecting...";
+
+    u8g2_SetFont(&canvas, compact ? u8g2_font_5x8_tf : u8g2_font_solar_os_default_b_14_tf);
+    draw_pairing_line(&canvas, compact ? "Pair BLE keyboard" : "BLE keyboard pairing",
+                      left, y + (compact ? 9 : 18), text_width);
+    if (progress->stage == SOLAR_OS_BLE_PAIR_PASSKEY) {
+        if (compact) {
+            snprintf(detail, sizeof(detail), "%06lu on keyboard", (unsigned long)progress->passkey);
+            draw_pairing_line(&canvas, detail, left, y + 18, text_width);
+            draw_pairing_line(&canvas, "Then press Enter", left, y + 27, text_width);
+        } else {
+            snprintf(detail, sizeof(detail), "%06lu", (unsigned long)progress->passkey);
+            u8g2_SetFont(&canvas, u8g2_font_solar_os_default_b_20_tf);
+            draw_pairing_line(&canvas, detail, left, y + 39, text_width);
+            u8g2_SetFont(&canvas, u8g2_font_solar_os_default_r_12_tf);
+            draw_pairing_line(&canvas, "Type on the BLE keyboard", left, y + 54, text_width);
+            draw_pairing_line(&canvas, "Then press Enter", left, y + 68, text_width);
+        }
+    } else {
+        draw_pairing_line(&canvas, stage, left, y + (compact ? 18 : 42), text_width);
+        if (!compact) u8g2_SetFont(&canvas, u8g2_font_solar_os_default_r_12_tf);
+        draw_pairing_line(&canvas, detail, left, y + (compact ? 27 : 62), text_width);
+    }
+    solar_os_display_present_overlay(u8g2, x, y, box_width, box_height, false);
+}
+
+static void draw_pairing_overlay_if_needed(void)
+{
+    static uint32_t cursor;
+    static uint32_t result_until_ms;
+    static bool received_progress;
+    static solar_os_ble_pairing_progress_t progress;
+    const uint32_t now_ms = millis_u32();
+    bool changed = false;
+    while (solar_os_ble_keyboard_pairing_progress(&cursor, &progress)) changed = true;
+    if (changed) {
+        received_progress = true;
+        result_until_ms = now_ms + BLE_PAIRING_RESULT_MS;
+        solar_os_power_note_activity(now_ms);
+    }
+    if (!received_progress) return;
+    const bool pending = progress.stage != SOLAR_OS_BLE_PAIR_READY &&
+        (solar_os_ble_pairing_stage_active(progress.stage) ||
+         (int32_t)(result_until_ms - now_ms) > 0);
+    if (!pending) received_progress = false;
+    u8g2_t *u8g2 = NULL;
+    if (pending && !solar_os_display_primary_suspended()) {
+        u8g2 = terminal != NULL && terminal->u8g2 != NULL ? terminal->u8g2 : display_u8g2;
+        if (u8g2 == NULL) {
+            solar_os_display_target_t target;
+            if (solar_os_display_get_target(0, &target)) u8g2 = target.u8g2;
+        }
+    }
+    if (pairing_overlay_u8g2 != NULL && pairing_overlay_u8g2 != u8g2) {
+        (void)solar_os_display_set_overlay_active(pairing_overlay_u8g2, false);
+        pairing_overlay_u8g2 = NULL;
+        if (solar_os_context_graphics_active(&os_ctx)) {
+            solar_os_sessions_dispatch_resume(now_ms);
+        } else {
+            solar_os_sessions_mark_foreground_dirty();
+        }
+    }
+    if (u8g2 == NULL) return;
+    if (pairing_overlay_u8g2 == NULL) {
+        close_session_overlay();
+#if SOLAR_OS_PACKAGE_JOB_SCREEN_KEYBOARD
+        solar_os_screen_keyboard_hide();
+#endif
+    }
+    if (pairing_overlay_u8g2 == NULL || changed) draw_pairing_overlay(u8g2, &progress);
+    pairing_overlay_u8g2 = u8g2;
+}
+#endif
+
 static void session_terminal_changed(solar_os_terminal_t *new_terminal, void *user)
 {
     (void)user;
@@ -608,6 +726,9 @@ static void session_overlay_requested(const char *title,
         close_session_overlay();
         return;
     }
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+    if (overlay_u8g2 == pairing_overlay_u8g2) return;
+#endif
 
     const uint32_t now_ms = millis_u32();
     if (session_overlay_u8g2 != NULL &&
@@ -724,6 +845,12 @@ static void enter_suspend(const char *reason)
         (void)solar_os_display_set_overlay_active(session_overlay_u8g2, false);
         session_overlay_u8g2 = NULL;
     }
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+    if (pairing_overlay_u8g2 != NULL) {
+        (void)solar_os_display_set_overlay_active(pairing_overlay_u8g2, false);
+        pairing_overlay_u8g2 = NULL;
+    }
+#endif
     key_release_action = SOLAR_OS_POWER_KEY_ACTION_OFF;
     key_ignore_until_released = key_button_is_pressed();
     SOLAR_OS_LOGI(TAG,
@@ -1465,20 +1592,13 @@ static void handle_key_pairing(void)
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
     if (board_has(SOLAR_OS_BOARD_CAP_BLE) &&
         solar_os_ble_keyboard_enabled_for_current_boot()) {
-        const esp_err_t forget_err = solar_os_ble_keyboard_forget();
         const esp_err_t pairing_err = solar_os_ble_keyboard_start_pairing();
         last_status_update_ms = 0;
         update_status();
         draw_terminal_if_needed();
-        if (forget_err == ESP_OK && pairing_err == ESP_OK) {
-            SOLAR_OS_LOGI(TAG, "KEY: BLE keyboard forget and pairing requested");
-        }
-        if (forget_err != ESP_OK) {
-            SOLAR_OS_LOGW(TAG,
-                          "KEY: BLE keyboard forget failed: %s",
-                          esp_err_to_name(forget_err));
-        }
-        if (pairing_err != ESP_OK) {
+        if (pairing_err == ESP_OK) {
+            SOLAR_OS_LOGI(TAG, "KEY: BLE keyboard pairing requested");
+        } else {
             SOLAR_OS_LOGW(TAG,
                           "KEY: BLE keyboard pairing failed: %s",
                           esp_err_to_name(pairing_err));
@@ -2335,7 +2455,8 @@ static void update_status(void)
     if (board_has(SOLAR_OS_BOARD_CAP_BLE)) {
         status.bluetooth_supported = true;
         status.bluetooth_enabled = solar_os_ble_keyboard_enabled_for_current_boot();
-        status.bluetooth_scanning = solar_os_ble_keyboard_is_scanning();
+        status.bluetooth_scanning = solar_os_ble_keyboard_is_scanning() ||
+            solar_os_ble_keyboard_is_pairing();
     }
 #endif
     const size_t keyboard_count = solar_os_input_keyboard_count();
@@ -2428,6 +2549,9 @@ static void maybe_enter_idle_sleep(void)
         key_ignore_until_released) {
         return;
     }
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+    if (solar_os_ble_keyboard_is_pairing()) return;
+#endif
 
     const uint32_t now_ms = millis_u32();
     if (solar_os_power_should_idle_sleep(now_ms)) {
@@ -2703,6 +2827,9 @@ void app_main(void)
 
         draw_terminal_if_needed();
         draw_session_overlay_if_needed();
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+        draw_pairing_overlay_if_needed();
+#endif
         maybe_enter_idle_sleep();
 
         const uint32_t loop_interval_ms = solar_os_runtime_wait_ms(

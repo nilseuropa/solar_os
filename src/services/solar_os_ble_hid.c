@@ -504,6 +504,7 @@ static int gap_callback(struct ble_gap_event *event, void *arg)
             break;
         }
         if (!arm(60000)) break; /* Allow the user to type the pairing passkey. */
+        (void)solar_os_ble_nimble_keyboard_security(event);
         {
             int rc = ble_gap_security_initiate(device.conn_id);
             if (rc && rc != BLE_HS_EALREADY) fail(rc);
@@ -522,6 +523,7 @@ static int gap_callback(struct ble_gap_event *event, void *arg)
             device.addr_type = desc.peer_id_addr.type & 1;
         }
         hid.discovery_started = true;
+        (void)solar_os_ble_nimble_keyboard_security(event);
         if (!arm(HID_SETUP_TIMEOUT_MS)) break;
         {
             int rc = ble_gattc_exchange_mtu(device.conn_id, mtu_callback, token());
@@ -565,7 +567,7 @@ static int gap_callback(struct ble_gap_event *event, void *arg)
             break;
         }
         break;
-    default: return solar_os_ble_nimble_security(event);
+    default: return solar_os_ble_nimble_keyboard_security(event);
     }
     return 0;
 }
