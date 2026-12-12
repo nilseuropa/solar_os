@@ -4,7 +4,6 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "solar_os_battery.h"
@@ -12,11 +11,11 @@
 
 /* TI BQ27220 standard commands, SLUUBD4A.
  *
- * BatteryStatus()[DSG] is not used to report power or charging: the datasheet
- * defines it as set in DISCHARGE mode and clear in both CHARGE and RELAXATION
- * mode (SLUUBD4A 2.7 and 1.1.11), so a resting full battery and an active
- * charge look the same. Charge direction comes from Current() instead, and
- * external power comes from the board's power-detect input when one is wired.
+ * BatteryStatus()[DSG] is not used to report charging: the datasheet defines it
+ * as set in DISCHARGE mode and clear in both CHARGE and RELAXATION mode
+ * (SLUUBD4A 2.7 and 1.1.11), so a resting full battery and an active charge look
+ * the same. Charge direction comes from Current() instead. External power is
+ * not a gauge measurement and is reported by the board's charger driver.
  *
  * Current() is a signed value in mA calibrated for a 10 mOhm sense resistor.
  * Boards with a different resistor declare it through the sense binding; the
@@ -39,16 +38,13 @@ typedef struct {
     char name[SOLAR_OS_EXPANSION_DEVICE_NAME_MAX];
     char i2c_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     uint8_t address;
-    int power_pin;
     uint16_t sense_milliohms;
 } solar_os_bq27220_device_t;
 
 typedef struct {
     char i2c_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     uint8_t address;
-    int power_pin;
     uint16_t sense_milliohms;
-    bool have_power;
     bool have_sense;
 } solar_os_bq27220_bindings_t;
 
@@ -133,7 +129,7 @@ static esp_err_t battery_read(void *user, solar_os_battery_sample_t *sample)
         read_charging(device, &charging_valid, &charging) == ESP_OK;
     if (!have_current) charging_valid = false;
 
-    solar_os_battery_sample_t value = {
+    *sample = (solar_os_battery_sample_t){
         .battery_mv = voltage_mv,
         .calibrated = true,
         .percent_valid = true,
@@ -141,11 +137,6 @@ static esp_err_t battery_read(void *user, solar_os_battery_sample_t *sample)
         .charging_valid = charging_valid,
         .charging = charging,
     };
-    if (device->power_pin >= 0) {
-        value.external_power_valid = true;
-        value.external_power = gpio_get_level((gpio_num_t)device->power_pin) != 0;
-    }
-    *sample = value;
     return ESP_OK;
 }
 
@@ -155,7 +146,6 @@ static void clear_device(solar_os_bq27220_device_t *device)
         return;
     }
     memset(device, 0, sizeof(*device));
-    device->power_pin = -1;
 }
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
@@ -166,7 +156,6 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
         return ESP_ERR_INVALID_ARG;
     }
     memset(parsed, 0, sizeof(*parsed));
-    parsed->power_pin = -1;
     parsed->sense_milliohms = BQ27220_DEFAULT_SENSE_MILLIOHMS;
     bool have_i2c = false;
     bool have_address = false;
@@ -185,14 +174,6 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             }
             parsed->address = (uint8_t)binding->value;
             have_address = true;
-            break;
-        case SOLAR_OS_EXPANSION_BINDING_GPIO:
-            if (strcmp(binding->role, "power_detect") != 0 || parsed->have_power ||
-                !GPIO_IS_VALID_GPIO(binding->value)) {
-                return ESP_ERR_INVALID_ARG;
-            }
-            parsed->power_pin = binding->value;
-            parsed->have_power = true;
             break;
         case SOLAR_OS_EXPANSION_BINDING_PARAMETER:
             if (strcmp(binding->role, "sense_milliohms") != 0 ||
@@ -231,22 +212,9 @@ esp_err_t solar_os_bq27220_attach(const char *name,
     ESP_RETURN_ON_ERROR(solar_os_bus_i2c_probe(parsed.i2c_bus, parsed.address),
                         TAG, "BQ27220 not found");
 
-    if (parsed.have_power) {
-        const gpio_config_t config = {
-            .pin_bit_mask = 1ULL << parsed.power_pin,
-            .mode = GPIO_MODE_INPUT,
-            .pull_up_en = GPIO_PULLUP_DISABLE,
-            .pull_down_en = GPIO_PULLDOWN_DISABLE,
-            .intr_type = GPIO_INTR_DISABLE,
-        };
-        ESP_RETURN_ON_ERROR(gpio_config(&config), TAG,
-                            "power detect GPIO config failed");
-    }
-
     clear_device(&gauge_device);
     gauge_device.active = true;
     gauge_device.address = parsed.address;
-    gauge_device.power_pin = parsed.power_pin;
     gauge_device.sense_milliohms = parsed.sense_milliohms;
     strlcpy(gauge_device.name, name, sizeof(gauge_device.name));
     strlcpy(gauge_device.i2c_bus, parsed.i2c_bus, sizeof(gauge_device.i2c_bus));
@@ -261,10 +229,9 @@ esp_err_t solar_os_bq27220_attach(const char *name,
         return ret;
     }
 
-    ESP_LOGI(TAG, "%s attached on %s address 0x%02x sense=%umOhm power=%s",
+    ESP_LOGI(TAG, "%s attached on %s address 0x%02x sense=%umOhm",
              name, parsed.i2c_bus, parsed.address,
-             (unsigned)parsed.sense_milliohms,
-             parsed.have_power ? "gpio" : "none");
+             (unsigned)parsed.sense_milliohms);
     return ESP_OK;
 }
 

@@ -1228,6 +1228,25 @@ bq25616_service_test: bq25616_service_test.c $(ROOT)/src/services/solar_os_bq256
 		-I$(ROOT)/src -I$(ROOT)/src/services bq25616_service_test.c \
 		$(ROOT)/src/services/solar_os_bq25616.c -o $@
 
+# Runtime descriptor validation and attachment for the Sticky power wiring.
+TARGETS += sticky_power_wiring_test
+
+STICKY_WIRING_SOURCES := sticky_power_wiring_test.c \
+	$(ROOT)/src/services/solar_os_bq25616.c \
+	$(ROOT)/src/services/solar_os_bq25616_driver.c \
+	$(ROOT)/src/services/solar_os_bq27220.c \
+	$(ROOT)/src/services/solar_os_bq27220_driver.c \
+	$(ROOT)/src/services/solar_os_charger.c \
+	$(ROOT)/src/services/solar_os_expansion.c
+
+sticky_power_wiring_test: $(STICKY_WIRING_SOURCES) \
+		$(wildcard wiring_stubs/*.h)
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 \
+		-ffunction-sections -fdata-sections -include compat.h \
+		-Iwiring_stubs -Iexpansion_stubs -Ie1003_stubs -I. \
+		-I$(ROOT)/include -I$(ROOT)/src -I$(ROOT)/src/services \
+		$(STICKY_WIRING_SOURCES) -Wl,--gc-sections -o $@
+
 CAMERA_EXPANSION_SOURCES := camera_expansion_test.c $(ROOT)/src/drivers/solar_os_camera_esp32.c \
 	$(ROOT)/src/services/solar_os_camera.c $(ROOT)/src/services/solar_os_camera_stream.c \
 	$(ROOT)/src/services/solar_os_stream.c $(ROOT)/src/services/solar_os_resources.c
@@ -1868,6 +1887,7 @@ test: $(TARGETS)
 	./haptic_service_test
 	./charger_service_test
 	./bq25616_service_test
+	./sticky_power_wiring_test
 	./qmi8658_test
 	./drv2605_test
 	./bq25896_test

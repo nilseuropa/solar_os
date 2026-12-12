@@ -8,43 +8,34 @@
 #include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_log.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "solar_os_battery.h"
 #include "solar_os_charger.h"
 
 /* TI BQ25616 charger, SLUSC89.
  *
  * CE (EN_BAT_CHGn) is active low and the board pulls it down with 100 kOhm, so
- * an undriven pin charges: the hardware default is charging enabled. STAT is an
- * open-drain output that is LOW during a charge cycle, HIGH when charging has
- * completed or the charger is in SLEEP mode, and blinks at 1 Hz on a charge
- * suspend (fault). The board does not fit the recommended 10 kOhm pull-up and
- * routes no fault register, so this driver enables the internal pull-up and
- * only uses STAT as digital evidence.
+ * an undriven pin charges: the hardware default is charging enabled.
  *
- * PWR_IN_VOLT is not read here: it is divided from VIN_5V and reaches the board
- * power-detect binding of the battery service, which stays the single source of
- * truth for external power. The /PG output is only a test point, so power-good
- * is not observable.
+ * STAT is an open-drain output that is LOW during a charge cycle, HIGH when
+ * charging completed or the charger is in SLEEP mode, and blinks at 1 Hz on a
+ * charge suspend. The board fits neither the 10 kOhm pull-up the datasheet asks
+ * for nor any fault register, so the driver only terminates the line with the
+ * internal pull-up. On-demand status reads cannot separate those cases: one
+ * sample of a blinking line looks exactly like a phase change, and SLEEP, a
+ * completed cycle, and a blink gap all release it. The charger service has no
+ * field for "cycle running but phase unknown", so this driver reports states it
+ * can prove and leaves the rest UNKNOWN instead of guessing.
  *
- * A single STAT sample cannot prove a charge phase: the same pin blinks on a
- * fault, and completion and SLEEP both release it. This driver therefore
- * reports DONE only while the pin is released with VIN certified present by
- * PWR_IN_VOLT (SLEEP needs VIN below VBAT, which that divider excludes), and
- * reports FAST_CHARGE only while STAT asserts a cycle and the gauge measures
- * charge current. The phase itself (precharge/CC/CV) is not observable. */
+ * PWR_IN_VOLT is a 5.1 kOhm/5.1 kOhm divider from VIN_5V on GPIO9: it reads
+ * HIGH only well above VBAT, which is what makes an absent input provable. The
+ * /PG output is not routed, so power-good cannot be measured.
+ *
+ * Nothing here depends on the fuel gauge, so input presence survives an I2C
+ * fault on the battery bus. Without a power binding the driver cannot prove
+ * absence either: it clears input_present and leaves the state UNKNOWN. */
 
 #define BQ25616_DEVICE_MAX 2U
-/* STAT blinks at 1 Hz during a fault: two edges inside this window cannot be a
- * normal single transition, so the second edge latches a fault. */
-#define BQ25616_STAT_BLINK_WINDOW_US 1500000LL
-/* Consecutive reads farther apart than this cannot be paired into one edge. */
-#define BQ25616_STAT_EDGE_GAP_US 2000000LL
-/* A quiet STAT line for this long means the blink stopped. */
-#define BQ25616_STAT_FAULT_CLEAR_US 5000000LL
-#define BQ25616_FAULT_STAT_BLINK 0x01U
 
 typedef struct {
     bool active;
@@ -52,13 +43,8 @@ typedef struct {
     int enable_pin;
     int enable_level;
     int stat_pin;
+    int power_pin;
     bool enabled;
-    bool stat_sampled;
-    bool stat_level;
-    int64_t stat_us;
-    bool stat_edge_seen;
-    int64_t stat_edge_us;
-    bool fault;
     SemaphoreHandle_t mutex;
     StaticSemaphore_t mutex_storage;
 } bq25616_device_t;
@@ -67,6 +53,7 @@ typedef struct {
     int enable_pin;
     int enable_level;
     int stat_pin;
+    int power_pin;
     bool have_pin;
     bool have_level;
 } bq25616_bindings_t;
@@ -93,53 +80,10 @@ static esp_err_t set_enabled(void *ctx, bool enabled)
     esp_err_t ret = ESP_ERR_INVALID_STATE;
     if (device->active) {
         ret = drive_enable(device, enabled);
-        if (ret == ESP_OK) {
-            device->enabled = enabled;
-            if (!enabled) {
-                /* STAT is released while CE is high, so a latched blink cannot
-                 * still describe the charger. */
-                device->fault = false;
-                device->stat_edge_seen = false;
-            }
-        }
+        if (ret == ESP_OK) device->enabled = enabled;
     }
     xSemaphoreGive(device->mutex);
     return ret;
-}
-
-/* Sample STAT and pair consecutive samples into edges. A 1 Hz blink produces
- * two edges inside BQ25616_STAT_BLINK_WINDOW_US; a normal charge completion
- * produces one. The latch clears when the line has been quiet long enough. */
-static void sample_stat(bq25616_device_t *device, bool *level, bool *available)
-{
-    *available = false;
-    if (device->stat_pin < 0) return;
-    const bool current = gpio_get_level((gpio_num_t)device->stat_pin) != 0;
-    const int64_t now_us = esp_timer_get_time();
-    xSemaphoreTake(device->mutex, portMAX_DELAY);
-    if (device->active) {
-        if (device->stat_sampled && current != device->stat_level) {
-            const int64_t gap_us = now_us - device->stat_us;
-            if (gap_us >= 0 && gap_us <= BQ25616_STAT_EDGE_GAP_US) {
-                if (device->stat_edge_seen &&
-                    now_us - device->stat_edge_us <= BQ25616_STAT_BLINK_WINDOW_US) {
-                    device->fault = true;
-                }
-                device->stat_edge_us = now_us;
-                device->stat_edge_seen = true;
-            }
-        }
-        if (device->fault && device->stat_edge_seen &&
-            now_us - device->stat_edge_us > BQ25616_STAT_FAULT_CLEAR_US) {
-            device->fault = false;
-        }
-        device->stat_sampled = true;
-        device->stat_level = current;
-        device->stat_us = now_us;
-    }
-    xSemaphoreGive(device->mutex);
-    *level = current;
-    *available = true;
 }
 
 static esp_err_t read_status(void *ctx, solar_os_charger_status_t *status)
@@ -147,28 +91,16 @@ static esp_err_t read_status(void *ctx, solar_os_charger_status_t *status)
     bq25616_device_t *device = ctx;
     if (device == NULL || status == NULL) return ESP_ERR_INVALID_STATE;
 
-    bool level = false;
-    bool stat_available = false;
-    sample_stat(device, &level, &stat_available);
-
     xSemaphoreTake(device->mutex, portMAX_DELAY);
     const bool active = device->active;
     const bool enabled = device->enabled;
-    const bool fault = device->fault;
+    const int power_pin = device->power_pin;
     xSemaphoreGive(device->mutex);
     if (!active) return ESP_ERR_INVALID_STATE;
 
-    solar_os_battery_status_t battery;
-    memset(&battery, 0, sizeof(battery));
-    const bool have_battery = solar_os_battery_get_status(&battery) == ESP_OK;
-    const bool input_known = have_battery && battery.external_power_known;
-    const bool input = input_known && battery.external_power;
-    /* Only used to corroborate that a charge cycle is moving current. */
-    const bool charge_current = have_battery && battery.charging_known &&
-        battery.charging;
-
-    bool fault_reported = fault;
-    if (!enabled || (input_known && !input)) fault_reported = false;
+    const bool input_known = power_pin >= 0;
+    const bool input = input_known &&
+        gpio_get_level((gpio_num_t)power_pin) != 0;
 
     solar_os_charger_state_t state = SOLAR_OS_CHARGER_STATE_UNKNOWN;
     if (!enabled) {
@@ -176,30 +108,21 @@ static esp_err_t read_status(void *ctx, solar_os_charger_status_t *status)
         state = SOLAR_OS_CHARGER_STATE_NOT_CHARGING;
     } else if (input_known && !input) {
         state = SOLAR_OS_CHARGER_STATE_NOT_CHARGING;
-    } else if (input_known && stat_available && !fault_reported) {
-        if (!level) {
-            /* STAT asserted: a charge cycle is running. The BQ25616 does not
-             * distinguish precharge from CC/CV, so the phase label is only
-             * claimed when the gauge also measures charge current. */
-            state = charge_current ? SOLAR_OS_CHARGER_STATE_FAST_CHARGE
-                                   : SOLAR_OS_CHARGER_STATE_UNKNOWN;
-        } else {
-            /* STAT released with VIN certified above VBAT: charging completed,
-             * since SLEEP needs VIN below VBAT and a fault blink was ruled out. */
-            state = SOLAR_OS_CHARGER_STATE_DONE;
-        }
     }
 
     *status = (solar_os_charger_status_t){
         .enabled = enabled,
         .input_present = input,
-        /* /PG is only a test point on this board; there is no evidence for it. */
-        .power_good = false,
+        /* /PG is a test point only. Mirroring input presence keeps the field
+         * from reading as a confirmed power-good failure. */
+        .power_good = input,
         .state = state,
         .input_current_limit_ma = 0U,
         .charge_current_ma = 0U,
         .charge_voltage_mv = 0U,
-        .fault = fault_reported ? BQ25616_FAULT_STAT_BLINK : 0U,
+        /* No fault register is routed and a 1 Hz STAT blink cannot be resolved
+         * by on-demand reads, so no fault is claimed either way. */
+        .fault = 0U,
     };
     return ESP_OK;
 }
@@ -240,6 +163,7 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
     if (bindings == NULL || parsed == NULL) return ESP_ERR_INVALID_ARG;
     memset(parsed, 0, sizeof(*parsed));
     parsed->stat_pin = -1;
+    parsed->power_pin = -1;
     for (size_t i = 0; i < binding_count; i++) {
         const solar_os_expansion_binding_t *binding = &bindings[i];
         if (binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO &&
@@ -255,6 +179,13 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
                 return ESP_ERR_INVALID_ARG;
             }
             parsed->stat_pin = binding->value;
+        } else if (binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO &&
+                   strcmp(binding->role, "power_detect") == 0 &&
+                   parsed->power_pin < 0) {
+            if (!GPIO_IS_VALID_GPIO(binding->value)) {
+                return ESP_ERR_INVALID_ARG;
+            }
+            parsed->power_pin = binding->value;
         } else if (binding->kind == SOLAR_OS_EXPANSION_BINDING_PARAMETER &&
                    strcmp(binding->role, "active") == 0 && !parsed->have_level) {
             if (binding->value < 0 || binding->value > 1) {
@@ -269,15 +200,13 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
     return parsed->have_pin && parsed->have_level ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
-static esp_err_t configure_stat_pin(int pin)
+static esp_err_t configure_input_pin(int pin, gpio_pullup_t pull_up)
 {
     if (pin < 0) return ESP_OK;
-    /* The board fits no external STAT pull-up, so the internal one defines the
-     * released level. STAT is slow (a 1 Hz blink at worst), so 45 kOhm is ample. */
     const gpio_config_t config = {
         .pin_bit_mask = 1ULL << pin,
         .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_up_en = pull_up,
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
@@ -306,6 +235,7 @@ esp_err_t solar_os_bq25616_attach(
     device->enable_pin = parsed.enable_pin;
     device->enable_level = parsed.enable_level;
     device->stat_pin = parsed.stat_pin;
+    device->power_pin = parsed.power_pin;
     strlcpy(device->name, name, sizeof(device->name));
     device->mutex = xSemaphoreCreateMutexStatic(&device->mutex_storage);
     if (device->mutex == NULL) {
@@ -321,7 +251,14 @@ esp_err_t solar_os_bq25616_attach(
         ret = gpio_set_direction((gpio_num_t)device->enable_pin,
                                  GPIO_MODE_OUTPUT);
     }
-    if (ret == ESP_OK) ret = configure_stat_pin(device->stat_pin);
+    /* STAT carries no pull-up on this board, so the internal one terminates it;
+     * PWR_IN_VOLT comes from a resistor divider and needs no pull. */
+    if (ret == ESP_OK) {
+        ret = configure_input_pin(device->stat_pin, GPIO_PULLUP_ENABLE);
+    }
+    if (ret == ESP_OK) {
+        ret = configure_input_pin(device->power_pin, GPIO_PULLUP_DISABLE);
+    }
     if (ret != ESP_OK) {
         memset(device, 0, sizeof(*device));
         return ret;
@@ -343,9 +280,10 @@ esp_err_t solar_os_bq25616_attach(
         return ret;
     }
     device->active = true;
-    ESP_LOGI(TAG, "%s attached: CE GPIO%d level %d, STAT %s",
+    ESP_LOGI(TAG, "%s attached: CE GPIO%d level %d, STAT %s, power %s",
              name, device->enable_pin, device->enable_level,
-             device->stat_pin >= 0 ? "present" : "absent");
+             device->stat_pin >= 0 ? "present" : "absent",
+             device->power_pin >= 0 ? "present" : "absent");
     return ESP_OK;
 }
 
