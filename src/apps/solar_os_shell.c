@@ -6185,7 +6185,8 @@ static void shell_print_builtin_command_matches(solar_os_context_t *ctx, const c
     shell_replace_input(ctx, original);
 }
 
-static void shell_complete_builtin_command(solar_os_context_t *ctx, bool show_matches)
+static void SHELL_NOINLINE shell_complete_builtin_command(solar_os_context_t *ctx,
+                                                          bool show_matches)
 {
     char match[SHELL_INPUT_MAX] = "";
     size_t match_count = 0;
@@ -7022,7 +7023,9 @@ static void shell_completion_emit_installed_modules(
 #endif
 }
 
-static void shell_completion_emit_expansion_devices(shell_completion_match_t *state)
+/* Keep provider-specific snapshots out of the shared completion stack frame. */
+static void SHELL_NOINLINE shell_completion_emit_expansion_devices(
+    shell_completion_match_t *state)
 {
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
     const size_t count = solar_os_expansion_device_count();
@@ -7158,13 +7161,16 @@ static void shell_completion_emit_session_ids(shell_completion_match_t *state)
     }
 }
 
-static void shell_completion_emit_ports(shell_completion_match_t *state)
+static void SHELL_NOINLINE shell_completion_emit_ports(
+    shell_completion_match_t *state, uint32_t required_capabilities)
 {
     solar_os_port_info_t ports[SOLAR_OS_PORT_MAX];
     const size_t count = solar_os_port_list(ports, SHELL_ARRAY_COUNT(ports));
 
     for (size_t i = 0; i < count && i < SHELL_ARRAY_COUNT(ports); i++) {
-        shell_completion_emit(state, ports[i].name);
+        if ((ports[i].capabilities & required_capabilities) == required_capabilities) {
+            shell_completion_emit(state, ports[i].name);
+        }
     }
 }
 
@@ -7233,19 +7239,22 @@ static void shell_completion_emit_radio_profiles(shell_completion_match_t *state
                                                  bool user_only)
 {
 #if SOLAR_OS_PACKAGE_SERVICE_RADIO
-    solar_os_radio_profile_t profiles[SOLAR_OS_RADIO_PROFILE_MAX];
-    size_t count = 0;
-    if (solar_os_radio_profile_list(profiles,
-                                    SOLAR_OS_RADIO_PROFILE_MAX,
-                                    &count) != ESP_OK) {
+    solar_os_radio_profile_t *profiles = solar_os_memory_calloc(
+        SOLAR_OS_RADIO_PROFILE_MAX, sizeof(*profiles), SOLAR_OS_MEMORY_TRANSIENT,
+        "shell.complete.radio");
+    if (profiles == NULL) {
         return;
     }
 
-    for (size_t i = 0; i < count; i++) {
-        if (!user_only || !profiles[i].builtin) {
-            shell_completion_emit(state, profiles[i].name);
+    size_t count = 0;
+    if (solar_os_radio_profile_list(profiles, SOLAR_OS_RADIO_PROFILE_MAX, &count) == ESP_OK) {
+        for (size_t i = 0; i < count; i++) {
+            if (!user_only || !profiles[i].builtin) {
+                shell_completion_emit(state, profiles[i].name);
+            }
         }
     }
+    solar_os_memory_free(profiles);
 #else
     (void)state;
     (void)user_only;
@@ -7432,9 +7441,8 @@ static void shell_completion_emit_display_mode_values(shell_completion_match_t *
     }
 }
 
-static void shell_completion_emit_display_modes(shell_completion_match_t *state,
-                                                const char * const *tokens,
-                                                size_t token_count)
+static void SHELL_NOINLINE shell_completion_emit_display_modes(
+    shell_completion_match_t *state, const char * const *tokens, size_t token_count)
 {
     char emitted[16][32];
     char values[SOLAR_OS_DISPLAY_MODE_CHOICES_MAX];
@@ -7664,7 +7672,7 @@ static void shell_completion_emit_com_arguments(shell_completion_match_t *state,
         shell_completion_emit(state, com_options[1]);
     }
     if (!port_seen) {
-        shell_completion_emit_ports(state);
+    shell_completion_emit_ports(state, 0);
     }
 #else
     (void)state;
@@ -9215,10 +9223,7 @@ static bool shell_completion_collect_matches(solar_os_context_t *ctx,
 #if SOLAR_OS_PACKAGE_SERVICE_USB_SERIAL
     if (token_count >= 2 && !strcmp(tokens[0], "usb") && !strcmp(tokens[1], "serial")) {
         if (token_count == 2) {
-            solar_os_port_info_t ports[SOLAR_OS_PORT_MAX];
-            size_t count = solar_os_port_list(ports, SOLAR_OS_PORT_MAX);
-            for (size_t i = 0; i < count && i < SOLAR_OS_PORT_MAX; i++)
-                if (ports[i].capabilities & SOLAR_OS_PORT_CAP_SERIAL) shell_completion_emit(state, ports[i].name);
+            shell_completion_emit_ports(state, SOLAR_OS_PORT_CAP_SERIAL);
         } else {
             static const char *options[] = {"baud=", "bits=", "parity=none", "parity=odd", "parity=even",
                 "parity=mark", "parity=space", "stop=1", "stop=1.5", "stop=2", "dtr=0", "dtr=1", "rts=0", "rts=1", "break="};
@@ -9371,7 +9376,7 @@ static bool shell_completion_collect_matches(solar_os_context_t *ctx,
             shell_completion_emit_session_ids(state);
             break;
         case SHELL_COMPLETION_SOURCE_PORTS:
-            shell_completion_emit_ports(state);
+            shell_completion_emit_ports(state, 0);
             break;
         case SHELL_COMPLETION_SOURCE_RADIOS:
             shell_completion_emit_radios(state);
@@ -9553,21 +9558,6 @@ static const shell_completion_rule_t *shell_completion_find_path_rule(const char
     }
 
     return best;
-}
-
-static void shell_print_argument_completion_matches(solar_os_context_t *ctx,
-                                                    const char * const *tokens,
-                                                    size_t token_count,
-                                                    const char *prefix)
-{
-    char original[SHELL_INPUT_MAX];
-    shell_completion_match_t state;
-
-    strlcpy(original, shell_session(ctx)->input, sizeof(original));
-    solar_os_shell_io_newline(shell_io(ctx));
-    (void)shell_completion_collect_matches(ctx, tokens, token_count, prefix, true, &state);
-    shell_prompt(ctx);
-    shell_replace_input(ctx, original);
 }
 
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
@@ -9791,10 +9781,12 @@ static bool SHELL_NOINLINE shell_complete_argument_with_work(solar_os_context_t 
     }
 
     if (show_matches) {
-        shell_print_argument_completion_matches(ctx,
-                                                completed_tokens,
-                                                completed_count,
-                                                prefix[0] == '\0' ? NULL : prefix);
+        strlcpy(work->completed, shell_session(ctx)->input, sizeof(work->completed));
+        solar_os_shell_io_newline(shell_io(ctx));
+        (void)shell_completion_collect_matches(ctx, completed_tokens, completed_count,
+                                               prefix[0] == '\0' ? NULL : prefix, true, state);
+        shell_prompt(ctx);
+        shell_replace_input(ctx, work->completed);
     }
     return true;
 }
@@ -9818,7 +9810,33 @@ static bool SHELL_NOINLINE shell_complete_argument(solar_os_context_t *ctx,
     return handled;
 }
 
-static void shell_complete_command(solar_os_context_t *ctx, bool show_matches)
+static void SHELL_NOINLINE shell_complete_path_argument(
+    solar_os_context_t *ctx, const shell_completion_parse_t *parse,
+    size_t current_index, size_t token_start, bool show_matches)
+{
+    const char *command = parse->tokens[0];
+    char effective_command[SHELL_INPUT_MAX];
+    if (!shell_alias_lookup_target_command(command, effective_command, sizeof(effective_command))) {
+        strlcpy(effective_command, command, sizeof(effective_command));
+    }
+
+    if (!shell_is_path_command(effective_command)) {
+        return;
+    }
+    if ((strcmp(effective_command, "scp") == 0 ||
+         strcmp(effective_command, "sftpsync") == 0) &&
+        memchr(&shell_session(ctx)->input[token_start], ':', shell_session(ctx)->input_len - token_start) != NULL) {
+        return;
+    }
+
+    shell_complete_path(ctx,
+                        token_start,
+                        parse->trailing_space ? "" : parse->tokens[current_index],
+                        shell_path_completion_dirs_only(effective_command),
+                        show_matches);
+}
+
+static void SHELL_NOINLINE shell_complete_command(solar_os_context_t *ctx, bool show_matches)
 {
     if (shell_session(ctx)->input_cursor != shell_session(ctx)->input_len) {
         return;
@@ -9853,35 +9871,11 @@ static void shell_complete_command(solar_os_context_t *ctx, bool show_matches)
         return;
     }
 
-    const char *command = parse->tokens[0];
-    char effective_command[SHELL_INPUT_MAX];
-    if (!shell_alias_lookup_target_command(command, effective_command, sizeof(effective_command))) {
-        strlcpy(effective_command, command, sizeof(effective_command));
-    }
-
     const size_t token_start =
         parse->trailing_space ? shell_session(ctx)->input_len : parse->starts[current_index];
-    if (shell_complete_argument(ctx, parse, current_index, token_start, show_matches)) {
-        solar_os_memory_free(parse);
-        return;
+    if (!shell_complete_argument(ctx, parse, current_index, token_start, show_matches)) {
+        shell_complete_path_argument(ctx, parse, current_index, token_start, show_matches);
     }
-
-    if (!shell_is_path_command(effective_command)) {
-        solar_os_memory_free(parse);
-        return;
-    }
-    if ((strcmp(effective_command, "scp") == 0 ||
-         strcmp(effective_command, "sftpsync") == 0) &&
-        memchr(&shell_session(ctx)->input[token_start], ':', shell_session(ctx)->input_len - token_start) != NULL) {
-        solar_os_memory_free(parse);
-        return;
-    }
-
-    shell_complete_path(ctx,
-                        token_start,
-                        parse->trailing_space ? "" : parse->tokens[current_index],
-                        shell_path_completion_dirs_only(effective_command),
-                        show_matches);
     solar_os_memory_free(parse);
 }
 
