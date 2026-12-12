@@ -63,6 +63,9 @@ typedef esp_err_t (*solar_os_port_write_fn)(void *user,
                                             const uint8_t *data,
                                             size_t len,
                                             size_t *written);
+/* Best-effort flush of transport-side output. A NULL callback means the
+ * driver has no buffered output. */
+typedef esp_err_t (*solar_os_port_flush_fn)(void *user, uint32_t timeout_ms);
 typedef esp_err_t (*solar_os_port_open_fn)(void *user);
 typedef esp_err_t (*solar_os_port_close_fn)(void *user);
 
@@ -72,6 +75,7 @@ typedef struct {
     uint32_t capabilities;
     solar_os_port_read_fn read;
     solar_os_port_write_fn write;
+    solar_os_port_flush_fn flush;
     solar_os_port_open_fn open;
     solar_os_port_close_fn close;
     void *user;
@@ -100,6 +104,8 @@ esp_err_t solar_os_port_unregister_many_owned(const char *const *names,
 esp_err_t solar_os_port_claim(const char *name,
                               const char *owner,
                               solar_os_port_handle_t *handle);
+/* Release a claimed port. ESP_ERR_INVALID_STATE while a flush callback is
+ * active leaves the claim, handle and driver state untouched for a retry. */
 esp_err_t solar_os_port_release(solar_os_port_handle_t *handle);
 bool solar_os_port_handle_valid(const solar_os_port_handle_t *handle);
 esp_err_t solar_os_port_read(const solar_os_port_handle_t *handle,
@@ -111,6 +117,26 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *handle,
                               const uint8_t *data,
                               size_t len,
                               size_t *written);
+/* Drain transport-side output for a claimed port.
+ *
+ * timeout_ms == 0 must not block: the driver drains only what the transport
+ * accepts immediately. A larger timeout may wait up to that limit.
+ *
+ * ESP_OK means the driver accepted all buffered output; it does not guarantee
+ * delivery to the peer. ESP_ERR_TIMEOUT means output is still pending. The
+ * driver retains that output and is responsible for transmitting it later;
+ * the port service does not retry the flush or keep a retry queue. Drivers
+ * without buffered output leave the flush callback NULL and accept this as a
+ * no-op. Other errors may also leave output pending.
+ *
+ * A flush callback keeps both the operation and the driver's user state alive:
+ * solar_os_port_release() returns ESP_ERR_INVALID_STATE while a flush is
+ * active, without clearing the handle or calling close(). Release can be
+ * retried after the callback returns. Conversely, close() marks the port as
+ * retiring and new flushes are rejected until it finishes. Read, write and
+ * serial control are not serialized by this guarantee. */
+esp_err_t solar_os_port_flush(const solar_os_port_handle_t *handle,
+                              uint32_t timeout_ms);
 esp_err_t solar_os_port_get_info(const char *name, solar_os_port_info_t *info);
 size_t solar_os_port_list(solar_os_port_info_t *ports, size_t max_ports);
 esp_err_t solar_os_port_serial_get(const solar_os_port_handle_t *handle, solar_os_port_serial_config_t *config);
