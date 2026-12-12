@@ -1,6 +1,8 @@
 /* SolarOS Uxn module: Varvara 79K console core with a fs-service-backed
  * File device and foreground stdin/stdout. The vendored core lives in
  * vendor/uxn and is included from this single translation unit. */
+#include "solar_os_key_codes.h"
+#include "solar_os_input_types_v1.h"
 #include "solar_os_native_abi.h"
 #include "solar_os_native_app_abi.h"
 #include "solar_os_native_client.h"
@@ -12,6 +14,7 @@
 static const solar_os_native_host_api_v1_t *host;
 static const solar_os_native_fs_api_v1_t *fs_service;
 static const solar_os_native_application_api_v1_t *application;
+static const solar_os_native_memory_api_v1_t *memory_service;
 static const solar_os_native_foreground_api_v1_t *foreground;
 
 SOLAR_OS_NATIVE_APP_MANIFEST = {
@@ -316,23 +319,192 @@ uxn_platform_datetime(UxnDatetime *datetime)
 }
 
 /*
-@| Application ------------------------------------------------------- */
+@| Guest bulk memory ------------------------------------------------ */
 
-static bool
-wait_key(solar_os_native_foreground_key_v1_t *key, bool *available)
+void *
+uxn_platform_realloc(void *ptr, unsigned size)
 {
-	while(!foreground->stop_requested()) {
-		foreground->cooperate();
-		if(foreground->read_key(key, available) != SOLAR_OS_NATIVE_OK) {
-			*available = false;
-			return false;
-		}
-		if(*available && !key->reset && key->action != SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE)
-			return true;
-		foreground->sleep_ms(5);
+	return memory_service->realloc_class(ptr, size,
+		SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "uxn-screen");
+}
+
+/*
+@| Screen presentation ---------------------------------------------- */
+
+#define SCREEN_FPS 60U
+
+static bool screen_presented_once;
+static unsigned screen_open_width, screen_open_height;
+/* Varvara ROMs set the System palette before drawing; this default only
+ * covers shades shown before the first write. */
+static uint16_t screen_palette_rgb565[4] = {0xffff, 0x0000, 0x7bef, 0x0000};
+
+static uint16_t
+rgb12_to_rgb565(const Uint8 *rgb)
+{
+	const unsigned r = rgb[0], g = rgb[1], b = rgb[2];
+	const unsigned rgb888 = (r << 20U) | (r << 16U) | (g << 12U) | (g << 8U) |
+		(b << 4U) | b;
+	return (uint16_t)(((rgb888 >> 8) & 0xf800U) | ((rgb888 >> 5) & 0x7e0U) |
+		((rgb888 >> 3) & 0x1fU));
+}
+
+void
+uxn_platform_screen_palette(const Uint8 *colors)
+{
+	unsigned int i;
+	for(i = 0; i < 4; i++)
+		screen_palette_rgb565[i] = rgb12_to_rgb565(colors + i * 3);
+}
+
+int
+uxn_platform_screen_open(unsigned width, unsigned height)
+{
+	if(!width || !height || width > 1024U || height > 1024U) return 0;
+	screen_open_width = width, screen_open_height = height;
+	return 1;
+}
+
+void
+uxn_platform_screen_close(void)
+{
+	screen_open_width = 0, screen_open_height = 0;
+}
+
+void
+uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height)
+{
+	uint16_t palette[256];
+	unsigned i;
+	if(!pixels || !width || !height) return;
+	if(!screen_presented_once) {
+		for(i = 0; i < 256; i++)
+			palette[i] = screen_palette_rgb565[i & 3];
+		if(foreground->video_open((uint16_t)width, (uint16_t)height, palette,
+			SCREEN_FPS) != SOLAR_OS_NATIVE_OK)
+			return;
+		if(application) (void)application->set_graphics_active(true);
+		screen_presented_once = true;
 	}
-	*available = false;
-	return false;
+	if(width != screen_open_width || height != screen_open_height) return;
+	(void)foreground->present(pixels, (size_t)width * (size_t)height);
+}
+
+/*
+@| Pointer ----------------------------------------------------------- */
+
+int
+uxn_platform_read_pointer(int *x, int *y, unsigned *buttons)
+{
+	solar_os_native_foreground_pointer_v1_t pointer;
+	bool available;
+	uint16_t surface_width, surface_height;
+	int scaled_x, scaled_y, offset_x;
+	unsigned scale;
+	*x = 0, *y = 0, *buttons = 0;
+	if(foreground->read_pointer(&pointer, &available) != SOLAR_OS_NATIVE_OK || !available)
+		return 0;
+	if(pointer.mode != SOLAR_OS_NATIVE_POINTER_ABSOLUTE || !screen_open_width) return 0;
+	/* The presenter fits the frame to the display height; map the surface
+	 * coordinates into that fitted rectangle. */
+	if(foreground->video_dimensions(&surface_width, &surface_height) !=
+		SOLAR_OS_NATIVE_OK)
+		return 0;
+	if(!surface_height) return 0;
+	scale = (unsigned)surface_height / screen_open_height;
+	if(!scale) return 0;
+	offset_x = ((int)surface_width - (int)(screen_open_width * scale)) / 2;
+	scaled_x = ((int)pointer.x - offset_x) / (int)scale;
+	scaled_y = (int)pointer.y / (int)scale;
+	if(scaled_x < 0) scaled_x = 0;
+	if(scaled_y < 0) scaled_y = 0;
+	*x = scaled_x, *y = scaled_y;
+	*buttons = pointer.buttons & 0x3U;
+	return 1;
+}
+
+/*
+@| Input / frame loop ------------------------------------------------ */
+
+/* Varvara Controller modifier bits (Ctrl/Alt/Shift/Home share the A, B,
+ * Select and Start masks per the spec). */
+#define VARVARA_MOD_CTRL 0x01U
+#define VARVARA_MOD_ALT 0x02U
+#define VARVARA_MOD_SHIFT 0x04U
+#define VARVARA_MOD_HOME 0x08U
+
+static Uint8
+key_modifiers(const solar_os_native_foreground_key_v1_t *key)
+{
+	Uint8 mods = 0;
+	if(key->modifiers & (SOLAR_OS_INPUT_MOD_LEFT_CTRL | SOLAR_OS_INPUT_MOD_RIGHT_CTRL))
+		mods |= VARVARA_MOD_CTRL;
+	if(key->modifiers & (SOLAR_OS_INPUT_MOD_LEFT_ALT | SOLAR_OS_INPUT_MOD_RIGHT_ALT))
+		mods |= VARVARA_MOD_ALT;
+	if(key->modifiers & (SOLAR_OS_INPUT_MOD_LEFT_SHIFT | SOLAR_OS_INPUT_MOD_RIGHT_SHIFT))
+		mods |= VARVARA_MOD_SHIFT;
+	if(key->modifiers & (SOLAR_OS_INPUT_MOD_LEFT_GUI | SOLAR_OS_INPUT_MOD_RIGHT_GUI))
+		mods |= VARVARA_MOD_HOME;
+	return mods;
+}
+
+static void
+handle_key(const solar_os_native_foreground_key_v1_t *key)
+{
+	const Uint8 mods = key_modifiers(key);
+	const bool down = key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_PRESS;
+	if(key->reset) {
+		dev[0x82] = 0;
+		return;
+	}
+	if(key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE) return;
+	switch(key->key) {
+	case SOLAR_OS_KEY_UP:
+	case SOLAR_OS_KEY_CTRL_UP:
+	case SOLAR_OS_KEY_SHIFT_UP:
+	case SOLAR_OS_KEY_CTRL_SHIFT_UP:
+		uxn_cli_button(CONTROLLER_UP, down);
+		return;
+	case SOLAR_OS_KEY_DOWN:
+	case SOLAR_OS_KEY_CTRL_DOWN:
+	case SOLAR_OS_KEY_SHIFT_DOWN:
+	case SOLAR_OS_KEY_CTRL_SHIFT_DOWN:
+		uxn_cli_button(CONTROLLER_DOWN, down);
+		return;
+	case SOLAR_OS_KEY_LEFT:
+	case SOLAR_OS_KEY_CTRL_LEFT:
+	case SOLAR_OS_KEY_SHIFT_LEFT:
+	case SOLAR_OS_KEY_CTRL_SHIFT_LEFT:
+		uxn_cli_button(CONTROLLER_LEFT, down);
+		return;
+	case SOLAR_OS_KEY_RIGHT:
+	case SOLAR_OS_KEY_CTRL_RIGHT:
+	case SOLAR_OS_KEY_SHIFT_RIGHT:
+	case SOLAR_OS_KEY_CTRL_SHIFT_RIGHT:
+		uxn_cli_button(CONTROLLER_RIGHT, down);
+		return;
+	default: break;
+	}
+	if(key->key == SOLAR_OS_KEY_APP_EXIT) {
+		dev[0x0f] |= 0x80U;
+		return;
+	}
+	/* Printable characters and control keys reach both Console and Controller. */
+	if((key->key >= 32 && key->key <= 255) || key->key == '\n' || key->key == '\r' ||
+		key->key == 0x08 || key->key == 0x1b) {
+		console_input(key->key, CONSOLE_STD);
+		uxn_cli_key(key->key, mods);
+	}
+}
+
+static void
+drain_input(void)
+{
+	solar_os_native_foreground_key_v1_t key;
+	bool available;
+	while(!dev[0x0f] && foreground->read_key(&key, &available) == SOLAR_OS_NATIVE_OK &&
+		available)
+		handle_key(&key);
 }
 
 int
@@ -348,7 +520,9 @@ main(int argc, char **argv)
 		SOLAR_OS_NATIVE_THROUGH(solar_os_native_application_api_v1_t, argv));
 	foreground = solar_os_native_foreground_get(host->get_service,
 		SOLAR_OS_NATIVE_THROUGH(solar_os_native_foreground_api_v1_t, console_gfx_release));
-	if(!fs_service || !foreground) {
+	memory_service = solar_os_native_memory_get(host->get_service,
+		SOLAR_OS_NATIVE_THROUGH(solar_os_native_memory_api_v1_t, realloc_class));
+	if(!fs_service || !memory_service || !foreground) {
 		static const char message[] = "Uxn requires a compatible SolarOS firmware.\n";
 		host->write_utf8(message, sizeof(message) - 1U);
 		return 1;
@@ -364,15 +538,38 @@ main(int argc, char **argv)
 		host->write_utf8(message, sizeof(message) - 1U);
 		return 1;
 	}
-	if(uxn_eval(0x100) && console_vector) {
+	if(uxn_eval(0x100) && (console_vector || screen_vector || controller_vector ||
+		mouse_vector)) {
+		uint64_t next_frame_us = foreground->time_us();
 		uxn_cli_args(argc - 2, argv + 2);
-		while(!dev[0x0f]) {
-			solar_os_native_foreground_key_v1_t key;
-			bool available;
-			if(!wait_key(&key, &available)) break;
-			console_input(key.key, CONSOLE_STD);
+		while(!dev[0x0f] && !foreground->stop_requested()) {
+			const uint64_t now = foreground->time_us();
+			if(foreground->suspend_requested()) {
+				dev[0x82] = 0;
+				if(foreground->suspend() != SOLAR_OS_NATIVE_OK) break;
+				if(foreground->stop_requested()) break;
+				dev[0x82] = 0;
+				next_frame_us = foreground->time_us();
+				if(screen_presented_once) screen_redraw();
+				continue;
+			}
+			drain_input();
+			{
+				int px, py;
+				unsigned buttons;
+				if(uxn_platform_read_pointer(&px, &py, &buttons))
+					uxn_cli_mouse(px, py, buttons);
+			}
+			if(now >= next_frame_us) {
+				uxn_cli_frame();
+				next_frame_us = foreground->time_us() + 16667U;
+				continue;
+			}
+			foreground->cooperate();
+			foreground->sleep_ms(2);
 		}
 		if(!dev[0x0f]) console_input('\n', CONSOLE_END);
+		screen_redraw();
 	}
 	out_flush();
 	{
