@@ -1,0 +1,69 @@
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+|c0 @DateTime &year $2 &month $1 &day $1 &hour $1 &minute $1 &second $1 &dotw $1 &doty $2 &dst $1
+
+|0100 @on-reset ( -> )
+	( write 4 bytes to uxn-test.txt )
+	;dict/name .File/name DEO2
+	#0004 .File/length DEO2
+	;dict/data .File/write DEO2
+	.File/success DEI2 #0004 EQU2 ?&written
+	LIT "L .Console/write DEO
+	#01 .System/state DEO
+	BRK
+	&written
+	( read them back )
+	;dict/name .File/name DEO2
+	#0004 .File/length DEO2
+	;buffer .File/read DEO2
+	.File/success DEI2 #0004 EQU2 ?&read
+	LIT "R .Console/write DEO
+	#01 .System/state DEO
+	BRK
+	&read
+	( echo the four bytes )
+	;buffer <print4>
+	( stat: print first size nibble )
+	;dict/name .File/name DEO2
+	;stat-buffer .File/stat DEO2
+	;stat-buffer <print4>
+	( list the working directory )
+	;dict/dir .File/name DEO2
+	#0100 .File/length DEO2
+	;buffer .File/read DEO2
+	;buffer <print>
+	( delete )
+	;dict/name .File/name DEO2
+	.File/delete DEO
+	( datetime dump )
+	.DateTime/year DEI .Console/write DEO
+	.DateTime/month DEI .Console/write DEO
+	.DateTime/day DEI .Console/write DEO
+	.DateTime/hour DEI .Console/write DEO
+	.DateTime/minute DEI .Console/write DEO
+	.DateTime/second DEI .Console/write DEO
+	.DateTime/dotw DEI .Console/write DEO
+	LIT "Z .Console/write DEO
+	#0a .Console/write DEO
+	#00 .System/state DEO
+	BRK
+
+@<print4> ( str* -- )
+	DUP2 LDA .Console/write DEO
+	INC2 DUP2 LDA .Console/write DEO
+	INC2 DUP2 LDA .Console/write DEO
+	INC2 LDA .Console/write DEO
+	POP2 JMP2r
+
+@<print> ( str* -- )
+	&while
+		LDAk .Console/write DEO
+		INC2 LDAk ?&while
+	POP2 JMP2r
+
+@dict/name "uxn-test.txt 00
+@dict/dir "./ 00
+@dict/data "TEST 00
+@buffer $100
+@stat-buffer $4
