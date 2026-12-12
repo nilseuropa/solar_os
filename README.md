@@ -239,10 +239,22 @@ does not by itself make that feature a candidate for the upstream firmware.
   responsible for hardware-in-the-loop testing and ongoing regression
   validation on the actual device.
 
-Keep each pull request focused on one feature and base it on the current
-upstream **beta** branch. Acceptance is decided case by case; contributors should discuss
-large native applications, new boards, and expansion drivers before investing
-in a substantial implementation.
+Keep each pull request focused on one change. In your fork, name your branch
+`<namespace>/<short-descriptive-name>`, using the namespace that matches the
+change. Set the pull request's base branch to `main` in the upstream SolarOS
+repository.
+
+- `feature/` for new apps and changes to existing apps.
+- `board/` for new board support, board manifests, and changes to supported boards.
+- `driver/` for new expansion drivers and changes to existing drivers.
+- `core/` for system changes.
+
+For example, open a pull request from `board/lilygo_t_hmi` in your fork to
+upstream `main` for LilyGO T-HMI board support.
+
+Acceptance is decided case by case. Contributors should discuss large native
+applications, new boards, and expansion drivers before investing in a
+substantial implementation.
 
 ## Architecture
 
