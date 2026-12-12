@@ -104,6 +104,8 @@ esp_err_t solar_os_port_unregister_many_owned(const char *const *names,
 esp_err_t solar_os_port_claim(const char *name,
                               const char *owner,
                               solar_os_port_handle_t *handle);
+/* Release a claimed port. ESP_ERR_INVALID_STATE while a flush callback is
+ * active leaves the claim, handle and driver state untouched for a retry. */
 esp_err_t solar_os_port_release(solar_os_port_handle_t *handle);
 bool solar_os_port_handle_valid(const solar_os_port_handle_t *handle);
 esp_err_t solar_os_port_read(const solar_os_port_handle_t *handle,
@@ -125,7 +127,14 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *handle,
  * driver retains that output and is responsible for transmitting it later;
  * the port service does not retry the flush or keep a retry queue. Drivers
  * without buffered output leave the flush callback NULL and accept this as a
- * no-op. Other errors may also leave output pending. */
+ * no-op. Other errors may also leave output pending.
+ *
+ * A flush callback keeps both the operation and the driver's user state alive:
+ * solar_os_port_release() returns ESP_ERR_INVALID_STATE while a flush is
+ * active, without clearing the handle or calling close(). Release can be
+ * retried after the callback returns. Conversely, close() marks the port as
+ * retiring and new flushes are rejected until it finishes. Read, write and
+ * serial control are not serialized by this guarantee. */
 esp_err_t solar_os_port_flush(const solar_os_port_handle_t *handle,
                               uint32_t timeout_ms);
 esp_err_t solar_os_port_get_info(const char *name, solar_os_port_info_t *info);

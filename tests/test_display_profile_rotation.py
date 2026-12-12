@@ -65,8 +65,10 @@ int main(void) {
     session.watch_active=false;session.log_follow_active=true;solar_os_shell_session_redraw_prompt(&ctx,&session);
     session.log_follow_active=false;session.foreground_app=&ctx;solar_os_shell_session_redraw_prompt(&ctx,&session);
     assert(io.writes==1 && io.clears==1 && io.renders==1);
+    session.foreground_app=NULL;
     io.kind=SOLAR_OS_SHELL_IO_KIND_TERMINAL;
     solar_os_shell_session_redraw_prompt(&ctx,&session);
+    assert(io.writes==2 && io.clears==2 && io.renders==2);
     assert(io.flushes==1);
     return 0;
 }

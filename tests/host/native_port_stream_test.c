@@ -1,6 +1,7 @@
 #define main stream_baseline_checks
 #include "native_stream_api_test.c"
 #undef main
+#include <pthread.h>
 #include "solar_os_port.h"
 #include "solar_os_native_port_provider.h"
 #include "solar_os_native_port_provider_abi.h"
@@ -64,13 +65,80 @@ static esp_err_t port_flush_fail(void *user, uint32_t timeout_ms)
 }
 
 static solar_os_port_handle_t release_handle;
+static unsigned release_close_calls;
+
+static esp_err_t port_close_release(void *user)
+{
+    assert(user == &release_handle);
+    ++release_close_calls;
+    return ESP_OK;
+}
 
 static esp_err_t port_flush_release(void *user, uint32_t timeout_ms)
 {
     assert(user == &release_handle);
     assert(timeout_ms == 0);
-    assert(!solar_os_port_release(&release_handle));
-    assert(release_handle.index == -1);
+    /* The flush callback owns the live connection state. */
+    assert(solar_os_port_release(&release_handle) == ESP_ERR_INVALID_STATE);
+    assert(release_handle.index >= 0);
+    assert(solar_os_port_unregister("flush-release") == ESP_ERR_INVALID_STATE);
+    return ESP_OK;
+}
+
+static solar_os_port_handle_t close_handle;
+static unsigned close_then_flush_calls;
+
+static esp_err_t port_close_then_flush(void *user)
+{
+    assert(user == &close_handle);
+    ++close_then_flush_calls;
+    /* retiring is set before close: a new flush must be rejected. */
+    assert(solar_os_port_flush(&close_handle, 0) == ESP_ERR_INVALID_STATE);
+    return ESP_OK;
+}
+
+static solar_os_port_handle_t nested_handle;
+static unsigned nested_depth;
+
+static pthread_mutex_t concurrent_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t concurrent_cond = PTHREAD_COND_INITIALIZER;
+static unsigned concurrent_active;
+static unsigned concurrent_release;
+static solar_os_port_handle_t concurrent_handle;
+
+static esp_err_t port_flush_concurrent(void *user, uint32_t timeout_ms)
+{
+    assert(user == &port_opened);
+    (void)timeout_ms;
+    pthread_mutex_lock(&concurrent_mutex);
+    ++concurrent_active;
+    pthread_cond_broadcast(&concurrent_cond);
+    while (!concurrent_release) {
+        pthread_cond_wait(&concurrent_cond, &concurrent_mutex);
+    }
+    --concurrent_active;
+    pthread_mutex_unlock(&concurrent_mutex);
+    return ESP_OK;
+}
+
+static void *concurrent_flush_thread(void *arg)
+{
+    (void)arg;
+    assert(!solar_os_port_flush(&concurrent_handle, 1000));
+    return NULL;
+}
+
+static esp_err_t port_flush_nested(void *user, uint32_t timeout_ms)
+{
+    assert(user == &nested_handle);
+    (void)timeout_ms;
+    ++nested_depth;
+    assert(solar_os_port_release(&nested_handle) == ESP_ERR_INVALID_STATE);
+    if (nested_depth == 1) {
+        assert(!solar_os_port_flush(&nested_handle, 0));
+        assert(nested_depth == 1);
+    }
+    --nested_depth;
     return ESP_OK;
 }
 
@@ -88,9 +156,15 @@ static void check_port_flush(void)
         {.name = "flush-fail", .label = "flush fail", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
          .write = port_write, .flush = port_flush_fail, .user = &port_opened},
         {.name = "flush-release", .label = "flush release", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
-         .write = port_write, .flush = port_flush_release, .user = &release_handle},
+         .write = port_write, .flush = port_flush_release, .close = port_close_release,
+         .user = &release_handle},
+        {.name = "close-flush", .label = "close flush", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
+         .write = port_write, .flush = port_flush_ok, .close = port_close_then_flush,
+         .user = &close_handle},
+        {.name = "flush-nested", .label = "flush nested", .capabilities = SOLAR_OS_PORT_CAP_WRITE,
+         .write = port_write, .flush = port_flush_nested, .user = &nested_handle},
     };
-    assert(!solar_os_port_register_many(drivers, 6));
+    assert(!solar_os_port_register_many(drivers, 8));
 
     solar_os_port_handle_t handle = SOLAR_OS_PORT_HANDLE_INIT;
     assert(!solar_os_port_claim("flush0", "test", &handle));
@@ -128,14 +202,56 @@ static void check_port_flush(void)
     release_handle = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
     assert(!solar_os_port_claim("flush-release", "test", &release_handle));
     assert(!solar_os_port_flush(&release_handle, 0));
+    assert(release_handle.index >= 0);
+    assert(!solar_os_port_release(&release_handle));
     assert(release_handle.index == -1);
+    assert(release_close_calls == 1);
+
+    close_handle = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
+    assert(!solar_os_port_claim("close-flush", "test", &close_handle));
+    assert(!solar_os_port_release(&close_handle));
+    assert(close_then_flush_calls == 1);
+
+    nested_handle = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
+    assert(!solar_os_port_claim("flush-nested", "test", &nested_handle));
+    assert(!solar_os_port_flush(&nested_handle, 0));
+    assert(nested_depth == 0);
+    assert(!solar_os_port_release(&nested_handle));
 
     solar_os_port_handle_t invalid = SOLAR_OS_PORT_HANDLE_INIT;
     assert(solar_os_port_flush(&invalid, 0) == ESP_ERR_INVALID_ARG);
 
-    const char *names[] = {"flush0", "flush-null", "flush-timeout", "flush-zero", "flush-fail", "flush-release"};
-    assert(!solar_os_port_unregister_many(names, 6));
-    puts("Port flush: callback receives user/timeout, no-op drivers succeed, errors propagate");
+    const char *names[] = {"flush0", "flush-null", "flush-timeout", "flush-zero",
+                           "flush-fail", "flush-release", "close-flush", "flush-nested"};
+    assert(!solar_os_port_unregister_many(names, 8));
+
+    const solar_os_port_driver_t concurrent_driver = {
+        .name = "flush-parallel", .label = "flush concurrent",
+        .capabilities = SOLAR_OS_PORT_CAP_WRITE, .write = port_write,
+        .flush = port_flush_concurrent, .user = &port_opened};
+    assert(!solar_os_port_register(&concurrent_driver));
+    concurrent_handle = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
+    assert(!solar_os_port_claim("flush-parallel", "test", &concurrent_handle));
+    pthread_t first;
+    pthread_t second;
+    assert(!pthread_create(&first, NULL, concurrent_flush_thread, NULL));
+    assert(!pthread_create(&second, NULL, concurrent_flush_thread, NULL));
+    pthread_mutex_lock(&concurrent_mutex);
+    while (concurrent_active < 2) {
+        pthread_cond_wait(&concurrent_cond, &concurrent_mutex);
+    }
+    pthread_mutex_unlock(&concurrent_mutex);
+    assert(solar_os_port_release(&concurrent_handle) == ESP_ERR_INVALID_STATE);
+    pthread_mutex_lock(&concurrent_mutex);
+    concurrent_release = 1;
+    pthread_cond_broadcast(&concurrent_cond);
+    pthread_mutex_unlock(&concurrent_mutex);
+    assert(!pthread_join(first, NULL));
+    assert(!pthread_join(second, NULL));
+    assert(concurrent_active == 0);
+    assert(!solar_os_port_release(&concurrent_handle));
+    assert(!solar_os_port_unregister("flush-parallel"));
+    puts("Port flush: lifetime rejected release, close/flush exclusion and counters verified");
 }
 
 static void check_port_group(void)

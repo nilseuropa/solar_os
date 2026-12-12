@@ -1143,6 +1143,9 @@ static void port_shell_cleanup(port_shell_state_t *state, uint32_t generation)
     }
 
     if (solar_os_port_handle_valid(&state->port)) {
+        /* Cleanup runs on the shell task after its read loop. That same task
+         * is the only caller of solar_os_shell_io_flush() for this port, so
+         * no flush callback can be active here and no retry is needed. */
         (void)solar_os_port_release(&state->port);
     }
 
