@@ -126,7 +126,7 @@ keyboard = "GT911 capacitive touch and three physical buttons; no built-in keybo
 sound = "PWM buzzer output and 16 kHz PDM microphone capture."
 storage = "microSD over shared SPI; nearly 18 MiB of internal FAT storage on 32 MiB flash."
 connectivity = "Wi-Fi, BLE, and CH343 USB-to-UART console."
-power = "BQ27220 battery gauge; power-key sleep/wake and shutdown."
+power = "BQ27220 battery gauge with signed-current charge detection and a 100 mOhm sense resistor; BQ25616 charger0 on the active-low GPIO39 enable and GPIO40 STAT lines; GPIO9 PWR_IN_VOLT external-power detect; power-key sleep/wake and shutdown."
 sensors = "PCF8563 RTC; SHT40 temperature/humidity sensor; LSM6DS3TR-C six-axis IMU and hardware gestures."
 
 [devices.xteink_x4_pro]

@@ -1591,7 +1591,11 @@ Pins follow the Seeed hardware overview:
 - E-paper: SCK GPIO13, MOSI GPIO14, CS GPIO15, DC GPIO16, RST GPIO17, BUSY GPIO18, EN GPIO47
 - Touch (GT911): SCL GPIO2, SDA GPIO3, INT GPIO21, RST GPIO41, EN GPIO42; 180-degree panel alignment before display rotation.
 - Buttons: AI/Power GPIO4 (tap: light sleep/wake, hold: shutdown), Up GPIO5 (tap: Up arrow, hold for two seconds: BLE pairing), Down GPIO6 (tap: Down arrow, hold for two seconds: app exit); all active-low.
-- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 charger enable GPIO39 is configured as an output and driven LOW at boot to enable charging.
+- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 `charger0` uses the active-low
+  charge enable on GPIO39 (EN_BAT_CHGn, pulled down by 100 kOhm on the board) and
+  reads the charger status output on GPIO40 (CHARGE_STATE, BQ25616 STAT).
+- External power: GPIO9 (PWR_IN_VOLT) is a 5.1 kOhm/5.1 kOhm divider from VIN_5V
+  and reads HIGH while USB power is present.
 - Console: UART0 GPIO43/44 (CH343 USB-C bridge), DIO flash
 - Sensor I2C: SCL GPIO0, SDA GPIO1; PCF8563 RTC at `0x51`, SHT40 at `0x44`, BQ27220 at `0x55`
 - microSD: shared display SPI bus, MISO GPIO12, CS GPIO8, power GPIO10
@@ -1686,8 +1690,38 @@ is open; capture can run alongside the PWM buzzer output. Use `audio mic 1000`
 for a level check, or select `mic0.capture` in `arecord` or Recorder.
 Native four-level grayscale and full peripheral power optimization remain
 unimplemented for this target.
-Battery percentage comes from the BQ27220 state-of-charge register; charging
-state is inferred from its discharge flag.
+Battery voltage and percentage come from the BQ27220 state-of-charge register.
+Charge direction comes from its signed `Current()` reading, scaled for the
+board's 100 mOhm sense resistor (`sense = 100`; the gauge default is 10 mOhm),
+and is reported only beyond the gauge's own mode thresholds. Between them the
+gauge is in relaxation and the charge direction stays unknown. The gauge's
+`BatteryStatus()[DSG]` flag is not used: it is clear in both charge and
+relaxation mode. External power comes from PWR_IN_VOLT on GPIO9, which the
+gauge device publishes as `external_power`; that keeps one source of truth for
+both the battery and charger services.
+
+The BQ25616 is registered as `charger0`, so `charger status charger0` and
+`charger enable off` work. Charge current and voltage follow ISET (555 mA) and
+VSET (4.2 V) and cannot be changed in software; ILIM sets a 937 mA input limit.
+The board fits no external STAT pull-up, so the driver enables the internal one,
+and the BQ25616 /PG output is only a test point: `power_good` is always reported
+as false and carries no information on this board.
+
+Charging state is what STAT can actually prove. With PWR_IN_VOLT HIGH and
+charging enabled, STAT asserted means a charge cycle is running and STAT
+released means the cycle completed, because SLEEP needs VIN below VBAT and the
+PWR_IN_VOLT divider only reads HIGH well above that. STAT also blinks at 1 Hz
+on a charge suspend; a single sample cannot tell a blink from a phase change, so
+the driver reports `fault=0x01` only after two STAT edges are seen inside 1.5 s
+across consecutive status reads taken less than 2 s apart, and hides the phase
+while the fault is latched. `state=unknown` therefore means either a charge cycle without current
+evidence or an unresolved STAT picture, never a guess.
+
+Disabling charging leaves the pack connected: the board keeps running from USB
+and falls back to the battery when the cable is removed. The setting is
+runtime-only: the boot outputs re-enable charging on every reboot, and light or
+deep sleep leaves CE to the board's pull-down, which also keeps charging
+enabled.
 
 Power-key shutdown runs after release and releases the hardware power latch
 after jobs, storage, and display shut down. With USB power connected, the
