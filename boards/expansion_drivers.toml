@@ -4330,6 +4330,78 @@ key = "button"
 kind = "gpio_line"
 hint = "gpio|controller:line"
 
+[drivers.pa1010d]
+summary = "PA1010D GNSS receiver on I2C (Adafruit Mini GPS)"
+package = "pa1010d"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+default_name = "gps0"
+
+[[drivers.pa1010d.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.pa1010d.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x10"
+required = true
+allowed = [0x10]
+
+[drivers.seesaw-encoder]
+summary = "Adafruit I2C seesaw rotary encoder (Up/Down, Enter, Escape)"
+package = "seesaw_encoder"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+default_name = "knob0"
+
+[[drivers.seesaw-encoder.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.seesaw-encoder.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x36"
+required = true
+allowed = [0x36, 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3c, 0x3d]
+
+[[drivers.seesaw-encoder.bindings]]
+key = "invert"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+
+[[drivers.seesaw-encoder.bindings]]
+key = "keys"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+
+[[drivers.seesaw-encoder.bindings]]
+key = "long_ms"
+kind = "parameter"
+hint = "600"
+min = 0
+max = 5000
+
+[[drivers.seesaw-encoder.bindings]]
+key = "led"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+
+[[drivers.seesaw-encoder.bindings]]
+key = "led_level"
+kind = "parameter"
+hint = "32"
+min = 1
+max = 255
+
 [drivers.bq27220]
 summary = "BQ27220 fuel gauge"
 package = "bq27220"
