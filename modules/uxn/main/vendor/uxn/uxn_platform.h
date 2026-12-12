@@ -44,3 +44,19 @@ typedef struct {
 	int year, mon, day, hou, min, sec, wday, yday, dst;
 } UxnDatetime;
 void uxn_platform_datetime(UxnDatetime *datetime);
+
+/* Guest bulk memory for the Screen buffers (PSRAM on SolarOS). A zero size
+ * frees; a failed nonzero resize leaves the old allocation intact. */
+void *uxn_platform_realloc(void *ptr, unsigned size);
+
+/* Screen presentation. open is called on ROM resize (before the first
+ * present); refused opens are tolerated and the ROM keeps drawing headlessly.
+ * palette carries the four Varvara shades as 12-bit RGB nibble triplets;
+ * present submits the full width x height shade-index frame (0..3). */
+int uxn_platform_screen_open(unsigned width, unsigned height);
+void uxn_platform_screen_close(void);
+void uxn_platform_screen_palette(const Uint8 *colors);
+void uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height);
+
+/* Pointer, in Varvara screen coordinates; returns 0 when absent. */
+int uxn_platform_read_pointer(int *x, int *y, unsigned *buttons);

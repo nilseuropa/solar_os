@@ -10,8 +10,9 @@ SolarOS vendors the Uxn console core from:
   `uxn_core.h` is the upstream license.
 
 `uxn_core.h` carries the upstream interpreter, device dispatch tables and the
-System, Console, File and Datetime devices of upstream `uxncli.c` unmodified
-in behavior. The local changes are:
+System, Console, File, Datetime, Screen, Controller and Mouse devices of
+upstream `uxncli.c` and `uxn2.c` unmodified in behavior. The local changes
+are:
 
 - `main()` moved to the integrating module (`modules/uxn/main/main.c`).
 - stdio, dirent and time calls are routed through the `uxn_platform.h` seam;
@@ -23,10 +24,20 @@ in behavior. The local changes are:
 - Directory listings read one entry at a time through the seam instead of
   holding a `DIR *`, composing the same Varvara listing bytes (including the
   79K tab separator). Entry sizes are measured against the listed directory.
+- The Screen device is ported from upstream `uxn2.c` (layered 2bpp buffer
+  with 8 px margins, blend LUTs, auto advance). The core owns the layers and
+  a shade-index frame buffer allocated through `uxn_platform_realloc`;
+  presentation is a platform concern. Screen sizes are clamped to 1024.
 - File reads without a prior name write report zero instead of dereferencing
   a NULL path.
 - The upstream per-Console-event Datetime cache is elided; each DEI takes a
   fresh platform snapshot.
-- `uxn_cli_args` exposes upstream's Console ARG/EOA/END argv framing.
+- `uxn_cli_args` exposes upstream's Console ARG/EOA/END argv framing, and
+  `uxn_cli_frame`, `uxn_cli_button`, `uxn_cli_key` and `uxn_cli_mouse` drive
+  the Screen, Controller and Mouse vectors from the module's event loop.
+- The Audio device is not implemented (Varvara audio stays off the module
+  surface for now); a Battery device would conflict with Datetime and is not
+  implemented either.
 - Reads of the `uxn-test` fixtures in `tests/host/uxn_core_test.c` must match
-  the upstream `uxncli` oracle byte for byte.
+  the upstream `uxncli` oracle byte for byte, and the Screen fixture asserts
+  hand-computed fill, pixel, sprite, blend and auto-advance results.

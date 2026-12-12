@@ -24,6 +24,7 @@ cc -DNDEBUG -O2 src/uxn_cli.c -o uxn_cli
 #include <string.h>
 
 typedef signed char Sint8;
+typedef signed short Sint16;
 typedef unsigned char Uint8;
 typedef unsigned short Uint16;
 typedef void (*deo_handler)(void);
@@ -36,6 +37,8 @@ static Uint8 ram[BANKS_CAP], dev[0x100], ptr[2], stk[2][0x100];
 static unsigned int uxn_eval(Uint16 pc);
 static int rL1, rL2;
 static unsigned int console_vector;
+static unsigned int screen_vector, controller_vector, mouse_vector;
+static unsigned int screen_reqdraw;
 
 #include "uxn_platform.h"
 
@@ -102,7 +105,9 @@ system_boot(const char *rom_path, const unsigned int has_args)
 	memset(ram, 0, sizeof(ram));
 	memset(dev, 0, sizeof(dev));
 	memset(ptr, 0, sizeof(ptr));
-	console_vector = 0;
+	console_vector = 0, screen_vector = 0;
+	controller_vector = 0, mouse_vector = 0;
+	screen_reqdraw = 0;
 	dev[0x17] = has_args;
 	return system_load(rom_path);
 }
@@ -164,6 +169,8 @@ console_input(int c, unsigned int type)
 /* clang-format off */
 
 static void console_deo_vector(void) { console_vector = peek2(&dev[0x10]); }
+static void console_deo_controller_vector(void) { controller_vector = peek2(&dev[0x80]); }
+static void console_deo_mouse_vector(void) { mouse_vector = peek2(&dev[0x90]); }
 static void console_deo_stdout(void) { uxn_platform_write_out(dev[0x18]); }
 static void console_deo_stderr(void) { uxn_platform_write_err(dev[0x19]); }
 static void console_deo_debug1(void) { err_hex(dev[0x1a]), err_byte('\n'); }
@@ -411,11 +418,258 @@ static Uint8 datetime_dei_dst(void) { uxn_platform_datetime(&datetime); return d
 /* clang-format on */
 
 /*
+@|Screen ------------------------------------------------------------ */
+
+#define SCREEN_MARGIN 0x8
+
+static int screen_width, screen_height, screen_wmar2, screen_hmar2;
+static int rX, rY, rA, rMX, rMY, rMA, rML, rDX, rDY;
+static Uint8 *screen_layers, *screen_pixels;
+
+/* clang-format off */
+
+static const Uint8 blend_lut[16][2][4] = {
+	{{0, 0, 1, 2}, {0, 0, 4, 8}},
+	{{0, 1, 2, 3}, {0, 4, 8, 12}},
+	{{0, 2, 3, 1}, {0, 8, 12, 4}},
+	{{0, 3, 1, 2}, {0, 12, 4, 8}},
+	{{1, 0, 1, 2}, {4, 0, 4, 8}},
+	{{1, 1, 2, 3}, {4, 4, 8, 12}},
+	{{1, 2, 3, 1}, {4, 8, 12, 4}},
+	{{1, 3, 1, 2}, {4, 12, 4, 8}},
+	{{2, 0, 1, 2}, {8, 0, 4, 8}},
+	{{2, 1, 2, 3}, {8, 4, 8, 12}},
+	{{2, 2, 3, 1}, {8, 8, 12, 4}},
+	{{2, 3, 1, 2}, {8, 12, 4, 8}},
+	{{3, 0, 1, 2}, {12, 0, 4, 8}},
+	{{3, 1, 2, 3}, {12, 4, 8, 12}},
+	{{3, 2, 3, 1}, {12, 8, 12, 4}},
+	{{3, 3, 1, 2}, {12, 12, 4, 8}}};
+
+/* clang-format on */
+
+static void
+screen_resize(unsigned int width, unsigned int height)
+{
+	unsigned int length;
+	if(width > 1024U) width = 1024U;
+	if(height > 1024U) height = 1024U;
+	if(width == (unsigned int)screen_width && height == (unsigned int)screen_height)
+		return;
+	screen_width = (int)width, screen_wmar2 = (int)width + 0x10;
+	poke2(&dev[0x22], (Uint16)screen_width);
+	screen_height = (int)height, screen_hmar2 = (int)height + 0x10;
+	poke2(&dev[0x24], (Uint16)screen_height);
+	length = (unsigned int)screen_wmar2 * (unsigned int)screen_hmar2;
+	screen_layers = uxn_platform_realloc(screen_layers, length);
+	if(screen_layers) memset(screen_layers, 0, length);
+	screen_pixels = uxn_platform_realloc(screen_pixels,
+		(unsigned int)screen_width * (unsigned int)screen_height);
+	uxn_platform_screen_open(screen_width, screen_height);
+	screen_reqdraw = 1;
+}
+
+static void
+system_deo_colorize(void)
+{
+	Uint8 colors[12];
+	unsigned int i;
+	for(i = 0; i < 4; i++) {
+		colors[i * 3] = (dev[0x8 + i / 2] >> (i % 2 ? 0 : 4)) & 0xf;
+		colors[i * 3 + 1] = (dev[0xa + i / 2] >> (i % 2 ? 0 : 4)) & 0xf;
+		colors[i * 3 + 2] = (dev[0xc + i / 2] >> (i % 2 ? 0 : 4)) & 0xf;
+	}
+	uxn_platform_screen_palette(colors);
+}
+
+static void
+screen_redraw(void)
+{
+	int x, y;
+	if(!screen_pixels || !screen_layers) return;
+	for(y = 0; y < screen_height; y++) {
+		Uint8 *dst = screen_pixels + (unsigned int)y * (unsigned int)screen_width;
+		const Uint8 *src = &screen_layers[(unsigned int)(y + SCREEN_MARGIN) *
+			(unsigned int)screen_wmar2 + SCREEN_MARGIN];
+		for(x = 0; x < screen_width; x++, src++, dst++) {
+			const unsigned int shade = *src;
+			*dst = (Uint8)(shade >> 2 ? shade >> 2 : shade & 3);
+		}
+	}
+	uxn_platform_screen_present(screen_pixels, screen_width, screen_height);
+	screen_reqdraw = 0;
+}
+
+static void
+screen_deo_pixel(void)
+{
+	const int ctrl = dev[0x2e];
+	const int hi = ctrl & 0x40;
+	const int x = rX < 0 ? 0 : rX, y = rY < 0 ? 0 : rY;
+	const Uint8 mask = hi ? 0x3 : 0xc;
+	const Uint8 color = hi ? (Uint8)((ctrl & 0x3) << 2) : (Uint8)(ctrl & 0x3);
+	if(!screen_layers || x >= screen_width || y >= screen_height) return;
+	if(ctrl & 0x80) {
+		int x1 = (ctrl & 0x10) ? SCREEN_MARGIN : x + SCREEN_MARGIN;
+		int x2 = (ctrl & 0x10) ? x : screen_width;
+		int y1 = (ctrl & 0x20) ? SCREEN_MARGIN : y + SCREEN_MARGIN;
+		int y2 = (ctrl & 0x20) ? y : screen_height;
+		const int hor = (x2 + SCREEN_MARGIN) - x1;
+		const int ver = (y2 + SCREEN_MARGIN) - y1;
+		Uint8 *row = &screen_layers[(unsigned int)y1 * (unsigned int)screen_wmar2 + x1];
+		Uint8 *end = row + (unsigned int)ver * (unsigned int)screen_wmar2;
+		if(x1 < 0 || y1 < 0 || x2 > screen_width || y2 > screen_height) return;
+		for(; row < end; row += screen_wmar2) {
+			Uint8 *dst = row, *dst_end = row + hor;
+			while(dst < dst_end)
+				*dst = (*dst & mask) | color, dst++;
+		}
+	} else {
+		Uint8 *dst = &screen_layers[(unsigned int)(y + SCREEN_MARGIN) *
+			(unsigned int)screen_wmar2 + (x + SCREEN_MARGIN)];
+		*dst = (*dst & mask) | color;
+		if(rMX) rX += ctrl & 0x10 ? -1 : 1;
+		if(rMY) rY += ctrl & 0x20 ? -1 : 1;
+	}
+	screen_reqdraw = 1;
+}
+
+static void
+screen_deo_sprite(void)
+{
+	const int ctrl = dev[0x2f];
+	const int flipx = ctrl & 0x10, flipy = ctrl & 0x20;
+	const int dx = flipx ? -rDY : rDY, dy = flipy ? -rDX : rDX;
+	const int row_start = flipx ? 0 : 7, row_delta = flipx ? 1 : -1;
+	const int col_start = flipy ? 7 : 0, col_delta = flipy ? -1 : 1;
+	const int layer = ctrl & 0x40, layer_mask = layer ? 0x3 : 0xc;
+	const int is_2bpp = ctrl >> 7;
+	const int addr_incr = rMA << is_2bpp;
+	const int stride = screen_wmar2;
+	const int blend = ctrl & 0xf;
+	const int row_step = dy * stride;
+	const Uint8 opaque_mask = blend % 5;
+	const Uint8 *table = blend_lut[blend][layer >> 6];
+	int i, j, x = rX, y = rY;
+	int row_base = (y + SCREEN_MARGIN) * stride;
+	if(!screen_layers) return;
+	for(i = 0; i <= rML; i++, x += dx, y += dy, rA = (rA + addr_incr) & 0xffff, row_base += row_step) {
+		if(x < -8 || y < -8 || x + 16 > stride || y + 16 > screen_hmar2) continue;
+		{
+			Uint8 *dst = screen_layers + row_base + x + SCREEN_MARGIN;
+			const Uint8 *col = &ram[rA + col_start];
+			if(opaque_mask)
+				for(j = 0; j < 8; j++, dst += stride, col += col_delta) {
+					Uint8 *d = dst;
+					const int ch1 = *col, ch2 = is_2bpp ? (col[8] << 1) : 0;
+					int row = row_start;
+					for(int k = 0; k < 8; k++, d++, row += row_delta) {
+						const int color = ((ch1 >> row) & 1) | ((ch2 >> row) & 2);
+						*d = (*d & layer_mask) | table[color];
+					}
+				}
+			else
+				for(j = 0; j < 8; j++, dst += stride, col += col_delta) {
+					Uint8 *d = dst;
+					const int ch1 = *col, ch2 = is_2bpp ? (col[8] << 1) : 0;
+					int row = row_start;
+					for(int k = 0; k < 8; k++, d++, row += row_delta) {
+						const int color = ((ch1 >> row) & 1) | ((ch2 >> row) & 2);
+						if(color) *d = (*d & layer_mask) | table[color];
+					}
+				}
+		}
+	}
+	screen_reqdraw = 1;
+	if(rMX) rX += flipx ? -rDX : rDX;
+	if(rMY) rY += flipy ? -rDY : rDY;
+}
+
+/* clang-format off */
+
+static Uint8 screen_dei_width(void) { dev[0x23] = (Uint8)screen_width; return screen_width >> 8; }
+static Uint8 screen_dei_height(void) { dev[0x25] = (Uint8)screen_height; return screen_height >> 8; }
+static Uint8 screen_dei_rx(void) { dev[0x29] = (Uint8)rX; return rX >> 8; }
+static Uint8 screen_dei_ry(void) { dev[0x2b] = (Uint8)rY; return rY >> 8; }
+static Uint8 screen_dei_ra(void) { dev[0x2d] = (Uint8)rA; return rA >> 8; }
+static void screen_deo_vector(void) { screen_vector = peek2(&dev[0x20]); }
+static void screen_deo_width(void) { screen_resize(peek2(&dev[0x22]) & 0xfff, screen_height & 0xfff); }
+static void screen_deo_height(void) { screen_resize(screen_width & 0xfff, peek2(&dev[0x24]) & 0xfff); }
+static void screen_deo_auto(void) { rMX = dev[0x26] & 0x1, rMY = dev[0x26] & 0x2, rMA = (dev[0x26] & 0x4) << 1, rML = dev[0x26] >> 4, rDX = rMX << 3, rDY = rMY << 2; }
+static void screen_deo_x(void) { rX = (Sint16)peek2(&dev[0x28]); }
+static void screen_deo_y(void) { rY = (Sint16)peek2(&dev[0x2a]); }
+static void screen_deo_addr(void) { rA = peek2(&dev[0x2c]); }
+
+/* clang-format on */
+
+/*
+@|Controller / Mouse ------------------------------------------------ */
+
+/* Standard Varvara Controller masks. */
+#define CONTROLLER_A 0x01
+#define CONTROLLER_B 0x02
+#define CONTROLLER_SELECT 0x04
+#define CONTROLLER_START 0x08
+#define CONTROLLER_UP 0x10
+#define CONTROLLER_DOWN 0x20
+#define CONTROLLER_LEFT 0x40
+#define CONTROLLER_RIGHT 0x80
+
+static void
+uxn_cli_button(Uint8 mask, unsigned int down)
+{
+	if(down)
+		dev[0x82] |= mask;
+	else
+		dev[0x82] &= (Uint8)~mask;
+	if(controller_vector && !dev[0x0f])
+		uxn_eval(controller_vector);
+}
+
+/* A character key with modifier bits (Ctrl 0x01, Alt 0x02, Shift 0x04,
+ * Home 0x08); the key port clears after the vector, per the spec. */
+static void
+uxn_cli_key(Uint8 key, Uint8 mods)
+{
+	dev[0x82] = (dev[0x82] & 0xf0) | (mods & 0x0f);
+	dev[0x83] = key;
+	if(controller_vector && !dev[0x0f])
+		uxn_eval(controller_vector);
+	dev[0x83] = 0;
+}
+
+static void
+uxn_cli_mouse(int x, int y, unsigned int buttons)
+{
+	dev[0x92] = (Uint8)(x >> 8), dev[0x93] = (Uint8)x;
+	dev[0x94] = (Uint8)(y >> 8), dev[0x95] = (Uint8)y;
+	dev[0x96] = (Uint8)(buttons & 0x7);
+	if(mouse_vector && !dev[0x0f])
+		uxn_eval(mouse_vector);
+}
+
+/* Runs one screen frame: evaluates the Screen vector, then redraws and
+ * presents when the ROM drew. Call from the module frame loop. */
+static void
+uxn_cli_frame(void)
+{
+	if(screen_vector && !dev[0x0f])
+		uxn_eval(screen_vector);
+	if(screen_reqdraw)
+		screen_redraw();
+}
+
+/*
 @|Core -------------------------------------------------------------- */
 
 static const dei_handler dei_handlers[256] = {
 	[0x04] = system_dei_wst,
 	[0x05] = system_dei_rst,
+	[0x22] = screen_dei_width,
+	[0x24] = screen_dei_height,
+	[0x28] = screen_dei_rx,
+	[0x2a] = screen_dei_ry,
+	[0x2c] = screen_dei_ra,
 	[0xc0] = datetime_dei_y,
 	[0xc2] = datetime_dei_mon,
 	[0xc3] = datetime_dei_day,
@@ -431,12 +685,34 @@ static const deo_handler deo_handlers[256] = {
 	[0x03] = system_deo_expansion,
 	[0x04] = system_deo_wst,
 	[0x05] = system_deo_rst,
+	[0x08] = system_deo_colorize,
+	[0x09] = system_deo_colorize,
+	[0x0a] = system_deo_colorize,
+	[0x0b] = system_deo_colorize,
+	[0x0c] = system_deo_colorize,
+	[0x0d] = system_deo_colorize,
 	[0x0e] = system_deo_print,
 	[0x11] = console_deo_vector,
 	[0x18] = console_deo_stdout,
 	[0x19] = console_deo_stderr,
 	[0x1a] = console_deo_debug1,
 	[0x1b] = console_deo_debug2,
+	[0x21] = screen_deo_vector,
+	[0x22] = screen_deo_width,
+	[0x23] = screen_deo_width,
+	[0x24] = screen_deo_height,
+	[0x25] = screen_deo_height,
+	[0x26] = screen_deo_auto,
+	[0x28] = screen_deo_x,
+	[0x29] = screen_deo_x,
+	[0x2a] = screen_deo_y,
+	[0x2b] = screen_deo_y,
+	[0x2c] = screen_deo_addr,
+	[0x2d] = screen_deo_addr,
+	[0x2e] = screen_deo_pixel,
+	[0x2f] = screen_deo_sprite,
+	[0x81] = console_deo_controller_vector,
+	[0x91] = console_deo_mouse_vector,
 	[0xa5] = filea_deo_stat,
 	[0xa6] = filea_deo_delete,
 	[0xa9] = filea_deo_name,
