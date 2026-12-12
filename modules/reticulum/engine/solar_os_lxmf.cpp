@@ -2480,6 +2480,50 @@ esp_err_t class_configure(void *context, int argc, const char *const *argv)
     return error;
 }
 
+esp_err_t class_settings_read(void *context, unsigned form,
+                              solar_os_messaging_settings_t *settings)
+{
+    if (form != 0U) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    strlcpy(settings->label, "LXMF (Reticulum)", sizeof(settings->label));
+    settings->fields[0] = {
+        .label = "Display name",
+        .hint = "Empty uses the device hostname",
+        .capacity = SOLAR_OS_LXMF_NAME_MAX + 1U,
+        .secret = false,
+        .required = false,
+    };
+    settings->data.count = 1U;
+    settings->enabled = true;
+    if (context != nullptr) {
+        const auto config = current_config(*static_cast<Instance *>(context));
+        settings->enabled = config.enabled;
+        strlcpy(settings->data.values[0], config.display_name,
+                sizeof(settings->data.values[0]));
+        settings->data.present[0] = config.display_name[0] != '\0';
+    }
+    return ESP_OK;
+}
+
+esp_err_t class_settings_write(void *context, unsigned form, const char *name,
+                               const solar_os_message_setting_values_v1_t *settings,
+                               solar_os_messaging_provider_id_t *id)
+{
+    if (form != 0U) {
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    const char *args[] = {settings->values[0]};
+    if (context == nullptr) {
+        return class_create(name, 1, args, id);
+    }
+
+    *id = static_cast<Instance *>(context)->id;
+    return settings->changed[0] ? class_configure(context, 1, args) : ESP_OK;
+}
+
 esp_err_t class_connect(void *context, bool enabled)
 {
     Instance &in = *static_cast<Instance *>(context);
@@ -2723,6 +2767,8 @@ const solar_os_messaging_provider_class_t lxmf_class = {
     .connect = LXMF_CALLBACK(class_connect),
     .create = LXMF_CALLBACK(class_create),
     .configure = LXMF_CALLBACK(class_configure),
+    .settings_read = LXMF_CALLBACK(class_settings_read),
+    .settings_write = LXMF_CALLBACK(class_settings_write),
     .normalize_target = LXMF_CALLBACK(class_normalize),
     .remove_prepare = LXMF_CALLBACK(class_remove_prepare),
     .remove_finish = class_remove_finish,
