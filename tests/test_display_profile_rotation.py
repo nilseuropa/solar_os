@@ -24,12 +24,17 @@ class DisplayProfileRotationTest(unittest.TestCase):
 #include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
+typedef int esp_err_t;
+#define ESP_OK 0
 typedef struct {bool watch_active,log_follow_active;void *work,*foreground_app;
     char input[80],history_draft[80];size_t input_len,input_cursor,input_row,input_col;
     int history_index;} solar_os_shell_session_t;
-typedef struct {size_t row,col;unsigned writes,clears,renders;char screen[80];} solar_os_shell_io_t;
+typedef enum {SOLAR_OS_SHELL_IO_KIND_PORT=0,SOLAR_OS_SHELL_IO_KIND_TERMINAL=1} solar_os_shell_io_kind_t;
+typedef struct {solar_os_shell_io_kind_t kind;size_t row,col;unsigned writes,clears,renders,flushes;char screen[80];} solar_os_shell_io_t;
 typedef struct {solar_os_shell_session_t *session;solar_os_shell_io_t *io;} solar_os_context_t;
 static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx) {return ctx->io;}
+static solar_os_shell_io_kind_t solar_os_shell_io_kind(const solar_os_shell_io_t *io) {return io->kind;}
+static esp_err_t solar_os_shell_io_flush(solar_os_shell_io_t *io) {io->flushes++;return 0;}
 static size_t solar_os_shell_io_cursor_row(solar_os_shell_io_t *io) {return io->row;}
 static void solar_os_shell_io_clear_line_from(solar_os_shell_io_t *io,size_t row,size_t col) {
     assert(row==io->row && col==0);io->clears++;io->screen[0]=0;
@@ -44,20 +49,26 @@ static void shell_render_input(solar_os_context_t *ctx) {
 }
 '''
         source += production_functions((ROOT / 'src/apps/solar_os_shell.c').read_text(),
-                                       ('solar_os_shell_session_redraw_prompt',))
+                                       ('shell_flush_port_prompt',
+                                        'solar_os_shell_session_redraw_prompt'))
         source += r'''
 int main(void) {
     solar_os_shell_session_t session={.input="echo unfinished",.history_draft="draft",
         .input_len=15,.input_cursor=5,.input_row=17,.input_col=13,.history_index=3};
-    solar_os_shell_io_t io={.row=4,.col=8};solar_os_context_t ctx={&session,&io};
+    solar_os_shell_io_t io={.kind=SOLAR_OS_SHELL_IO_KIND_PORT,.row=4,.col=8};solar_os_context_t ctx={&session,&io};
     solar_os_shell_session_redraw_prompt(&ctx,&session);
+    assert(io.flushes==1);
     assert(!strcmp(io.screen,"user:/ echo unfinished"));
     assert(session.input_len==15 && session.input_cursor==5 && session.history_index==3);
     assert(session.input_row==4 && session.input_col==7 && !strcmp(session.history_draft,"draft"));
     session.watch_active=true;solar_os_shell_session_redraw_prompt(&ctx,&session);
     session.watch_active=false;session.log_follow_active=true;solar_os_shell_session_redraw_prompt(&ctx,&session);
     session.log_follow_active=false;session.foreground_app=&ctx;solar_os_shell_session_redraw_prompt(&ctx,&session);
-    assert(io.writes==1 && io.clears==1 && io.renders==1);return 0;
+    assert(io.writes==1 && io.clears==1 && io.renders==1);
+    io.kind=SOLAR_OS_SHELL_IO_KIND_TERMINAL;
+    solar_os_shell_session_redraw_prompt(&ctx,&session);
+    assert(io.flushes==1);
+    return 0;
 }
 '''
         self.run_native(source)

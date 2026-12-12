@@ -4750,6 +4750,15 @@ static void shell_write_prompt(solar_os_context_t *ctx)
     shell_session(ctx)->input_col = solar_os_shell_io_cursor_col(io);
 }
 
+static void shell_flush_port_prompt(solar_os_context_t *ctx)
+{
+    solar_os_shell_io_t *io = shell_io(ctx);
+    if (io != NULL &&
+        solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_PORT) {
+        (void)solar_os_shell_io_flush(io);
+    }
+}
+
 static void shell_prompt(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = shell_io(ctx);
@@ -4790,6 +4799,7 @@ static void shell_prompt(solar_os_context_t *ctx)
     }
 
     shell_write_prompt(ctx);
+    shell_flush_port_prompt(ctx);
 }
 
 static char *shell_trim_line(char *line)
@@ -4884,6 +4894,7 @@ void solar_os_shell_session_redraw_prompt(solar_os_context_t *ctx,
     solar_os_shell_io_set_cursor(io, row, 0);
     shell_write_prompt(ctx);
     shell_render_input(ctx);
+    shell_flush_port_prompt(ctx);
 }
 
 static void shell_replace_input(solar_os_context_t *ctx, const char *text)
