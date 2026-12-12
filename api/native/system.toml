@@ -2950,19 +2950,19 @@ review = "f402d39b2cb61128c3ddf88e7fe6a7e827efd829f73061c8bf004a2dfde99822"
 
 [internal.solar_os_jobs_init]
 reason = "Core populates the live job registry from its static descriptor table. Public job operations initialize it through the same path."
-review = "258c2915f55b6b5549983704c18f2d6609ed89c1de4ff8109f0db691e25bd79e"
+review = "c1fedf1ccef6d0fb2f1194c98723673d4f67d4c0dd48a78432ceb7441016af54"
 
 [internal.solar_os_jobs_prepare_shutdown]
 reason = "System shutdown drains job lifecycle callbacks before releasing their underlying services."
-review = "4c4f8cb2cd84e82d0bb4fbd1c65568ad936555ac6eb389c8f5889760904a4423"
+review = "f6d8f5f23f2ce4d3749c17586354c9b1f7dfce7d6798c833a4615be5fd597281"
 
 [internal.solar_os_jobs_next_tick_wait_ms]
 reason = "Main reads the next Core job scheduler deadline before waiting for work."
-review = "ec761a6e068f4237f4f38453eac12321f8729c7d004c4729ad29eb6b417c140b"
+review = "599a26a6ed618935ca33d64a815f839e6f778445cbfe8ca5c8a00481c42824ee"
 
 [internal.solar_os_jobs_tick]
 reason = "Main advances Core background jobs and dispatches their scheduler-owned callbacks."
-review = "e0ea31ffa5e523c2a5e6be3c74b04c84dc40d26101bee758e887d568aed2d60f"
+review = "192f1fd0fc781120eb23d3e7a65ef4c5d8f03868530bdf40fb79b675e78f8910"
 
 [internal.solar_os_job_registry_count]
 reason = "Core initialization counts compiled descriptor slots. The jobs service enumerates the live registry."
@@ -3002,11 +3002,11 @@ review = "fc46f7ae7f035afbb2ae47184a884d151912a49b993c5a031de80a8c71d914fa"
 
 [internal.solar_os_cdc_init]
 reason = "The USB coordinator starts its CDC backend as part of board boot or USB mode reconfiguration."
-review = "75785888a17e2c314899258b59a36d05de24201a337ff7f9502bb7330000c8fc"
+review = "537ae5a189afeff8c9a1eb3ae5b2b0ba749fc9c7b13c3f5eeec48d2b25915ea4"
 
 [internal.solar_os_cdc_deinit]
 reason = "The USB coordinator releases its CDC backend during rollback or a USB mode change."
-review = "674cfddf8712eec9027610bd2b787f10770726ec4ba816448b31e0355e9bfb51"
+review = "b042ac0189bf035ae4018955202981ec6d8207ce5322f7546b70ba5542003f1b"
 
 [internal.solar_os_chat_init]
 reason = "Boot installs the built-in gateway messaging provider in the class registry."
@@ -3070,7 +3070,7 @@ review = "947a8f53b0158e79bd5f37eb36fed7969812b2fff5f1668f98d02495ee84bdbb"
 
 [internal.solar_os_port_init]
 reason = "Boot registers board ports and establishes the Core port registry."
-review = "4c173547f51d2a9b0031b383bb91a11e3fe692cad1bce3227df84c3a5dcf5b3d"
+review = "711da50ea37feca9f4d32d866feacfa60a589e66657c5cf1cf08ca34603508de"
 
 [internal.solar_os_port_shell_init]
 reason = "Core creates the port-shell host and reserves its optional startup worker before accepting connections."
@@ -3430,15 +3430,15 @@ review = "7b755bbdeb019490fc5cc132b7e2bc859064c1969dfa661ca0c14f39aea39436"
 
 [internal.solar_os_shell_io_init_terminal]
 reason = "The session scheduler binds a terminal renderer to shell I/O. Application fallback adapters may bind the same terminal when no shell session exists."
-review = "4a3c2633452c2adc58fae1d0fd1f725e1f006fcff2d4763222cabce8d5947963"
+review = "30f10736632efd47f55ac06a17ee7e4688714648c38f5bff4f5365190367ba6a"
 
 [internal.solar_os_shell_io_init_port]
 reason = "The port shell owner binds its retained transport handle and terminal geometry before exposing scoped shell I/O."
-review = "d56b1e6ad37704f32ce690530dc25f6d9fafd8bcb7f52f77ac42b2e13a2e9eb3"
+review = "450f1fb6f89391f3bbaedcbf9546df5e2f7357be5dfee3f9f041826a2411433e"
 
 [internal.solar_os_shell_io_capture_output]
 reason = "The command dispatcher installs its output mirror for a fallback renderer when no persistent shell session owns output."
-review = "7191fed7971cfec74c94218f4a3aa22ae26ec3dac2deb368abbd20eb8241855e"
+review = "4db46c4f78916f1389fcec63acc64410e70698f6f580706962091a67cf5af950"
 
 [internal.solar_os_shutdown_note_failure]
 reason = "Core shutdown participants report a failed stage to the shutdown coordinator. Callers inspect the result through power.shutdown_status."
@@ -3746,7 +3746,7 @@ review = "e77fcac94ebd3ff4c0e60772702666300b3a2cb58f35443baeea9ff2c819744e"
 
 [internal.solar_os_uart_init]
 reason = "Core binds the board UART and restores its persisted serial settings before clients acquire managed leases."
-review = "5d5680d80d86c730db3b913c56757b93b978c2e1350442b7269e27582f0076ca"
+review = "c099608b5fdbc731e07f9393e5a7bc594879f36788f08b585faa2e12b023ee7a"
 
 [internal.solar_os_epd_native_plan]
 reason = "The panel driver chooses a native waveform from its private baseline, encoding and exposure state."
@@ -4186,7 +4186,7 @@ review = "0a38236b4efb0bfb56ba8a1af6c2f92cdb4e71de4076c5659ffcdaa4dddc7890"
 
 [internal.solar_os_shell_io_with_fallback]
 reason = "The application host binds caller-owned terminal channel storage when it did not inherit a shell channel. Native code borrows the context channel through shell_io.current."
-review = "8fc5edc9429aa68c3dad893c7fffddaffc916e6b1f1f98a78f957d76b26c1cb5"
+review = "9ae05e2f9911f2ec4c252cff1034898c2d5327eb262b1fc487741fc0875120a5"
 
 [internal.solar_os_context_set_shell_io]
 reason = "The shell and application host install or detach their channel when entering a firmware context or constructing a terminal fallback."
@@ -4202,11 +4202,11 @@ review = "94c11199307ccd7302dc32188098d0045d018877a854c1d5872442924b44b80b"
 
 [internal.solar_os_jobs_register_dynamic]
 reason = "Core inserts private scheduler descriptors for the native job loader and Core-managed pipeline workers. Portable job packages use the versioned register_job lifecycle."
-review = "fa987abbe6c485f3a674e07f8ac42c3e7254d8498550a1fd5192ca588d9c87df"
+review = "8d557df451a0811f5ef3f2e1bc9ff51243d18eec52b375638480cd95dc83bd25"
 
 [internal.solar_os_jobs_unregister_dynamic]
 reason = "Core removes the exact scheduler descriptor after the native job or pipeline worker has quiesced. The package lifecycle owns unregister and code retirement."
-review = "d3a2657ed8d35d81b64f8b0456a443333eec9945de47d2f59fab1684480ac80c"
+review = "42abb949f9e47a929d1b1d97de00f95f2167051c17c24a84da1f982719615ede"
 
 [internal.solar_os_expansion_unregister_driver]
 reason = "The native driver loader removes its exact private expansion descriptor during package retirement after attached devices and callbacks are gone."
@@ -4442,7 +4442,7 @@ review = "b798fa85f4202bbc81a78fbcb635e615ff5fbb414feb47fc6c15355d381f31fe"
 
 [internal.solar_os_link_stream_init]
 reason = "The boot coordinator prepares the stream registry. Creating a Link byte port initializes the registry for callers."
-review = "19244553e9301164c60ea35afb666cf3bf5d323e826b5077642ca722cedfabcb"
+review = "d700c9cb08b88f95e5fb90732e8e04728e0a91491c08c38753d15c5368de9c56"
 
 [internal.solar_os_espnow_prepare_sleep]
 reason = "Core quiesces its ESP-NOW driver before taking Wi-Fi down for system sleep. Callers request sleep through the power service."
@@ -4454,15 +4454,15 @@ review = "e21508e476f9736601a26d1a88cf149e0e9d770f38adececc80b23f45220799e"
 
 [internal.solar_os_link_stream_create_tracked]
 reason = "Core transport provisioning records the generation of the underlying Link stream. The owning transport service exposes its tailored create operation."
-review = "4c27c30a4f409672cd2986d5f66d97ef081216a31c5d326aaebcd9d23346e041"
+review = "6d190ebd12d58048428f84be2c1224e260646a7d525d5c7255b801e6d6f887a6"
 
 [internal.solar_os_link_stream_remove_tracked]
 reason = "Core transport teardown uses the stored Link generation to avoid removing an unrelated replacement. Public clients remove streams through the owning service."
-review = "98d180a4af72a2a784778ee29135e86dd4da1ed89a4a0f7a7cea8d4425e15654"
+review = "b961d29c2f63e89d602f450489641e4393292bfcad10986f789316c8016bfa32"
 
 [internal.solar_os_link_stream_get_status_tracked]
 reason = "Core transport adapters verify their backing Link stream still owns its name before copying public counters."
-review = "3f9ca70ce7a93f16f0409f793284e6892e0007cee3891405621470782ea329bf"
+review = "ac9a5b68ec51fddc41b5c83f2c2f16223e99fcbcb49ac409e728af29d129d61d"
 
 [internal.solar_os_meshcore_instance_begin]
 reason = "The Core ABI adapter obtains a task-local lease on one matching runtime. It interprets provider IDs and releases the lease before returning the result."
@@ -4626,7 +4626,7 @@ review = "9393eeccc0a696078b71e6a78cfb4dd1ff61f4dd3819510d83c44ecf35c156e3"
 
 [internal.solar_os_jobs_check_generation]
 reason = "Core checks that a resource request still belongs to the live run before calling a port backend. The public claim operation verifies the same generation again before returning the port."
-review = "864afbf28cc803089294f4455ca83f66cc75c11f4336f5d2bcee55d4b2b235c4"
+review = "73db8ee66f96a96463c0f59a75572be136af8da17ae93a9ea7f8c1aa5ee4b3f9"
 
 [internal.solar_os_network_lwip_preferred]
 reason = "The lwIP route hook reads the Core preferred netif directly on the TCP/IP task. The public routing service returns a copied preferred path."
@@ -4871,3 +4871,7 @@ review = "21adf16065c3372cf40509be1d1d0c3dfd9fc469c689a25ce6d23610c0f8d1ea"
 [internal.solar_os_lxmf_normalize_hash]
 reason = "The reticulum command validates LXMF destination hashes through its firmware controller."
 review = "a7dad13b5c1ac6371ae7a3f9235ad7e36e588e236f242f3bb078c5ad4d7c8061"
+
+[internal.solar_os_port_flush]
+reason = "Shell and TUI code flush port-backed output at frame boundaries. The optional port callback drains transport-buffered output without changing the public stream API; drivers without buffers accept it as a no-op."
+review = "090b3ebc74cfec3e397c8de9b204d5027a089299b928e9ba5981ddcefbb854fd"
