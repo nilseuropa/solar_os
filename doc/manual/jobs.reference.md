@@ -1021,7 +1021,7 @@ job start ntp-sync once 60 pool.ntp.org
 
 Notes:
 
-- Wi-Fi must be connected before sync can succeed.
+- Sync requires an active network uplink.
 - In `once` mode, the job retries at the interval until the first successful
   sync, then stops itself.
 - Without `once`, it keeps syncing periodically.

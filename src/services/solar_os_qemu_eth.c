@@ -13,10 +13,9 @@
 #include "solar_os_network.h"
 #include "solar_os_wifi.h"
 
-/* QEMU's OpenCores Ethernet card (-nic user,model=open_eth) as a network
- * path. Apps decide "online" from Wi-Fi status, so the link also reports
- * through solar_os_wifi_set_status_override. ESP-IDF's openeth driver runs
- * only in QEMU. Setup follows ESP-IDF's protocol_examples_common/eth_connect.c. */
+/* QEMU's OpenCores Ethernet card (-nic user,model=open_eth) is a network
+ * path and also provides an emulated Wi-Fi status. ESP-IDF's openeth driver
+ * runs only in QEMU. Setup follows ESP-IDF's protocol_examples_common/eth_connect.c. */
 
 #define QEMU_ETH_ROUTE_PRIORITY 100
 #define QEMU_ETH_SSID "qemu-eth"

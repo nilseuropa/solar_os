@@ -14,15 +14,15 @@
 #include "solar_os_memory.h"
 #include "solar_os_native_client.h"
 #include "solar_os_native_inbox.h"
+#include "solar_os_network.h"
 #include "solar_os_tls.h"
-#include "solar_os_wifi.h"
 
 #if SOLAR_OS_PACKAGE_SERVICE_MAIL
 static const solar_os_native_email_api_v1_t *email;
 static bool fail_allocation = true, fail_save;
 static unsigned allocations, notifications, read_changes;
 static bool inbox_read;
-static bool wifi_connected;
+static bool uplink_ready;
 static unsigned tls_connections;
 static unsigned uid_validity = 42;
 static const char *expected_search;
@@ -38,9 +38,10 @@ struct solar_os_tls_connection {
     bool data;
 };
 
-void solar_os_wifi_get_status(solar_os_wifi_status_t *status)
+bool solar_os_network_path_get_preferred(solar_os_network_path_info_t *info)
 {
-    *status = (solar_os_wifi_status_t){.has_ip = wifi_connected};
+    assert(info == NULL);
+    return uplink_ready;
 }
 
 esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout_ms,
@@ -439,7 +440,7 @@ int main(void)
     fail_save = false;
     assert(!email->clear());
     assert(email->get(first, &message, false) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
-    wifi_connected = true;
+    uplink_ready = true;
     unsigned checks = 0;
     assert(email->fetch(false, cancel_fetch, &checks) == SOLAR_OS_NATIVE_ERROR_CANCELLED);
     assert(!email->status(&status) && status.last_error == SOLAR_OS_NATIVE_ERROR_CANCELLED &&

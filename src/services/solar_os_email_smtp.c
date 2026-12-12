@@ -13,7 +13,7 @@
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
 #include "solar_os_tls.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 
 #define SMTP_TIMEOUT_MS 15000U
 #define SMTP_RECIPIENTS_MAX 8U
@@ -355,11 +355,10 @@ esp_err_t solar_os_email_send(const char *to, const char *subject, const char *b
     smtp_connection_t smtp = {.fd = -1, .cancel = cancel, .user = user};
     const bool upgrade = !strncmp(account.url, "smtp://", 7U);
     solar_os_email_endpoint_t endpoint;
-    const char *stage = "SMTP connection failed";
+    const bool network_ready = solar_os_network_path_get_preferred(NULL);
+    const char *stage = network_ready ? "SMTP connection failed" : "Network is not connected";
     bool awaiting_delivery = false;
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    error = !wifi.has_ip ? ESP_ERR_INVALID_STATE :
+    error = !network_ready ? ESP_ERR_INVALID_STATE :
         solar_os_email_parse_endpoint(account.url, upgrade ? "smtp://" : "smtps://",
                                       upgrade ? 587U : 465U, &endpoint);
     if (error == ESP_OK) {

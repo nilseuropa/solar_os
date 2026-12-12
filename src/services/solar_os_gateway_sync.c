@@ -12,7 +12,7 @@
 #include "solar_os_memory.h"
 #include "solar_os_messaging.h"
 #include "solar_os_task.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 #include "freertos/semphr.h"
 
 #define GATEWAY_SYNC_RETRY_MIN_MS 1000U
@@ -419,9 +419,8 @@ static bool gateway_sync_process(uint32_t now_ms)
     }
     gateway_sync.config_revision = config.revision;
 
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    if (!wifi.has_ip && !gateway_sync_url_is_local(config.url)) {
+    if (!solar_os_network_path_get_preferred(NULL) &&
+        !gateway_sync_url_is_local(config.url)) {
         if (transport_status.running) {
             (void)gateway_sync.transport->request_stop();
         }

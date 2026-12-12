@@ -31,7 +31,7 @@ static web_line_t lines[20];
 static web_item_t items[2];
 static web_control_t controls[1];
 static int cancelled, discarded, reset_count, opened, parsed, created;
-static bool wifi_ready = true, worker_stops = true;
+static bool uplink_ready = true, worker_stops = true;
 static BaseType_t create_result = pdPASS;
 static web_event_t queued_event;
 static bool event_queued;
@@ -129,9 +129,11 @@ static BaseType_t solar_os_task_create_pinned_external(
     if (create_result == pdPASS) *task = &created;
     return create_result;
 }
-typedef struct { bool started, connected, has_ip; } solar_os_wifi_status_t;
-static void solar_os_wifi_get_status(solar_os_wifi_status_t *status)
-{ *status = (solar_os_wifi_status_t){wifi_ready, wifi_ready, wifi_ready}; }
+static bool solar_os_network_path_get_preferred(void *info)
+{
+    assert(info == NULL);
+    return uplink_ready;
+}
 static void xQueueReset(QueueHandle_t queue) { (void)queue; event_queued = false; }
 static int xQueueReceive(QueueHandle_t queue, web_event_t *event, unsigned wait)
 {
@@ -160,7 +162,7 @@ static void reset(void)
     web.edit_control = -1;
     web.zoom = 1;
     cancelled = discarded = opened = parsed = reset_count = created = 0;
-    wifi_ready = worker_stops = true;
+    uplink_ready = worker_stops = true;
     event_queued = false;
     create_result = pdPASS;
     strlcpy(web.url, "http://old/", sizeof(web.url));
@@ -316,11 +318,12 @@ static void test_stop_and_history(void)
             false, SOLAR_OS_INPUT_POINTER_PRESS);
     assert(web.loading && web.restore_pending && web.back_history_count == 1);
     done();
-    wifi_ready = false;
+    uplink_ready = false;
     key(SOLAR_OS_KEY_LEFT);
     assert(web.back_history_count == 1 && web.forward_history_count == 0);
     assert(strcmp(web.url, "http://new/") == 0 && web.loaded);
-    wifi_ready = true;
+    assert(strcmp(web.status, "network not connected") == 0);
+    uplink_ready = true;
     web.task_done = false;
     web.task = &created;
     worker_stops = false;

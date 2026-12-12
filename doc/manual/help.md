@@ -27,8 +27,8 @@ for detailed guides and scripting APIs, or read it at
 
 ## Install or refresh the manual
 
-This requires Wi-Fi, PSRAM, and mounted SD storage. Connect Wi-Fi using `wifi`
-on a display or `wifi connect SSID PASSWORD` from a text shell. Then:
+This requires a network connection, PSRAM, and SD storage. Once connected,
+mount the storage and refresh the manual.
 
 ```text
 disk lsblk
@@ -70,5 +70,6 @@ SHA-256 verification. Use
 `help command.status` for the command page rather than the maintenance status.
 `help reset` immediately returns `man`, `help`, and the agent to the embedded
 setup and recovery guide. Full topic guides and scripting API references
-require the downloaded manual. Refreshing requires Wi-Fi, PSRAM, and SD; the
-installed manual can be read offline while its storage is mounted.
+require the downloaded manual. Refreshing requires a network connection,
+PSRAM, and SD. The installed manual can be read offline while its storage is
+mounted.

@@ -98,6 +98,7 @@ esp_err_t solar_os_network_path_set_ready(esp_netif_t *netif, bool ready);
 esp_err_t solar_os_network_path_set_connecting(esp_netif_t *netif,
                                                bool connecting);
 esp_err_t solar_os_network_path_set_priority(const char *name, int priority);
+/* Pass NULL to check for a ready uplink without copying its details. */
 bool solar_os_network_path_get_preferred(solar_os_network_path_info_t *info);
 size_t solar_os_network_path_list(solar_os_network_path_info_t *paths,
                                   size_t max_paths);
