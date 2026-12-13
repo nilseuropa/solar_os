@@ -152,7 +152,11 @@ there and read their output while it drives the display through QMP.
 Use `hidden`, not a target without a display, to test graphical applications.
 The virtual panel is copied to the host when the display refreshes, and the
 guest waits for that copy; the hidden display keeps refreshing with no window.
-The control socket requires Linux, macOS, or WSL.
+The control socket requires Linux, macOS, or WSL. A Unix socket path holds at
+most 107 bytes on Linux and 103 on macOS, which a deeply nested checkout can
+exceed, so QEMU opens the socket by its name in the build directory it runs
+in. A client in such a checkout connects from that directory with the relative
+path `qmp`.
 
 ## Host directory storage
 

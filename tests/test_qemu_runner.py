@@ -154,11 +154,12 @@ class LauncherTests(unittest.TestCase):
 
     @unittest.skipIf(sys.platform == "win32", "QEMU PTYs require a POSIX host")
     def test_control_socket_replaces_the_terminal_monitor(self):
-        control = Path("build with spaces,and comma/qmp")
-        command = qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", Path("flash.bin"),
-                                    uart0_mode="pty", control=control)
-        self.assertEqual(command[command.index("-qmp") + 1],
-                         "unix:build with spaces,,and comma/qmp,server=on,wait=off")
+        # A nested checkout's build directory is longer than a Unix socket
+        # path may be, so the socket is named relative to it.
+        image = Path("/" + "nested checkout," * 10) / ".pio/build/qemu_esp32s3_rgb/flash.bin"
+        command = qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", image,
+                                    uart0_mode="pty", control=True)
+        self.assertEqual(command[command.index("-qmp") + 1], "unix:qmp,server=on,wait=off")
         self.assertEqual(command[command.index("-monitor") + 1], "none")
         self.assertEqual(command.count("-serial"), 1)
         without = qemu.qemu_command(Path("qemu"), "qemu_esp32s3_rgb", Path("flash.bin"), uart0_mode="pty")

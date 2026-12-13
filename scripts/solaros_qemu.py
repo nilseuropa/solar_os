@@ -15,6 +15,8 @@ FLASH_BYTES = 16 * 1024 * 1024
 QEMU_GRAPHICAL_BOARDS = ("qemu_esp32s3_rgb", "qemu_esp32s3_mono", "qemu_esp32s3_mono_120x32")
 QEMU_BOARDS = ("qemu_esp32s3", *QEMU_GRAPHICAL_BOARDS)
 DEFAULT_UART0_MODE = "stdio" if sys.platform == "win32" else "pty"
+# QMP control socket, created in the build directory QEMU runs in.
+QMP_SOCKET = "qmp"
 
 
 def prepare_host_storage(project: Path, configured: str) -> Path | None:
@@ -130,7 +132,7 @@ def launch_qemu(command: list[str], build: Path, environment: dict[str, str] | N
 def qemu_command(executable: Path, board: str, image: Path,
                  pointer_mode: str = "touch", uart0_mode: str = DEFAULT_UART0_MODE,
                  storage: Path | None = None, audio: str = "off", zoom: int = 2,
-                 control: Path | None = None) -> list[str]:
+                 control: bool = False) -> list[str]:
     if board not in QEMU_BOARDS:
         raise ValueError(f"Not a QEMU board: {board}")
     graphical = board in QEMU_GRAPHICAL_BOARDS
@@ -157,14 +159,16 @@ def qemu_command(executable: Path, board: str, image: Path,
                     "-serial", "chardev:uart0"]
         # A control socket is for programs; it takes the place of the
         # terminal monitor so the emulator needs no terminal at all.
-        command += ["-monitor", "none" if control is not None else "stdio"]
+        command += ["-monitor", "none" if control else "stdio"]
     else:
         command += ["-monitor", "none",
                     "-chardev", f"stdio,id=console,mux=on,signal=off,logfile={log}",
                     "-serial", "chardev:console", "-mon", "chardev=console,mode=readline"]
-    if control is not None:
-        socket = str(control).replace(",", ",,")
-        command += ["-qmp", f"unix:{socket},server=on,wait=off"]
+    if control:
+        # A Unix socket path holds at most 107 bytes on Linux (103 on macOS),
+        # which a nested checkout's build directory can exceed. launch_qemu
+        # runs QEMU in the build directory, so the bare name always fits.
+        command += ["-qmp", f"unix:{QMP_SOCKET},server=on,wait=off"]
     if graphical:
         command += ["-global", "solar-os-input.absolute=" + ("on" if pointer_mode == "touch" else "off"),
                     "-nic", "user,model=open_eth"]
