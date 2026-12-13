@@ -22,7 +22,8 @@ characteristic I/O is separate, under `solaros.ble.gatt`.
 - `pair()`: forget the remembered keyboard and its bond, then start pairing a
   replacement. A conflicting stale keyboard bond is replaced during pairing.
 - `forget()`: remove remembered keyboard pairing.
-- `layout([name])`: get or set keyboard layout, currently `us` or `de`.
+- `layout([name])`: get or set the keyboard layout. Accepted names are
+  `us`, `de`, `ua`, `fr`, `ro`, and `pl`.
 - `read([max_bytes])`: read pending decoded keyboard bytes.
 
 Example:
@@ -217,7 +218,8 @@ sleep release queue storage and discard queued events. Loss counters remain
 readable for the peer handle's lifetime. Reconnect and resubscribe after sleep.
 No user callback runs on the Bluetooth task. There is no script MTU setter or
 automatic write chunking. Application services and advertising use
-[`solaros.ble.server`](https://github.com/nilseuropa/solar_os/blob/main/doc/ble-server.md), independently of these client peers.
+`solaros.ble.server` alongside these client peers. See the
+[application peripheral API](https://github.com/nilseuropa/solar_os/blob/main/doc/ble-server.md).
 
 ```python
 import solaros

@@ -52,12 +52,18 @@ more controls.
 
 ## At the shell prompt
 
+The display shell and ANSI or VT100 port shells accept UTF-8 text. Left,
+Right, Backspace, and Delete operate on whole Unicode code points.
+
 | Key | Action |
 | --- | --- |
 | Enter | Run the typed command. |
 | Up / Down | Browse command history. |
-| Left / Right | Move the insertion cursor. |
+| Left / Right | Move the insertion cursor one character. |
+| Ctrl+Left / Ctrl+Right | Move by words. |
+| Home / End | Move to the beginning or end of the command. |
 | Backspace / Delete | Delete before / at the cursor. |
+| Ctrl+V | Paste from the SolarOS clipboard. Line breaks and tabs become spaces. |
 | Escape | Clear the typed command without running it. |
 | Tab | Complete a command, subcommand, or path. |
 | Tab twice | List matching completions; at an empty prompt, list commands. |

@@ -1020,12 +1020,13 @@ edit <file>
 
 Controls:
 
-- Arrows move the cursor.
+- Left/Right move the cursor by Unicode code point in UTF-8 text.
+  Up/Down move between lines.
 - `Ctrl+Left`/`Ctrl+Right` move by words.
 - `Shift+Arrows` extend selection.
 - `Ctrl+A`, `Ctrl+C`, `Ctrl+X`, `Ctrl+V` select all, copy, cut, and paste.
-- `Ctrl+F` or `F3` opens Find. Matches are case-insensitive and wrap at the end
-  of the file.
+- `Ctrl+F` or `F3` opens Find. Enter a UTF-8 query for case-insensitive
+  matching. Search wraps at the end of the file.
 - `Ctrl+S` or `F2` saves in place. `Ctrl+Q`, `Esc`, `F10`, or the app-exit key
   exits. When the file has pending changes, answer `Y` to save and exit or `N`
   to discard the changes and exit.
@@ -2019,6 +2020,7 @@ Controls:
   from the editor it exits, using the save/discard/cancel prompt when dirty.
 - `Ctrl+F` opens Find and `F3` jumps to the next case-insensitive match,
   wrapping at the end. `Ctrl+R` prompts for find and replacement text.
+  Both dialogs accept UTF-8.
 - `Ctrl+S` saves, `Ctrl+Z`/`Ctrl+Y` undo and redo, and `Ctrl++`/`Ctrl+-` adjust
   zoom.
 - `Esc` and the app-exit key open the save/discard/cancel prompt when the

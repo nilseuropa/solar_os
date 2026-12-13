@@ -39,8 +39,9 @@ hardware is attached; check `expansion devices`.
 Use `pkg update` to refresh the signed native-module catalog and list installed
 modules available for upgrade. `pkg upgrade` shows and confirms the upgrade
 plan; `pkg upgrade ID` selects one installed module and its dependencies.
-See [Native ELF modules](native-modules.md) for version tracking, compatibility
-checks, and preparation of active modules.
+Use `pkg source` to show the current repository. See
+[Native ELF modules](native-modules.md) for selecting a signed repository,
+checking compatibility, and preparing active modules for upgrades.
 
 Native packages can require exact versions of library packages and minimum
 firmware service tables. `pkg install cc` installs its matching `tinycc` library

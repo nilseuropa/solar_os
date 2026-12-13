@@ -615,11 +615,11 @@ source and currently resolved path.
 once per press without saving. The status bar shows `US`, `UA`, etc.
 A single layout disables switching.
 
-For Polish in Writer and Edit, select `setterm keyboard pl`. Hold Right Alt
-to type Polish letters and add Shift for uppercase. Copy the repository's
+Select the Polish Programmer layout with `setterm keyboard pl`. Hold Right
+Alt to type Polish letters in the shell, Edit, and Writer. Add Shift for
+uppercase. To display those letters on the device, copy the repository's
 `fonts/packs/latin-ext.sfp` to `fonts/latin-ext.sfp` on the default storage
-volume and run `setterm font load latin-ext` to display those letters on the
-device. Use text size 8 or larger in Edit.
+volume and run `setterm font load latin-ext`. Use text size 8 or larger in Edit.
 
 `setterm font load <pack>` loads `fonts/<pack>.sfp` from the default volume
 and `unload` drops it. Text sizes 8 to 20 draw missing characters from a

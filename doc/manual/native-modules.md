@@ -162,7 +162,7 @@ browse or export the headers installed on the device. See [C compiler](c.md).
 
 ## Use a development repository
 
-`pkg source` shows the active native-module repository. To select a development
+`pkg source` shows the active native-module repository. To select a custom
 repository, pass its HTTP or HTTPS base URL and a local PEM file containing the
 repository's ECDSA P-256 public key. Verify the key before trusting it. A
 repository can supply native code that runs with firmware privileges.
@@ -176,8 +176,9 @@ The server must publish `catalog.json` and `catalog.sig` under
 `<base-url>/<running-solaros-version>/`, along with the ELF files at the paths
 named in the catalog. `catalog.sig` contains the base64-encoded DER ECDSA
 P-256/SHA-256 signature of the exact catalog bytes. Signature, ELF hash, target,
-and ABI checks apply to every repository. Saved catalogs are tied to the
-selected URL and key.
+and ABI checks apply to every repository. The URL and key are saved across
+reboots, and cached catalogs are tied to that pair. Run `pkg update` after
+changing the source to get its catalog.
 
 After publishing a new build of an installed job, replace it without rebooting.
 

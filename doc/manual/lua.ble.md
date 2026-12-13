@@ -23,6 +23,9 @@ agent_reference_sections = true
 starts pairing a replacement. Pairing replaces a conflicting stale keyboard
 bond from an older SolarOS release.
 
+`solaros.ble.layout()` returns the current keyboard layout. Pass `us`, `de`,
+`ua`, `fr`, `ro`, or `pl` to select a layout.
+
 ## BLE scan
 
 `solaros.ble.scan()` returns a one-based array of device tables with the same
