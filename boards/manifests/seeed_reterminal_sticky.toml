@@ -166,7 +166,7 @@ bindings = { i2c = "i2c0", addr = 0x55, sense = 100 }
 [[devices]]
 driver = "bq25616"
 name = "charger0"
-bindings = { pin = 39, active = 0, stat = 40, power = 9 }
+bindings = { pin = 39, active = 0, power = 9 }
 
 [[devices]]
 driver = "lsm6ds3tr-c"

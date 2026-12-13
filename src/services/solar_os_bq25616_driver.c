@@ -3,8 +3,6 @@
 static const solar_os_expansion_binding_spec_t binding_specs[] = {
     {.key = "pin", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO,
      .role = "pin", .required = true},
-    {.key = "stat", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO,
-     .role = "stat"},
     {.key = "power", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO,
      .role = "power_detect"},
     {.key = "active", .value_hint = "0|1", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER,
@@ -15,7 +13,7 @@ static const solar_os_expansion_binding_spec_t binding_specs[] = {
 const solar_os_expansion_driver_t solar_os_bq25616_expansion_driver = {
     .name = "bq25616",
     .category = SOLAR_OS_EXPANSION_CATEGORY_POWER,
-    .summary = "TI BQ25616 battery charger (enable, STAT, and input lines)",
+    .summary = "TI BQ25616 battery charger (enable and input lines)",
     .required_capabilities = SOLAR_OS_BOARD_CAP_GPIO,
     .probe_supported = false,
     .early = true,

@@ -1300,7 +1300,7 @@ hint = "gpio"
 role = "power"
 
 [drivers.bq25616]
-summary = "TI BQ25616 battery charger (enable, STAT, and input lines)"
+summary = "TI BQ25616 battery charger (enable and input lines)"
 package = "bq25616"
 targets = ["esp32s3"]
 capabilities = ["gpio"]
@@ -1313,12 +1313,6 @@ kind = "gpio"
 hint = "gpio"
 role = "pin"
 required = true
-
-[[drivers.bq25616.bindings]]
-key = "stat"
-kind = "gpio"
-hint = "gpio"
-role = "stat"
 
 [[drivers.bq25616.bindings]]
 key = "power"

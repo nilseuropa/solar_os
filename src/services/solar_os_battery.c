@@ -7,6 +7,7 @@
 
 #include "freertos/FreeRTOS.h"
 #include "solar_os_battery_trend.h"
+#include "solar_os_charger.h"
 #include "solar_os_log.h"
 #include "solar_os_stream.h"
 
@@ -55,6 +56,7 @@ static size_t battery_voltage_sample_index;
 static uint32_t battery_voltage_sample_sum;
 static bool battery_voltage_external_power_valid;
 static bool battery_voltage_external_power;
+static bool battery_power_query_active;
 static portMUX_TYPE battery_voltage_lock = portMUX_INITIALIZER_UNLOCKED;
 static solar_os_battery_trend_estimator_t monitor_trend;
 static struct {
@@ -550,6 +552,39 @@ bool solar_os_battery_has_provider(void)
     return available;
 }
 
+
+/* A gauge cannot see VBUS, so boards whose charger owns the power-detect line
+ * would otherwise report external power as unknown. Ask the first registered
+ * charger, which derives it from its own pin or status register. The guard
+ * keeps a charger provider that reads battery status from recursing. */
+static bool battery_external_power_from_charger(bool *present)
+{
+    if (present == NULL) {
+        return false;
+    }
+    bool active = false;
+    portENTER_CRITICAL(&battery_voltage_lock);
+    if (!battery_power_query_active) {
+        battery_power_query_active = true;
+        active = true;
+    }
+    portEXIT_CRITICAL(&battery_voltage_lock);
+    if (!active) {
+        return false;
+    }
+    bool found = false;
+    solar_os_charger_info_t info;
+    solar_os_charger_status_t status;
+    if (solar_os_charger_get(0U, &info) &&
+        solar_os_charger_read_status(info.name, &status) == ESP_OK) {
+        *present = status.input_present;
+        found = true;
+    }
+    portENTER_CRITICAL(&battery_voltage_lock);
+    battery_power_query_active = false;
+    portEXIT_CRITICAL(&battery_voltage_lock);
+    return found;
+}
 static esp_err_t battery_get_status(solar_os_battery_status_t *status, uint16_t *raw_mv)
 {
     if (status == NULL) {
@@ -570,9 +605,16 @@ static esp_err_t battery_get_status(solar_os_battery_status_t *status, uint16_t 
         return ret;
     }
 
+    bool charger_power = false;
+    const bool have_charger_power = !sample.external_power_valid &&
+        battery_external_power_from_charger(&charger_power);
+    const bool external_power_valid = sample.external_power_valid || have_charger_power;
+    const bool external_power = sample.external_power_valid
+        ? sample.external_power
+        : charger_power;
     if (raw_mv != NULL) *raw_mv = sample.battery_mv;
     const uint16_t averaged_mv = battery_push_voltage_average(sample.battery_mv,
-        sample.external_power_valid, sample.external_power, false);
+        external_power_valid, external_power, false);
     status->voltage_mv = averaged_mv;
     status->percent = sample.percent_valid
         ? (sample.percent > 100U ? 100U : sample.percent)
@@ -580,15 +622,14 @@ static esp_err_t battery_get_status(solar_os_battery_status_t *status, uint16_t 
     status->percent_estimated = !sample.percent_valid;
     status->adc_calibrated = sample.calibrated;
     const bool inferred_charging = battery_monitor_indicates_external_power() &&
-        (!sample.external_power_valid || sample.external_power);
-    status->external_power = sample.external_power_valid
-        ? sample.external_power
-        : inferred_charging;
+        (!external_power_valid || external_power);
+    status->external_power = external_power_valid ? external_power
+                                                  : inferred_charging;
     status->charging = sample.charging_valid
         ? sample.charging
         : inferred_charging;
     status->charging_known = sample.charging_valid;
-    status->external_power_known = sample.external_power_valid;
+    status->external_power_known = external_power_valid;
     battery_provider_read_done();
     return ESP_OK;
 }

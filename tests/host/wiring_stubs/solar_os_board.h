@@ -9,10 +9,9 @@
           { .kind = SOLAR_OS_EXPANSION_BINDING_I2C_BUS, .target = "i2c0" }, \
           { .kind = SOLAR_OS_EXPANSION_BINDING_I2C_ADDRESS, .value = 0x55 }, \
           { .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "sense_milliohms", .value = 100 } } }, \
-    { .driver = "bq25616", .name = "charger0", .binding_count = 4, \
+    { .driver = "bq25616", .name = "charger0", .binding_count = 3, \
       .bindings = (const solar_os_expansion_binding_t[]){ \
           { .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "pin", .value = 39 }, \
-          { .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "stat", .value = 40 }, \
           { .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "power_detect", .value = 9 }, \
           { .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "active", .value = 0 } } }, \
 }

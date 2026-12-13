@@ -1592,8 +1592,7 @@ Pins follow the Seeed hardware overview:
 - Touch (GT911): SCL GPIO2, SDA GPIO3, INT GPIO21, RST GPIO41, EN GPIO42; 180-degree panel alignment before display rotation.
 - Buttons: AI/Power GPIO4 (tap: light sleep/wake, hold: shutdown), Up GPIO5 (tap: Up arrow, hold for two seconds: BLE pairing), Down GPIO6 (tap: Down arrow, hold for two seconds: app exit); all active-low.
 - Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 `charger0` uses the active-low
-  charge enable on GPIO39 (EN_BAT_CHGn, pulled down by 100 kOhm on the board) and
-  reads the charger status output on GPIO40 (CHARGE_STATE, BQ25616 STAT).
+  charge enable on GPIO39 (EN_BAT_CHGn, pulled down by 100 kOhm on the board).
 - External power: GPIO9 (PWR_IN_VOLT) is a 5.1 kOhm/5.1 kOhm divider from VIN_5V
   and reads HIGH while USB power is present; it is bound to `charger0` so input
   telemetry never waits on the battery bus.
@@ -1697,23 +1696,35 @@ board's 100 mOhm sense resistor (`sense = 100`; the gauge default is 10 mOhm),
 and is reported only beyond the gauge's own mode thresholds. Between them the
 gauge is in relaxation and the charge direction stays unknown. The gauge's
 `BatteryStatus()[DSG]` flag is not used: it is clear in both charge and
-relaxation mode.
+relaxation mode. External power is not a gauge measurement either: the battery
+service takes it from the first registered charger, so it still reports a known
+value when the board's charger owns the power-detect line.
 
 The BQ25616 is registered as `charger0` and owns the power signals, so its
 status never depends on the I2C bus: `input_present` and `power_good` come from
 PWR_IN_VOLT on GPIO9, which reads HIGH only with USB attached. `power_good`
 mirrors that line because the BQ25616 /PG output is not routed to the MCU.
 Charge current and voltage follow ISET (555 mA) and VSET (4.2 V) and cannot be
-changed in software; ILIM sets a 937 mA input limit. The board fits no external
-STAT pull-up, so the driver enables the internal one and terminates the line,
-but it derives no telemetry from it: one sample of an open-drain STAT cannot
+changed in software; ILIM sets a 937 mA input limit.
+
+The charge-enable pad is held with the ESP32-S3 pad hold function. The digital
+GPIO domain powers down in light sleep, so an unheld CE would float and the
+board's 100 kOhm pull-down would silently re-enable a charger the user disabled.
+The driver releases the hold before each write and re-arms it afterwards, and it
+resynchronises its cached state from the pin whenever the two disagree. A reboot
+clears the hold and re-enables charging; deep sleep resets the digital pad, so
+the pull-down re-enables it there as well. Both remain the accepted default.
+
+The board routes the BQ25616 STAT output to GPIO40 but fits neither the 10 kOhm
+pull-up the datasheet asks for nor any fault register. On-demand reads cannot
 separate a charge phase, a completed cycle, SLEEP, or the 1 Hz fault blink, and
-the charger service has no field for "cycle running, phase unknown". `state`
-therefore reports `not-charging` when charging is disabled or when PWR_IN_VOLT
-is proven absent, `unknown` while a cycle is possible, and never claims a phase
-or a fault. `fault` stays zero for the same reason. Without a power-detect
-binding the driver cannot prove absence either, so it leaves `input_present`
-clear and the state unknown.
+the charger service has no field for "cycle running, phase unknown", so the pin
+is left unclaimed and the driver derives no telemetry from it. `state` therefore
+reports `not-charging` when charging is disabled or when PWR_IN_VOLT is proven
+absent, `unknown` while a cycle is possible, and never claims a phase or a
+fault. `fault` stays zero for the same reason. Without a power-detect binding
+the driver cannot prove absence either, so it leaves `input_present` clear and
+the state unknown.
 
 Disabling charging leaves the pack connected: the board keeps running from USB
 and falls back to the battery when the cable is removed. The setting is

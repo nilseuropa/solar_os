@@ -28,13 +28,11 @@ static const solar_os_expansion_binding_t battery_bindings[] = {
 };
 static const solar_os_expansion_binding_t charger_bindings[] = {
     {.kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "pin", .value = 39},
-    {.kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "stat", .value = 40},
     {.kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "power_detect", .value = 9},
     {.kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "active", .value = 0},
 };
 
 static int levels[64];
-static int stat_level;
 static int power_level;
 static unsigned battery_registrations;
 
@@ -78,7 +76,7 @@ esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level)
 
 esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode)
 {
-    assert(pin >= 0 && pin < 64 && mode == GPIO_MODE_OUTPUT);
+    assert(pin >= 0 && pin < 64 && mode == GPIO_MODE_INPUT_OUTPUT);
     return ESP_OK;
 }
 
@@ -90,9 +88,21 @@ esp_err_t gpio_config(const gpio_config_t *config)
 
 int gpio_get_level(gpio_num_t pin)
 {
-    if (pin == 40) return stat_level;
-    assert(pin == 9);
-    return power_level;
+    if (pin == 9) return power_level;
+    assert(pin == 39);
+    return levels[39];
+}
+
+esp_err_t gpio_hold_en(gpio_num_t pin)
+{
+    (void)pin;
+    return ESP_OK;
+}
+
+esp_err_t gpio_hold_dis(gpio_num_t pin)
+{
+    (void)pin;
+    return ESP_OK;
 }
 
 esp_err_t solar_os_battery_register_provider(const char *owner,
@@ -199,7 +209,7 @@ int main(void)
      * SOLAR_OS_EXPANSION_DRIVER_SYMBOLS, exactly like the firmware. */
 
     /* The runtime registry accepts every binding the manifest emits. A driver
-     * descriptor that forgot "stat", "power", or "sense" fails right here. */
+     * descriptor that forgot "power" or "sense" fails right here. */
     solar_os_expansion_binding_validation_t validation = {0};
     assert(solar_os_expansion_validate_bindings("bq27220", battery_bindings,
                                                 sizeof(battery_bindings) /
@@ -211,11 +221,11 @@ int main(void)
                                                 &validation) == ESP_OK);
 
     /* Undeclared bindings are still rejected. */
-    solar_os_expansion_binding_t extra_charger[5];
+    solar_os_expansion_binding_t extra_charger[4];
     memcpy(extra_charger, charger_bindings, sizeof(charger_bindings));
-    extra_charger[4] = (solar_os_expansion_binding_t){
+    extra_charger[3] = (solar_os_expansion_binding_t){
         .kind = SOLAR_OS_EXPANSION_BINDING_ADC, .role = "power_detect", .value = 1};
-    expect_invalid("bq25616", extra_charger, 5,
+    expect_invalid("bq25616", extra_charger, 4,
                    SOLAR_OS_EXPANSION_BINDINGS_UNEXPECTED);
     solar_os_expansion_binding_t extra_battery[4];
     memcpy(extra_battery, battery_bindings, sizeof(battery_bindings));
@@ -225,7 +235,7 @@ int main(void)
                    SOLAR_OS_EXPANSION_BINDINGS_UNEXPECTED);
 
     /* Missing required bindings are rejected too. */
-    expect_invalid("bq25616", charger_bindings, 2,
+    expect_invalid("bq25616", charger_bindings, 1,
                    SOLAR_OS_EXPANSION_BINDINGS_MISSING);
 
     /* Out-of-range values are rejected before attachment. */

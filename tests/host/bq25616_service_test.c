@@ -19,11 +19,8 @@ static int levels[64];
 static unsigned level_writes;
 static esp_err_t level_error;
 static esp_err_t direction_error;
-static esp_err_t stat_config_error;
 static int configured_pins[16];
 static unsigned configured_count;
-static unsigned stat_configs;
-static int stat_pull_up;
 static unsigned power_configs;
 static int power_pull_up;
 
@@ -33,7 +30,7 @@ static unsigned registration_calls;
 static unsigned unregister_calls;
 static esp_err_t registration_error;
 
-static int stat_level;
+static bool held[64];
 static int power_level;
 
 size_t strlcpy(char *dst, const char *src, size_t size)
@@ -52,28 +49,38 @@ esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level)
     assert(pin >= 0 && pin < 64);
     level_writes++;
     if (level_error != ESP_OK) return level_error;
-    levels[pin] = (int)level;
+    /* A held pad ignores level changes, exactly like the hardware. */
+    if (!held[pin]) levels[pin] = (int)level;
     return ESP_OK;
 }
 
 esp_err_t gpio_set_direction(gpio_num_t pin, gpio_mode_t mode)
 {
     assert(pin >= 0 && pin < 64);
-    assert(mode == GPIO_MODE_OUTPUT);
+    assert(mode == GPIO_MODE_INPUT_OUTPUT);
     assert(configured_count < sizeof(configured_pins) / sizeof(configured_pins[0]));
     configured_pins[configured_count++] = pin;
     return direction_error;
+}
+
+esp_err_t gpio_hold_en(gpio_num_t pin)
+{
+    assert(pin >= 0 && pin < 64);
+    held[pin] = true;
+    return ESP_OK;
+}
+
+esp_err_t gpio_hold_dis(gpio_num_t pin)
+{
+    assert(pin >= 0 && pin < 64);
+    held[pin] = false;
+    return ESP_OK;
 }
 
 esp_err_t gpio_config(const gpio_config_t *config)
 {
     assert(config != NULL && config->mode == GPIO_MODE_INPUT);
     assert(config->intr_type == GPIO_INTR_DISABLE);
-    if (config->pin_bit_mask == (1ULL << 40)) {
-        stat_configs++;
-        stat_pull_up = config->pull_up_en;
-        return stat_config_error;
-    }
     assert(config->pin_bit_mask == (1ULL << 9));
     power_configs++;
     power_pull_up = config->pull_up_en;
@@ -82,8 +89,9 @@ esp_err_t gpio_config(const gpio_config_t *config)
 
 int gpio_get_level(gpio_num_t pin)
 {
-    assert(pin == 9);
-    return power_level;
+    if (pin == 9) return power_level;
+    assert(pin >= 0 && pin < 64);
+    return levels[pin];
 }
 
 esp_err_t solar_os_charger_register(
@@ -175,17 +183,13 @@ static void reset(void)
     level_writes = 0;
     level_error = ESP_OK;
     direction_error = ESP_OK;
-    stat_config_error = ESP_OK;
     configured_count = 0;
-    stat_configs = 0;
-    stat_pull_up = -1;
     power_configs = 0;
     power_pull_up = -1;
     memset(registrations, 0, sizeof(registrations));
     registration_calls = 0;
     unregister_calls = 0;
     registration_error = ESP_OK;
-    stat_level = 1;
     power_level = 1;
 }
 
@@ -193,52 +197,46 @@ int main(void)
 {
     reset();
     solar_os_expansion_binding_t bindings[] = {
-        pin_binding(39), role_binding("stat", 40), role_binding("power_detect", 9),
-        active_binding(0)};
+        pin_binding(39), role_binding("power_detect", 9), active_binding(0)};
 
     /* Malformed bindings never claim a slot or touch a pin. */
-    assert(solar_os_bq25616_attach(NULL, bindings, 4) == ESP_ERR_INVALID_ARG);
-    assert(solar_os_bq25616_attach("", bindings, 4) == ESP_ERR_INVALID_ARG);
+    assert(solar_os_bq25616_attach(NULL, bindings, 3) == ESP_ERR_INVALID_ARG);
+    assert(solar_os_bq25616_attach("", bindings, 3) == ESP_ERR_INVALID_ARG);
     assert(solar_os_bq25616_attach("charger0", NULL, 0) == ESP_ERR_INVALID_ARG);
-    assert(solar_os_bq25616_attach("charger0", bindings, 2) ==
+    assert(solar_os_bq25616_attach("charger0", bindings, 1) ==
            ESP_ERR_INVALID_ARG);
     solar_os_expansion_binding_t bad_active[] = {
-        pin_binding(39), role_binding("stat", 40), active_binding(2)};
-    assert(solar_os_bq25616_attach("charger0", bad_active, 3) ==
+        pin_binding(39), active_binding(2)};
+    assert(solar_os_bq25616_attach("charger0", bad_active, 2) ==
            ESP_ERR_INVALID_ARG);
     solar_os_expansion_binding_t bad_pin[] = {
         pin_binding(-1), role_binding("power_detect", 9), active_binding(0)};
     assert(solar_os_bq25616_attach("charger0", bad_pin, 3) ==
            ESP_ERR_INVALID_ARG);
     solar_os_expansion_binding_t unknown[] = {
-        pin_binding(39), role_binding("stat", 40), active_binding(0),
+        pin_binding(39), active_binding(0),
         {.kind = SOLAR_OS_EXPANSION_BINDING_ADC, .role = "power_detect",
          .value = 9}};
-    assert(solar_os_bq25616_attach("charger0", unknown, 4) ==
+    assert(solar_os_bq25616_attach("charger0", unknown, 3) ==
            ESP_ERR_INVALID_ARG);
-    assert(level_writes == 0 && configured_count == 0 && stat_configs == 0);
+    assert(level_writes == 0 && configured_count == 0 && power_configs == 0);
     assert(registration_calls == 0);
 
     /* Failures while claiming the pins or the registration leave no device. */
     level_error = ESP_FAIL;
-    assert(solar_os_bq25616_attach("charger0", bindings, 4) == ESP_FAIL);
+    assert(solar_os_bq25616_attach("charger0", bindings, 3) == ESP_FAIL);
     assert(registration_calls == 0 && configured_count == 0);
     level_error = ESP_OK;
-    stat_config_error = ESP_FAIL;
-    assert(solar_os_bq25616_attach("charger0", bindings, 4) == ESP_FAIL);
-    assert(registration_calls == 0 && power_configs == 0);
-    stat_config_error = ESP_OK;
     registration_error = ESP_ERR_INVALID_STATE;
-    assert(solar_os_bq25616_attach("charger0", bindings, 4) ==
+    assert(solar_os_bq25616_attach("charger0", bindings, 3) ==
            ESP_ERR_INVALID_STATE);
     assert(registration_calls == 0);
     registration_error = ESP_OK;
 
     /* Attachment keeps charging enabled and terminates both inputs. */
     const unsigned configured_before = configured_count;
-    const unsigned stat_before = stat_configs;
     const unsigned power_before = power_configs;
-    assert(solar_os_bq25616_attach("charger0", bindings, 4) == ESP_OK);
+    assert(solar_os_bq25616_attach("charger0", bindings, 3) == ESP_OK);
     assert(registration_calls == 1);
     assert(strcmp(registration.name, "charger0") == 0);
     assert(strcmp(registration.driver, "bq25616") == 0);
@@ -249,7 +247,7 @@ int main(void)
     assert(configured_count == configured_before + 1);
     assert(configured_pins[configured_count - 1] == 39);
     assert(levels[39] == 0); /* active low: low keeps charging enabled */
-    assert(stat_configs == stat_before + 1 && stat_pull_up == GPIO_PULLUP_ENABLE);
+    assert(held[39]);
     assert(power_configs == power_before + 1 &&
            power_pull_up == GPIO_PULLUP_DISABLE);
 
@@ -271,10 +269,6 @@ int main(void)
     assert(status.input_current_limit_ma == 0U);
     assert(status.charge_current_ma == 0U && status.charge_voltage_mv == 0U);
 
-    /* The STAT level cannot change any reported field. */
-    stat_level = 0;
-    assert(read_status("charger0").state == SOLAR_OS_CHARGER_STATE_UNKNOWN);
-    stat_level = 1;
 
     /* USB absent: not charging is provable from the input line alone. */
     power_level = 0;
@@ -286,6 +280,7 @@ int main(void)
     power_level = 1;
     assert(set_enabled("charger0", false) == ESP_OK);
     assert(levels[39] == 1);
+    assert(held[39]);
     status = read_status("charger0");
     assert(!status.enabled && status.input_present);
     assert(status.state == SOLAR_OS_CHARGER_STATE_NOT_CHARGING);
@@ -294,8 +289,16 @@ int main(void)
     assert(set_enabled("charger0", true) == ESP_OK);
     assert(levels[39] == 0);
 
+    /* A pad that changed under the driver resynchronises the cached state. */
+    levels[39] = 1; /* charging disabled behind the driver's back */
+    status = read_status("charger0");
+    assert(!status.enabled);
+    assert(status.state == SOLAR_OS_CHARGER_STATE_NOT_CHARGING);
+    assert(set_enabled("charger0", true) == ESP_OK);
+    assert(levels[39] == 0);
+
     /* A duplicated name is refused. */
-    assert(solar_os_bq25616_attach("charger0", bindings, 4) ==
+    assert(solar_os_bq25616_attach("charger0", bindings, 3) ==
            ESP_ERR_INVALID_STATE);
 
     /* Without a power binding the input is never claimed. */
@@ -320,8 +323,9 @@ int main(void)
     assert(levels[39] == level);
     assert(solar_os_bq25616_detach("charger0") == ESP_ERR_NOT_FOUND);
     assert(solar_os_bq25616_detach(NULL) == ESP_ERR_INVALID_ARG);
-    assert(solar_os_bq25616_attach("charger0", bindings, 4) == ESP_OK);
+    assert(solar_os_bq25616_attach("charger0", bindings, 3) == ESP_OK);
     assert(levels[39] == 0);
+    assert(held[39]);
     assert(solar_os_bq25616_detach("charger1") == ESP_OK);
     assert(solar_os_bq25616_detach("charger0") == ESP_OK);
     assert(unregister_calls == 3);

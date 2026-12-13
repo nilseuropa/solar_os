@@ -390,10 +390,8 @@ int main(void) {
         charger = devices["charger0"]
         battery = devices["battery0"]
         self.assertEqual(charger["driver"], "bq25616")
-        # GPIO39 EN_BAT_CHGn (active low), GPIO40 CHARGE_STATE from BQ25616 STAT,
-        # GPIO9 PWR_IN_VOLT external-power detect.
-        self.assertEqual(charger["bindings"],
-                         {"pin": 39, "active": 0, "stat": 40, "power": 9})
+        # GPIO39 EN_BAT_CHGn (active low) and GPIO9 PWR_IN_VOLT power detect.
+        self.assertEqual(charger["bindings"], {"pin": 39, "active": 0, "power": 9})
         # The gauge owns only the sense resistor; power detection is the
         # charger's business so it never depends on the I2C bus.
         self.assertEqual(battery["bindings"], {"i2c": "i2c0", "addr": 0x55, "sense": 100})
@@ -409,12 +407,9 @@ int main(void) {
         self.assertEqual(pins[9]["role"], "external power present (PWR_IN_VOLT)")
         # The catalog must expose exactly the bindings the drivers parse.
         charger_bindings = {binding["key"]: binding for binding in catalog["drivers"]["bq25616"]["bindings"]}
-        self.assertEqual(set(charger_bindings), {"pin", "stat", "power", "active"})
+        self.assertEqual(set(charger_bindings), {"pin", "power", "active"})
         self.assertEqual(charger_bindings["pin"]["kind"], "gpio")
         self.assertEqual((charger_bindings["pin"]["role"], charger_bindings["pin"]["required"]), ("pin", True))
-        self.assertEqual(charger_bindings["stat"]["kind"], "gpio")
-        self.assertEqual(charger_bindings["stat"]["role"], "stat")
-        self.assertFalse(charger_bindings["stat"].get("required", False))
         self.assertEqual(charger_bindings["power"]["kind"], "gpio")
         self.assertEqual(charger_bindings["power"]["role"], "power_detect")
         self.assertFalse(charger_bindings["power"].get("required", False))
