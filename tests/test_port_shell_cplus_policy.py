@@ -14,8 +14,8 @@ class PortShellCPlusPolicyTest(unittest.TestCase):
 
         # One checkpoint for the whole iteration, after the batch.
         self.assertEqual(run.count("solar_os_shell_io_flush(io)"), 2)  # pre-read + end
-        self.assertIn("const bool had_app", run)
-        self.assertIn("!had_app && port_shell_foreground_app(state) == NULL", run)
+        self.assertNotIn("had_app", run)
+        self.assertIn("port_shell_foreground_app(state) == NULL", run)
         self.assertIn("input_activity || escape_activity || request_activity", run)
         self.assertIn("tick_activity", run)
         self.assertNotIn("solar_os_port_flush", run)

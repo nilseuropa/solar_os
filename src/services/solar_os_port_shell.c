@@ -1295,7 +1295,6 @@ static void port_shell_run(port_shell_state_t *state)
             (void)solar_os_shell_io_flush(io);
         }
 
-        const bool had_app = port_shell_foreground_app(state) != NULL;
         size_t read_len = 0;
         err = solar_os_port_read(&state->port,
                                                  buffer,
@@ -1330,12 +1329,12 @@ static void port_shell_run(port_shell_state_t *state)
         request_activity |= port_shell_process_requests(state);
         app_activity |= port_shell_process_app_operations(state);
 
-        /* Shell ownership is decided by the whole batch. If an app was
-         * foreground at entry, or became foreground during the batch, its
-         * frame contract owns the output. A batch that starts and ends in the
-         * shell is the line-editing/async shell path. */
+        /* Ownership is decided by the final owner of the batch. If an app
+         * closes mid-batch and the shell handles the following characters,
+         * the shell owns the output and must flush it. Apps that remain in
+         * foreground keep their frame/start contracts. */
         const bool shell_owns_output =
-            !had_app && port_shell_foreground_app(state) == NULL;
+            port_shell_foreground_app(state) == NULL;
         if (shell_owns_output &&
             (input_activity || escape_activity || request_activity ||
              app_activity || tick_activity)) {
