@@ -74,7 +74,7 @@
 #include "solar_os_time.h"
 #include "solar_os_transfer.h"
 #if SOLAR_OS_PACKAGE_SERVICE_OTA
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 #endif
 
 #define XFER_DELAY_MAX_MS 60000U
@@ -875,15 +875,13 @@ static void ota_print_status(solar_os_shell_io_t *term)
     ota_print_partition(term, "Next update", &status.next_update);
 }
 
-static bool ota_wifi_ready(solar_os_shell_io_t *term)
+static bool ota_network_ready(solar_os_shell_io_t *term)
 {
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    if (wifi.started && wifi.connected && wifi.has_ip) {
+    if (solar_os_network_path_get_preferred(NULL)) {
         return true;
     }
 
-    solar_os_shell_io_writeln(term, "ota: wifi not connected");
+    solar_os_shell_io_writeln(term, "ota: network not connected");
     return false;
 }
 
@@ -1150,7 +1148,7 @@ void solar_os_shell_cmd_ota(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_unexpected(term, "ota check", argv[2], "ota check");
             return;
         }
-        if (!ota_wifi_ready(term)) {
+        if (!ota_network_ready(term)) {
             return;
         }
 
@@ -1199,7 +1197,7 @@ void solar_os_shell_cmd_ota(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_unexpected(term, "ota upgrade", argv[2], "ota upgrade");
             return;
         }
-        if (!ota_wifi_ready(term)) {
+        if (!ota_network_ready(term)) {
             return;
         }
 

@@ -1203,14 +1203,7 @@ static uint32_t python_net_timeout(size_t n_args,
 }
 #endif
 
-static mp_obj_t python_new_submodule(mp_obj_t parent, const char *name)
-{
-    char full_name[48];
-    snprintf(full_name, sizeof(full_name), "solaros.%s", name);
-    mp_obj_t module = mp_obj_new_module(qstr_from_str(full_name));
-    python_module_store(parent, name, module);
-    return module;
-}
+#include "solar_os_python_submodule.inc"
 
 static mp_obj_t solaros_write(mp_obj_t text_obj)
 {

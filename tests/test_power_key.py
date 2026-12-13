@@ -29,7 +29,7 @@ class PowerKeyTest(unittest.TestCase):
 static bool down, key_interrupt_ready, key_irq_pending, key_pressed;
 static bool key_long_press_fired, key_ignore_until_released, ble_enabled = true;
 static uint32_t now, key_pressed_ms, last_status_update_ms;
-static unsigned chars, pairs, forgets, suspends, wakes, sleeps, deeps, shutdowns;
+static unsigned chars, pairs, suspends, wakes, sleeps, deeps, shutdowns;
 static uint8_t last_char;
 static int key_input_source = 1;
 static solar_os_power_status_t status;
@@ -40,7 +40,6 @@ static uint32_t millis_u32(void) { return now; }
 void solar_os_power_get_status(solar_os_power_status_t *out) { *out = status; }
 void solar_os_power_note_activity(uint32_t ms) { status.last_activity_ms = ms; }
 static bool solar_os_ble_keyboard_enabled_for_current_boot(void) { return ble_enabled; }
-static esp_err_t solar_os_ble_keyboard_forget(void) { forgets++; return ESP_OK; }
 static esp_err_t solar_os_ble_keyboard_start_pairing(void) { pairs++; return ESP_OK; }
 esp_err_t solar_os_shutdown_request(void) { shutdowns++; return ESP_OK; }
 static void update_status(void) { }
@@ -75,11 +74,11 @@ int main(void) {
     status.key_long_action = SOLAR_OS_POWER_KEY_ACTION_BLE_PAIR;
     tap(); assert(chars == 1U && last_char == SOLAR_OS_KEY_ENTER);
     poll(true, 10U); poll(true, 1200U);
-    assert(pairs == 1U && forgets == 1U);
+    assert(pairs == 1U);
     poll(true, 5000U); poll(false, 10U); assert(pairs == 1U && chars == 1U);
     ble_enabled = false;
     poll(true, 10U); poll(true, 1200U); poll(false, 10U);
-    assert(pairs == 1U && forgets == 1U); ble_enabled = true;
+    assert(pairs == 1U); ble_enabled = true;
     status.key_long_action = SOLAR_OS_POWER_KEY_ACTION_SUSPEND;
     poll(true, 10U); poll(true, 1200U);
     assert(suspends == 1U && status.suspend_active);

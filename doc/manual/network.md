@@ -42,6 +42,11 @@ to see the automatic base path and WireGuard routes. Transport commands
 configure their own interfaces: `wifi` manages the Wi-Fi radio and SoftAP,
 `modem` manages cellular PPP, and `wireguard` manages the VPN tunnel.
 
+Applications such as `web`, `curl`, SSH, Email, and Agent use the available
+uplink. On a device with a cellular modem, connect with `modem connect modem0`
+and check `network status` for the default route. New connections can use
+cellular with Wi-Fi off. Switching uplinks can interrupt existing connections.
+
 `network router on` starts the saved Wi-Fi SoftAP and enables IPv4 forwarding
 with NAT. Packets from AP clients follow the route table; this can send ordinary
 traffic through Wi-Fi station mode or cellular PPP, and matching traffic
@@ -104,8 +109,6 @@ for network in solaros.wifi.scan():
     print(network)
 print(solaros.wifi.status())
 ```
-
-Changing Wi-Fi can interrupt agent, SSH, chat, or HTTP connections.
 
 `wifi repeater on` enables IPv4 layer-2 forwarding between a station and
 SoftAP. It

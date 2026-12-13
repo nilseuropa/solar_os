@@ -1,6 +1,6 @@
 #include "solar_os_config.h"
 
-#if SOLAR_OS_PACKAGE_SERVICE_WIFI
+#if SOLAR_OS_PACKAGE_SERVICE_WIFI || SOLAR_OS_PACKAGE_SERVICE_NET
 
 #include "solar_os_shell_commands.h"
 #include "solar_os_shell_common.h"
@@ -31,15 +31,21 @@
 #include "solar_os_keys.h"
 #if SOLAR_OS_PACKAGE_SERVICE_NET
 #include "solar_os_net.h"
+#include "solar_os_network.h"
 #endif
 #include "solar_os_port.h"
 #include "solar_os_shell.h"
 #include "solar_os_time.h"
+#if SOLAR_OS_PACKAGE_SERVICE_WIFI
 #include "solar_os_wifi.h"
+#endif
 
-#define NETSCAN_MAX_PORTS 128
-#define NETSCAN_MAX_HOSTS 256
-#define NETSCAN_TIMEOUT_MS 350U
+static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
+{
+    return solar_os_shell_command_io(ctx);
+}
+
+#if SOLAR_OS_PACKAGE_SERVICE_WIFI
 
 static const char * const wifi_subcommands[] = {
     "status", "enable", "disable", "on", "off", "scan", "connect", "disconnect", "known",
@@ -48,16 +54,6 @@ static const char * const wifi_subcommands[] = {
 static const char * const wifi_ap_subcommands[] = {"status", "on", "off"};
 static const char * const wifi_nat_subcommands[] = {"status", "on", "off"};
 static const char * const wifi_repeater_subcommands[] = {"on", "off"};
-
-static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
-{
-    return solar_os_shell_command_io(ctx);
-}
-
-static bool parse_size_arg(const char *text, size_t min, size_t max, size_t *value)
-{
-    return solar_os_shell_parse_size_arg(text, min, max, value);
-}
 
 static void wifi_print_usage(solar_os_shell_io_t *term)
 {
@@ -719,7 +715,14 @@ void solar_os_shell_cmd_wifi(solar_os_context_t *ctx, int argc, char **argv)
                                    sizeof(wifi_subcommands) / sizeof(wifi_subcommands[0]));
 }
 
+#endif /* SOLAR_OS_PACKAGE_SERVICE_WIFI */
+
 #if SOLAR_OS_PACKAGE_SERVICE_NET
+
+#define NETSCAN_MAX_PORTS 128
+#define NETSCAN_MAX_HOSTS 256
+#define NETSCAN_TIMEOUT_MS 350U
+
 static void ping_print_usage(solar_os_shell_io_t *term)
 {
     solar_os_shell_io_writeln(term, "usage: ping <host> [count]");
@@ -833,7 +836,7 @@ static void ping_finish(solar_os_shell_io_t *term, const void *state, int *exit_
     const esp_err_t err = ping->error;
     const solar_os_net_ping_result_t *result = &ping->result;
     if (err == ESP_ERR_INVALID_STATE) {
-        solar_os_shell_io_writeln(term, "ping: WiFi not connected");
+        solar_os_shell_io_writeln(term, "ping: network not connected");
         return;
     }
     if (err == ESP_ERR_NOT_FOUND) {
@@ -904,7 +907,7 @@ void solar_os_shell_cmd_ping(solar_os_context_t *ctx, int argc, char **argv)
     }
 
     if (argc == 3 &&
-        !parse_size_arg(argv[2], 1, SOLAR_OS_NET_PING_MAX_COUNT, &count)) {
+        !solar_os_shell_parse_size_arg(argv[2], 1, SOLAR_OS_NET_PING_MAX_COUNT, &count)) {
         char expected[32];
         snprintf(expected, sizeof(expected), "integer from 1 to %u",
                  (unsigned)SOLAR_OS_NET_PING_MAX_COUNT);
@@ -1526,10 +1529,8 @@ void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    if (!wifi.has_ip) {
-        solar_os_shell_io_table_writeln(term, "netscan: WiFi not connected");
+    if (!solar_os_network_path_get_preferred(NULL)) {
+        solar_os_shell_io_table_writeln(term, "netscan: network not connected");
         return;
     }
 
@@ -1561,7 +1562,6 @@ void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv)
         solar_os_shell_diag_esp(term, "netscan", launch, "could not start command worker", NULL);
     }
 }
-#endif
 
 static void print_datetime_line(solar_os_shell_io_t *term,
                                 const char *label,
@@ -1587,10 +1587,8 @@ void solar_os_shell_cmd_ntp(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    solar_os_wifi_status_t wifi_status;
-    solar_os_wifi_get_status(&wifi_status);
-    if (!wifi_status.has_ip) {
-        solar_os_shell_io_writeln(term, "ntp: WiFi is not connected");
+    if (!solar_os_network_path_get_preferred(NULL)) {
+        solar_os_shell_io_writeln(term, "ntp: network not connected");
         return;
     }
 
@@ -1627,4 +1625,6 @@ void solar_os_shell_cmd_ntp(solar_os_context_t *ctx, int argc, char **argv)
     print_datetime_line(term, timezone, &local);
 }
 
-#endif /* SOLAR_OS_PACKAGE_SERVICE_WIFI */
+#endif /* SOLAR_OS_PACKAGE_SERVICE_NET */
+
+#endif /* SOLAR_OS_PACKAGE_SERVICE_WIFI || SOLAR_OS_PACKAGE_SERVICE_NET */

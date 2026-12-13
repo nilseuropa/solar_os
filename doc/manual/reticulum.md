@@ -143,7 +143,10 @@ messages send CONVERSATION_ID TEXT
 The first start also creates an instance named `lxmf`, enabled, announcing
 the device hostname, unless an LXMF instance already exists. This happens
 once per node, including the first start after upgrading from a build
-without LXMF; an instance removed later is not made again. `messages add lxmf`
+without LXMF; an instance removed later is not made again.
+After starting the job, choose **Add instance** and **LXMF (Reticulum)**
+in `messages` to add another identity. An empty display name uses the device
+hostname. From the shell, `messages add lxmf`
 creates another, with an identity generated then and kept as that
 instance's Credentials record. An instance whose identity has gone missing
 stays offline, and `reticulum lxmf status` says so and where it was expected;

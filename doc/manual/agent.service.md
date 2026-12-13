@@ -348,7 +348,7 @@ largest internal blocks, and PSRAM before and at request completion. The
 completion sample still includes the foreground worker stack; run `mem policy`
 after the app returns to confirm that the task stack was reclaimed.
 
-The agent requires Wi-Fi and PSRAM. Python and Lua execution is available only
+The agent requires a network connection and PSRAM. Python and Lua execution is available only
 when the corresponding runtime is included in the firmware. See `agent tools`
 for available operations and their policy.
 

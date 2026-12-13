@@ -25,6 +25,9 @@ static void solar_os_memory_free(void *p) { assert(p && live);live--;frees++;fre
 static size_t strlcpy(char *out,const char *text,size_t n)
 { size_t bytes=strlen(text);if(n)snprintf(out,n,"%s",text);return bytes; }
 static void shell_replace_input(solar_os_context_t *ctx,const char *text) { strcpy(ctx->input,text); }
+static solar_os_context_t *shell_io(solar_os_context_t *ctx) { return ctx; }
+static void solar_os_shell_io_newline(solar_os_context_t *io) { assert(live && io); }
+static void shell_prompt(solar_os_context_t *ctx) { ctx->input[0]='\0'; }
 static bool shell_completion_expand_alias(const shell_completion_parse_t *parse,size_t count,
     char *out,size_t n,char **tokens,size_t *used)
 { (void)parse;(void)count;if(!alias)return false;assert(n==SHELL_INPUT_MAX);strcpy(out,"help");tokens[0]=out;*used=1;return true; }
@@ -42,12 +45,22 @@ static const shell_completion_rule_t *shell_completion_find_path_rule(const char
 { (void)tokens;(void)count;static const shell_completion_rule_t rule={SHELL_COMPLETION_FLAG_DIRS_ONLY};return path_rule?&rule:NULL; }
 static bool shell_completion_collect_matches(solar_os_context_t *ctx,const char *const *tokens,
     size_t count,const char *prefix,bool show,shell_completion_match_t *state)
-{ (void)ctx;(void)count;(void)prefix;assert(!show);if(alias)assert(!strcmp(tokens[0],"help"));state->count=matches;strcpy(state->match,candidate);return rule_seen; }
+{
+    (void)ctx;
+    (void)count;
+    (void)prefix;
+    if (show) {
+        print_calls++;
+    }
+    if (alias) {
+        assert(!strcmp(tokens[0], "help"));
+    }
+    state->count = matches;
+    strcpy(state->match, candidate);
+    return rule_seen;
+}
 static void shell_complete_path(solar_os_context_t *ctx,size_t start,const char *prefix,bool dirs,bool show)
 { (void)ctx;(void)start;(void)prefix;(void)show;assert(dirs);path_calls++; }
-static void shell_print_argument_completion_matches(solar_os_context_t *ctx,const char *const *tokens,
-    size_t count,const char *prefix)
-{ (void)ctx;(void)tokens;(void)count;(void)prefix;print_calls++; }
 /* WORK TYPE */
 /* FUNCTIONS */
 int main(void)
@@ -73,7 +86,8 @@ int main(void)
         path_rule=true;assert(shell_complete_argument(&ctx,&parse,1,5,false));assert(!live);path_rule=false;
         matches=2;strcpy(ctx.input,"help ta");assert(shell_complete_argument(&ctx,&parse,1,5,false));
         assert(!strcmp(ctx.input,"help target") && !live);
-        assert(shell_complete_argument(&ctx,&parse,1,5,true));assert(!live);matches=1;
+        assert(shell_complete_argument(&ctx,&parse,1,5,true));
+        assert(!strcmp(ctx.input,"help target") && !live);matches=1;
     }
     parse.count=3;parse.trailing_space=true;strcpy(parse.tokens[0],"sc2");strcpy(parse.tokens[1],"room");strcpy(parse.tokens[2],"invite");
     strcpy(ctx.input,"sc2 room invite ");candidate="a b";

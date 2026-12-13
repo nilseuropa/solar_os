@@ -27,7 +27,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_task.h"
 #include "solar_os_terminal.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 #if SOLAR_OS_PACKAGE_SERVICE_SPEECH
 #include "solar_os_audio.h"
 #include "solar_os_speech.h"
@@ -1187,13 +1187,11 @@ static esp_err_t agent_app_start(solar_os_context_t *ctx)
     if (chat_mode || ask_mode || raw_ask_mode) {
         agent_app.mode =
             chat_mode ? AGENT_APP_MODE_CHAT : AGENT_APP_MODE_ASK;
-        solar_os_wifi_status_t wifi;
-        solar_os_wifi_get_status(&wifi);
-        if (!wifi.started || !wifi.connected || !wifi.has_ip) {
+        if (!solar_os_network_path_get_preferred(NULL)) {
             agent_app_writeln(agent_app_io(ctx),
-                              "Wi-Fi is not connected");
+                              "Network is not connected");
             solar_os_shell_io_flush(agent_app_io(ctx));
-            agent_app_return_to_shell(ctx, 1, "agent: Wi-Fi is not connected");
+            agent_app_return_to_shell(ctx, 1, "agent: network not connected");
             return ESP_OK;
         }
         (void)solar_os_agent_get_status(&status);

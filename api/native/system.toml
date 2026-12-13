@@ -2586,75 +2586,75 @@ review = "9010539277cb8ab892aa3c7700114c8c0e6405b7761482b8d5776f76be1b8b9c"
 
 [internal.solar_os_ble_keyboard_apply_boot_policy]
 reason = "The core boot and transport lifecycle applies board policy before starting or releasing the shared Bluetooth host; applications change the next-boot setting instead."
-review = "64d0f64fd58a8c6cbdf9a0593e9ec1ec38cc16273d60fab05ff52332adcb9644"
+review = "44d15df286a7d57d850946bc20d9adc0de0149a9762b26adc0d8ae848587a5b8"
 
 [internal.solar_os_ble_keyboard_prepare_sleep]
 reason = "The core power adapter coordinates keyboard and shared transport teardown during system sleep admission; applications request sleep through the power service."
-review = "1821f3fd1a270914f7c21b433328924698910b06cd622d001f81c8cdabfb3406"
+review = "5e7fe041fad8f446dd80d7f2491d3af2be4b5aabc162bdc98720b9eafcfa784c"
 
 [internal.solar_os_ble_keyboard_sleep_prepare_ready]
 reason = "The core power adapter polls keyboard transport retirement while admitting system sleep; applications use coordinated system power transitions."
-review = "5960fbef0d16a161bdcecc1040c0a3b9c86b27652a1f60a8f6a4de50ae3b1247"
+review = "fbbd74823cf0c076ebc4aada8befa67edcaa08674f2ef404986fc946fa19d25f"
 
 [internal.solar_os_ble_keyboard_resume]
 reason = "The core power adapter resumes the shared keyboard transport after system wake, rather than applications independently resuming one device."
-review = "8734daa205044a4adc69f8292364b8ff16c138b7edc966f4bab71553f7478cae"
+review = "117bfedf2c452f461fa370f6c4716fb617f07a01dd688f8b7cf34276eb398dd8"
 
 [internal.solar_os_ble_keyboard_poll]
 reason = "The core main loop schedules the permanent keyboard keepalive worker; applications configure keepalive and read its status without driving its scheduler."
-review = "1f36f9eb14c4f85d3f5ea9571e296ae3ddbcbf9285d9b1438ab2a46ed2ea5a2f"
+review = "fd406a6c67292e977f63854d0137cd0c993fce77fa9be5a6d036140cb55175cb"
 
 [internal.solar_os_ble_keyboard_client_acquire]
 reason = "The central transport and byte-stream backend arbitrate controller capacity against the permanent keyboard reconnect scanner; application peers use owned Bluetooth sessions."
-review = "e73a8d15295ef9f45c20b1850272d703655c22d1838286627e00dda56799cb39"
+review = "ef990338f2ee632a00bc81f12e5e77cc03ee40e75464b88e4e37bf1b7de1ca66"
 
 [internal.solar_os_ble_keyboard_client_release]
 reason = "The central transport and byte-stream backend release their keyboard scanner arbitration after transport retirement; applications close their owned sessions or streams."
-review = "87b94e2569b2efebd792ec8120f64c21bff5b478417456c0eaaad25de039ebd7"
+review = "cd60fad2c24777bf73e6000b2297bac3dcde7262a8a5de2a7b40e806fb70ca04"
 
 [internal.solar_os_ble_nimble_address]
 reason = "The core transport converts public display-order address bytes into its private NimBLE address object; applications pass canonical byte arrays to Bluetooth operations."
-review = "834d6fed8069f5bee3c21e70400b865a92efbefe663fa35de4fbfa0377771fea"
+review = "0946243eb0a4adf36e48926104cb19908585cb22ab346e497d10a41c7e604ff9"
 
 [internal.solar_os_ble_nimble_display_address]
 reason = "The core transport converts a private NimBLE address object into copied public address bytes before publishing results; no host-stack objects cross the ABI."
-review = "704dff263b37ea97968c619cec2479ae7bd2eadda4b26b1ae65723cb0b1182ab"
+review = "a8f21ec7c832ecab92972ac34ff68ff2ac6173f71e19b0dabbd8a29c91f5f7b4"
 
 [internal.solar_os_ble_nimble_error]
 reason = "The transport translates private NimBLE status codes to core errors; public Bluetooth operations already return normalized system ABI results."
-review = "b385f1d9ef7c1dae74c2cd25543206177992414a0aee9de3833404e3b133fcdb"
+review = "65a2922f49b3ee865fc3b438af4709146d6c144ed50690dbf9d1603ba791f732"
 
 [internal.solar_os_ble_nimble_security]
 reason = "The permanent core host handles private GAP security events and bonding state; applications request pairing through owned Bluetooth sessions or keyboard controls."
-review = "e9f4575ec67532e515868d6683a20d259326265f165c5aeee1c3157e3172a97e"
+review = "6198ee51beeb9118bb1e0faee8855543b29fdf82393209c6636938132392ebd9"
 
 [internal.solar_os_ble_nimble_security_passkey]
 reason = "The core host consumes GAP security events and extracts passkeys before publishing copied events; application modules do not install host event callbacks."
-review = "d95ad14b7d25d0d1034fcc68f25736da2a176a911cdd325bc41468db2f77b1a2"
+review = "a9a9f80f8f2d9b98ddb63cfa2d8b510030282f7f729795cfaa455c95988a69f5"
 
 [internal.solar_os_ble_nimble_store_status]
 reason = "The core NimBLE bond-store callback processes private SDK store events and owns bonding persistence; applications use pairing and forget controls."
-review = "3f6a79db7409bca645bf0e7d3f9fb2fabf87f25e6e770026fdf6cfdf45f19403"
+review = "f409cbe00fcfd959e5a89d419030ddcfa35356bd8dcbaca130e69459f77cfe57"
 
 [internal.solar_os_ble_nimble_keyboard_bond_remembered]
 reason = "The core host checks its bond store while admitting the permanent keyboard connection; discovery publishes copied remembered flags without exposing SDK addresses or the store."
-review = "4ff01687014f5cd7522e0bfebe13a14ead8bbeeb21fab8e3e2ff55c75fd309af"
+review = "234b61d904ec29328a841cc3a3000d50b681958125eb862d0a1b64c60c2d62ee"
 
 [internal.solar_os_ble_nimble_client_idle]
 reason = "The core host checks transport retirement during coordinated shutdown and controller arbitration; applications observe owned peer status and close their sessions."
-review = "0046e01da328614d55d410d4eb92580855b74a98b53c4a9d1e2f33d001d72bb2"
+review = "682a3a027bc95ef4b67256b4bfa485bd8043368ab5da7c9089dc7f1b6b8cc39d"
 
 [internal.solar_os_ble_nimble_host_stopped]
 reason = "The host lifecycle notifies the core transport of final controller shutdown so private links can retire; applications cannot stop the shared host independently."
-review = "d7e531866df6ffe938b10fc3bd077197251770318d42b361595baf1875e49dc6"
+review = "c547fdce4246de5975b1267c458ae0e86711371bad19279611a66fcd65e6e94f"
 
 [internal.solar_os_ble_nimble_set_hostname]
 reason = "The host lifecycle restores the core GAP name at startup and after releasing an application peripheral lease; applications name their owned peripheral requests instead."
-review = "d72e36098682511799b78f3335a27d004acc93da07b1d87c623c586744ebeb61"
+review = "aca4f90a3eb29a3be1f8166996c997bda537f24131cc78ac567c06b9bdbe2c82"
 
 [internal.solar_os_ble_nimble_hid_prepare]
 reason = "The permanent host registers its HOGP attributes before starting NimBLE; applications use owned generic servers or HID peripheral requests, without editing the shared attribute table."
-review = "4d4741a4c432542edf83dac18d5d8252c49ed29fb600ecf2685449a0f584a66d"
+review = "8811f630442caf906f897caba874321ad54515cbf0712d3fd07bbe5f7f13d580"
 
 [internal.solar_os_ble_hid_init]
 reason = "The core keyboard policy installs its permanent callback into the private HID central transport; applications use canonical input events and Bluetooth keyboard controls."
@@ -4871,3 +4871,23 @@ review = "21adf16065c3372cf40509be1d1d0c3dfd9fc469c689a25ce6d23610c0f8d1ea"
 [internal.solar_os_lxmf_normalize_hash]
 reason = "The reticulum command validates LXMF destination hashes through its firmware controller."
 review = "a7dad13b5c1ac6371ae7a3f9235ad7e36e588e236f242f3bb078c5ad4d7c8061"
+
+[internal.solar_os_ble_pairing_stage_active]
+reason = "The core UI decides whether to keep the keyboard pairing progress view open."
+review = "cb2a46d03ac700c3d12084c13c561859c6e1056e3302c644192ddf87789f8a62"
+
+[internal.solar_os_ble_pairing_stage_text]
+reason = "The core shell and display share labels for the keyboard pairing stages."
+review = "20d27be886cbde9c06cdb9b6ff5d4c6f69fb5fa9e16d0e4d076ea3bb50a9de82"
+
+[internal.solar_os_ble_keyboard_pairing_progress]
+reason = "The core display and invoking shell consume the keyboard pairing progress, including the temporary passkey."
+review = "fc2f68e8033a21f4fc6207b19b1601b2926b600fdd9f1f5b3dc1a507541a828d"
+
+[internal.solar_os_ble_keyboard_start_pairing_report]
+reason = "The core shell starts keyboard pairing and receives the progress cursor associated with its request."
+review = "a28459154d321ac8d4167e8be2eaa62c4dd4437a3a6044734053df76456b2191"
+
+[internal.solar_os_ble_nimble_keyboard_security]
+reason = "The private HID central transport forwards link security and passkey events to the core keyboard pairing policy."
+review = "d7ace1acd9c1729d66b45186234c91bc49991ed75e7e876ef2d2ee2eb2b75c68"

@@ -289,7 +289,7 @@ built-in display controller at startup and are excluded from this list.
 | `cvbs-pal` | 384x288 or 320x200 monochrome PAL composite output | `i2s=i2s0 out=gpio25` | Classic ESP32 driver; ESP32-WROVER v3.0 registers it as fixed `display0`. |
 | `qemu-mono` | QEMU virtual monochrome panel | none | ESP32-S3 under QEMU only; 300x400, 1bpp. The monochrome QEMU target registers it as fixed `display0`. |
 | `qemu-rgb` | Espressif QEMU virtual RGB panel | none | ESP32-S3 under QEMU only; 480x320 RGB565, with indexed and monochrome graphics support. The color QEMU target registers it as fixed `display0`. |
-| `qemu-eth` | Espressif QEMU virtual Ethernet (`open_eth`) | none | ESP32-S3 under QEMU only, with `-nic user,model=open_eth`; takes its address over DHCP and reports the link as the Wi-Fi station, so apps that check Wi-Fi go online. The QEMU ESP32-S3 virtual-display target registers it as `eth0`. |
+| `qemu-eth` | Espressif QEMU virtual Ethernet (`open_eth`) | none | ESP32-S3 under QEMU only, with `-nic user,model=open_eth`. It gets its address over DHCP, provides a network uplink, and supplies emulated Wi-Fi status. The QEMU ESP32-S3 virtual-display target registers it as `eth0`. |
 | `qemu-input` | QEMU native input | No bindings | Supplies physical HID keyboard events, absolute touch, and relative mouse/buttons/wheel from the QEMU window. Requires the SolarOS QEMU input extension. |
 | `vga32` | Build-selected RGB222 VGA output | `r0=<pin> r1=<pin> g0=<pin> g1=<pin> b0=<pin> b1=<pin> hsync=<pin> vsync=<pin>` | Classic ESP32 driver; claims I2S1 and TTGO VGA32 registers it as fixed `display0`. |
 | `cardkb` | M5Stack Unit CardKB | `i2c=<bus> addr=0x5f` | Polls released keys into the shared input service for shells and foreground apps. |

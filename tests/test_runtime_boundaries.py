@@ -656,7 +656,7 @@ class RuntimeBoundaryTest(unittest.TestCase):
         ble = (ROOT / "src/services/solar_os_ble_keyboard.c").read_text(
             encoding="utf-8"
         )
-        pairing_start = ble.index("esp_err_t solar_os_ble_keyboard_start_pairing(")
+        pairing_start = ble.index("static esp_err_t request_start_pairing(")
         pairing_end = ble.index(
             "esp_err_t solar_os_ble_backend_prepare_sleep(", pairing_start
         )

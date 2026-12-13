@@ -43,6 +43,8 @@ solar_os_messaging_provider_id_t busy_instance;
 bool class_closed;
 bool refuse_all = false;
 std::vector<uint32_t> stored_flags;
+constexpr solar_os_messaging_provider_id_t form_instance = 14U;
+solar_os_lxmf_config_t form_profile;
 
 }  // namespace
 
@@ -237,10 +239,12 @@ esp_err_t solar_os_messaging_provider_get_status(solar_os_messaging_provider_id_
 {
     return ESP_ERR_NOT_FOUND;
 }
-esp_err_t solar_os_messaging_profile_save(solar_os_messaging_provider_id_t,
-                                          const void *, size_t)
+esp_err_t solar_os_messaging_profile_save(solar_os_messaging_provider_id_t id,
+                                          const void *profile, size_t size)
 {
-    return ESP_ERR_NOT_SUPPORTED;
+    assert(id == form_instance && size == sizeof(form_profile));
+    memcpy(&form_profile, profile, size);
+    return ESP_OK;
 }
 esp_err_t solar_os_messaging_profile_load(solar_os_messaging_provider_id_t, void *,
                                           size_t)
@@ -261,15 +265,20 @@ esp_err_t solar_os_messaging_instance_remove(solar_os_messaging_provider_id_t)
 {
     return ESP_ERR_NOT_SUPPORTED;
 }
-esp_err_t solar_os_messaging_instance_register(solar_os_messaging_provider_id_t,
-                                               const char *, const char *, void *)
+esp_err_t solar_os_messaging_instance_register(solar_os_messaging_provider_id_t id,
+                                               const char *type, const char *name, void *context)
 {
-    return ESP_ERR_NOT_SUPPORTED;
+    assert(id == form_instance && strcmp(type, "lxmf") == 0 &&
+           strcmp(name, "travel") == 0 && context != nullptr);
+    return ESP_OK;
 }
-esp_err_t solar_os_messaging_instance_create(const char *, const char *, const void *,
-                                             size_t, solar_os_messaging_provider_id_t *)
+esp_err_t solar_os_messaging_instance_create(const char *type, const char *name,
+                                             const void *profile, size_t size,
+                                             solar_os_messaging_provider_id_t *id)
 {
-    return ESP_ERR_NOT_SUPPORTED;
+    assert(strcmp(type, "lxmf") == 0 && strcmp(name, "travel") == 0);
+    *id = form_instance;
+    return solar_os_messaging_profile_save(*id, profile, size);
 }
 size_t solar_os_messaging_conversation_snapshot(solar_os_messaging_conversation_t *,
                                                 size_t)
@@ -316,12 +325,14 @@ esp_err_t solar_os_credentials_read_secret(solar_os_credential_id_t, void *, siz
 {
     return ESP_ERR_NOT_FOUND;
 }
-esp_err_t solar_os_credentials_put(solar_os_messaging_provider_id_t,
-                                   solar_os_credential_kind_t, const char *,
-                                   const void *, size_t, bool,
+esp_err_t solar_os_credentials_put(solar_os_messaging_provider_id_t id,
+                                   solar_os_credential_kind_t kind, const char *,
+                                   const void *, size_t size, bool replace,
                                    solar_os_credential_id_t *)
 {
-    return ESP_ERR_NOT_SUPPORTED;
+    assert(id == form_instance && kind == SOLAR_OS_CREDENTIAL_ASYMMETRIC_IDENTITY &&
+           size == kPrivateKeySize && !replace);
+    return ESP_OK;
 }
 const char *solar_os_credentials_location(void) { return "credentials"; }
 esp_err_t solar_os_credentials_find(solar_os_messaging_provider_id_t,
@@ -334,6 +345,35 @@ esp_err_t solar_os_credentials_find(solar_os_messaging_provider_id_t,
 }  // extern "C"
 
 namespace {
+
+void test_messages_settings()
+{
+    assert(lxmf_class.settings_read && lxmf_class.settings_write);
+    solar_os_messaging_settings_t form = {};
+    assert(lxmf_class.settings_read(nullptr, 1, &form) == ESP_ERR_NOT_FOUND);
+    assert(lxmf_class.settings_read(nullptr, 0, &form) == ESP_OK);
+    assert(strcmp(form.label, "LXMF (Reticulum)") == 0);
+    assert(form.enabled && form.data.count == 1 && !form.fields[0].required);
+    assert(form.data.values[0][0] == '\0');
+
+    solar_os_messaging_provider_id_t id = 0;
+    assert(lxmf_class.settings_write(nullptr, 0, "travel", &form.data, &id) == ESP_OK);
+    assert(id == form_instance && form_profile.enabled && form_profile.display_name[0] == '\0');
+    Instance *instance = find_locked(id);
+    assert(instance != nullptr);
+
+    assert(lxmf_class.connect(instance, false) == ESP_OK);
+    assert(lxmf_class.settings_read(instance, 0, &form) == ESP_OK);
+    assert(!form.enabled);
+    strlcpy(form.data.values[0], "Travel terminal", sizeof(form.data.values[0]));
+    form.data.changed[0] = true;
+    assert(lxmf_class.settings_write(instance, 0, "travel", &form.data, &id) == ESP_OK);
+    assert(id == form_instance && !form_profile.enabled && instance->announce_requested);
+    form = {};
+    assert(lxmf_class.settings_read(instance, 0, &form) == ESP_OK);
+    assert(strcmp(form.data.values[0], "Travel terminal") == 0);
+    assert(form.data.present[0]);
+}
 
 Instance &make_instance(size_t slot, solar_os_messaging_provider_id_t id)
 {
@@ -479,6 +519,7 @@ int main()
     // A leased instance defers unload. An unleased retry closes the class
     // after detaching each context from its persisted messaging instance.
     assert(solar_os_lxmf_init() == ESP_OK);
+    test_messages_settings();
     busy_instance = peer.id;
     assert(solar_os_lxmf_shutdown() == ESP_ERR_INVALID_STATE);
     assert(!class_closed && slots != nullptr);
@@ -486,7 +527,7 @@ int main()
     busy_instance = 0;
     assert(solar_os_lxmf_shutdown() == ESP_OK);
     assert(class_closed && slots == nullptr);
-    assert((detached == std::vector<solar_os_messaging_provider_id_t>{11U, 12U, 13U}));
+    assert((detached == std::vector<solar_os_messaging_provider_id_t>{11U, 12U, 13U, form_instance}));
 
     puts("lxmf sync tests passed");
     return 0;
