@@ -516,10 +516,13 @@ int main()
     test_store_failure_leaves_messages_on_the_node(me, peer);
     test_mixed_batch(me, peer, stranger);
 
+    // The firmware uses instance zero to initialize the provider before the job.
+    solar_os_lxmf_status_t status = {};
+    assert(!job_attached && solar_os_lxmf_get_status(0, &status) == ESP_ERR_NOT_FOUND);
+    assert(class_registered && !job_attached);
+    test_messages_settings();
     // A leased instance defers unload. An unleased retry closes the class
     // after detaching each context from its persisted messaging instance.
-    assert(solar_os_lxmf_init() == ESP_OK);
-    test_messages_settings();
     busy_instance = peer.id;
     assert(solar_os_lxmf_shutdown() == ESP_ERR_INVALID_STATE);
     assert(!class_closed && slots != nullptr);
