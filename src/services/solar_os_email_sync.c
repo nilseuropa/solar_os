@@ -11,7 +11,7 @@
 #include "esp_timer.h"
 #include "solar_os_memory.h"
 #include "solar_os_tls.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 
 #define EMAIL_SYNC_DEFAULT_PORT 993U
 #define EMAIL_SYNC_CONNECT_TIMEOUT_MS 15000U
@@ -382,10 +382,8 @@ static esp_err_t email_sync_fetch_message(email_sync_connection_t *sync,
 static esp_err_t email_sync_connect(email_sync_connection_t *sync, const solar_os_email_account_t *account,
     char *error_text, size_t error_text_len)
 {
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    if (!wifi.has_ip) {
-        strlcpy(error_text, "Wi-Fi is not connected", error_text_len);
+    if (!solar_os_network_path_get_preferred(NULL)) {
+        strlcpy(error_text, "Network is not connected", error_text_len);
         return ESP_ERR_INVALID_STATE;
     }
     solar_os_email_endpoint_t endpoint;

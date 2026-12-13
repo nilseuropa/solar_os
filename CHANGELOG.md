@@ -2,6 +2,15 @@
 
 ## 4.x
 
+- **4.19.6** — 2026-12-13 — Added the Polish Programmer keyboard layout and
+  improved UTF-8 editing and case-insensitive Find in Edit and Writer. Fixed
+  UTF-8 cursor movement and deletion in the shell, along with crashes during
+  shell scripts and command completion. Network apps can use the active
+  uplink with Wi-Fi off. BLE keyboard pairing shows progress and passkeys.
+  Restored Python BLE HID access. Messages can add LXMF identities from its
+  instance menu. Added custom signed native-module repositories
+  through `pkg source`. Fixed Agent tool calls with models that require a
+  single system message at the start of the conversation.
 - **4.19.5** — 2026-12-11 — Playground now shows progress for catalog
   refreshes and app installations, including on-device C builds. Press `Esc`
   to cancel a refresh or installation in progress. Fixed crashes when loading

@@ -29,6 +29,8 @@ static bool selected_yes;
 static const char *selected_id;
 static solar_os_module_type_t loaded_type;
 static unsigned unloads;
+static bool custom_source;
+static bool switch_source_during_update;
 /* DEFINITIONS */
 static esp_err_t emit(solar_os_shell_io_t *term, const char *format, ...)
 {
@@ -55,13 +57,41 @@ static size_t solar_os_input_read_chars(char *bytes, size_t n) { return read_inp
 static void vTaskDelay(unsigned ticks) { (void)ticks; assert(!"confirmation unexpectedly waited for input"); }
 static void solar_os_shell_diag_esp(solar_os_shell_io_t *term, const char *name, esp_err_t err, const char *detail, const char *unused)
 { (void)unused; emit(term, "%s: error %d %s\n", name, err, detail); }
+static void solar_os_shell_diag_problem(solar_os_shell_io_t *term, const char *name, const char *problem,
+    const char *usage, const char *hint)
+{ (void)hint; emit(term, "%s: %s\nusage: %s\n", name, problem, usage); }
+size_t strlcpy(char *dst, const char *src, size_t capacity)
+{ snprintf(dst, capacity, "%s", src); return strlen(src); }
+static esp_err_t solar_os_shell_resolve_path(solar_os_context_t *ctx, const char *name, char *out, size_t n)
+{ (void)ctx; snprintf(out, n, "/flash/%s", name); return ESP_OK; }
+esp_err_t solar_os_module_source_get(char *url, size_t url_len, bool *custom)
+{
+    *custom = custom_source;
+    snprintf(url, url_len, "%s", custom_source ? "https://dev.invalid/modules" : "https://default.invalid/modules");
+    return ESP_OK;
+}
+esp_err_t solar_os_module_source_set(const char *url, const char *path, char *detail, size_t n)
+{
+    (void)detail; (void)n;
+    assert(!strcmp(url, "https://dev.invalid/modules") && !strcmp(path, "/flash/key.pem"));
+    custom_source = true;
+    return ESP_OK;
+}
+esp_err_t solar_os_module_source_reset(void) { custom_source = false; return ESP_OK; }
 esp_err_t solar_os_module_catalog_fetch_ex(solar_os_module_catalog_t **out,
     solar_os_module_package_cancel_fn cancel, void *user, char *detail, size_t n)
 { (void)cancel; (void)user; ++fetches; *out = fetch_error ? NULL : &catalog; snprintf(detail, n, "%s", saved_failure ? "catalog cache could not be saved" : ""); return fetch_error; }
 void solar_os_module_catalog_free(solar_os_module_catalog_t *p) { (void)p; }
 esp_err_t solar_os_module_upgrade_plan(const char *id, const solar_os_module_install_options_t *options,
     solar_os_module_upgrade_plan_t **out, char *detail, size_t n)
-{ (void)id; (void)options; ++plans; *out = plan_error ? NULL : &plan; snprintf(detail, n, "test plan"); return plan_error; }
+{
+    (void)id; (void)options;
+    ++plans;
+    if (switch_source_during_update) ++catalog.source_generation;
+    *out = plan_error ? NULL : &plan;
+    snprintf(detail, n, "test plan");
+    return plan_error;
+}
 esp_err_t solar_os_module_upgrade_check(const solar_os_module_upgrade_plan_t *p,
     const solar_os_module_install_options_t *options, char *detail, size_t n)
 { (void)p; (void)options; ++checks; snprintf(detail, n, "test preflight"); return check_error; }
@@ -132,6 +162,9 @@ int main(void)
     assert(run(PKG_NETWORK_UPDATE, false) == fetch_error && !plans && !applies);
     reset(""); saved_failure = true;
     assert(run(PKG_NETWORK_UPDATE, false) == ESP_FAIL && !plans);
+    reset(""); switch_source_during_update = true;
+    assert(run(PKG_NETWORK_UPDATE, false) == ESP_ERR_INVALID_STATE && frees == 1 && strstr(output, "source changed"));
+    switch_source_during_update = false;
     reset(""); plan_error = ESP_ERR_NOT_FOUND;
     assert(run(PKG_NETWORK_UPGRADE, true) == plan_error && !frees);
     reset(""); plan.count = 0;
@@ -164,5 +197,16 @@ int main(void)
     assert(unloads == 1 && strstr(output, "pkg: unloaded library jet"));
     reset(""); loaded_type = SOLAR_OS_MODULE_TYPE_JOB;
     solar_os_shell_cmd_pkg(&ctx, 3, unload); assert(unloads == 1);
+    char *source_show[] = {"pkg", "source"};
+    char *source_set[] = {"pkg", "source", "https://dev.invalid/modules", "--key", "key.pem"};
+    char *source_reset[] = {"pkg", "source", "reset"};
+    reset(""); solar_os_shell_cmd_pkg(&ctx, 2, source_show);
+    assert(!session.code && strstr(output, "built-in key"));
+    reset(""); solar_os_shell_cmd_pkg(&ctx, 3, source_set);
+    assert(session.code == 1 && !custom_source && strstr(output, "--key PUBLIC.pem"));
+    reset(""); solar_os_shell_cmd_pkg(&ctx, 5, source_set);
+    assert(!session.code && custom_source && strstr(output, "custom key) saved"));
+    reset(""); solar_os_shell_cmd_pkg(&ctx, 3, source_reset);
+    assert(!session.code && !custom_source && strstr(output, "built-in key) saved"));
     puts("pkg shell: update availability, confirmation defaults, single-module/-y parsing, cancellation, cache errors and exit status passed");
 }

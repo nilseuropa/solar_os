@@ -274,7 +274,7 @@ static bool down = true, key_irq_pending, key_interrupt_ready, key_pressed;
 static bool key_ignore_until_released, key_long_press_fired;
 static uint32_t now, key_pressed_ms, last_status_update_ms;
 static int key_input_source;
-static unsigned reads, chars, pairs, forgets, wakes, sleeps;
+static unsigned reads, chars, pairs, wakes, sleeps;
 static solar_os_power_key_action_t key_release_action;
 static solar_os_power_status_t status;
 static esp_err_t read_error;
@@ -305,7 +305,6 @@ static esp_err_t solar_os_input_write_char(int source, char key) {
 void solar_os_power_get_status(solar_os_power_status_t *out) { *out = status; }
 void solar_os_power_note_activity(uint32_t ms) { status.last_activity_ms = ms; }
 static bool solar_os_ble_keyboard_enabled_for_current_boot(void) { return true; }
-static esp_err_t solar_os_ble_keyboard_forget(void) { forgets++; return ESP_OK; }
 static esp_err_t solar_os_ble_keyboard_start_pairing(void) { pairs++; return ESP_OK; }
 esp_err_t solar_os_shutdown_request(void) { assert(false); return ESP_OK; }
 static void update_status(void) { }
@@ -336,7 +335,7 @@ int main(void) {
     poll(true, 50); release(); assert(chars == 1 && !pairs);
     /* A hold pairs once, and releasing it cannot also send Enter. */
     press(); poll(true, 1190); assert(!pairs);
-    poll(true, 10); assert(pairs == 1 && forgets == 1);
+    poll(true, 10); assert(pairs == 1);
     poll(true, 5000); release(); assert(pairs == 1 && chars == 1);
     /* Read failures preserve the held state instead of fabricating release. */
     press(); poll(false, 100); read_error = ESP_FAIL;

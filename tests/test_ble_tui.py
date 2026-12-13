@@ -1,6 +1,8 @@
 from pathlib import Path
 import unittest
 
+from tests.test_shutdown_policy import function, run_c
+
 
 ROOT = Path(__file__).resolve().parents[1]
 COMMAND = (ROOT / "src/shell/solar_os_shell_hardware.c").read_text(
@@ -15,6 +17,90 @@ PACKAGES = (ROOT / "packages/solar_os_packages.toml").read_text(
 
 
 class BleTuiTest(unittest.TestCase):
+    def test_port_pairing_reports_results_even_when_input_is_idle(self):
+        source = r'''
+#include <assert.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include "solar_os_ble_keyboard.h"
+#include "solar_os.h"
+
+#define pdMS_TO_TICKS(ms) (ms)
+static unsigned waited;
+static char output[512];
+static const solar_os_ble_pairing_progress_t *events;
+static size_t event_count;
+static void vTaskDelay(unsigned ticks) { assert(ticks > 0 && waited < 20); waited++; }
+static bool solar_os_shutdown_requested(void) { return false; }
+bool solar_os_ble_keyboard_pairing_progress(uint32_t *cursor,
+                                           solar_os_ble_pairing_progress_t *progress)
+{
+    if (*cursor >= event_count || *cursor > waited) return false;
+    *progress = events[(*cursor)++];
+    return true;
+}
+static esp_err_t solar_os_shell_io_poll_input(const solar_os_shell_io_t *io,
+        uint8_t *input, size_t capacity, size_t *count)
+{
+    (void)io; (void)input; (void)capacity;
+    *count = 0;
+    return ESP_ERR_TIMEOUT;
+}
+static const char *solar_os_shell_error_text(esp_err_t error) { (void)error; return "error"; }
+static esp_err_t solar_os_shell_io_printf(solar_os_shell_io_t *io, const char *format, ...)
+{
+    (void)io;
+    size_t written = strlen(output);
+    va_list args;
+    va_start(args, format);
+    vsnprintf(output + written, sizeof(output) - written, format, args);
+    va_end(args);
+    return ESP_OK;
+}
+static esp_err_t solar_os_shell_io_writeln(solar_os_shell_io_t *io, const char *text)
+{
+    return solar_os_shell_io_printf(io, "%s\n", text);
+}
+'''
+        service = (ROOT / "src/services/solar_os_ble_keyboard.c").read_text()
+        start = service.index("bool solar_os_ble_pairing_stage_active(")
+        end = service.index("static void record_pairing_progress_locked", start)
+        source += service[start:end]
+        for name in ("ble_print_pairing_progress", "ble_wait_for_pairing"):
+            source += function("src/shell/solar_os_shell_hardware.c", name) + "\n"
+        run_c(source + r'''
+int main(void)
+{
+    solar_os_context_t ctx = {0};
+    const solar_os_ble_pairing_progress_t paired[] = {
+        {.stage = SOLAR_OS_BLE_PAIR_SCANNING},
+        {.stage = SOLAR_OS_BLE_PAIR_CONNECTING, .keyboard = "Test keyboard"},
+        {.stage = SOLAR_OS_BLE_PAIR_PASSKEY, .passkey = 42},
+        {.stage = SOLAR_OS_BLE_PAIR_READY, .keyboard = "Test keyboard"},
+    };
+    events = paired;
+    event_count = 4;
+    ble_wait_for_pairing(&ctx, NULL, 0);
+    assert(strstr(output, "Scanning for keyboards"));
+    assert(strstr(output, "Keyboard found: Test keyboard"));
+    assert(strstr(output, "Type 000042 on the BLE keyboard, then press Enter"));
+    assert(strstr(output, "Keyboard paired: Test keyboard"));
+
+    const solar_os_ble_pairing_progress_t no_keyboard[] = {
+        {.stage = SOLAR_OS_BLE_PAIR_SCANNING}, {.stage = SOLAR_OS_BLE_PAIR_NOT_FOUND},
+    };
+    events = no_keyboard;
+    event_count = 2;
+    waited = 0;
+    output[0] = '\0';
+    ble_wait_for_pairing(&ctx, NULL, 0);
+    assert(strstr(output, "No keyboard found"));
+    assert(!strstr(output, "Keyboard paired"));
+    return 0;
+}
+''', "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"))
+
     def test_bare_command_launches_tui_and_status_remains_textual(self):
         start = COMMAND.index("void solar_os_shell_cmd_ble(")
         command = COMMAND[start:]

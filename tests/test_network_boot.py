@@ -15,6 +15,7 @@ class NetworkBootTest(unittest.TestCase):
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <string.h>
 #include "esp_err.h"
 #define SOLAR_OS_NETWORK_PATH_MAX 2
 #define SOLAR_OS_NETWORK_EVENT 1
@@ -30,6 +31,7 @@ static network_path_entry_t network_paths[SOLAR_OS_NETWORK_PATH_MAX];
 static struct netif *network_preferred_lwip, *sdk_default;
 static bool network_mutex;
 static int active_dns, switches;
+static esp_err_t ensure_mutex(void) { return ESP_OK; }
 static void xSemaphoreTake(bool ignored, int ticks) {
     (void)ignored; (void)ticks; assert(!network_mutex); network_mutex = true;
 }
@@ -52,7 +54,9 @@ static esp_err_t esp_event_post(int base, int id, const solar_os_network_path_in
     return ESP_OK;
 }
 '''
-        harness += production_functions(network, ("select_preferred_locked", "post_paths_changed"))
+        harness += production_functions(network, (
+            "select_preferred_locked", "post_paths_changed", "solar_os_network_path_get_preferred",
+        ))
         harness += r'''
 int main(void) {
     struct netif wifi = {.dns = 1}, modem = {.dns = 2};
@@ -74,9 +78,12 @@ int main(void) {
     network_paths[0].info.ready = false;
     post_paths_changed();
     assert(network_preferred_lwip == &modem && active_dns == modem.dns && switches == 2);
+    assert(solar_os_network_path_get_preferred(NULL));
+
     network_paths[1].info.ready = false;
     post_paths_changed();
     assert(network_preferred_lwip == NULL && switches == 2);
+    assert(!solar_os_network_path_get_preferred(NULL));
 }
 '''
         run_c(harness)

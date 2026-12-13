@@ -16,7 +16,7 @@ Wi-Fi and PSRAM. Local commands work offline, and repositories use the standard
 
 ## Clone a public project
 
-Connect Wi-Fi and set the clock, then clone over HTTPS without signing in:
+Connect to a network and set the clock, then clone over HTTPS without signing in:
 
 ```text
 git clone https://github.com/OWNER/PROJECT.git

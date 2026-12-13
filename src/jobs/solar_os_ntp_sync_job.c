@@ -10,7 +10,7 @@
 #include "freertos/task.h"
 #include "solar_os_time.h"
 #include "solar_os_task.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 
 #define NTP_SYNC_DEFAULT_INTERVAL_SEC 60U
 #define NTP_SYNC_MIN_INTERVAL_SEC 10U
@@ -153,12 +153,10 @@ static void ntp_sync_task(void *arg)
 {
     (void)arg;
 
-    solar_os_wifi_status_t wifi_status;
-    solar_os_wifi_get_status(&wifi_status);
-    if (!wifi_status.has_ip) {
+    if (!solar_os_network_path_get_preferred(NULL)) {
         ntp_job.last_error = ESP_ERR_INVALID_STATE;
         ntp_job.fail_count++;
-        SOLAR_OS_LOGW(TAG, "sync skipped: Wi-Fi is not connected");
+        SOLAR_OS_LOGW(TAG, "sync skipped: network not connected");
         ntp_job.sync_in_progress = false;
         ntp_job.task = NULL;
         solar_os_task_delete_internal(NULL);

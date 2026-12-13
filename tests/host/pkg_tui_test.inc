@@ -63,9 +63,12 @@ esp_err_t solar_os_module_catalog_load(solar_os_module_catalog_t **out,char *d,s
 esp_err_t solar_os_module_catalog_fetch_ex(solar_os_module_catalog_t **out,solar_os_module_package_cancel_fn cancel,void *u,char *d,size_t n)
 { fetches++;*out=NULL;if(fail_refresh || cancel(u)){strlcpy(d,"network unavailable",n);return ESP_FAIL;}*out=copy_catalog();return ESP_OK; }
 void solar_os_module_catalog_free(solar_os_module_catalog_t *c) { if(c)free(c->packages);free(c); }
+bool solar_os_module_catalog_is_current(const solar_os_module_catalog_t *c)
+{ return c && c->source_generation == saved.source_generation; }
 const char *solar_os_module_type_name(solar_os_module_type_t t) { (void)t;return "module"; }
-esp_err_t solar_os_module_package_install(const char *id,const solar_os_module_install_options_t *o,solar_os_module_install_result_t *r,char *d,size_t n)
-{ (void)r;(void)d;(void)n;assert(!strcmp(id,"robot"));installs++;o->progress(50,100,o->user);return ESP_OK; }
+esp_err_t solar_os_module_package_install_from_catalog(const char *id, const solar_os_module_catalog_t *viewed,
+    const solar_os_module_install_options_t *o, solar_os_module_install_result_t *r, char *d, size_t n)
+{ (void)r;(void)d;(void)n;assert(solar_os_module_catalog_is_current(viewed));assert(!strcmp(id,"robot"));installs++;o->progress(50,100,o->user);return ESP_OK; }
 esp_err_t solar_os_module_package_remove(const char *id,char *d,size_t n)
 {
     (void)d;
@@ -179,6 +182,16 @@ int main(void) {
     pkg_tui_operation_task(NULL);assert(pkg_tui_state_release_ready());
     pkg_tui_cleanup();cache_available=false;fail_worker=false;
     assert(pkg_tui_start(&ctx)==ESP_OK && !pkg_tui.busy && !pkg_tui.catalog && fetches==5);
-    assert(pkg_tui_visible_count()==4);pkg_tui_cleanup();free(pkg_tui_state);
+    assert(pkg_tui_visible_count()==4);pkg_tui_cleanup();
+    cache_available = true;
+    assert(pkg_tui_start(&ctx) == ESP_OK && pkg_tui.catalog);
+    find_id("robot");
+    key('I');
+    assert(pkg_tui.prompt_operation == PKG_TUI_OPERATION_INSTALL);
+    ++saved.source_generation;
+    key('y');
+    assert(!pkg_tui.catalog && !pkg_tui.prompt_operation && !pkg_tui.busy && installs == 1);
+    assert(strstr(screen[rows - 1], "source changed"));
+    pkg_tui_cleanup();free(pkg_tui_state);
     puts("pkg TUI: offline open, folders, navigation, confirmation, progress, cancellation and results passed");
 }

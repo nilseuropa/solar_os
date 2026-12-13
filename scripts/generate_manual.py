@@ -47,7 +47,7 @@ EMBEDDED_REFERENCE_TOPICS = frozenset(
 EMBEDDED_MANUAL_NOTICE = (
     "The full guide and API reference for this topic are in the downloadable "
     "manual.\n\n"
-    "On devices with Wi-Fi, PSRAM, and SD storage, connect Wi-Fi, mount the SD "
+    "On devices with PSRAM and SD storage, connect to a network, mount the SD "
     "card, and run help update. Read man help for setup instructions. "
     "The downloaded manual also works offline while its storage is mounted.\n\n"
     "For the full manual on another device, visit https://solar-os.eu/.\n"

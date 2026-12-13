@@ -14,6 +14,8 @@
 #include <string.h>
 
 #include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "solar_os_adc.h"
 #include "solar_os_adc_dpad.h"
 #include "solar_os_audio.h"
@@ -35,6 +37,7 @@
 #endif
 #include "solar_os_sensors.h"
 #include "solar_os_shell.h"
+#include "solar_os_shutdown.h"
 #include "solar_os_status_led.h"
 #include "solar_os_storage.h"
 #include "solar_os_disk_image.h"
@@ -1599,6 +1602,55 @@ static void ble_print_keyboard_keepalive(solar_os_shell_io_t *term)
         (unsigned)status.attempts);
 }
 
+static esp_err_t ble_print_pairing_progress(solar_os_shell_io_t *term,
+                                            const solar_os_ble_pairing_progress_t *progress)
+{
+    const char *stage = solar_os_ble_pairing_stage_text(progress->stage);
+    switch (progress->stage) {
+    case SOLAR_OS_BLE_PAIR_CONNECTING:
+        return solar_os_shell_io_printf(term, "%s: %s. Connecting...\n", stage, progress->keyboard);
+    case SOLAR_OS_BLE_PAIR_SCANNING:
+        return solar_os_shell_io_writeln(term, "Scanning for keyboards in pairing mode...");
+    case SOLAR_OS_BLE_PAIR_PASSKEY:
+        return solar_os_shell_io_printf(term, "Type %06lu on the BLE keyboard, then press Enter.\n",
+                                        (unsigned long)progress->passkey);
+    case SOLAR_OS_BLE_PAIR_READY:
+        return solar_os_shell_io_printf(term, "%s: %s\n", stage, progress->keyboard);
+    case SOLAR_OS_BLE_PAIR_FAILED:
+        return solar_os_shell_io_printf(term, "%s: %s\n", stage,
+                                        solar_os_shell_error_text(progress->error));
+    default:
+        return solar_os_shell_io_writeln(term, stage);
+    }
+}
+
+static void ble_wait_for_pairing(solar_os_context_t *ctx, solar_os_shell_io_t *term,
+                                 uint32_t cursor)
+{
+    while (!solar_os_shutdown_requested() && !ctx->exit_requested &&
+           !ctx->sleep_requested && !ctx->deep_sleep_requested) {
+        solar_os_ble_pairing_progress_t progress;
+        while (solar_os_ble_keyboard_pairing_progress(&cursor, &progress)) {
+            if (ble_print_pairing_progress(term, &progress) != ESP_OK ||
+                !solar_os_ble_pairing_stage_active(progress.stage)) {
+                return;
+            }
+        }
+
+        uint8_t input[16];
+        size_t count;
+        const esp_err_t err = solar_os_shell_io_poll_input(term, input, sizeof(input), &count);
+        if (err != ESP_OK && err != ESP_ERR_TIMEOUT) return;
+        for (size_t i = 0; i < count; i++) {
+            if (input[i] == 0x03 || input[i] == 0x1d || input[i] == SOLAR_OS_KEY_APP_EXIT) {
+                solar_os_shell_io_writeln(term, "Stopped showing progress. BLE pairing continues.");
+                return;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
 void solar_os_shell_cmd_ble(solar_os_context_t *ctx, int argc, char **argv)
 {
     char ble_status[64];
@@ -1728,11 +1780,14 @@ void solar_os_shell_cmd_ble(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_unexpected(term, "ble pair", argv[2], "ble pair");
             return;
         }
-        const esp_err_t err = solar_os_ble_keyboard_start_pairing();
-        if (err == ESP_OK) {
-            solar_os_shell_io_writeln(term, "BLE pairing scan started");
-        } else {
+        uint32_t cursor;
+        const esp_err_t err = solar_os_ble_keyboard_start_pairing_report(&cursor);
+        if (err != ESP_OK) {
             solar_os_shell_io_printf(term, "BLE pairing failed: %s\n", solar_os_shell_error_text(err));
+        } else if (solar_os_shell_io_kind(term) == SOLAR_OS_SHELL_IO_KIND_PORT) {
+            ble_wait_for_pairing(ctx, term, cursor);
+        } else {
+            solar_os_shell_io_writeln(term, "BLE keyboard pairing requested");
         }
         return;
     }

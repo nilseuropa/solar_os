@@ -17,12 +17,13 @@ class ShellWorkTest(unittest.TestCase):
         ping_state = network[network.index("typedef struct {\n    char host["):
                              network.index("static void ping_finish")]
         python_work = shell[shell.index("#define SHELL_PYTHON_WORK_STACK"):
-                            shell.index("#endif\n\nstatic bool shell_execute_line", shell.index(
+                            shell.index("#endif\n\nstatic bool shell_execute_line_step", shell.index(
                                 "#define SHELL_PYTHON_WORK_STACK"))]
         source = "\n".join((
             work[work.index("#define SHELL_WORK_STACK"):],
             production_functions(shell, ("solar_os_shell_start_work", "shell_script_discard_rest_of_line",
-                "shell_script_close_to", "shell_script_continue", "solar_os_shell_run_script",
+                "shell_script_close_to", "shell_script_continue", "shell_script_push",
+                "solar_os_shell_run_script", "shell_script_command", "cmd_sh", "shell_execute_line",
                 "solar_os_shell_session_poll_work", "solar_os_shell_session_event")),
             python_work,
             ping_state,

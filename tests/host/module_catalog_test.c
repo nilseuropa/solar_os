@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <ctype.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,9 @@
 #define CONFIG_IDF_TARGET "host"
 #define SOLAR_OS_NATIVE_ELF_MAX_BYTES (2U * 1024U * 1024U)
 #define MODULE_CATALOG_SCHEMA_VERSION 3U
+#define SOLAR_OS_OTA_PUBLIC_KEY_PEM "built-in"
+typedef struct { char key[384]; } module_source_t;
+static atomic_uint module_source_generation;
 static unsigned allocations;
 static size_t entries_bytes;
 static const char *fail_tag;
@@ -47,8 +51,9 @@ static bool solar_os_native_service_available(const char *name, uint32_t abi, ui
 static bool module_capability_available(const char *name) { (void)name; return true; }
 static bool solar_os_crypto_sha256_hex_is_valid(const char *value)
 { return strlen(value) == 64 && strspn(value, "0123456789abcdef") == 64; }
-static esp_err_t module_verify_catalog_signature(const void *body, size_t length, const char *signature)
-{ assert(body && length && !strcmp(signature, "verified")); return ESP_OK; }
+static esp_err_t module_verify_catalog_signature(const void *body, size_t length, const char *signature,
+    const char *key)
+{ assert(body && length && !strcmp(signature, "verified") && !strcmp(key, SOLAR_OS_OTA_PUBLIC_KEY_PEM)); return ESP_OK; }
 esp_err_t solar_os_module_package_path(solar_os_module_type_t type, const char *id, char *out, size_t capacity)
 { (void)type; return snprintf(out, capacity, "/modules/%s.elf", id) < (int)capacity ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 esp_err_t solar_os_storage_exists(const char *path, bool *exists)
@@ -65,8 +70,9 @@ int main(int argc, char **argv)
     rewind(file);
     char *body = malloc(size); assert(body && fread(body, 1, size, file) == (size_t)size && !fclose(file));
     solar_os_module_catalog_t *catalog = (void *)1;
+    const module_source_t source = {0};
     const esp_err_t expected = atoi(argv[2]);
-    assert(module_catalog_decode(body, size, "verified", "https://example.invalid/test", &catalog, NULL, 0) == expected);
+    assert(module_catalog_decode(body, size, "verified", "https://example.invalid/test", &source, &catalog, NULL, 0) == expected);
     if (expected == ESP_OK) {
         const size_t count = strtoul(argv[3], NULL, 10);
         assert(catalog && catalog->count == count && module_catalog_id_cache.count == count);
@@ -77,7 +83,7 @@ int main(int argc, char **argv)
         assert(!allocations);
         for (unsigned index = 0; index < (count ? 2U : 1U); ++index) {
             fail_tag = index ? "modules.entries" : "modules.catalog";
-            assert(module_catalog_decode(body, size, "verified", "https://example.invalid/test", &catalog, NULL, 0) == ESP_ERR_NO_MEM);
+            assert(module_catalog_decode(body, size, "verified", "https://example.invalid/test", &source, &catalog, NULL, 0) == ESP_ERR_NO_MEM);
             assert(!catalog && !allocations && module_catalog_id_cache.count == count);
         }
     } else assert(!catalog && !allocations && !module_catalog_id_cache.count);

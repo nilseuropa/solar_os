@@ -9,9 +9,16 @@ void solar_os_ble_nimble_address(ble_addr_t *out,const uint8_t bda[6],uint8_t ty
 { out->type=type; for(size_t i=0;i<6;++i)out->val[i]=bda[5-i]; }
 void solar_os_ble_nimble_display_address(uint8_t out[6], const ble_addr_t *addr)
 { for(size_t i=0;i<6;++i)out[i]=addr->val[5-i]; }
-int solar_os_ble_nimble_security(struct ble_gap_event *e) { (void)e; return 0; }
-int solar_os_ble_nimble_security_passkey(struct ble_gap_event *e, uint32_t *passkey)
-{ (void)e; *passkey = 12345; return 0; }
+static unsigned link_events, passkey_events, encrypted_events;
+int solar_os_ble_nimble_keyboard_security(struct ble_gap_event *event)
+{
+    switch (event->type) {
+    case BLE_GAP_EVENT_CONNECT: link_events++; break;
+    case BLE_GAP_EVENT_PASSKEY_ACTION: passkey_events++; break;
+    case BLE_GAP_EVENT_ENC_CHANGE: encrypted_events++; break;
+    }
+    return 0;
+}
 static struct ble_gatt_error ok, done={.status=BLE_HS_EDONE};
 static uint32_t epoch;
 static void start(void)
@@ -25,9 +32,13 @@ static void start(void)
 }
 static void discover(void)
 {
+    unsigned previous_links = link_events;
+    unsigned previous_encrypted = encrypted_events;
     start(); nimble_test_connect(0);
+    assert(link_events == previous_links + 1U);
     struct ble_gap_event encrypted={.type=BLE_GAP_EVENT_ENC_CHANGE};
     fake.gap(&encrypted,fake.gap_arg);
+    assert(encrypted_events == previous_encrypted + 1U);
     fake.mtu_fn(7,&ok,517,fake.arg);
 }
 static void drain_policy(void)
@@ -56,7 +67,11 @@ int main(void)
     assert(solar_os_ble_hid_idle());
     start(); nimble_test_connect(BLE_HS_ETIMEOUT); nimble_test_drain();
     assert(solar_os_ble_hid_idle()); /* Failed connect has no device lookup/deref. */
+    assert(link_events == 0U);
     start(); nimble_test_connect(0);
+    struct ble_gap_event passkey = {.type = BLE_GAP_EVENT_PASSKEY_ACTION};
+    fake.gap(&passkey, fake.gap_arg);
+    assert(passkey_events == 1U && encrypted_events == 0U);
     struct ble_gap_event repeat_pairing={.type=BLE_GAP_EVENT_REPEAT_PAIRING,
         .repeat_pairing={.conn_handle=7}};
     assert(fake.gap(&repeat_pairing,fake.gap_arg)==BLE_GAP_REPEAT_PAIRING_RETRY);

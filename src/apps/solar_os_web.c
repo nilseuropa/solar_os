@@ -27,7 +27,7 @@
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
 #include "solar_os_webp_decoder.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 
 #define WEB_URL_MAX 256
 #define WEB_STATUS_MAX 96
@@ -3513,10 +3513,8 @@ static esp_err_t web_start_load(solar_os_context_t *ctx, const char *url, bool p
         return ESP_ERR_INVALID_ARG;
     }
 
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    if (!wifi.started || !wifi.connected || !wifi.has_ip) {
-        web_set_status("wifi not connected");
+    if (!solar_os_network_path_get_preferred(NULL)) {
+        web_set_status("network not connected");
         web_render(ctx);
         return ESP_ERR_INVALID_STATE;
     }

@@ -14,6 +14,10 @@ size_t solar_os_shell_completion_common_prefix(const char *first,
     while (first[length] != '\0' && first[length] == second[length]) {
         length++;
     }
+    /* A byte common to two candidates can be the start of different characters. */
+    while (length > 0 && ((unsigned char)first[length] & 0xc0U) == 0x80U) {
+        length--;
+    }
     return length;
 }
 

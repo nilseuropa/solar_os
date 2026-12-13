@@ -60,6 +60,7 @@ typedef uint8_t ble_address_t[6];
 #define BLE_KEYBOARD_NVS_LAYOUT_KEY "layout"
 #define BLE_KEYBOARD_NVS_ENABLED_KEY "enabled"
 #define BLE_KEYBOARD_NVS_KEEPALIVE_KEY "keepalive"
+#define BLE_KEYBOARD_PAIRING_HISTORY 16U
 
 typedef enum {
     BLE_KEYBOARD_IDLE,
@@ -159,6 +160,10 @@ static uint8_t pending_addr_type;
 static char pending_name[BLE_KEYBOARD_NAME_MAX];
 static char connected_name[BLE_KEYBOARD_NAME_MAX];
 static char status_text[80] = "idle";
+static portMUX_TYPE pairing_progress_lock = portMUX_INITIALIZER_UNLOCKED;
+static solar_os_ble_pairing_progress_t pairing_history[BLE_KEYBOARD_PAIRING_HISTORY];
+static uint32_t pairing_sequence;
+static uint32_t pairing_history_count;
 static bool bond_remove_pending;
 static ble_address_t bond_remove_bda;
 
@@ -432,6 +437,7 @@ static const char *keyboard_layout_names[] = {
     [SOLAR_OS_BLE_KEYBOARD_LAYOUT_UA] = "ua",
     [SOLAR_OS_BLE_KEYBOARD_LAYOUT_FR] = "fr",
     [SOLAR_OS_BLE_KEYBOARD_LAYOUT_RO] = "ro",
+    [SOLAR_OS_BLE_KEYBOARD_LAYOUT_PL] = "pl",
 };
 
 static const char *addr_type_name(uint8_t addr_type);
@@ -467,6 +473,76 @@ static void set_keyboard_battery(bool known, uint8_t level)
     if (status_mutex != NULL) {
         xSemaphoreGive(status_mutex);
     }
+}
+
+bool solar_os_ble_pairing_stage_active(solar_os_ble_pairing_stage_t stage)
+{
+    return stage <= SOLAR_OS_BLE_PAIR_SETUP;
+}
+
+const char *solar_os_ble_pairing_stage_text(solar_os_ble_pairing_stage_t stage)
+{
+    switch (stage) {
+    case SOLAR_OS_BLE_PAIR_PREPARING: return "Preparing pairing";
+    case SOLAR_OS_BLE_PAIR_SCANNING: return "Scanning for keyboards";
+    case SOLAR_OS_BLE_PAIR_CONNECTING: return "Keyboard found";
+    case SOLAR_OS_BLE_PAIR_SECURING: return "Pairing keyboard";
+    case SOLAR_OS_BLE_PAIR_PASSKEY: return "Enter pairing code";
+    case SOLAR_OS_BLE_PAIR_SETUP: return "Setting up keyboard";
+    case SOLAR_OS_BLE_PAIR_READY: return "Keyboard paired";
+    case SOLAR_OS_BLE_PAIR_NOT_FOUND: return "No keyboard found";
+    case SOLAR_OS_BLE_PAIR_FAILED: return "Pairing failed";
+    case SOLAR_OS_BLE_PAIR_STOPPED: return "Pairing stopped";
+    }
+    return "";
+}
+
+static void record_pairing_progress_locked(const solar_os_ble_pairing_progress_t *progress)
+{
+    pairing_sequence++;
+    pairing_history[pairing_sequence % BLE_KEYBOARD_PAIRING_HISTORY] = *progress;
+    if (pairing_history_count < BLE_KEYBOARD_PAIRING_HISTORY) pairing_history_count++;
+}
+
+bool solar_os_ble_keyboard_pairing_progress(uint32_t *cursor,
+                                           solar_os_ble_pairing_progress_t *progress)
+{
+    portENTER_CRITICAL(&pairing_progress_lock);
+    uint32_t unread = cursor != NULL ? pairing_sequence - *cursor : 1U;
+    if (unread > pairing_history_count) unread = pairing_history_count;
+    if (unread != 0U) {
+        const uint32_t next = pairing_sequence - unread + 1U;
+        *progress = pairing_history[next % BLE_KEYBOARD_PAIRING_HISTORY];
+        if (cursor != NULL) *cursor = next;
+    }
+    portEXIT_CRITICAL(&pairing_progress_lock);
+    return unread != 0U;
+}
+
+static void advance_pairing(solar_os_ble_pairing_stage_t stage, const char *keyboard,
+                            uint32_t passkey, esp_err_t error)
+{
+    portENTER_CRITICAL(&pairing_progress_lock);
+    solar_os_ble_pairing_progress_t progress =
+        pairing_history[pairing_sequence % BLE_KEYBOARD_PAIRING_HISTORY];
+    const bool hid_stage = stage >= SOLAR_OS_BLE_PAIR_SECURING && stage <= SOLAR_OS_BLE_PAIR_READY;
+    if (pairing_history_count != 0U && solar_os_ble_pairing_stage_active(progress.stage) &&
+        (!hid_stage || progress.stage >= SOLAR_OS_BLE_PAIR_CONNECTING) &&
+        (stage != SOLAR_OS_BLE_PAIR_READY || progress.stage == SOLAR_OS_BLE_PAIR_SETUP) &&
+        (stage > progress.stage ||
+         (stage == SOLAR_OS_BLE_PAIR_PASSKEY && progress.stage == stage && progress.passkey != passkey))) {
+        progress.stage = stage;
+        progress.passkey = passkey;
+        progress.error = error;
+        if (keyboard != NULL) {
+            strlcpy(progress.keyboard, keyboard, sizeof(progress.keyboard));
+            for (char *p = progress.keyboard; *p; p++) {
+                if ((uint8_t)*p < 0x20U || (uint8_t)*p == 0x7fU) *p = ' ';
+            }
+        }
+        record_pairing_progress_locked(&progress);
+    }
+    portEXIT_CRITICAL(&pairing_progress_lock);
 }
 
 static void clear_runtime_connection_state(const char *reason)
@@ -1064,6 +1140,12 @@ bool solar_os_ble_keyboard_is_scanning(void)
 
 bool solar_os_ble_keyboard_is_pairing(void)
 {
+    solar_os_ble_pairing_progress_t progress;
+    if (solar_os_ble_keyboard_pairing_progress(NULL, &progress) &&
+        solar_os_ble_pairing_stage_active(progress.stage)) {
+        return true;
+    }
+
     bool pairing;
 
     if (status_mutex != NULL) {
@@ -1695,6 +1777,25 @@ int solar_os_ble_nimble_security(struct ble_gap_event *event)
     return rc;
 }
 
+int solar_os_ble_nimble_keyboard_security(struct ble_gap_event *event)
+{
+    if (event->type == BLE_GAP_EVENT_CONNECT) {
+        advance_pairing(SOLAR_OS_BLE_PAIR_SECURING, NULL, 0, ESP_OK);
+        return 0;
+    }
+    if (event->type == BLE_GAP_EVENT_ENC_CHANGE) {
+        advance_pairing(SOLAR_OS_BLE_PAIR_SETUP, NULL, 0, ESP_OK);
+        return 0;
+    }
+    uint32_t passkey;
+    const int rc = solar_os_ble_nimble_security_passkey(event, &passkey);
+    if (rc == 0 && passkey != UINT32_MAX) {
+        set_status(BLE_KEYBOARD_PASSKEY, "peer passkey %06lu", (unsigned long)passkey);
+        advance_pairing(SOLAR_OS_BLE_PAIR_PASSKEY, NULL, passkey, ESP_OK);
+    }
+    return rc;
+}
+
 static void hidh_callback(solar_os_ble_hid_event_type_t id, solar_os_ble_hid_event_t *param)
 {
     switch (id) {
@@ -1735,6 +1836,9 @@ static void hidh_callback(solar_os_ble_hid_event_type_t id, solar_os_ble_hid_eve
                 save_remembered_peer(bda, param->open.dev->addr_type, connected_name);
             }
             set_status(BLE_KEYBOARD_CONNECTED, "connected %s", connected_name);
+            if (!pairing_retry_pending && !forget_operation_pending()) {
+                advance_pairing(SOLAR_OS_BLE_PAIR_READY, NULL, 0, ESP_OK);
+            }
             if (pairing_retry_pending && !forget_operation_pending()) {
                 portENTER_CRITICAL(&reconnect_task_lock);
                 const bool reconnect_open = reconnect_open_in_progress;
@@ -2219,6 +2323,9 @@ static esp_err_t scan_and_open_keyboard(ble_keyboard_scan_mode_t mode)
                selected_candidate.name[0] ? selected_candidate.name : "keyboard");
 
     if (mode == BLE_KEYBOARD_SCAN_PAIRING) {
+        advance_pairing(SOLAR_OS_BLE_PAIR_CONNECTING,
+                        selected_candidate.name[0] ? selected_candidate.name : "Unnamed keyboard",
+                        0, ESP_OK);
         ret = close_connected_keyboard_for_pairing();
         if (ret != ESP_OK) {
             return ret;
@@ -2243,6 +2350,11 @@ static void scan_task(void *arg)
         if (!connected) {
             set_status(BLE_KEYBOARD_IDLE, "pairing stopped");
         }
+        advance_pairing(SOLAR_OS_BLE_PAIR_STOPPED, NULL, 0, ESP_OK);
+    } else if (ret != ESP_OK) {
+        advance_pairing(ret == ESP_ERR_NOT_FOUND ? SOLAR_OS_BLE_PAIR_NOT_FOUND :
+                                                  SOLAR_OS_BLE_PAIR_FAILED,
+                        NULL, 0, ret);
     }
     if (ret != ESP_OK && !connected) {
         schedule_reconnect(BLE_KEYBOARD_RECONNECT_INITIAL_DELAY_MS);
@@ -2265,10 +2377,12 @@ static esp_err_t start_pairing_scan_now(void)
         state == BLE_KEYBOARD_SCANNING ||
         state == BLE_KEYBOARD_CONNECTING ||
         state == BLE_KEYBOARD_PASSKEY) {
+        advance_pairing(SOLAR_OS_BLE_PAIR_FAILED, NULL, 0, ESP_ERR_INVALID_STATE);
         return ESP_ERR_INVALID_STATE;
     }
 
     set_status(BLE_KEYBOARD_SCANNING, "pairing");
+    advance_pairing(SOLAR_OS_BLE_PAIR_SCANNING, NULL, 0, ESP_OK);
     if (solar_os_task_create_pinned_internal(scan_task,
                                              "ble_kbd_scan",
                                              6144,
@@ -2279,6 +2393,7 @@ static esp_err_t start_pairing_scan_now(void)
                                              SOLAR_OS_TASK_ROLE_SYSTEM) != pdPASS) {
         scan_task_handle = NULL;
         set_status(BLE_KEYBOARD_FAILED, "scan task failed");
+        advance_pairing(SOLAR_OS_BLE_PAIR_FAILED, NULL, 0, ESP_ERR_NO_MEM);
         return ESP_ERR_NO_MEM;
     }
 
@@ -2378,6 +2493,7 @@ static void finish_forget_operation(esp_err_t result, bool bond_removed)
         }
     } else if (pairing_retry_pending) {
         pairing_retry_pending = false;
+        advance_pairing(SOLAR_OS_BLE_PAIR_FAILED, NULL, 0, result);
     } else if (!bond_removed && remembered_peer_count() > 0U) {
         schedule_reconnect(BLE_KEYBOARD_RECONNECT_INITIAL_DELAY_MS);
     }
@@ -2603,12 +2719,8 @@ static void schedule_reconnect(uint32_t delay_ms)
     }
 }
 
-esp_err_t solar_os_ble_keyboard_start_pairing(void)
+static esp_err_t request_start_pairing(void)
 {
-    if (!initialized) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
     pairing_scan_stop_requested = false;
     if (forget_operation_pending()) {
         pairing_retry_pending = true;
@@ -2644,7 +2756,7 @@ esp_err_t solar_os_ble_keyboard_start_pairing(void)
         return ESP_OK;
     }
 
-    if (state == BLE_KEYBOARD_PAIRING_PENDING) {
+    if (state == BLE_KEYBOARD_PAIRING_PENDING && pairing_retry_pending) {
         return ESP_OK;
     }
 
@@ -2657,6 +2769,32 @@ esp_err_t solar_os_ble_keyboard_start_pairing(void)
     return start_pairing_scan_now();
 }
 
+esp_err_t solar_os_ble_keyboard_start_pairing_report(uint32_t *cursor)
+{
+    if (!initialized || reconnect_suppressed_for_sleep) return ESP_ERR_INVALID_STATE;
+
+    portENTER_CRITICAL(&pairing_progress_lock);
+    if (pairing_history_count != 0U &&
+        solar_os_ble_pairing_stage_active(
+            pairing_history[pairing_sequence % BLE_KEYBOARD_PAIRING_HISTORY].stage)) {
+        portEXIT_CRITICAL(&pairing_progress_lock);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (cursor != NULL) *cursor = pairing_sequence;
+    const solar_os_ble_pairing_progress_t preparing = {.stage = SOLAR_OS_BLE_PAIR_PREPARING};
+    record_pairing_progress_locked(&preparing);
+    portEXIT_CRITICAL(&pairing_progress_lock);
+
+    const esp_err_t ret = request_start_pairing();
+    if (ret != ESP_OK) advance_pairing(SOLAR_OS_BLE_PAIR_FAILED, NULL, 0, ret);
+    return ret;
+}
+
+esp_err_t solar_os_ble_keyboard_start_pairing(void)
+{
+    return solar_os_ble_keyboard_start_pairing_report(NULL);
+}
+
 esp_err_t solar_os_ble_backend_prepare_sleep(uint32_t timeout_ms)
 {
     if (!initialized) return ESP_OK;
@@ -2664,6 +2802,7 @@ esp_err_t solar_os_ble_backend_prepare_sleep(uint32_t timeout_ms)
     reconnect_suppressed_for_sleep = true;
     pairing_retry_pending = false;
     reconnect_suppressed_for_pairing = false;
+    advance_pairing(SOLAR_OS_BLE_PAIR_STOPPED, NULL, 0, ESP_OK);
     solar_os_ble_hid_suspend();
     if (!stop_reconnect_task("sleep", timeout_ms)) return ESP_ERR_NOT_FINISHED;
     stop_scan_task_for_sleep(timeout_ms);

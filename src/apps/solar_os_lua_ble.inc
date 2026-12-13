@@ -73,7 +73,7 @@ static int solua_ble_layout(lua_State *L)
 
     solar_os_ble_keyboard_layout_t layout;
     if (!solua_ble_keyboard_api(L)->parse_layout(luaL_checkstring(L, 1), &layout)) {
-        return luaL_error(L, "expected us, de, ua, fr or ro");
+        return luaL_error(L, "expected us, de, ua, fr, ro or pl");
     }
     return solua_ble_check(L, solua_ble_keyboard_api(L)->set_layout(layout));
 }

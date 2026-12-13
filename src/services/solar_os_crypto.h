@@ -58,6 +58,7 @@ esp_err_t solar_os_crypto_base64_decode(const char *text,
                                         uint8_t *out,
                                         size_t out_len,
                                         size_t *actual_len);
+esp_err_t solar_os_crypto_ecdsa_p256_public_key_validate(const char *public_key_pem);
 esp_err_t solar_os_crypto_ecdsa_p256_sha256_verify_pem(const char *public_key_pem,
                                                        const void *data,
                                                        size_t data_len,

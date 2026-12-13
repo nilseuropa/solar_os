@@ -43,6 +43,7 @@ class CompileKeyboardLayoutsTest(unittest.TestCase):
         self.assertIn("#define SOLAR_OS_KEYBOARD_LAYOUT_INDEX_UA 2U", text)
         self.assertIn("#define SOLAR_OS_KEYBOARD_LAYOUT_INDEX_FR 3U", text)
         self.assertIn("#define SOLAR_OS_KEYBOARD_LAYOUT_INDEX_RO 4U", text)
+        self.assertIn("#define SOLAR_OS_KEYBOARD_LAYOUT_INDEX_PL 5U", text)
         self.assertIn('{"us", "English (US)", false,', text)
         self.assertIn('{"de", "German", true,', text)
         self.assertIn('{"ua", "Ukrainian", true,', text)
