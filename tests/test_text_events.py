@@ -214,7 +214,102 @@ int main(void)
 '''
         run_c(source, "text_dispatch_test")
 
-    def test_writer_inserts_text_events_and_routes_dialog_ascii(self):
+    def test_port_shell_emits_complete_utf8_and_preserves_terminal_keys(self):
+        source = r'''
+#include <assert.h>
+#include <string.h>
+#include "solar_os.h"
+#include "solar_os_native_client_ui_utf8.h"
+#include "shell/solar_os_vt100.c"
+
+typedef struct {
+    const solar_os_app_t *app;
+    solar_os_vt100_input_t input;
+    char utf8[4];
+    uint8_t utf8_len;
+    uint8_t utf8_expected;
+    solar_os_event_t event;
+    size_t events;
+} port_shell_state_t;
+
+static const solar_os_app_t *port_shell_foreground_app(port_shell_state_t *state)
+{
+    return state->app;
+}
+
+static bool port_shell_emit_event(port_shell_state_t *state, const solar_os_event_t *event)
+{
+    state->event = *event;
+    state->events++;
+    return true;
+}
+'''
+        source += production_functions((ROOT / "src/services/solar_os_port_shell.c").read_text(),
+                                        ("port_shell_emit_char", "port_shell_feed_byte"))
+        source += r'''
+static void feed(port_shell_state_t *state, const char *bytes)
+{
+    for (size_t i = 0; bytes[i] != '\0'; i++) {
+        assert(port_shell_feed_byte(state, (uint8_t)bytes[i]));
+    }
+}
+
+static void expect_text(port_shell_state_t *state, const char *text)
+{
+    const size_t before = state->events;
+    feed(state, text);
+    assert(state->events == before + 1U);
+    assert(state->event.type == SOLAR_OS_EVENT_TEXT);
+    assert(strcmp(state->event.data.text, text) == 0);
+}
+
+static void expect_key(port_shell_state_t *state, const char *bytes, uint8_t key)
+{
+    const size_t before = state->events;
+    feed(state, bytes);
+    assert(state->events == before + 1U);
+    assert(state->event.type == SOLAR_OS_EVENT_CHAR);
+    assert((uint8_t)state->event.data.ch == key);
+}
+
+int main(void)
+{
+    const solar_os_app_t app = {.flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS};
+    port_shell_state_t first = {.app = &app};
+    port_shell_state_t second = {.app = &app};
+    solar_os_vt100_input_init(&first.input);
+    solar_os_vt100_input_init(&second.input);
+    expect_text(&first, "ó");
+    expect_text(&first, "Ł");
+    expect_text(&first, "中");
+    expect_text(&first, "😀");
+    expect_key(&first, "\x06", 0x06U);
+    expect_key(&first, "\x1b[A", SOLAR_OS_KEY_UP);
+    expect_key(&first, "\x7f", '\b');
+
+    first.events = 0;
+    feed(&first, "\xc5");
+    expect_text(&second, "é");
+    assert(first.events == 0U);
+    feed(&first, "\x81");
+    assert(first.events == 1U && first.event.type == SOLAR_OS_EVENT_TEXT);
+    assert(strcmp(first.event.data.text, "Ł") == 0);
+
+    first.events = 0;
+    feed(&first, "\xed\xa0\x80\xf4\x90\x80\x80\xc0\xaf\xc2");
+    assert(first.events == 0U);
+    expect_key(&first, "\x1b[A", SOLAR_OS_KEY_UP);
+    expect_text(&first, "Ж");
+
+    first.app = NULL;
+    expect_key(&first, "\xc3", 0xc3U);
+    expect_key(&first, "\xb3", 0xb3U);
+    return 0;
+}
+'''
+        run_c(source, "port_shell_utf8_test")
+
+    def test_writer_routes_utf8_to_document_and_text_dialogs(self):
         source = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -223,11 +318,18 @@ int main(void)
 
 typedef enum {
     WRITER_DIALOG_NONE,
+    WRITER_DIALOG_SAVE_AS,
     WRITER_DIALOG_FIND,
+    WRITER_DIALOG_REPLACE_FIND,
+    WRITER_DIALOG_REPLACE_WITH,
+    WRITER_DIALOG_FORMAT,
 } writer_dialog_t;
 
 static struct {
     writer_dialog_t dialog;
+    char dialog_input[8];
+    size_t dialog_len;
+    bool render_pending;
 } writer;
 
 static char inserted[16];
@@ -258,7 +360,7 @@ static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
 }
 '''
         source += production_functions((ROOT / "src/apps/solar_os_writer.c").read_text(),
-                                        ("writer_handle_text",))
+                                        ("writer_append_dialog_text", "writer_handle_text"))
         source += r'''
 int main(void)
 {
@@ -273,6 +375,14 @@ int main(void)
     assert(writer_handle_text(&ctx, "q"));
     assert(writer_handle_text(&ctx, "\xc3\xa4"));
     assert(dialog_key_count == 1 && dialog_keys[0] == 'q');
+    assert(strcmp(writer.dialog_input, "ä") == 0 && writer.dialog_len == 2U);
+    assert(writer.render_pending);
+    assert(writer_handle_text(&ctx, "😀"));
+    assert(writer_handle_text(&ctx, "中"));
+    assert(strcmp(writer.dialog_input, "ä😀") == 0 && writer.dialog_len == 6U);
+    writer.dialog = WRITER_DIALOG_FORMAT;
+    assert(writer_handle_text(&ctx, "ó"));
+    assert(strcmp(writer.dialog_input, "ä😀") == 0);
     assert(insert_count == 2);
     return 0;
 }

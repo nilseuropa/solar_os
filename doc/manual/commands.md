@@ -354,7 +354,7 @@ job for periodic polling.
 | `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
 | `setterm` | `setterm backlight [0..100\|follow]` | Show or set auxiliary lighting, such as the keyboard backlight, independently or following display brightness. |
 | `setterm` | `setterm profile [vt100\|ansi\|dumb]`; `setterm charset [utf8\|ascii]` | Configure escape sequences and TUI glyph output for the current port shell. |
-| `setterm` | `setterm keyboard [<layout>[,<layout>...]]`; `setterm powerkey [short\|long] [action]` | Save keyboard layouts (`us`, `de`, `ua`, `fr`, `ro`) and the dedicated KEY action. Ctrl+Space cycles layouts. |
+| `setterm` | `setterm keyboard [<layout>[,<layout>...]]`; `setterm powerkey [short\|long] [action]` | Save keyboard layouts (`us`, `de`, `ua`, `fr`, `ro`, `pl`) and the dedicated KEY action. Ctrl+Space cycles layouts. |
 | `setterm` | `setterm keyrate [off\|1..60 [delay-ms]]` | Show or set the shared keyboard and button repeat policy. |
 | `setterm` | `setterm ble [default\|on\|off]` | Show or set the BLE preference for the next boot. |
 | `setterm` | `setterm timezone [UTC\|UTC+/-offset\|Europe/Berlin\|POSIX-TZ]` | Show or set the timezone used for local time. |
@@ -611,6 +611,12 @@ source and currently resolved path.
 `setterm keyboard us,ua` saves a list and boots in `us`. Ctrl+Space cycles
 once per press without saving. The status bar shows `US`, `UA`, etc.
 A single layout disables switching.
+
+For Polish in Writer and Edit, select `setterm keyboard pl`. Hold Right Alt
+to type Polish letters and add Shift for uppercase. Copy the repository's
+`fonts/packs/latin-ext.sfp` to `fonts/latin-ext.sfp` on the default storage
+volume and run `setterm font load latin-ext` to display those letters on the
+device. Use text size 8 or larger in Edit.
 
 `setterm font load <pack>` loads `fonts/<pack>.sfp` from the default volume
 and `unload` drops it. Text sizes 8 to 20 draw missing characters from a
