@@ -33,7 +33,7 @@ class PortShellEchoEditTest(unittest.TestCase):
             (tmp / "shell_echo.inc").write_text(functions)
             binary = tmp / "echo-edit"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I", str(tmp), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/shell"), "-I", str(ROOT / "src/services"),
