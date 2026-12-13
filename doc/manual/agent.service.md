@@ -164,8 +164,10 @@ an attachment notice and text, with audio bytes omitted.
 `agent tools` shows the canonical registry, domain and risk metadata, runtime
 availability, current policy disposition, and any required capability. Every
 provider turn advertises all tools that are installed, available to the
-request, and not denied by the current tool policy. The agent rejects calls to
-tools outside that set. The tools are:
+request, and not denied by the current tool policy. Tools that need
+confirmation are advertised only when the request has a `confirm_tool`
+callback, so Python and Lua `agent.ask()` calls, which cannot confirm, do not
+see them. The agent rejects calls to tools outside that set. The tools are:
 
 - `system_status`: board ID, SolarOS version, uptime, free and largest internal
   RAM blocks, and free PSRAM.

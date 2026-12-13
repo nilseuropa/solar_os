@@ -3134,12 +3134,22 @@ size_t solar_os_agent_tools_collect(
     if (descriptors == NULL || capacity == 0U) {
         return 0U;
     }
+    /* A request without a confirmation callback, such as a script's
+     * agent.ask(), cannot approve a tool, so the run would deny every
+     * confirmation-required call. Leave those tools out instead of letting
+     * the model spend turns on them. */
+    const bool can_confirm = request != NULL && request->confirm_tool != NULL;
     size_t count = 0U;
     for (size_t i = 0U; i < AGENT_TOOL_COUNT && count < capacity; i++) {
         const agent_tool_definition_t *definition = &AGENT_TOOL_REGISTRY[i];
-        if (!agent_tool_is_available(definition, request) ||
-            solar_os_agent_tools_policy_decision(policy, definition->risk) ==
-                SOLAR_OS_AGENT_TOOL_POLICY_DENY) {
+        if (!agent_tool_is_available(definition, request)) {
+            continue;
+        }
+        const solar_os_agent_tool_policy_decision_t decision =
+            solar_os_agent_tools_policy_decision(policy, definition->risk);
+        if (decision == SOLAR_OS_AGENT_TOOL_POLICY_DENY ||
+            (decision == SOLAR_OS_AGENT_TOOL_POLICY_CONFIRM_ONCE &&
+             !can_confirm)) {
             continue;
         }
         descriptors[count++] = definition->provider;
