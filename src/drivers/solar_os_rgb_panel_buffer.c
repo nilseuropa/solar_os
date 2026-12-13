@@ -51,7 +51,7 @@ esp_err_t solar_os_rgb_panel_frame(solar_os_rgb_panel_buffer_t *b,
     if (f->clear_background) solar_os_rgb_panel_clear(b,
         rgb ? f->background_rgb565 : colors[f->background_index]);
     /* Video decoders already provide a sized RGB565 raster in wire order. */
-    if (rgb && rotation == SOLAR_OS_DISPLAY_ROTATION_0 &&
+    if (rgb && !b->little_endian && rotation == SOLAR_OS_DISPLAY_ROTATION_0 &&
         f->source_width == f->width && f->source_height == f->height) {
         const size_t bytes = (size_t)f->width * 2U;
         for (uint16_t y = 0; y < f->height; y++) {

@@ -16,6 +16,7 @@ typedef struct {
     uint8_t id;
 } gt911_sample_t;
 
+/* Use irq_pin = -1 for a polled board with INT unwired. */
 esp_err_t gt911_init_with_reset(const char *i2c_bus, uint8_t address,
                                 uint8_t alternate_address, int irq_pin,
                                 int reset_pin, int power_pin, int power_active_level);

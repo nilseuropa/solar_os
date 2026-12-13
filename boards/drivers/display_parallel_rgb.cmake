@@ -1,0 +1,2 @@
+set(SOLAR_OS_BOARD_DISPLAY_DRIVER "parallel-rgb")
+list(APPEND SOLAR_OS_BOARD_REQUIRED_PACKAGES driver_display_parallel_rgb)

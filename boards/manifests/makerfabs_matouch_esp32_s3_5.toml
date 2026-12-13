@@ -1,0 +1,345 @@
+schema = 1
+
+[board]
+id = "makerfabs_matouch_esp32_s3_5"
+name = "Makerfabs MaTouch ESP32-S3 Parallel TFT with Touch 5-inch"
+vendor = "Makerfabs"
+module = "ESP32-S3-WROOM-1-N16R8"
+
+[target]
+mcu = "esp32s3"
+platformio_board = "esp32-s3-devkitc1-n16r8"
+
+[build]
+drivers = [
+  "uart_esp_idf", "display_parallel_rgb", "pointer_gt911",
+  "storage_expansion", "audio_expansion", "i2c_esp_idf", "gpio_esp_idf",
+]
+capabilities = [
+  "psram", "simd", "display", "gfx", "streaming_display", "display_brightness",
+  "pointer", "uart", "sd", "audio", "i2c", "gpio", "wifi", "ble", "key",
+  "expansion_gpio", "expansion_i2c", "expansion_i2s",
+]
+required_packages = []
+psram_bytes = 8388608
+
+[defines]
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"FTD50B7008-D"'
+SOLAR_OS_BOARD_DISPLAY_DRIVER_NAME = '"parallel-rgb"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "800"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "480"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH = "800"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT = "480"
+SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R0"
+SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY = "1"
+# V2.0 schematic and Makerfabs display_and_touch_test. Data bits run B0 to R4.
+SOLAR_OS_BOARD_LCD_RGB_DATA_PINS = "{8, 3, 46, 9, 1, 5, 6, 7, 15, 16, 4, 45, 48, 47, 21, 14}"
+SOLAR_OS_BOARD_PIN_LCD_HSYNC = "GPIO_NUM_39"
+SOLAR_OS_BOARD_PIN_LCD_VSYNC = "GPIO_NUM_41"
+SOLAR_OS_BOARD_PIN_LCD_DE = "GPIO_NUM_40"
+SOLAR_OS_BOARD_PIN_LCD_PCLK = "GPIO_NUM_42"
+SOLAR_OS_BOARD_LCD_PCLK_HZ = "16000000"
+SOLAR_OS_BOARD_LCD_HSYNC_FRONT_PORCH = "8"
+SOLAR_OS_BOARD_LCD_HSYNC_PULSE_WIDTH = "4"
+SOLAR_OS_BOARD_LCD_HSYNC_BACK_PORCH = "8"
+SOLAR_OS_BOARD_LCD_HSYNC_IDLE_LOW = "1"
+SOLAR_OS_BOARD_LCD_VSYNC_FRONT_PORCH = "8"
+SOLAR_OS_BOARD_LCD_VSYNC_PULSE_WIDTH = "4"
+SOLAR_OS_BOARD_LCD_VSYNC_BACK_PORCH = "8"
+SOLAR_OS_BOARD_LCD_VSYNC_IDLE_LOW = "1"
+SOLAR_OS_BOARD_LCD_PCLK_ACTIVE_NEG = "1"
+SOLAR_OS_BOARD_PIN_LCD_BL = "GPIO_NUM_10"
+SOLAR_OS_BOARD_LCD_BACKLIGHT_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_LCD_BACKLIGHT_PWM_FREQ_HZ = "20000"
+SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_0"
+SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_17"
+SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_18"
+SOLAR_OS_BOARD_PIN_TOUCH_RST = "GPIO_NUM_38"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_0"
+SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
+SOLAR_OS_BOARD_UART_PORT = "UART_NUM_0"
+SOLAR_OS_BOARD_PIN_UART_TX = "GPIO_NUM_43"
+SOLAR_OS_BOARD_PIN_UART_RX = "GPIO_NUM_44"
+
+[[buses]]
+name = "i2c0"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_0"
+sda = 17
+scl = 18
+speed_hz = "400000"
+
+[[buses]]
+name = "uart0"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_0"
+tx = 43
+rx = 44
+baud_rate = "SOLAR_OS_BUS_UART_DEFAULT_BAUD_RATE"
+
+[[devices]]
+driver = "parallel-rgb"
+name = "display0"
+bindings = {}
+
+[[devices]]
+driver = "gt911"
+name = "touch0"
+bindings = { i2c = "i2c0", addr = 0x5d, alt_addr = 0x14, reset = 38, rotation = 0 }
+
+[[devices]]
+driver = "sdmmc"
+name = "storage0"
+bindings = { clk = 12, cmd = 11, d0 = 13 }
+
+[[devices]]
+driver = "i2s-output"
+name = "audio0"
+bindings = { i2s = 0, bck = 20, din = 19, rck = 2 }
+
+[connector]
+title = "MaTouch Mabee connector pinout"
+view = "V2.0 schematic pin numbering"
+rows = 4
+columns = 2
+
+[[connectors]]
+connector = "J1 GPIO"
+position = 1
+row = 0
+column = 0
+gpio = 19
+kind = "gpio"
+label = "IO19"
+
+[[connectors]]
+connector = "J1 GPIO"
+position = 2
+row = 1
+column = 0
+gpio = 20
+kind = "gpio"
+label = "IO20"
+
+[[connectors]]
+connector = "J1 GPIO"
+position = 3
+row = 2
+column = 0
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "J1 GPIO"
+position = 4
+row = 3
+column = 0
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "J2 I2C"
+position = 1
+row = 0
+column = 1
+gpio = 18
+kind = "gpio"
+label = "SCL"
+
+[[connectors]]
+connector = "J2 I2C"
+position = 2
+row = 1
+column = 1
+gpio = 17
+kind = "gpio"
+label = "SDA"
+
+[[connectors]]
+connector = "J2 I2C"
+position = 3
+row = 2
+column = 1
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "J2 I2C"
+position = 4
+row = 3
+column = 1
+kind = "ground"
+label = "GND"
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "FLASH / KEY"
+
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "LCD B4"
+
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "speaker I2S LRCLK"
+
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "LCD B1 / strapping"
+
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "LCD G5"
+
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "LCD G0"
+
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "LCD G1"
+
+[[pins]]
+gpio = 7
+policy = "fixed"
+role = "LCD G2"
+
+[[pins]]
+gpio = 8
+policy = "fixed"
+role = "LCD B0"
+
+[[pins]]
+gpio = 9
+policy = "fixed"
+role = "LCD B3"
+
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "LCD backlight (active low)"
+
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "SDMMC CMD"
+
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "SDMMC CLK"
+
+[[pins]]
+gpio = 13
+policy = "fixed"
+role = "SDMMC DAT0"
+
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "LCD R4"
+
+[[pins]]
+gpio = 15
+policy = "fixed"
+role = "LCD G3"
+
+[[pins]]
+gpio = 16
+policy = "fixed"
+role = "LCD G4"
+
+[[pins]]
+gpio = 17
+policy = "fixed"
+role = "GT911 and Mabee I2C SDA"
+expansion = true
+
+[[pins]]
+gpio = 18
+policy = "fixed"
+role = "GT911 and Mabee I2C SCL"
+expansion = true
+
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "speaker I2S data / native USB D-"
+expansion = true
+
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "speaker I2S BCLK / native USB D+"
+expansion = true
+
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "LCD R3"
+
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "GT911 reset"
+
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "LCD HSYNC"
+
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "LCD DE"
+
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "LCD VSYNC"
+
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "LCD PCLK"
+
+[[pins]]
+gpio = 43
+policy = "fixed"
+role = "CP2104 UART TX"
+
+[[pins]]
+gpio = 44
+policy = "fixed"
+role = "CP2104 UART RX"
+
+[[pins]]
+gpio = 45
+policy = "fixed"
+role = "LCD R0 / strapping"
+
+[[pins]]
+gpio = 46
+policy = "fixed"
+role = "LCD B2 / strapping"
+
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "LCD R2"
+
+[[pins]]
+gpio = 48
+policy = "fixed"
+role = "LCD R1"

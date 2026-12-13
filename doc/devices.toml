@@ -43,6 +43,16 @@ connectivity = "Wi-Fi, BLE, native USB CDC, and UART."
 power = "Battery voltage monitoring through ADC."
 expansion = "UART, I2C, and GPIO expansion connectors."
 
+[devices.makerfabs_matouch_esp32_s3_5]
+display = "5-inch 800×480 parallel RGB565 IPS LCD with PWM brightness."
+keyboard = "GT911 capacitive touch, on-screen keyboard, and BLE keyboard input. FLASH acts as KEY after boot."
+sound = "MAX98357A mono speaker output over I2S. Connect a speaker to SPK."
+storage = "One-bit SDMMC microSD and internal FAT storage on 16 MB flash."
+connectivity = "Wi-Fi, BLE, and a CP2104 USB-to-UART console."
+power = "5 V USB-C input and standalone TP4056 charging on V2.0."
+expansion = "J2 Mabee shares I2C on SDA17/SCL18 with the touch controller. J1 signal pins are reserved for speaker audio."
+notes = "Use USB-TTL for flashing and the optional uart0 shell. The firmware assigns the native USB data pins to I2S audio."
+
 [devices.qdtech_es3c28p]
 display = "320×240 landscape ILI9341V LCD with brightness control."
 keyboard = "FT6336 capacitive touch and KEY button; no built-in keyboard."

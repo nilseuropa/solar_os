@@ -369,7 +369,9 @@ mount it again. For a board-defined SDSPI or SDMMC device, repeating
 bindings. These commands check the cached card and discard stale SD mounts
 before probing again. Unmount disk images backed by the card first.
 
-GT911 attachments can additionally bind `reset=gpioN`, `power=gpioN`, and
+GT911 attachments poll for touch frames. Leave out `irq` when INT is unwired.
+With both `irq` and `reset` connected, SolarOS can drive INT at reset to select
+the I2C address. GT911 attachments can bind `reset=gpioN`, `power=gpioN`, and
 `active=0|1` for reset/address selection and touch-rail control. The default
 power active level is high. Optional `home_key=<numeric-key>` maps the
 capacitive Home pad to a SolarOS key tap on release; zero disables it. Touch

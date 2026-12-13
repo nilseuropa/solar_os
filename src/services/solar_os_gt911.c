@@ -83,7 +83,7 @@ static esp_err_t parse(const solar_os_expansion_binding_t *bindings, size_t coun
             device->rotation=(uint8_t)b->value; rotation=true;
         } else return ESP_ERR_INVALID_ARG;
     }
-    return bus && addr && irq && rotation && (!active || power) &&
+    return bus && addr && rotation && (!active || power) &&
         (!alternate_addr || device->alternate_address != device->address)
         ? ESP_OK : ESP_ERR_INVALID_ARG;
 }

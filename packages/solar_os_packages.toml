@@ -915,6 +915,11 @@ label = "VGA display"
 category = "Expansion hardware"
 members = ["driver_display_vga32"]
 
+[groups.parallel_rgb]
+label = "Board-wired parallel RGB display"
+hidden = true
+members = ["driver_display_parallel_rgb"]
+
 [groups.spd2010]
 label = "SPD2010 QSPI color display"
 category = "Expansion hardware"
@@ -3114,6 +3119,19 @@ sources = [
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "u8g2"]
 capabilities = ["gfx", "expansion_gpio"]
+
+[packages.driver_display_parallel_rgb]
+label = "driver.display-parallel-rgb"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_parallel_rgb_expansion_driver"]
+depends = ["service_expansion", "driver_pwm_port"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "board/solar_os_board_display_parallel_rgb.c",
+  "drivers/solar_os_rgb_panel_buffer.c",
+]
+requires = ["esp_driver_gpio", "esp_lcd", "u8g2"]
+capabilities = ["gfx", "psram"]
 
 [packages.driver_display_spd2010]
 label = "driver.display-spd2010"

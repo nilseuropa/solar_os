@@ -272,6 +272,20 @@ int main(void) {
     assert(solar_os_rgb_panel_surface(&b,&s)==ESP_ERR_INVALID_ARG);
     s.data_size=6; s.native_width=2;
     assert(solar_os_rgb_panel_surface(&b,&s)==ESP_ERR_INVALID_SIZE);
+
+    /* Parallel DMA expects little-endian words even for a native-size wire-order raster. */
+    b.little_endian=true;
+    f=(solar_os_display_raster_t){.data=pixels, .data_size=sizeof(pixels),
+        .source_width=3, .source_height=2, .source_stride=6,
+        .width=3, .height=2, .format=SOLAR_OS_DISPLAY_FORMAT_RGB565};
+    assert(solar_os_rgb_panel_frame(&b,&f,SOLAR_OS_DISPLAY_ROTATION_0)==ESP_OK);
+    for (unsigned i=0;i<sizeof(pixels);i+=2) {
+        assert(b.pixels[i]==pixels[i+1] && b.pixels[i+1]==pixels[i]);
+    }
+    palette[6]=0xf800;
+    s.native_width=3;
+    assert(solar_os_rgb_panel_surface(&b,&s)==ESP_OK);
+    assert(b.pixels[6]==0x00 && b.pixels[7]==0xf8);
     for (unsigned i=0;i<4;i++) assert(storage[i]==0xa5 && storage[16+i]==0xa5);
 }
 '''

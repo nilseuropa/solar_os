@@ -6,7 +6,7 @@ static const solar_os_expansion_binding_spec_t specs[] = {
     {.key="i2c", .value_hint="bus", .kind=SOLAR_OS_EXPANSION_BINDING_I2C_BUS, .required=true},
     {.key="addr", .value_hint="0x5d", .kind=SOLAR_OS_EXPANSION_BINDING_I2C_ADDRESS, .required=true, .allowed_values=addresses, .allowed_value_count=sizeof(addresses) / sizeof(addresses[0])},
     {.key="alt_addr", .value_hint="0x14", .kind=SOLAR_OS_EXPANSION_BINDING_I2C_ADDRESS, .role="alt_addr", .allowed_values=addresses, .allowed_value_count=sizeof(addresses) / sizeof(addresses[0])},
-    {.key="irq", .value_hint="gpio", .kind=SOLAR_OS_EXPANSION_BINDING_GPIO, .role="irq", .required=true},
+    {.key="irq", .value_hint="gpio", .kind=SOLAR_OS_EXPANSION_BINDING_GPIO, .role="irq"},
     {.key="reset", .value_hint="gpio", .kind=SOLAR_OS_EXPANSION_BINDING_GPIO, .role="reset"},
     {.key="power", .value_hint="gpio", .kind=SOLAR_OS_EXPANSION_BINDING_GPIO, .role="power"},
     {.key="active", .value_hint="0|1", .kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role="active", .has_value_range=true, .min_value=0, .max_value=1},

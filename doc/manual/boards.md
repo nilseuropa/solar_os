@@ -23,6 +23,7 @@ The current tree includes these board targets:
 | `solar_term` | `solar_term` | [SolarTerm](https://github.com/nilseuropa/solar_term), built from the Waveshare ESP32-S3-RLCD-4.2 | Primary ST7305 reflective display target with SDMMC, CDC, UART, RTC, SHTC3, battery ADC, ES8311/ES7210 audio, expansion I2C/SPI/UART/GPIO/ADC/PWM, and runtime-routable SPI3 on GPIO1/GPIO2/GPIO3/GPIO17. SolarOS refers to this hardware configuration as SolarTerm. |
 | `solar_writer` | `solar_writer` | SolarWriter, built from the Elecrow CrowPanel 5.79-inch | 792x272 dual-SSD1683 display, ICS-43432 microphone, shared PCM5102A line output and MAX98357A speaker output, DAC/amp power enabled by default on GPIO21, MAX17048G fuel gauge, DS3231MZ RTC, microSD, and CH340/UART console. GPIO18/19/20/38 belong to the I/O board's USB host wiring. |
 | `freenove_esp32_s3_display_4_0` | `freenove_esp32_s3_display_4_0` | Freenove ESP32-S3 Display 4.0-inch (FNK0104S) | Integrated 480x320 ST7796 display, FT6336 capacitive pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B RGB LED, native USB CDC/host switching, and UART/I2C/GPIO expansion connectors. |
+| `makerfabs_matouch_esp32_s3_5` | `makerfabs_matouch_esp32_s3_5` | [Makerfabs MaTouch ESP32-S3 Parallel TFT with Touch 5-inch](https://github.com/Makerfabs/Matouch_ESP32-S3_Parallel_TFT_with_Touch_5) | 800x480 RGB565 IPS display with PWM backlight, polling GT911 touch, one-bit SDMMC, MAX98357A speaker output, CP2104 console, Wi-Fi, BLE, and Mabee I2C. |
 | `qdtech_es3c28p` | `qdtech_es3c28p` | [QDtech ES3C28P 2.8-inch ESP32-S3 Touch Display](https://www.lcdwiki.com/2.8inch_ESP32-S3_Display) | Capacitive-touch ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 landscape ILI9341V display, FT6336 pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B, native USB CDC, and UART/I2C/GPIO expansion connectors. |
 | `qdtech_es3n28p` | `qdtech_es3n28p` | [QDtech ES3N28P 2.8-inch ESP32-S3 Display](https://www.lcdwiki.com/2.8inch_ESP32-S3_Display) | Non-touch ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 landscape ILI9341V display, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B, native USB CDC, and UART/I2C/GPIO expansion connectors. |
 | `elecrow_crowpanel_esp32_s3_4_2_epaper` | `elecrow_crowpanel_esp32_s3_4_2_epaper` | Elecrow CrowPanel ESP32-S3 4.2-inch E-paper | ESP32-S3-WROOM-1-N8R8 target with a 400x300 SSD1683 e-paper display, microSD over SDSPI, CH340C/UART console, rotary/menu/exit controls, status LED, Wi-Fi, BLE, and expansion I2C/SPI/UART/1-Wire/GPIO/ADC/PWM. |
@@ -925,6 +926,34 @@ Build the target with:
 
 ```sh
 pio run -e freenove_esp32_s3_display_4_0
+```
+
+## Makerfabs MaTouch ESP32-S3 Parallel TFT with Touch 5-inch
+
+The `makerfabs_matouch_esp32_s3_5` profile follows the V2.0 schematic for the
+E32S3RGB5 with 16 MB flash and 8 MB OPI PSRAM. SolarOS starts on the 800x480
+landscape display. Use the on-screen keyboard or pair a BLE keyboard to type.
+After boot, the FLASH button acts as KEY. A short press suspends the display
+session and a long press opens BLE pairing.
+
+| Device | Wiring and behavior |
+| --- | --- |
+| `display0` | 16-bit parallel RGB565 at 16 MHz. HSYNC GPIO39, VSYNC GPIO41, DE GPIO40, PCLK GPIO42. `setterm brightness 0..100` controls the active-low backlight on GPIO10. |
+| `touch0` | GT911 on `i2c0` (SDA GPIO17, SCL GPIO18) with reset on GPIO38. SolarOS polls the controller and probes addresses `0x5d` and `0x14`. |
+| `storage0` | One-bit SDMMC on CLK GPIO12, CMD GPIO11, and DAT0 GPIO13. |
+| `audio0` | MAX98357A output to SPK on I2S0 with data GPIO19, BCLK GPIO20, and LRCLK GPIO2. |
+| `uart0` | CP2104 on the USB-TTL connector, using ESP32 TX GPIO43 and RX GPIO44. |
+
+Use the USB-TTL connector to upload firmware. For a serial shell, run
+`session create shell uart0` on the board and open a 115200 baud monitor.
+GPIO19/20 carry both the MAX98357A signals and the USB-NATIVE data lines.
+SolarOS uses these pins for audio, so use USB-TTL for data. J1 exposes the
+same audio pins. J2 exposes the shared 3.3 V I2C bus on SCL, SDA, 3V3, and GND
+in schematic pin order. The TP4056 charger operates in hardware.
+
+```sh
+pio run -e makerfabs_matouch_esp32_s3_5
+pio run -e makerfabs_matouch_esp32_s3_5 -t upload
 ```
 
 ## QDtech ES3C28P and ES3N28P 2.8-inch ESP32-S3 Displays

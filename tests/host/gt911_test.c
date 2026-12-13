@@ -107,6 +107,16 @@ int main(void)
     gt911_deinit(); reset_count=0;
     assert(gt911_init("i2c0",0x5d,0x14,10)==ESP_OK && reset_count==0);
     gt911_deinit();
+
+    /* A board with no INT wire can poll either strapped address after one reset. */
+    irq_mode = -1;
+    levels[10] = -1;
+    assert(gt911_init_with_reset("i2c0", 0x5d, 0x14, -1, 4, -1, 1) == ESP_OK);
+    assert(reset_count == 1 && levels[4] == 1 && irq_mode == -1 && levels[10] == -1);
+    status = 0x81;
+    assert(gt911_read(&sample) == ESP_OK && sample.valid && sample.touched);
+    gt911_deinit();
+
     assert(gt911_init_with_reset("i2c0",0x5d,0x14,10,10,2,0)==ESP_ERR_INVALID_ARG);
     reset_fails = true;
     assert(gt911_init_with_reset("i2c0", 0x5d, 0x14, 10, 4, 2, 0) == ESP_FAIL);

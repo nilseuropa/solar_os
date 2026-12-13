@@ -134,11 +134,10 @@ class FlavorPackagesTest(unittest.TestCase):
         for path in sorted(manifest_dir.glob("*.toml")):
             board = load_board_manifest(path, manifest_dir)
             target = board["target"]["mcu"]
-            # These S3 boards route the native pair to fixed internal devices,
-            # without a usable USB connector or expansion-header pair.
+            # These S3 profiles reserve the native pair for fixed peripherals.
             eligible = target == "esp32s3" and path.stem not in {
                 "seeed_reterminal_sticky", "thinknode_m9", "seeed_reterminal_e1003",
-                "seeed_reterminal_e1001",
+                "seeed_reterminal_e1001", "makerfabs_matouch_esp32_s3_5",
             }
             with self.subTest(board=path.stem):
                 selected = generate_flavor_config.apply_target_pruning(
