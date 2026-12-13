@@ -10,12 +10,14 @@
 
 #include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
+#include "nvs.h"
 #include "sdkconfig.h"
 #include "solar_os_config.h"
 #include "solar_os_board_caps.h"
 #include "solar_os_crypto.h"
 #include "solar_os_download.h"
 #include "solar_os_http_client.h"
+#include "solar_os_http_policy.h"
 #include "solar_os_json.h"
 #include "solar_os_memory.h"
 #include "solar_os_native.h"
@@ -50,6 +52,9 @@ _Static_assert(SOLAR_OS_MODULE_SERVICES_MAX <= UINT8_MAX,
                "service counts must fit in package records");
 
 static atomic_bool module_operation_running;
+/* A repository change cannot overlap a catalog read, verification or save. */
+static atomic_flag module_catalog_busy = ATOMIC_FLAG_INIT;
+static atomic_uint module_source_generation;
 
 typedef struct {
     size_t count;
@@ -177,12 +182,11 @@ static esp_err_t module_join_url(const char *base,
     return written >= 0 && (size_t)written < out_len ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
-static esp_err_t module_release_url(char *out, size_t out_len)
+#include "solar_os_module_source.inc"
+
+static esp_err_t module_release_url(const module_source_t *source, char *out, size_t out_len)
 {
-    return module_join_url(SOLAR_OS_MODULE_REPOSITORY_URL,
-                           SOLAR_OS_VERSION,
-                           out,
-                           out_len);
+    return module_join_url(source->url, SOLAR_OS_VERSION, out, out_len);
 }
 
 static esp_err_t module_fetch_body(const char *url,
@@ -219,7 +223,8 @@ static esp_err_t module_fetch_body(const char *url,
 
 static esp_err_t module_verify_catalog_signature(const uint8_t *catalog,
                                                  size_t catalog_len,
-                                                 const char *signature)
+                                                 const char *signature,
+                                                 const char *public_key)
 {
     uint8_t der[SOLAR_OS_CRYPTO_ECDSA_P256_DER_SIGNATURE_MAX];
     size_t der_len = 0U;
@@ -229,7 +234,7 @@ static esp_err_t module_verify_catalog_signature(const uint8_t *catalog,
                                                   &der_len);
     if (err == ESP_OK) {
         err = solar_os_crypto_ecdsa_p256_sha256_verify_pem(
-            SOLAR_OS_OTA_PUBLIC_KEY_PEM,
+            public_key,
             catalog,
             catalog_len,
             der,
@@ -528,11 +533,13 @@ static esp_err_t module_parse_catalog(const uint8_t *body,
 
 static esp_err_t module_catalog_decode(const void *body, size_t body_len,
     const char *signature, const char *release_url,
-    solar_os_module_catalog_t **out_catalog, char *detail, size_t detail_len)
+    const module_source_t *source, solar_os_module_catalog_t **out_catalog,
+    char *detail, size_t detail_len)
 {
     if (!out_catalog) return ESP_ERR_INVALID_ARG;
     *out_catalog = NULL;
-    esp_err_t err = module_verify_catalog_signature(body, body_len, signature);
+    const char *public_key = source->key[0] ? source->key : SOLAR_OS_OTA_PUBLIC_KEY_PEM;
+    esp_err_t err = module_verify_catalog_signature(body, body_len, signature, public_key);
     if (err != ESP_OK) {
         module_set_detail(detail, detail_len, "module catalog signature is invalid");
         return err;
@@ -548,6 +555,7 @@ static esp_err_t module_catalog_decode(const void *body, size_t body_len,
         return err;
     }
     catalog->signature_verified = true;
+    catalog->source_generation = atomic_load(&module_source_generation);
     portENTER_CRITICAL(&module_catalog_cache_lock);
     module_catalog_id_cache.count = catalog->count;
     for (size_t i = 0U; i < catalog->count; ++i)
@@ -574,24 +582,29 @@ static esp_err_t module_catalog_fetch(
     if (detail != NULL && detail_len > 0U) {
         detail[0] = '\0';
     }
+    if (atomic_flag_test_and_set(&module_catalog_busy)) return ESP_ERR_INVALID_STATE;
 
     char release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
     char catalog_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
     char signature_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
-    if (module_release_url(release_url, sizeof(release_url)) != ESP_OK ||
+    solar_os_http_buffered_response_t catalog_response = {0}, signature_response = {0};
+    module_source_t source;
+    esp_err_t err = module_source_read(&source);
+    if (err != ESP_OK) {
+        module_set_detail(detail, detail_len, "could not read package source. Use 'pkg source reset'");
+        goto done;
+    }
+    if (module_release_url(&source, release_url, sizeof(release_url)) != ESP_OK ||
         module_join_url(release_url, "catalog.json",
                         catalog_url, sizeof(catalog_url)) != ESP_OK ||
         module_join_url(release_url, "catalog.sig",
                         signature_url, sizeof(signature_url)) != ESP_OK) {
         module_set_detail(detail, detail_len, "module repository URL is too long");
-        return ESP_ERR_INVALID_SIZE;
+        err = ESP_ERR_INVALID_SIZE;
+        goto done;
     }
 
-    solar_os_http_buffered_response_t catalog_response;
-    solar_os_http_buffered_response_t signature_response;
-    memset(&catalog_response, 0, sizeof(catalog_response));
-    memset(&signature_response, 0, sizeof(signature_response));
-    esp_err_t err = module_fetch_body(catalog_url,
+    err = module_fetch_body(catalog_url,
                                       MODULE_CATALOG_MAX_BYTES,
                                       &catalog_response,
                                       should_cancel,
@@ -609,11 +622,11 @@ static esp_err_t module_catalog_fetch(
     }
 
     err = module_catalog_decode(catalog_response.body, catalog_response.body_len,
-        (const char *)signature_response.body, release_url, out_catalog, detail, detail_len);
+        (const char *)signature_response.body, release_url, &source, out_catalog, detail, detail_len);
     if (err == ESP_OK) {
         /* A storage failure must not discard a successfully verified online
          * catalog; the previous saved pair remains available. */
-        esp_err_t saved = module_catalog_save(catalog_response.body, catalog_response.body_len,
+        esp_err_t saved = module_catalog_save(&source, catalog_response.body, catalog_response.body_len,
             signature_response.body, signature_response.body_len);
         if (saved != ESP_OK) {
             SOLAR_OS_LOGW("modules", "catalog cache: %s", esp_err_to_name(saved));
@@ -624,6 +637,7 @@ static esp_err_t module_catalog_fetch(
 done:
     solar_os_http_buffered_response_clear(&signature_response);
     solar_os_http_buffered_response_clear(&catalog_response);
+    atomic_flag_clear(&module_catalog_busy);
     return err;
 }
 
@@ -1125,7 +1139,8 @@ static bool module_installed_matches(const solar_os_module_package_t *package,
         solar_os_crypto_sha256_matches_hex(digest, package->artifact_sha256);
 }
 
-esp_err_t solar_os_module_package_install(const char *id,
+esp_err_t solar_os_module_package_install_from_catalog(const char *id,
+                                          const solar_os_module_catalog_t *viewed_catalog,
                                           const solar_os_module_install_options_t *options,
                                           solar_os_module_install_result_t *result,
                                           char *detail, size_t detail_len)
@@ -1138,6 +1153,11 @@ esp_err_t solar_os_module_package_install(const char *id,
     }
     if (atomic_exchange(&module_operation_running, true)) {
         module_set_detail(detail, detail_len, "another module operation is running");
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (viewed_catalog && !solar_os_module_catalog_is_current(viewed_catalog)) {
+        module_set_detail(detail, detail_len, "package source changed. Refresh the catalog and try again");
+        atomic_store(&module_operation_running, false);
         return ESP_ERR_INVALID_STATE;
     }
     solar_os_module_catalog_t *catalog = NULL;
@@ -1205,6 +1225,15 @@ done:
     solar_os_module_catalog_free(catalog);
     atomic_store(&module_operation_running, false);
     return err;
+}
+
+esp_err_t solar_os_module_package_install(const char *id,
+                                          const solar_os_module_install_options_t *options,
+                                          solar_os_module_install_result_t *result,
+                                          char *detail,
+                                          size_t detail_len)
+{
+    return solar_os_module_package_install_from_catalog(id, NULL, options, result, detail, detail_len);
 }
 
 #include "solar_os_module_upgrade.inc"

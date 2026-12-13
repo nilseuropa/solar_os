@@ -178,11 +178,8 @@ static void pkg_tui_operation_task(void *arg)
             .should_cancel = pkg_tui_cancelled,
             .progress = pkg_tui_progress,
         };
-        err = solar_os_module_package_install(pkg_tui.operation_package.id,
-                                              &options,
-                                              &install_result,
-                                              detail,
-                                              sizeof(detail));
+        err = solar_os_module_package_install_from_catalog(pkg_tui.operation_package.id,
+            pkg_tui.catalog, &options, &install_result, detail, sizeof(detail));
         break;
     }
     case PKG_TUI_OPERATION_REMOVE:
@@ -556,10 +553,24 @@ static void pkg_tui_suspend(solar_os_context_t *ctx)
     solar_os_tui_refresh(&pkg_tui.tui);
 }
 
+static bool pkg_tui_discard_stale_catalog(void)
+{
+    if (pkg_tui.busy || !pkg_tui.catalog || solar_os_module_catalog_is_current(pkg_tui.catalog)) return false;
+    solar_os_module_catalog_free(pkg_tui.catalog);
+    pkg_tui.catalog = NULL;
+    pkg_tui.viewport = (solar_os_tui_viewport_t){0};
+    pkg_tui.details = false;
+    pkg_tui.prompt_operation = PKG_TUI_OPERATION_NONE;
+    pkg_tui.result_popup = false;
+    strlcpy(pkg_tui.status, "package source changed. Press R to refresh", sizeof(pkg_tui.status));
+    return true;
+}
+
 static void pkg_tui_resume(solar_os_context_t *ctx)
 {
     pkg_tui.ctx = ctx;
     pkg_tui_finish_operation();
+    pkg_tui_discard_stale_catalog();
     pkg_tui_render();
 }
 
@@ -610,6 +621,7 @@ static bool pkg_tui_event(solar_os_context_t *ctx,
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {
         pkg_tui_finish_operation();
+        if (pkg_tui_discard_stale_catalog()) pkg_tui_render();
         if (pkg_tui.busy) {
             uint32_t bytes;
             uint32_t total;
@@ -627,6 +639,7 @@ static bool pkg_tui_event(solar_os_context_t *ctx,
     if (event->type != SOLAR_OS_EVENT_CHAR) {
         return true;
     }
+    if (pkg_tui_discard_stale_catalog()) pkg_tui_render();
 
     const uint8_t key = (uint8_t)event->data.ch;
     if (key == SOLAR_OS_KEY_APP_EXIT) {

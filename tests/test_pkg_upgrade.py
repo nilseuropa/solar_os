@@ -34,7 +34,8 @@ class PackageUpgradeTest(unittest.TestCase):
         ))
         install = production_functions(source, (
             'module_install_one_ex', 'module_install_one', 'module_installed_matches',
-            'solar_os_module_package_install', 'solar_os_module_package_remove',
+            'solar_os_module_package_install_from_catalog', 'solar_os_module_package_install',
+            'solar_os_module_package_remove',
         ))
         storage = production_functions((ROOT / 'src/services/solar_os_storage.c').read_text(), (
             'solar_os_storage_sibling_path', 'solar_os_storage_replace_files',
@@ -58,7 +59,7 @@ class PackageUpgradeTest(unittest.TestCase):
         functions = poll_input + '\n' + production_functions(source, (
             'pkg_read_input', 'pkg_install_cancelled', 'pkg_install_progress',
             'pkg_print_upgrade_plan', 'pkg_confirm_upgrade', 'pkg_update_or_upgrade',
-            'solar_os_shell_cmd_pkg',
+            'pkg_source', 'solar_os_shell_cmd_pkg',
         ))
         fixture = (ROOT / 'tests/host/pkg_upgrade_shell_test.inc').read_text()
         self.compile_run(fixture.replace('/* DEFINITIONS */', definitions).replace('/* SHELL */', functions))

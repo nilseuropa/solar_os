@@ -3410,7 +3410,27 @@ review = "94ffdc296d61b85e936a26a6b356f897ca82017a28a61cf6c40eebe0d83077e2"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
-review = "8f78bd5190b4c4333a123fcf3569ad91bd5890ae6a1eeca0daacc95effd100ab"
+review = "9979cede8fa7a5e72c24b00685c3a21c211335310691f5b41d8b25be7279bb17"
+
+[internal.solar_os_module_source_get]
+reason = "The package shell reports the repository trust configuration."
+review = "4857db6f615d86b114c0174add99f253b6ab0479604a6e09be5f79d03e947940"
+
+[internal.solar_os_module_source_set]
+reason = "The package shell explicitly selects a repository and authorizes its public key."
+review = "689bafbc9bacc027b0b1fb33233fe6cb7afdb8c876a7e9312cd5b63ea0efb98d"
+
+[internal.solar_os_module_source_reset]
+reason = "The package shell restores the firmware's built-in repository trust configuration."
+review = "c948a454171194d4def5631cb73f08277a5c81f813678b72db8a0fb8ba59dd33"
+
+[internal.solar_os_module_catalog_is_current]
+reason = "The package browser discards a catalog snapshot after the operator switches repository trust."
+review = "0097f04378b209bf64eccf0bce17f84b68740a380a9279625627f75a665e9a05"
+
+[internal.solar_os_module_package_install_from_catalog]
+reason = "The package browser binds confirmation to the repository used to display the module. Native callers install by ID from the active repository."
+review = "15cd32a941e6b710f320120b0a00ecb48f0d7eb7a5f8cb91d32faeb00036cdc6"
 
 [internal.solar_os_onewire_init]
 reason = "Boot and the bus service initialize the private OneWire registry and driver dependencies before transfers."
@@ -4854,7 +4874,11 @@ review = "560fb8526cca57abc589b696294fd32b9d5f62df2eb8a75be057c3299a8c5460"
 
 [internal.solar_os_crypto_sha256_clone]
 reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
-review = "b515c02834a964b3797ccc4932a720e78581de9e87663071336889faab557bac"
+review = "cafe3f64eb373c2f5b1760288556f1c9db7ae9cd83cd776e90b798cd1e216a10"
+
+[internal.solar_os_crypto_ecdsa_p256_public_key_validate]
+reason = "The package service checks the supported key type before saving a repository trust anchor. Modules use the existing crypto verification operation."
+review = "3c58308d6c619152aa55b3256ddb95bafb78c1b87eeb89cf4145af4c5239d945"
 
 [internal.solar_os_lxmf_sync]
 reason = "The built-in reticulum command collects messages from the propagation node."

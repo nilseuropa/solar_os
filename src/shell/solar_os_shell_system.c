@@ -569,11 +569,13 @@ static esp_err_t pkg_update_or_upgrade(pkg_network_worker_t *worker)
     const char *command = update ? "pkg update" : "pkg upgrade";
     char detail[160] = {0};
     esp_err_t err;
+    uint32_t source_generation = 0;
     if (update) {
         solar_os_shell_io_writeln(term, "pkg: refreshing signed module catalog");
         solar_os_shell_io_flush(term);
         solar_os_module_catalog_t *catalog = NULL;
         err = solar_os_module_catalog_fetch_ex(&catalog, pkg_install_cancelled, &state, detail, sizeof(detail));
+        if (catalog) source_generation = catalog->source_generation;
         solar_os_module_catalog_free(catalog);
         /* update promises to refresh the saved catalog used by upgrade. */
         if (err == ESP_OK && detail[0]) err = ESP_FAIL;
@@ -582,6 +584,12 @@ static esp_err_t pkg_update_or_upgrade(pkg_network_worker_t *worker)
     solar_os_module_upgrade_plan_t *plan = NULL;
     err = solar_os_module_upgrade_plan(worker->id, &options, &plan, detail, sizeof(detail));
     if (err != ESP_OK) { solar_os_shell_diag_esp(term, command, err, detail, NULL); return err; }
+    if (update && source_generation != plan->catalog->source_generation) {
+        solar_os_module_upgrade_plan_free(plan);
+        solar_os_shell_diag_esp(term, command, ESP_ERR_INVALID_STATE,
+                                 "package source changed. Run 'pkg update' again", NULL);
+        return ESP_ERR_INVALID_STATE;
+    }
     pkg_print_upgrade_plan(term, plan);
     if (!update && plan->count) {
         err = solar_os_module_upgrade_check(plan, &options, detail, sizeof(detail));
@@ -756,6 +764,41 @@ static void pkg_print_system(solar_os_shell_io_t *term)
     pkg_print_build_unit_tree(term, "Build units", SOLAR_OS_PACKAGE_LIST);
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+static esp_err_t pkg_source(solar_os_context_t *ctx, int argc, char **argv)
+{
+    solar_os_shell_io_t *term = terminal(ctx);
+    char detail[128] = {0};
+    esp_err_t err = ESP_OK;
+    if (argc == 3 && !strcmp(argv[2], "reset")) {
+        err = solar_os_module_source_reset();
+    } else if (argc == 5 && !strcmp(argv[3], "--key") && strcmp(argv[2], "reset")) {
+        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        err = solar_os_shell_resolve_path(ctx, argv[4], path, sizeof(path));
+        if (err == ESP_OK) err = solar_os_module_source_set(argv[2], path, detail, sizeof(detail));
+    } else if (argc != 2) {
+        solar_os_shell_diag_problem(term, "pkg source", "a custom URL requires a public key file",
+                                    "pkg source [reset | URL --key PUBLIC.pem]", NULL);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (err == ESP_OK) {
+        char url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
+        bool custom;
+        err = solar_os_module_source_get(url, sizeof(url), &custom);
+        if (err == ESP_OK) {
+            solar_os_shell_io_printf(term, "pkg source: %s (%s key)%s\n", url,
+                                     custom ? "custom" : "built-in", argc > 2 ? " saved" : "");
+            return ESP_OK;
+        }
+        strlcpy(detail, "use 'pkg source reset' to restore the built-in source", sizeof(detail));
+    } else if (err == ESP_ERR_INVALID_STATE && !detail[0]) {
+        strlcpy(detail, "another package operation is running", sizeof(detail));
+    }
+    solar_os_shell_diag_esp(term, "pkg source", err, detail, NULL);
+    return err;
+}
+#endif
+
 void solar_os_shell_cmd_pkg(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
@@ -780,6 +823,11 @@ void solar_os_shell_cmd_pkg(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    if (strcmp(argv[1], "source") == 0) {
+        const esp_err_t err = pkg_source(ctx, argc, argv);
+        solar_os_shell_session_set_exit_result(ctx->shell_session, err == ESP_OK ? 0 : 1, NULL);
+        return;
+    }
     if (argc == 2 && strcmp(argv[1], "available") == 0) {
         const esp_err_t err = pkg_run_network_worker(term, PKG_NETWORK_AVAILABLE, NULL, false);
         solar_os_shell_session_set_exit_result(ctx->shell_session, err == ESP_OK ? 0 : 1, NULL);
@@ -833,13 +881,13 @@ void solar_os_shell_cmd_pkg(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
     static const char * const subcommands[] = {
-        "system", "available", "installed", "install", "update", "upgrade", "remove", "unload",
+        "system", "source", "available", "installed", "install", "update", "upgrade", "remove", "unload",
     };
     solar_os_shell_diag_subcommand(term,
                                    "pkg",
                                    argc,
                                    argv,
-                                   "pkg [system|available|installed|install <module>|update|upgrade [-y] [module]|remove <module>|unload <module>]",
+                                   "pkg [system|source|available|installed|install <module>|update|upgrade [-y] [module]|remove <module>|unload <module>]",
                                    subcommands,
                                    sizeof(subcommands) / sizeof(subcommands[0]));
     solar_os_shell_session_set_exit_result(ctx->shell_session, 1, NULL);

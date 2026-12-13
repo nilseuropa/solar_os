@@ -275,6 +275,9 @@ job for periodic polling.
 | `version` | `version` | Print the SolarOS version and firmware flavor. |
 | `pkg` | `pkg` | Open the native-module package manager. |
 | `pkg` | `pkg system` | Print compiled package groups and build units. |
+| `pkg` | `pkg source` | Show the active native-module repository and whether it uses a built-in or custom signing key. |
+| `pkg` | `pkg source <url> --key <public.pem>` | Select and trust a custom signed native-module repository. |
+| `pkg` | `pkg source reset` | Restore the built-in repository and signing key. |
 | `pkg` | `pkg available` | Verify the signed native-module catalog and print its compact module list. |
 | `pkg` | `pkg installed` | List installed modules, versions, and compatibility with the current OS using the saved catalog. |
 | `pkg` | `pkg install <module>` | Download, verify, validate, and atomically install a native module; Ctrl+C, Esc, or the app-exit key cancels. |

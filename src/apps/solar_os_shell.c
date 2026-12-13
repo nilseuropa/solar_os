@@ -921,8 +921,9 @@ static const char * const mem_subcommands[] = {"policy", "reclaim", "compact", "
 static const char * const cc_subcommands[] = {"build", "sdk"};
 static const char * const cc_sdk_subcommands[] = {"list", "show", "export"};
 static const char * const pkg_subcommands[] = {
-    "system", "available", "installed", "install", "update", "upgrade", "remove", "unload",
+    "system", "source", "available", "installed", "install", "update", "upgrade", "remove", "unload",
 };
+static const char * const pkg_source_values[] = {"reset"};
 #else
 static const char * const pkg_subcommands[] = {"system"};
 #endif
@@ -2232,6 +2233,7 @@ static const char * const path_engine[] = {"engine"};
 static const char * const path_mem[] = {"mem"};
 static const char * const path_pkg[] = {"pkg"};
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+static const char * const path_pkg_source[] = {"pkg", "source"};
 static const char * const path_pkg_install[] = {"pkg", "install"};
 static const char * const path_pkg_upgrade[] = {"pkg", "upgrade"};
 static const char * const path_pkg_upgrade_yes[] = {"pkg", "upgrade", "-y"};
@@ -3751,6 +3753,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_mem, mem_subcommands),
     SHELL_COMPLETION_STATIC(path_pkg, pkg_subcommands),
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+    SHELL_COMPLETION_STATIC(path_pkg_source, pkg_source_values),
     SHELL_COMPLETION_STATIC(path_cc, cc_subcommands),
     SHELL_COMPLETION_PATH(path_cc_build, false),
     SHELL_COMPLETION_STATIC(path_cc_sdk, cc_sdk_subcommands),

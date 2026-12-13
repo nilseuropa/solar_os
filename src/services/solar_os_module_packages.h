@@ -29,6 +29,7 @@ typedef struct {
     char source_commit[65];
     char target[16];
     uint32_t native_abi;
+    uint32_t source_generation;
     bool signature_verified;
     size_t count;
     /* Owned count-sized allocation; release with catalog_free. */
@@ -66,6 +67,10 @@ typedef struct {
 } solar_os_module_upgrade_plan_t;
 
 esp_err_t solar_os_module_packages_init(void);
+esp_err_t solar_os_module_source_get(char *url, size_t url_len, bool *custom);
+esp_err_t solar_os_module_source_set(const char *url, const char *key_path,
+                                    char *detail, size_t detail_len);
+esp_err_t solar_os_module_source_reset(void);
 
 /* Read the saved signed catalog without network access. Verification and host
  * compatibility checks run again, and installed flags reflect local files. */
@@ -81,6 +86,7 @@ esp_err_t solar_os_module_catalog_fetch_ex(
     char *detail,
     size_t detail_len);
 void solar_os_module_catalog_free(solar_os_module_catalog_t *catalog);
+bool solar_os_module_catalog_is_current(const solar_os_module_catalog_t *catalog);
 size_t solar_os_module_catalog_cached_count(void);
 bool solar_os_module_catalog_cached_get(size_t index,
                                         char *id,
@@ -91,6 +97,10 @@ esp_err_t solar_os_module_package_install(const char *id,
                                           solar_os_module_install_result_t *result,
                                           char *detail,
                                           size_t detail_len);
+/* A graphical confirmation must still refer to the current source. */
+esp_err_t solar_os_module_package_install_from_catalog(const char *id,
+    const solar_os_module_catalog_t *viewed_catalog, const solar_os_module_install_options_t *options,
+    solar_os_module_install_result_t *result, char *detail, size_t detail_len);
 esp_err_t solar_os_module_package_remove(const char *id,
                                          char *detail,
                                          size_t detail_len);

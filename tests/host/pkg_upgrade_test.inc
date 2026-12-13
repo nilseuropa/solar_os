@@ -25,6 +25,9 @@
 #define SOLAR_OS_HTTP_METHOD_GET 0
 #define ESP_LOGW(...) ((void)0)
 static atomic_bool module_operation_running;
+static uint32_t source_generation;
+bool solar_os_module_catalog_is_current(const solar_os_module_catalog_t *catalog)
+{ return catalog && catalog->source_generation == source_generation; }
 static solar_os_module_package_t published_packages[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX];
 static solar_os_module_catalog_t published;
 static char payloads[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX][64];
@@ -603,6 +606,10 @@ static void test_driver_install_and_remove(void)
     const char path[] = "modules/drivers/sht40-driver.elf";
     package(0, id, SOLAR_OS_MODULE_TYPE_DRIVER, "1.0.0", "verified driver");
     solar_os_module_install_result_t result;
+    solar_os_module_catalog_t previous = {.source_generation = source_generation + 1U};
+    assert(solar_os_module_package_install_from_catalog(id, &previous, NULL, &result, detail, sizeof(detail)) ==
+        ESP_ERR_INVALID_STATE);
+    assert(!fetches && strstr(detail, "source changed") && !atomic_load(&module_operation_running));
     fail_activation = true;
     assert(solar_os_module_package_install(id, NULL, &result, detail, sizeof(detail)) == ESP_FAIL);
     assert(!active[0] && access(path, F_OK) != 0);
