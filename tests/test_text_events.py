@@ -302,12 +302,118 @@ int main(void)
     expect_text(&first, "Ж");
 
     first.app = NULL;
+    expect_text(&first, "ö");
+    expect_text(&first, "Ł");
+    expect_key(&first, "\x1b[D", SOLAR_OS_KEY_LEFT);
+    expect_key(&first, "\x7f", '\b');
+
+    const solar_os_app_t legacy_app = {0};
+    first.app = &legacy_app;
     expect_key(&first, "\xc3", 0xc3U);
     expect_key(&first, "\xb3", 0xb3U);
     return 0;
 }
 '''
         run_c(source, "port_shell_utf8_test")
+
+    def test_shell_edits_utf8_on_character_boundaries(self):
+        source = r'''
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <string.h>
+#include "solar_os_native_application_events_abi.h"
+#include "solar_os_native_client_ui_utf8.h"
+
+typedef struct {
+    char input[32];
+    size_t input_len, input_cursor, input_view_offset, input_row, input_col;
+    bool history_browsing, previous_key_was_tab;
+    int history_index;
+} solar_os_shell_session_t;
+
+typedef struct {
+    bool addressable;
+    size_t cols, cursor_col;
+    char visible[32];
+} solar_os_shell_io_t;
+
+typedef struct {
+    solar_os_shell_session_t session;
+    solar_os_shell_io_t io;
+} solar_os_context_t;
+
+static solar_os_shell_session_t *shell_session(solar_os_context_t *ctx) { return &ctx->session; }
+static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx) { return &ctx->io; }
+static size_t solar_os_shell_io_cols(solar_os_shell_io_t *io) { return io->cols; }
+static bool solar_os_shell_io_is_cursor_addressable(solar_os_shell_io_t *io)
+{ return io->addressable; }
+static void solar_os_shell_io_redraw_line(solar_os_shell_io_t *io, size_t row, size_t col,
+                                         const char *text, size_t len, size_t cursor_col)
+{
+    (void)row;
+    assert(len < sizeof(io->visible));
+    memcpy(io->visible, text, len);
+    io->visible[len] = '\0';
+    io->cursor_col = col + cursor_col;
+}
+static void solar_os_shell_io_write_len(solar_os_shell_io_t *io, const char *text, size_t len)
+{
+    const size_t written = strlen(io->visible);
+    assert(written + len < sizeof(io->visible));
+    memcpy(io->visible + written, text, len);
+    io->visible[written + len] = '\0';
+}
+static void solar_os_shell_io_put_char(solar_os_shell_io_t *io, char ch)
+{
+    if (ch != '\b') solar_os_shell_io_write_len(io, &ch, 1);
+}
+'''
+        source += production_functions((ROOT / "src/apps/solar_os_shell.c").read_text(),
+                                        ("shell_max_input_len", "shell_visible_input_cols",
+                                         "shell_can_redraw_input", "shell_dumb_backspace",
+                                         "shell_ensure_cursor_visible", "shell_render_input",
+                                         "shell_move_cursor_left", "shell_move_cursor_right",
+                                         "shell_insert_text", "shell_backspace",
+                                         "shell_delete_char", "shell_handle_text"))
+        source += r'''
+int main(void)
+{
+    solar_os_context_t ctx = {.io = {.addressable = true, .cols = 5},
+                              .session = {.input_col = 2}};
+    assert(shell_handle_text(&ctx, "a"));
+    assert(shell_handle_text(&ctx, "ö"));
+    assert(shell_handle_text(&ctx, "Ł"));
+    assert(strcmp(ctx.io.visible, "öŁ") == 0);
+    assert(ctx.io.cursor_col == 4 && ctx.session.input_view_offset == 1);
+
+    shell_move_cursor_left(&ctx);
+    assert(ctx.session.input_cursor == 3 && ctx.io.cursor_col == 3);
+    shell_backspace(&ctx);
+    assert(strcmp(ctx.session.input, "aŁ") == 0);
+    assert(strcmp(ctx.io.visible, "Ł") == 0 && ctx.io.cursor_col == 2);
+
+    assert(shell_handle_text(&ctx, "ü"));
+    assert(strcmp(ctx.io.visible, "üŁ") == 0 && ctx.io.cursor_col == 3);
+    shell_delete_char(&ctx);
+    assert(strcmp(ctx.session.input, "aü") == 0);
+    shell_move_cursor_left(&ctx);
+    shell_move_cursor_right(&ctx);
+    assert(ctx.session.input_cursor == 3);
+    shell_backspace(&ctx);
+    assert(strcmp(ctx.session.input, "a") == 0);
+    assert(strcmp(ctx.io.visible, "") == 0 && ctx.io.cursor_col == 2);
+
+    assert(!shell_handle_text(&ctx, "\xc3"));
+    assert(strcmp(ctx.session.input, "a") == 0);
+    ctx = (solar_os_context_t){0};
+    assert(shell_handle_text(&ctx, "ö"));
+    shell_backspace(&ctx);
+    assert(ctx.session.input_len == 0 && ctx.session.input_cursor == 0);
+    assert(ctx.session.input[0] == '\0');
+    return 0;
+}
+'''
+        run_c(source, "shell_utf8_edit_test")
 
     def test_writer_routes_utf8_to_document_and_text_dialogs(self):
         source = r'''

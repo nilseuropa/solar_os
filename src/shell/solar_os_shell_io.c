@@ -4,12 +4,13 @@
 #include <string.h>
 
 #include "solar_os_input.h"
+#include "solar_os_shell_parse.h"
 #include "solar_os_terminal.h"
 
 #define SHELL_IO_DEFAULT_COLS 80
 #define SHELL_IO_DEFAULT_ROWS 24
 #define SHELL_IO_FOOTER_MAX 160
-#define SHELL_IO_REDRAW_TEXT_MAX 256
+#define SHELL_IO_REDRAW_TEXT_MAX SOLAR_OS_SHELL_COMMAND_LINE_MAX
 
 esp_err_t solar_os_shell_io_poll_input(const solar_os_shell_io_t *io,
                                         uint8_t *buffer, size_t capacity, size_t *count)

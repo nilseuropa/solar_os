@@ -54,6 +54,8 @@ int main(void)
     assert(solar_os_shell_completion_common_prefix("radio", "radio") == 5U);
     assert(solar_os_shell_completion_common_prefix("radio", "ramfs") == 2U);
     assert(solar_os_shell_completion_common_prefix("mount", "unmount") == 0U);
+    assert(solar_os_shell_completion_common_prefix("hören", "hüten") == 1U);
+    assert(solar_os_shell_completion_common_prefix("hören", "höher") == 3U);
     char aggregate[] = "radio";
     aggregate[solar_os_shell_completion_common_prefix(aggregate, "radar")] = '\0';
     aggregate[solar_os_shell_completion_common_prefix(aggregate, "radius")] = '\0';

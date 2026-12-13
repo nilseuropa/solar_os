@@ -95,6 +95,7 @@
 #include "solar_os_log.h"
 #include "solar_os_manual.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
 #include "solar_os_module_packages.h"
 #endif
@@ -4843,19 +4844,31 @@ static void shell_dumb_backspace(solar_os_context_t *ctx)
     solar_os_shell_io_put_char(io, '\b');
 }
 
-static void shell_ensure_cursor_visible(solar_os_context_t *ctx)
+static size_t shell_ensure_cursor_visible(solar_os_context_t *ctx)
 {
+    solar_os_shell_session_t *session = shell_session(ctx);
     const size_t visible_cols = shell_visible_input_cols(ctx);
 
-    if (shell_session(ctx)->input_cursor < shell_session(ctx)->input_view_offset) {
-        shell_session(ctx)->input_view_offset = shell_session(ctx)->input_cursor;
-    } else if (shell_session(ctx)->input_cursor >= shell_session(ctx)->input_view_offset + visible_cols) {
-        shell_session(ctx)->input_view_offset = shell_session(ctx)->input_cursor - visible_cols + 1;
+    if (session->input_cursor < session->input_view_offset) {
+        session->input_view_offset = session->input_cursor;
     }
+
+    /* The editor stores byte offsets, and the terminal cursor uses columns. */
+    size_t cursor_col = 0;
+    for (size_t pos = session->input_view_offset; pos < session->input_cursor;
+         pos = solar_os_ui_utf8_next(session->input, pos)) {
+        cursor_col++;
+    }
+    while (cursor_col >= visible_cols) {
+        session->input_view_offset = solar_os_ui_utf8_next(session->input, session->input_view_offset);
+        cursor_col--;
+    }
+    return cursor_col;
 }
 
 static void shell_render_input(solar_os_context_t *ctx)
 {
+    solar_os_shell_session_t *session = shell_session(ctx);
     solar_os_shell_io_t *io = shell_io(ctx);
     const size_t visible_cols = shell_visible_input_cols(ctx);
 
@@ -4863,18 +4876,16 @@ static void shell_render_input(solar_os_context_t *ctx)
         return;
     }
 
-    shell_ensure_cursor_visible(ctx);
-    size_t cursor_col = shell_session(ctx)->input_cursor - shell_session(ctx)->input_view_offset;
-    if (cursor_col >= visible_cols) {
-        cursor_col = visible_cols - 1;
+    const size_t cursor_col = shell_ensure_cursor_visible(ctx);
+    size_t end = session->input_view_offset;
+    for (size_t col = 0; col < visible_cols && end < session->input_len; col++) {
+        end = solar_os_ui_utf8_next(session->input, end);
     }
-    const size_t remaining = shell_session(ctx)->input_len - shell_session(ctx)->input_view_offset;
-    const size_t visible_len = remaining < visible_cols ? remaining : visible_cols;
     (void)solar_os_shell_io_redraw_line(io,
-                                        shell_session(ctx)->input_row,
-                                        shell_session(ctx)->input_col,
-                                        shell_session(ctx)->input + shell_session(ctx)->input_view_offset,
-                                        visible_len,
+                                        session->input_row,
+                                        session->input_col,
+                                        session->input + session->input_view_offset,
+                                        end - session->input_view_offset,
                                         cursor_col);
 }
 
@@ -4893,30 +4904,21 @@ void solar_os_shell_session_redraw_prompt(solar_os_context_t *ctx,
 
 static void shell_replace_input(solar_os_context_t *ctx, const char *text)
 {
-    const size_t max_len = shell_max_input_len(ctx);
-    size_t copy_len = 0;
+    solar_os_shell_session_t *session = shell_session(ctx);
+    const bool can_redraw = shell_can_redraw_input(ctx);
 
-    if (!shell_can_redraw_input(ctx)) {
-        while (shell_session(ctx)->input_len > 0) {
+    if (!can_redraw) {
+        for (size_t pos = 0; pos < session->input_len; pos = solar_os_ui_utf8_next(session->input, pos)) {
             shell_dumb_backspace(ctx);
-            shell_session(ctx)->input_len--;
         }
-        shell_session(ctx)->input_cursor = 0;
-        shell_session(ctx)->input_view_offset = 0;
-        shell_session(ctx)->input[0] = '\0';
     }
 
-    if (text != NULL) {
-        copy_len = strnlen(text, max_len);
-        memcpy(shell_session(ctx)->input, text, copy_len);
-    }
+    session->input_len = solar_os_shell_line_copy(session->input, sizeof(session->input), text);
+    session->input_cursor = session->input_len;
+    session->input_view_offset = 0;
 
-    shell_session(ctx)->input[copy_len] = '\0';
-    shell_session(ctx)->input_len = copy_len;
-    shell_session(ctx)->input_cursor = copy_len;
-    shell_session(ctx)->input_view_offset = 0;
-    if (!shell_can_redraw_input(ctx)) {
-        solar_os_shell_io_write(shell_io(ctx), shell_session(ctx)->input);
+    if (!can_redraw) {
+        solar_os_shell_io_write(shell_io(ctx), session->input);
         return;
     }
     shell_render_input(ctx);
@@ -4931,7 +4933,8 @@ static void shell_move_cursor_left(solar_os_context_t *ctx)
         return;
     }
 
-    shell_session(ctx)->input_cursor--;
+    solar_os_shell_session_t *session = shell_session(ctx);
+    session->input_cursor = solar_os_ui_utf8_previous(session->input, session->input_cursor);
     shell_render_input(ctx);
 }
 
@@ -4944,7 +4947,8 @@ static void shell_move_cursor_right(solar_os_context_t *ctx)
         return;
     }
 
-    shell_session(ctx)->input_cursor++;
+    solar_os_shell_session_t *session = shell_session(ctx);
+    session->input_cursor = solar_os_ui_utf8_next(session->input, session->input_cursor);
     shell_render_input(ctx);
 }
 
@@ -4988,11 +4992,20 @@ static void shell_move_cursor_word_left(solar_os_context_t *ctx)
     }
     size_t cursor = shell_session(ctx)->input_cursor;
 
-    while (cursor > 0 && !shell_word_char(shell_session(ctx)->input[cursor - 1])) {
-        cursor--;
+    const char *input = shell_session(ctx)->input;
+    while (cursor > 0) {
+        const size_t previous = solar_os_ui_utf8_previous(input, cursor);
+        if (shell_word_char(input[previous])) {
+            break;
+        }
+        cursor = previous;
     }
-    while (cursor > 0 && shell_word_char(shell_session(ctx)->input[cursor - 1])) {
-        cursor--;
+    while (cursor > 0) {
+        const size_t previous = solar_os_ui_utf8_previous(input, cursor);
+        if (!shell_word_char(input[previous])) {
+            break;
+        }
+        cursor = previous;
     }
 
     if (cursor != shell_session(ctx)->input_cursor) {
@@ -5007,12 +5020,13 @@ static void shell_move_cursor_word_right(solar_os_context_t *ctx)
         return;
     }
     size_t cursor = shell_session(ctx)->input_cursor;
+    const char *input = shell_session(ctx)->input;
 
-    while (cursor < shell_session(ctx)->input_len && shell_word_char(shell_session(ctx)->input[cursor])) {
-        cursor++;
+    while (cursor < shell_session(ctx)->input_len && shell_word_char(input[cursor])) {
+        cursor = solar_os_ui_utf8_next(input, cursor);
     }
-    while (cursor < shell_session(ctx)->input_len && !shell_word_char(shell_session(ctx)->input[cursor])) {
-        cursor++;
+    while (cursor < shell_session(ctx)->input_len && !shell_word_char(input[cursor])) {
+        cursor = solar_os_ui_utf8_next(input, cursor);
     }
 
     if (cursor != shell_session(ctx)->input_cursor) {
@@ -5021,33 +5035,36 @@ static void shell_move_cursor_word_right(solar_os_context_t *ctx)
     }
 }
 
-static void shell_insert_char(solar_os_context_t *ctx, char ch)
+static void shell_insert_text(solar_os_context_t *ctx, const char *text, size_t len)
 {
-    if (shell_session(ctx)->input_len >= shell_max_input_len(ctx)) {
+    solar_os_shell_session_t *session = shell_session(ctx);
+    if (len == 0 || len > shell_max_input_len(ctx) - session->input_len) {
         return;
     }
-    if (!shell_can_redraw_input(ctx)) {
-        if (shell_session(ctx)->input_cursor != shell_session(ctx)->input_len) {
-            return;
-        }
-        shell_session(ctx)->input[shell_session(ctx)->input_cursor++] = ch;
-        shell_session(ctx)->input_len++;
-        shell_session(ctx)->input[shell_session(ctx)->input_len] = '\0';
-        solar_os_shell_io_put_char(shell_io(ctx), ch);
+    const bool can_redraw = shell_can_redraw_input(ctx);
+    const bool append = session->input_cursor == session->input_len;
+    if (!can_redraw && !append) {
         return;
     }
 
-    const bool append = shell_session(ctx)->input_cursor == shell_session(ctx)->input_len;
-    const size_t previous_view_offset = shell_session(ctx)->input_view_offset;
-    memmove(&shell_session(ctx)->input[shell_session(ctx)->input_cursor + 1],
-            &shell_session(ctx)->input[shell_session(ctx)->input_cursor],
-            shell_session(ctx)->input_len - shell_session(ctx)->input_cursor + 1);
-    shell_session(ctx)->input[shell_session(ctx)->input_cursor++] = ch;
-    shell_session(ctx)->input_len++;
-    if (append) {
+    memmove(session->input + session->input_cursor + len,
+            session->input + session->input_cursor,
+            session->input_len - session->input_cursor + 1);
+    memcpy(session->input + session->input_cursor, text, len);
+    session->input_cursor += len;
+    session->input_len += len;
+    session->history_browsing = false;
+    session->history_index = -1;
+    session->previous_key_was_tab = false;
+    if (!can_redraw) {
+        (void)solar_os_shell_io_write_len(shell_io(ctx), text, len);
+        return;
+    }
+    if (append && len == 1) {
+        const size_t previous_view_offset = session->input_view_offset;
         shell_ensure_cursor_visible(ctx);
-        if (shell_session(ctx)->input_view_offset == previous_view_offset) {
-            (void)solar_os_shell_io_put_char(shell_io(ctx), ch);
+        if (session->input_view_offset == previous_view_offset) {
+            (void)solar_os_shell_io_put_char(shell_io(ctx), text[0]);
             return;
         }
     }
@@ -5092,25 +5109,23 @@ static void shell_paste_clipboard(solar_os_context_t *ctx)
 
 static void shell_backspace(solar_os_context_t *ctx)
 {
-    if (shell_session(ctx)->input_cursor == 0) {
+    solar_os_shell_session_t *session = shell_session(ctx);
+    if (session->input_cursor == 0) {
         return;
     }
-    if (!shell_can_redraw_input(ctx)) {
-        if (shell_session(ctx)->input_cursor != shell_session(ctx)->input_len) {
-            return;
-        }
-        shell_session(ctx)->input_cursor--;
-        shell_session(ctx)->input_len--;
-        shell_session(ctx)->input[shell_session(ctx)->input_len] = '\0';
+    const bool can_redraw = shell_can_redraw_input(ctx);
+    if (!can_redraw && session->input_cursor != session->input_len) {
+        return;
+    }
+    const size_t previous = solar_os_ui_utf8_previous(session->input, session->input_cursor);
+    memmove(session->input + previous, session->input + session->input_cursor,
+            session->input_len - session->input_cursor + 1);
+    session->input_len -= session->input_cursor - previous;
+    session->input_cursor = previous;
+    if (!can_redraw) {
         shell_dumb_backspace(ctx);
         return;
     }
-
-    memmove(&shell_session(ctx)->input[shell_session(ctx)->input_cursor - 1],
-            &shell_session(ctx)->input[shell_session(ctx)->input_cursor],
-            shell_session(ctx)->input_len - shell_session(ctx)->input_cursor + 1);
-    shell_session(ctx)->input_cursor--;
-    shell_session(ctx)->input_len--;
     shell_render_input(ctx);
 }
 
@@ -5121,10 +5136,10 @@ static void shell_delete_char(solar_os_context_t *ctx)
         return;
     }
 
-    memmove(&session->input[session->input_cursor],
-            &session->input[session->input_cursor + 1U],
-            session->input_len - session->input_cursor);
-    session->input_len--;
+    const size_t next = solar_os_ui_utf8_next(session->input, session->input_cursor);
+    memmove(session->input + session->input_cursor, session->input + next,
+            session->input_len - next + 1);
+    session->input_len -= next - session->input_cursor;
     session->history_browsing = false;
     session->history_index = -1;
     shell_render_input(ctx);
@@ -11650,7 +11665,7 @@ static bool shell_handle_watch_event(solar_os_context_t *ctx, const solar_os_eve
         return true;
     }
 
-    return false;
+    return event->type == SOLAR_OS_EVENT_TEXT;
 }
 
 static bool shell_handle_log_follow_event(solar_os_context_t *ctx, const solar_os_event_t *event)
@@ -11679,7 +11694,7 @@ static bool shell_handle_log_follow_event(solar_os_context_t *ctx, const solar_o
         return true;
     }
 
-    return false;
+    return event->type == SOLAR_OS_EVENT_TEXT;
 }
 
 static void shell_handle_char(solar_os_context_t *ctx, char ch)
@@ -11756,14 +11771,32 @@ static void shell_handle_char(solar_os_context_t *ctx, char ch)
         shell_paste_clipboard(ctx);
         break;
     default:
-        if (shell_is_printable_char(ch) &&
-            shell_session(ctx)->input_len < shell_max_input_len(ctx)) {
-            shell_session(ctx)->history_browsing = false;
-            shell_session(ctx)->history_index = -1;
-            shell_insert_char(ctx, ch);
+        if (shell_is_printable_char(ch)) {
+            char text[4];
+            const size_t len = solar_os_ui_utf8_encode((uint8_t)ch, text);
+            shell_insert_text(ctx, text, len);
         }
         break;
     }
+}
+
+static bool shell_handle_text(solar_os_context_t *ctx, const char *text)
+{
+    const size_t len = strnlen(text, SOLAR_OS_EVENT_TEXT_MAX);
+    if (len == SOLAR_OS_EVENT_TEXT_MAX) {
+        return false;
+    }
+    for (size_t pos = 0; pos < len;) {
+        uint32_t codepoint;
+        const size_t bytes = solar_os_ui_utf8_decode_n(text + pos, len - pos, &codepoint);
+        if (bytes == 0 || codepoint < 0x20U || (codepoint >= 0x7fU && codepoint < 0xa0U) ||
+            (bytes == 1 && (uint8_t)text[pos] >= 0x80U)) {
+            return false;
+        }
+        pos += bytes;
+    }
+    shell_insert_text(ctx, text, len);
+    return true;
 }
 
 static bool shell_run_startup_script(solar_os_context_t *ctx)
@@ -11879,6 +11912,16 @@ bool solar_os_shell_session_event(solar_os_context_t *ctx,
     solar_os_context_set_shell_session(ctx, session);
     solar_os_context_set_shell_io(ctx, &session->io);
 
+    /* Local keyboards send printable ASCII as text too. Keep the key
+     * handlers for shell modes such as watch, where 'q' stops the command. */
+    solar_os_event_t ascii;
+    if (event != NULL && event->type == SOLAR_OS_EVENT_TEXT &&
+        event->data.text[0] >= 0x20 && event->data.text[0] < 0x7f &&
+        event->data.text[1] == '\0') {
+        ascii = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = event->data.text[0]};
+        event = &ascii;
+    }
+
     if (session->work != NULL) {
         if (event != NULL && event->type == SOLAR_OS_EVENT_CHAR) {
             solar_os_shell_work_handle_key(session->work, (uint8_t)event->data.ch);
@@ -11901,12 +11944,14 @@ bool solar_os_shell_session_event(solar_os_context_t *ctx,
         return true;
     }
 
-    if (event == NULL || event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
+    if (event != NULL && event->type == SOLAR_OS_EVENT_CHAR) {
+        shell_handle_char(ctx, event->data.ch);
+        return true;
     }
-
-    shell_handle_char(ctx, event->data.ch);
-    return true;
+    if (event != NULL && event->type == SOLAR_OS_EVENT_TEXT) {
+        return shell_handle_text(ctx, event->data.text);
+    }
+    return false;
 }
 
 esp_err_t solar_os_shell_session_submit_command(solar_os_context_t *ctx,
@@ -11930,8 +11975,15 @@ esp_err_t solar_os_shell_session_submit_command(solar_os_context_t *ctx,
 
     solar_os_context_set_shell_session(ctx, session);
     solar_os_context_set_shell_io(ctx, &session->io);
-    for (const char *p = command; *p != '\0'; p++) {
-        shell_handle_char(ctx, *p);
+    for (const char *p = command; *p != '\0';) {
+        uint32_t codepoint;
+        const size_t bytes = solar_os_ui_utf8_decode(p, &codepoint);
+        if (bytes > 1) {
+            shell_insert_text(ctx, p, bytes);
+        } else {
+            shell_handle_char(ctx, *p);
+        }
+        p += bytes;
     }
     shell_handle_char(ctx, '\r');
     return ESP_OK;
@@ -12030,7 +12082,7 @@ static const solar_os_app_t shell_app = {
     .name = "shell",
     .summary = "SolarOS command shell",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = shell_start,
     .resume = shell_resume,
     .stop = NULL,

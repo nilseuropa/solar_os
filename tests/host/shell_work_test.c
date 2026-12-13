@@ -171,6 +171,8 @@ static solar_os_shell_io_t *terminal(solar_os_context_t *ctx) { return shell_io(
 static solar_os_shell_io_kind_t solar_os_shell_io_kind(solar_os_shell_io_t *io) { return io->kind; }
 static void shell_prompt(solar_os_context_t *ctx) { assert(!in_worker && !ctx->shell_session->work); prompts++; }
 static void shell_handle_char(solar_os_context_t *ctx, char key) { (void)ctx; (void)key; commands++; }
+static bool shell_handle_text(solar_os_context_t *ctx, const char *text)
+{ (void)ctx; (void)text; return false; }
 static bool shell_handle_log_follow_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 { (void)ctx; (void)event; return false; }
 static bool shell_handle_watch_event(solar_os_context_t *ctx, const solar_os_event_t *event)

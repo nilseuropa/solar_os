@@ -886,7 +886,7 @@ static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
 {
     const solar_os_app_t *app = port_shell_foreground_app(state);
     if (byte < 0x80U || solar_os_vt100_input_pending(&state->input) ||
-        app == NULL || (app->flags & SOLAR_OS_APP_FLAG_TEXT_EVENTS) == 0) {
+        (app != NULL && (app->flags & SOLAR_OS_APP_FLAG_TEXT_EVENTS) == 0)) {
         state->utf8_len = 0;
         return solar_os_vt100_input_feed_byte(&state->input, byte, port_shell_emit_char, state);
     }
