@@ -182,6 +182,13 @@ connectivity = "Wi-Fi, BLE, native USB CDC, and UART."
 sensors = "No onboard sensors configured."
 expansion = "I2C, SPI, UART, GPIO, ADC, PWM, and I2S."
 
+[devices.solar_synth]
+display = "LCDWIKI MSP3520 with a 480×320 landscape ILI9488, PWM backlight, and XPT2046 resistive touch on shared SPI."
+keyboard = "Six active-low GPIO buttons for Up, Down, Left, Right, Enter, and Escape."
+sound = "PCM5102 stereo I2S line output."
+connectivity = "MIDI IN and OUT via UART1, Wi-Fi, BLE, native USB CDC, and UART0."
+notes = "Based on the ESP32-S3-DevKitC-1-N16R8 with external display, touch, DAC, buttons, and MIDI interface circuitry."
+
 [devices.qemu_esp32s3]
 display = "Headless; no virtual display."
 keyboard = "Serial-terminal input through UART0."
