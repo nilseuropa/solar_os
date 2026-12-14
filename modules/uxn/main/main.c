@@ -27,9 +27,17 @@ SOLAR_OS_NATIVE_APP_MANIFEST = {
     .worker_priority = 2,
     .minimum_psram_bytes = 1536U * 1024U,
     .tick_interval_ms = 20,
+#ifdef UXN_CLI_MODE
+    /* The console runner never reports a Screen device: ROMs probing
+     * .Screen/width at reset select their console front-end, as on
+     * upstream uxncli. */
+    .id = "uxncli",
+    .summary = "Uxn Varvara console runner",
+#else
     .id = "uxn",
     .summary = "Uxn Varvara console",
     .file_extensions = ".rom",
+#endif
 };
 
 /* Relative ROM and File-device paths resolve against the shell working
@@ -374,6 +382,9 @@ uxn_platform_screen_close(void)
 void
 uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height)
 {
+#ifdef UXN_CLI_MODE
+	(void)pixels, (void)width, (void)height;
+#else
 	uint16_t palette[256];
 	unsigned i;
 	if(!pixels || !width || !height) return;
@@ -388,6 +399,7 @@ uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height
 	}
 	if(width != screen_open_width || height != screen_open_height) return;
 	(void)foreground->present(pixels, (size_t)width * (size_t)height);
+#endif
 }
 
 /*
@@ -493,10 +505,15 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 	 * only, matching upstream uxn2 keyboard semantics: SDL_TEXTINPUT feeds
 	 * controller_key and never the Console stream. Bridging keys into the
 	 * Console as well double-delivers text into ROMs that set both
-	 * vectors. */
+	 * vectors. The console runner feeds them into the Console stream
+	 * instead, like upstream uxncli's stdin. */
 	if((key->key >= 32 && key->key <= 255) || key->key == '\n' || key->key == '\r' ||
 		key->key == 0x08 || key->key == 0x1b) {
+#ifdef UXN_CLI_MODE
+		console_input(key->key, CONSOLE_STD);
+#else
 		uxn_cli_key(key->key, mods);
+#endif
 	}
 }
 
@@ -545,13 +562,16 @@ main(int argc, char **argv)
 	 * console mode; upstream uxn2 pre-resizes to 512x320 before eval.
 	 * Report the host display surface so GUI ROMs lay out to it; on a
 	 * console-only session the device stays zeroed, which reports no
-	 * screen and selects the console front-end, as on uxncli. */
+	 * screen and selects the console front-end, as on uxncli. The
+	 * uxncli runner never reports a screen regardless of session. */
+#ifndef UXN_CLI_MODE
 	{
 		Uint16 w = 0, h = 0;
 		if(foreground->video_dimensions &&
 			foreground->video_dimensions(&w, &h) == SOLAR_OS_NATIVE_OK && w && h)
 			screen_resize(w, h);
 	}
+#endif
 	if(uxn_eval(0x100) && (console_vector || screen_vector || controller_vector ||
 		mouse_vector)) {
 		uint64_t next_frame_us = foreground->time_us();
