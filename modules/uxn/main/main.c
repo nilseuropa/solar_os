@@ -466,6 +466,15 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 {
 	const Uint8 mods = key_modifiers(key);
 	const bool down = key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_PRESS;
+	/* Bare modifier presses and releases map into the 79K Controller
+	 * button byte (Ctrl 0x01, Alt 0x02, Shift 0x04, Home 0x08), where
+	 * they chord with the key byte that follows: Alt+E arrives as
+	 * button 0x02 with key 0x65, which is how menubar softkeys and the
+	 * manifest vocabulary read the chord. */
+	if(key->key == 0U && mods) {
+		uxn_cli_button(mods, down);
+		return;
+	}
 	if(key->reset) {
 		dev[0x82] = 0;
 		return;
