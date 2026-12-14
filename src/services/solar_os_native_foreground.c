@@ -20,6 +20,7 @@
 #include "solar_os_keys.h"
 #include "solar_os_native.h"
 #include "solar_os_native_app_abi.h"
+#include "solar_os_native_storage.h"
 #include "solar_os_memory.h"
 #include "solar_os_storage.h"
 #include "solar_os_disk_image.h"
@@ -87,6 +88,7 @@ typedef struct {
     int argc;
     char args[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
     char cwd[SOLAR_OS_APP_ARG_LEN];
+    solar_os_native_storage_context_t command_storage;
     char detail[160];
     esp_err_t result;
     int exit_code;
@@ -107,6 +109,7 @@ struct foreground_slot {
     foreground_slot_t *next;
     solar_os_native_app_manifest_v2_t manifest;
     const solar_os_component_t *component;
+    bool command;
     solar_os_app_t app;
     solar_os_app_registry_entry_t registry;
     void *state;
@@ -941,7 +944,9 @@ static const void *foreground_get_service(const char *name, uint32_t abi,
     if (user != foreground_current() || !foreground_caller()) return NULL;
     const uint32_t minimum = size;
 #include "generated/native_foreground_dispatch.inc"
-    return NULL;
+    foreground_state_t *state = user;
+    return state->slot->command ?
+        solar_os_native_storage_get_service(name, abi, size, &state->command_storage) : NULL;
 }
 
 
@@ -1001,6 +1006,12 @@ static void foreground_worker_cleanup(void *user)
     }
 }
 
+static bool foreground_command_cancelled(void *user)
+{
+    const foreground_state_t *state = user;
+    return atomic_load(&state->stop_requested);
+}
+
 static void foreground_worker(void *arg)
 {
     foreground_state_t *state = arg;
@@ -1011,10 +1022,17 @@ static void foreground_worker(void *arg)
         .write = foreground_write, .write_user = state,
         .get_service = foreground_get_service, .service_user = state,
         .cleanup = foreground_worker_cleanup,
-        .expected_manifest = &state->slot->manifest,
+        .expected_manifest = state->slot->command ? NULL : &state->slot->manifest,
     };
     char detail[160] = {0};
-    if (state->slot->component) {
+    state->result = ESP_OK;
+    if (state->slot->command) {
+        state->result = solar_os_native_storage_init(&state->command_storage, state->cwd,
+            foreground_command_cancelled, state);
+    }
+    if (state->result != ESP_OK) {
+        strlcpy(detail, "could not resolve working directory", sizeof(detail));
+    } else if (state->slot->component) {
         int code = 0;
         state->result = solar_os_native_run_compiled_app(state->slot->component,
             state->argc, argv, &options, &code);
@@ -1091,7 +1109,7 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
     strlcpy(state->args[0], state->slot->path, sizeof(state->args[0]));
     memcpy(state->cwd, ctx->launch_cwd, sizeof(state->cwd));
     atomic_store(&state->done, false);
-    state->exit_code = 1;
+    state->exit_code = state->slot->command ? 0 : 1;
     state->keys = xQueueCreate(64U, sizeof(solar_os_native_foreground_key_v1_t));
     if (console) {
         state->console = solar_os_queue_create(FOREGROUND_CONSOLE_QUEUE_LENGTH,
@@ -1333,7 +1351,7 @@ static bool foreground_event(solar_os_context_t *ctx, const solar_os_event_t *ev
             state->result == ESP_OK ? 0 : 1, state->detail[0] ? state->detail :
                 (state->console ? NULL : "app: module returned"));
         else {
-            if (state->gfx) foreground_poll_keyboard(state);
+            if (state->gfx && !state->slot->command) foreground_poll_keyboard(state);
             if (atomic_load(&state->stop_requested) &&
                 foreground_time_us() >= state->stop_deadline_us && !atomic_load(&state->done))
                 esp_restart();
@@ -1350,7 +1368,7 @@ static bool foreground_event(solar_os_context_t *ctx, const solar_os_event_t *ev
 }
 
 static esp_err_t foreground_prepare_slot(const char *path,
-    const solar_os_native_app_manifest_v2_t *record, const solar_os_component_t *component,
+    const solar_os_native_app_manifest_v2_t *record, const solar_os_component_t *component, bool command,
     const solar_os_app_t **app)
 {
     if (!solar_os_native_app_manifest_valid(record) ||
@@ -1361,7 +1379,7 @@ static esp_err_t foreground_prepare_slot(const char *path,
     for (foreground_slot_t *slot = foreground_slots; slot; slot = slot->next) {
         count++;
         if (!strcmp(slot->manifest.id, manifest.id)) {
-            const bool same = slot->component == component && !strcmp(slot->path, path) &&
+            const bool same = slot->component == component && slot->command == command && !strcmp(slot->path, path) &&
                 !memcmp(&slot->manifest, &manifest, sizeof(manifest));
             *app = same ? &slot->app : NULL;
             portEXIT_CRITICAL(&foreground_slots_lock);
@@ -1377,6 +1395,7 @@ static esp_err_t foreground_prepare_slot(const char *path,
     if (!slot) return ESP_ERR_NO_MEM;
     slot->manifest = manifest;
     slot->component = component;
+    slot->command = command;
     atomic_init(&slot->active, false);
     strlcpy(slot->path, path, sizeof(slot->path));
     slot->app = (solar_os_app_t){
@@ -1407,7 +1426,7 @@ static esp_err_t foreground_prepare_slot(const char *path,
     for (foreground_slot_t *other = foreground_slots; other; other = other->next) {
         count++;
         if (!strcmp(other->manifest.id, manifest.id)) {
-            const bool same = other->component == component && !strcmp(other->path, path) &&
+            const bool same = other->component == component && other->command == command && !strcmp(other->path, path) &&
                 !memcmp(&other->manifest, &manifest, sizeof(manifest));
             *app = same ? &other->app : NULL;
             portEXIT_CRITICAL(&foreground_slots_lock);
@@ -1447,7 +1466,7 @@ esp_err_t solar_os_native_foreground_resolve(const char *path,
     const solar_os_component_t *component = solar_os_component_find(SOLAR_OS_MODULE_TYPE_APP, path);
     if (component) {
         return component->lifecycle_abi == 2U ?
-            foreground_prepare_slot(component->id, component->manifest, component, app) : ESP_OK;
+            foreground_prepare_slot(component->id, component->manifest, component, false, app) : ESP_OK;
     }
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
     solar_os_storage_metadata_t metadata;
@@ -1463,11 +1482,32 @@ esp_err_t solar_os_native_foreground_resolve(const char *path,
     fclose(file);
     if (err != ESP_OK) return err;
     if (!info.foreground) return ESP_OK; /* lifecycle-1 command */
-    return foreground_prepare_slot(path, &info.app, NULL, app);
+    return foreground_prepare_slot(path, &info.app, NULL, false, app);
 #else
     (void)detail; (void)detail_size;
     return ESP_ERR_NOT_SUPPORTED;
 #endif
+}
+
+esp_err_t solar_os_native_foreground_resolve_livescript(const char *path,
+    const solar_os_app_t **app)
+{
+    if (!path || !app || strlen(path) >= SOLAR_OS_STORAGE_PATH_MAX) return ESP_ERR_INVALID_ARG;
+    const solar_os_native_app_manifest_v2_t manifest = {
+        .magic = SOLAR_OS_NATIVE_APP_MANIFEST_MAGIC,
+        .lifecycle_abi = SOLAR_OS_NATIVE_APP_LIFECYCLE_ABI,
+        .struct_size = sizeof(manifest),
+        .app_class = SOLAR_OS_NATIVE_APP_CLASS_TUI,
+        .flags = SOLAR_OS_NATIVE_APP_CONSOLE,
+        .worker_stack_bytes = 16384U,
+        .worker_priority = 2U,
+        .tick_interval_ms = 10U,
+        .id = "livescript",
+        .summary = "LiveScript runtime",
+    };
+    /* A display session hosts the command binary while compiling remains a
+     * synchronous command. The ELF loader still validates its own lifecycle. */
+    return foreground_prepare_slot(path, &manifest, NULL, true, app);
 }
 
 solar_os_gfx_t *solar_os_native_foreground_console_gfx(void)
@@ -1504,7 +1544,7 @@ const solar_os_app_registry_entry_t *solar_os_native_foreground_find(const char 
     if (component) {
         if (component->type != SOLAR_OS_MODULE_TYPE_APP || component->lifecycle_abi != 2U) return NULL;
         const solar_os_app_t *app = NULL;
-        if (foreground_prepare_slot(component->id, component->manifest, component, &app) != ESP_OK) return NULL;
+        if (foreground_prepare_slot(component->id, component->manifest, component, false, &app) != ESP_OK) return NULL;
         foreground_slot_t *slot = foreground_find_slot(app);
         return slot ? &slot->registry : NULL;
     }
@@ -1516,7 +1556,7 @@ const solar_os_app_registry_entry_t *solar_os_native_foreground_find(const char 
     foreground_slot_t *cached = NULL;
     portENTER_CRITICAL(&foreground_slots_lock);
     for (foreground_slot_t *slot = foreground_slots; slot; slot = slot->next) {
-        if (!strcmp(slot->manifest.id, id) && !strcmp(slot->path, path)) {
+        if (!slot->command && !strcmp(slot->manifest.id, id) && !strcmp(slot->path, path)) {
             cached = slot; break;
         }
     }

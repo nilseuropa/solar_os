@@ -4,7 +4,7 @@
 
 #include "../../../meshcore/ed25519/ed_25519.h"
 
-#include <esp_random.h>
+#include "Random.h"
 
 #include <memory>
 #include <stdexcept>
@@ -49,6 +49,9 @@ namespace RNS { namespace Cryptography {
 	public:
 		using Ptr = std::shared_ptr<Ed25519PrivateKey>;
 
+		// Tag for the external-key constructor below.
+		struct External {};
+
 	public:
 		Ed25519PrivateKey(const Bytes& privateKey) {
 			if (privateKey) {
@@ -58,11 +61,15 @@ namespace RNS { namespace Cryptography {
 				_privateKey = privateKey;
 			}
 			else {
-				esp_fill_random(_privateKey.writable(32), 32);
+				_privateKey = random(32);
 			}
 			ed25519_create_keypair(_publicKey.writable(32), _expandedKey.writable(64), _privateKey.data());
 		}
-		~Ed25519PrivateKey() {}
+		// A key held outside this process (a secure element, an HSM): only the public
+		// half is known here. Derive from this class and override sign();
+		// private_bytes() stays empty because there is nothing to persist.
+		Ed25519PrivateKey(External, const Bytes& publicKey) : _publicKey(publicKey) {}
+		virtual ~Ed25519PrivateKey() {}
 
 	public:
 		static inline Ptr generate() {
@@ -73,21 +80,21 @@ namespace RNS { namespace Cryptography {
 			return Ptr(new Ed25519PrivateKey(privateKey));
 		}
 
-		inline const Bytes& private_bytes() {
+		virtual const Bytes& private_bytes() {
 			return _privateKey;
 		}
 
-		inline Ed25519PublicKey::Ptr public_key() {
+		virtual Ed25519PublicKey::Ptr public_key() {
 			return Ed25519PublicKey::from_public_bytes(_publicKey);
 		}
 
-		inline const Bytes sign(const Bytes& message) {
+		virtual const Bytes sign(const Bytes& message) {
 			Bytes signature;
 			ed25519_sign(signature.writable(64), message.data(), message.size(), _publicKey.data(), _expandedKey.data());
 			return signature;
 		}
 
-	private:
+	protected:
 		Bytes _privateKey;
 		Bytes _publicKey;
 		Bytes _expandedKey;

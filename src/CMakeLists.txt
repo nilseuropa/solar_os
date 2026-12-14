@@ -563,13 +563,6 @@ set(SOLAR_OS_EXTRA_INCLUDE_DIRS)
 if(SOLAR_OS_PACKAGE_SERVICE_DISPLAY_LINK)
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "../protocol/display_link/include")
 endif()
-if(SOLAR_OS_PACKAGE_SERVICE_MESHCORE)
-    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS
-        "../src/vendor/meshcore"
-        "../src/vendor/meshcore/crypto"
-        "../src/vendor/meshcore/ed25519"
-    )
-endif()
 if(SOLAR_OS_PACKAGE_SERVICE_SC2)
     # SC2 core headers; Ed25519 field/group code is shared with MeshCore.
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS
@@ -763,16 +756,6 @@ if(SOLAR_OS_BOARD_GENERATED)
     )
 endif()
 
-if(SOLAR_OS_PACKAGE_SERVICE_MESHCORE)
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE
-        MAX_CONTACTS=32
-        MAX_CONNECTIONS=16
-        MAX_GROUP_CHANNELS=8
-        MESHCORE_SOLAROS=1
-        MESH_DEBUG=0
-        MESH_PACKET_LOGGING=0
-    )
-endif()
 
 if(SOLAR_OS_PACKAGE_SERVICE_SC2)
     # SC2 SHA-256/HMAC on the mbedTLS backend (see protocol/sc2/README.md).

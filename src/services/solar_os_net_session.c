@@ -17,7 +17,7 @@
 #include "esp_transport_ws.h"
 #include "freertos/FreeRTOS.h"
 #include "lwip/inet.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 #include "solar_os_tls.h"
 
 #define SOLAR_OS_NET_WS_URL_MAX 384U
@@ -66,9 +66,7 @@ static esp_err_t net_validate_timeout(uint32_t timeout_ms)
 
 static esp_err_t net_require_ip(void)
 {
-    solar_os_wifi_status_t status;
-    solar_os_wifi_get_status(&status);
-    return status.has_ip ? ESP_OK : ESP_ERR_INVALID_STATE;
+    return solar_os_network_path_get_preferred(NULL) ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
 static esp_err_t net_errno_error(int value)

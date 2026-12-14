@@ -133,6 +133,17 @@ command reference](commands.md) for shell conventions and other commands.
 | `meshcore` | `meshcore stream list` or `meshcore stream status [port]` | Inspect trusted peer-bound virtual serial ports carried by encrypted MeshCore direct packets. |
 | `meshcore` | `meshcore stream create <port> <trusted-endpoint-id>` | Register a reliable MeshCore virtual serial port for one exact trusted endpoint. Configure both peers. |
 | `meshcore` | `meshcore stream remove <port>` | Remove an unclaimed MeshCore virtual serial port. |
+| `reticulum` | `reticulum status` | Show Reticulum identity, destination, the TCP server and LoRa radio in use, frame, announce, exception, and stack counters. |
+| `reticulum` | `reticulum identity show\|generate\|import\|export` | Inspect or explicitly manage the private Reticulum identity. |
+| `reticulum` | `reticulum announce` | Announce the SolarOS destination to the connected Reticulum network. |
+| `reticulum` | `reticulum announces` | List announces heard from other Reticulum destinations. |
+| `reticulum` | `reticulum lxmf status [instance]` | Show each LXMF instance's delivery destination, the number of new peers learned from announces, and message counters. |
+| `reticulum` | `reticulum lxmf announce [instance]` | Announce each LXMF instance's delivery destination so peers can reach it. |
+| `reticulum` | `reticulum lxmf open <destination-hex>` | Start a conversation with a peer on the first LXMF instance; `messages query` names the instance. |
+| `reticulum` | `reticulum lxmf identity generate <instance> [--force]` | Give an LXMF instance a new identity, and so a new address; replacing one that works takes `--force` with the instance disconnected. |
+| `reticulum` | `reticulum lxmf sync [instance]` | Collect the messages the propagation node holds for each LXMF instance. |
+| `reticulum` | `reticulum lxmf propagation [node <destination-hex>\|auto\|none]` | Show or set the propagation node every LXMF instance uses. None is the default; `auto` sends through the nearest heard but collects from it only when asked. |
+| `reticulum` | `reticulum lxmf propagation interval <minutes>\|off` | Set how often messages are collected unasked from the propagation node set. |
 | `radio` | `radio state <name> [sleep\|standby\|rx\|tx]` | Show or change radio operating state. |
 | `radio` | `radio send <name> <text\|byte...>` | Send one packet. |
 | `radio` | `radio recv <name> [timeout-ms]` | Receive one packet and print metadata plus payload. |
@@ -199,10 +210,10 @@ command reference](commands.md) for shell conventions and other commands.
 | `uart` | `uart mode [bus] [raw\|line]` | Show or set a named UART bus service mode. |
 | `uart` | `uart write [bus] <text>` | Write text through the default or selected named UART bus. |
 | `uart` | `uart read [bus] [ms]` | Read bytes from the default or selected named UART bus. |
-| `gpio` | `gpio status` or `gpio list` | List board GPIOs with free, releasable, or fixed pin policy. |
-| `gpio` | `gpio mode <pin> <in\|out> [none\|up\|down]` | Configure a runtime GPIO. |
-| `gpio` | `gpio read <pin>` | Read a runtime GPIO. |
-| `gpio` | `gpio write <pin> <0\|1>` | Write a runtime GPIO configured as output. |
+| `gpio` | `gpio status` or `gpio list` | List board GPIOs with their pin policy and the line ranges of attached GPIO controllers. |
+| `gpio` | `gpio mode <pin\|controller:line> <in\|out> [none\|up\|down]` | Configure a runtime GPIO or a controller line. Pull options depend on the controller. |
+| `gpio` | `gpio read <pin\|controller:line>` | Read a runtime GPIO or a controller line. |
+| `gpio` | `gpio write <pin\|controller:line> <0\|1>` | Set a runtime GPIO or a controller line to output and drive it high or low. |
 | `gpio` | `gpio release <pin>` | Reset a direct GPIO and release its resource claim for a bus or another service. |
 | `onewire` | `onewire [status [bus]]` | Show every registered named 1-Wire bus, or one selected bus. |
 | `onewire` | `onewire reset <bus\|pin>` | Reset a named bus or direct runtime GPIO and report presence. |

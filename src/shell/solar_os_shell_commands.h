@@ -127,6 +127,11 @@ bool solar_os_shell_try_native_module(solar_os_context_t *ctx,
                                       int argc,
                                       char **argv,
                                       bool *matched);
+#if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
+esp_err_t solar_os_shell_run_livescript(solar_os_context_t *ctx, char *script);
+esp_err_t solar_os_shell_run_playground_elf(solar_os_context_t *ctx,
+    const char *path, int argc, char **argv);
+#endif
 #endif
 void solar_os_shell_cmd_man(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_mem(solar_os_context_t *ctx, int argc, char **argv);
@@ -153,6 +158,11 @@ void solar_os_shell_cmd_neopixel(solar_os_context_t *ctx, int argc, char **argv)
 void solar_os_shell_cmd_meshcore(solar_os_context_t *ctx,
                                  int argc,
                                  char **argv);
+#endif
+#if SOLAR_OS_PACKAGE_JOB_RETICULUM
+void solar_os_shell_cmd_reticulum(solar_os_context_t *ctx,
+                                  int argc,
+                                  char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NET
 void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv);

@@ -51,9 +51,16 @@ int main(void)
     strlcpy(legacy.records[0].label, "group:example", sizeof(legacy.records[0].label));
     memset(legacy.records[0].secret, 0xa5, 16);
     legacy.crc32 = credentials_crc32(&legacy, sizeof(legacy) - sizeof(legacy.crc32)); legacy_present = true;
-    fail_migration_promotion = true;
-    assert(solar_os_credentials_init() == ESP_OK && legacy_present && write_opens == 0);
     solar_os_credential_info_t record;
+    test_sd_root = test_root;
+    assert(solar_os_credentials_init() == ESP_OK && legacy_present && !write_opens);
+    assert(api->find(2, SOLAR_OS_CREDENTIAL_SHARED_KEY, "group:example", &record) ==
+        SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
+    assert(unlink(credentials_file.path) == 0);
+    test_sd_root = NULL;
+    fail_migration_promotion = true;
+    reboot_credentials();
+    assert(legacy_present && write_opens == 0);
     assert(!api->find(2, SOLAR_OS_CREDENTIAL_SHARED_KEY, "group:example", &record) && record.id == 1);
     solar_os_credential_info_t copied;
     assert(api->snapshot(&copied, 1) == 1 && copied.id == record.id && !strcmp(copied.label, "group:example"));
@@ -100,7 +107,7 @@ int main(void)
     assert(!api->status(&portable) && portable.storage_error < 0 && portable.count == status.count);
     assert(solar_os_credentials_put(id, SOLAR_OS_CREDENTIAL_TOKEN, "unsafe", "secret", 6, false, NULL) == status.storage_error);
     assert(solar_os_credentials_remove_provider(id) == status.storage_error);
-    const char *files[] = {".settings/credentials.bin", ".chat/profiles/004.bin", ".messages/history.bin", ".messages/location"};
+    const char *files[] = {".settings/credentials.bin", ".chat/profiles/004.bin", ".messages/history.bin"};
     char path[160];
     for (size_t i = 0; i < sizeof(files)/sizeof(files[0]); i++) {
         assert(solar_os_storage_default_path(files[i], path, sizeof(path)) == ESP_OK); assert(unlink(path) == 0);

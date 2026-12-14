@@ -1,4 +1,4 @@
-#include "solar_os_meshcore_instances.h"
+#include "meshcore_instances.h"
 #include <stdatomic.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include "solar_os_config.h"
 #include "solar_os_contacts.h"
 #include "solar_os_memory.h"
+#include "solar_os_storage.h"
 
 typedef struct meshcore_instance {
     struct meshcore_instance *next;
@@ -28,9 +29,15 @@ static struct {
     meshcore_instance_t *instances;
     const solar_os_meshcore_backend_t *backends[3];
 } meshcore_instances;
+#ifdef SOLAR_OS_MESHCORE_EXTERNAL
+#include "../platform.h"
+#define selected_instance (*solar_os_meshcore_platform->selected_instance_slot())
+#else
 static _Thread_local meshcore_instance_t *selected_instance;
+#endif
 static atomic_flag init_lock = ATOMIC_FLAG_INIT, state_lock = ATOMIC_FLAG_INIT;
 static atomic_bool ready;
+static bool class_registered;
 
 void solar_os_meshcore_backend_register(unsigned kind, const solar_os_meshcore_backend_t *backend)
 { if (kind > 0 && kind < 3) meshcore_instances.backends[kind] = backend; }
@@ -413,6 +420,7 @@ static esp_err_t meshcore_settings_write(void *context, unsigned form, const cha
     workers_unlock(); xSemaphoreGive(meshcore_instances.edit); return error;
 }
 static const solar_os_messaging_provider_class_t meshcore_class = {
+    .owner = &class_registered,
     .name = "meshcore", .capabilities = SOLAR_OS_ENDPOINT_CAP_DIRECT | SOLAR_OS_ENDPOINT_CAP_GROUP | SOLAR_OS_ENDPOINT_CAP_ACK,
     .create = create_instance, .configure = configure_instance, .connect = connect_instance,
     .join_open = join_instance, .leave = leave_instance, .direct_open = direct_instance,
@@ -452,16 +460,19 @@ esp_err_t solar_os_meshcore_instances_init(void)
     if (atomic_load(&ready)) return ESP_OK;
     while (atomic_flag_test_and_set(&init_lock)) vTaskDelay(1);
     esp_err_t error = solar_os_messaging_init();
-#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
+#if !defined(SOLAR_OS_MESHCORE_EXTERNAL) && SOLAR_OS_PACKAGE_SERVICE_MESHCORE
     extern void solar_os_meshcore_install_backend(void); solar_os_meshcore_install_backend();
 #endif
-#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_BLE
+#if !defined(SOLAR_OS_MESHCORE_EXTERNAL) && SOLAR_OS_PACKAGE_SERVICE_MESHCORE_BLE
     extern void solar_os_meshcore_ble_install_backend(void); solar_os_meshcore_ble_install_backend();
 #endif
     if (!meshcore_instances.edit) meshcore_instances.edit = xSemaphoreCreateMutex();
     for (unsigned kind = 1; kind <= 2; kind++) if (!meshcore_instances.workers[kind]) meshcore_instances.workers[kind] = xSemaphoreCreateMutex();
     if (!meshcore_instances.edit || !meshcore_instances.workers[1] || !meshcore_instances.workers[2]) error = ESP_ERR_NO_MEM;
-    if (error == ESP_OK) error = solar_os_messaging_class_register(&meshcore_class);
+    if (error == ESP_OK && !class_registered) {
+        error = solar_os_messaging_class_register(&meshcore_class);
+        class_registered = error == ESP_OK;
+    }
     if (error == ESP_OK) {
         xSemaphoreTake(meshcore_instances.edit, portMAX_DELAY);
         solar_os_messaging_provider_id_t cursor = 0; solar_os_messaging_provider_status_t status;
@@ -470,11 +481,16 @@ esp_err_t solar_os_meshcore_instances_init(void)
             solar_os_meshcore_instance_config_t config = {.version = 1, .public_channel = true};
             error = solar_os_messaging_profile_load(cursor, &config, sizeof(config));
             if (error == ESP_ERR_NOT_FOUND && cursor == SOLAR_OS_MESSAGING_PROVIDER_MESHCORE) {
-                error = migrate_default(&config);
-                if (error == ESP_OK && solar_os_messaging_profile_save(cursor, &config, sizeof(config)) == ESP_OK) erase_default_legacy();
+                error = ESP_OK;
+                if (!solar_os_storage_sd_is_mounted()) {
+                    error = migrate_default(&config);
+                    if (error == ESP_OK && solar_os_messaging_profile_save(cursor, &config, sizeof(config)) == ESP_OK)
+                        erase_default_legacy();
+                }
             }
             if (error == ESP_OK && !config_valid(&config)) error = ESP_ERR_INVALID_ARG;
-            if (error == ESP_OK && cursor == SOLAR_OS_MESSAGING_PROVIDER_MESHCORE) {
+            if (error == ESP_OK && cursor == SOLAR_OS_MESSAGING_PROVIDER_MESHCORE &&
+                !solar_os_storage_sd_is_mounted()) {
                 solar_os_meshcore_instance_config_t checked;
                 if (solar_os_messaging_profile_load(cursor, &checked, sizeof(checked)) == ESP_OK) erase_default_legacy();
                 wipe(&checked, sizeof(checked));
@@ -485,6 +501,38 @@ esp_err_t solar_os_meshcore_instances_init(void)
         atomic_store(&ready, error == ESP_OK); xSemaphoreGive(meshcore_instances.edit);
     }
     atomic_flag_clear(&init_lock); return error;
+}
+
+esp_err_t solar_os_meshcore_instances_shutdown(void)
+{
+    if (class_registered) {
+        esp_err_t error = solar_os_messaging_class_detach_all(&meshcore_class);
+        if (error != ESP_OK) return error;
+        class_registered = false;
+    }
+    atomic_store(&ready, false);
+    /* All worker and API leases have drained and Messaging dispatch is
+     * closed. Dispose the detached contexts without editing saved profiles. */
+    while (meshcore_instances.instances) {
+        meshcore_instance_t *node = meshcore_instances.instances;
+        meshcore_instances.instances = node->next;
+        selected_instance = node;
+        for (unsigned kind = 1; kind <= 2; kind++) {
+            if (node->state[kind] && meshcore_instances.backends[kind])
+                meshcore_instances.backends[kind]->destroy();
+        }
+        selected_instance = NULL;
+        vSemaphoreDelete(node->config_lock);
+        wipe(node, sizeof(*node));
+        solar_os_memory_free(node);
+    }
+    for (unsigned kind = 1; kind <= 2; kind++) {
+        if (meshcore_instances.workers[kind]) vSemaphoreDelete(meshcore_instances.workers[kind]);
+        meshcore_instances.workers[kind] = NULL;
+    }
+    if (meshcore_instances.edit) vSemaphoreDelete(meshcore_instances.edit);
+    meshcore_instances.edit = NULL;
+    return ESP_OK;
 }
 
 static bool instance_matches(const meshcore_instance_t *node, unsigned kind)

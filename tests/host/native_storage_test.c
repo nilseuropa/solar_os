@@ -152,6 +152,13 @@ int main(int argc, char **argv)
     assert(!current->replace_file(current->context, path, "final", 5));
     assert(reentered == -3 && access(nested_path, F_OK)); expect(path, "final");
     assert(!current->replace_file(current->context, path, "again", 5)); expect(path, "again");
+    one.write_root = one.cwd;
+    char outside[SOLAR_OS_STORAGE_PATH_MAX];
+    assert(snprintf(outside, sizeof(outside), "%s-other/output.elf", one.cwd) > 0);
+    assert(current->replace_file(current->context, outside, "outside", 7) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(current->make_directories(current->context, outside, true) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(current->remove_path(current->context, outside, false) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(!current->replace_file(current->context, path, "in stage", 8)); expect(path, "in stage");
     assert(!remove(path));
     assert(!current->resolve_path(current->context,"headers/nested",path,sizeof(path)));
     assert(!current->make_directories(current->context,path,false));

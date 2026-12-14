@@ -34,6 +34,34 @@ typedef struct {
 /* Compatibility alias; generic scanning and GATT live in solar_os_ble.h. */
 typedef solar_os_ble_scan_result_t solar_os_ble_keyboard_scan_result_t;
 
+typedef enum {
+    SOLAR_OS_BLE_PAIR_PREPARING,
+    SOLAR_OS_BLE_PAIR_SCANNING,
+    SOLAR_OS_BLE_PAIR_CONNECTING,
+    SOLAR_OS_BLE_PAIR_SECURING,
+    SOLAR_OS_BLE_PAIR_PASSKEY,
+    SOLAR_OS_BLE_PAIR_SETUP,
+    SOLAR_OS_BLE_PAIR_READY,
+    SOLAR_OS_BLE_PAIR_NOT_FOUND,
+    SOLAR_OS_BLE_PAIR_FAILED,
+    SOLAR_OS_BLE_PAIR_STOPPED,
+} solar_os_ble_pairing_stage_t;
+
+typedef struct {
+    solar_os_ble_pairing_stage_t stage;
+    char keyboard[SOLAR_OS_BLE_KEYBOARD_NAME_MAX];
+    uint32_t passkey;
+    esp_err_t error;
+} solar_os_ble_pairing_progress_t;
+
+bool solar_os_ble_pairing_stage_active(solar_os_ble_pairing_stage_t stage);
+const char *solar_os_ble_pairing_stage_text(solar_os_ble_pairing_stage_t stage);
+/* With a cursor, read the next retained event and advance it. NULL reads
+ * the latest event. A successful start supplies the cursor for that attempt. */
+bool solar_os_ble_keyboard_pairing_progress(uint32_t *cursor,
+                                           solar_os_ble_pairing_progress_t *progress);
+esp_err_t solar_os_ble_keyboard_start_pairing_report(uint32_t *cursor);
+
 esp_err_t solar_os_ble_keyboard_init(void);
 esp_err_t solar_os_ble_keyboard_apply_boot_policy(void);
 bool solar_os_ble_keyboard_enabled_for_current_boot(void);

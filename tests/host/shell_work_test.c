@@ -24,6 +24,7 @@
 #define SOLAR_OS_MEMORY_EXTERNAL_PREFERRED 0
 #define SOLAR_OS_MEMORY_INTERNAL_CRITICAL 1
 #define SHELL_INPUT_MAX SOLAR_OS_SHELL_COMMAND_LINE_MAX
+#define SHELL_PATH_MAX 160
 #define SHELL_SCRIPT_MAX_DEPTH 3
 #define SHELL_NOINLINE
 
@@ -38,6 +39,7 @@ typedef struct shell_script_frame {
     struct shell_script_frame *parent;
     FILE *file;
     size_t line_number;
+    char line[SHELL_INPUT_MAX + 1];
     char display_path[];
 } shell_script_frame_t;
 
@@ -169,13 +171,15 @@ static solar_os_shell_io_t *terminal(solar_os_context_t *ctx) { return shell_io(
 static solar_os_shell_io_kind_t solar_os_shell_io_kind(solar_os_shell_io_t *io) { return io->kind; }
 static void shell_prompt(solar_os_context_t *ctx) { assert(!in_worker && !ctx->shell_session->work); prompts++; }
 static void shell_handle_char(solar_os_context_t *ctx, char key) { (void)ctx; (void)key; commands++; }
+static bool shell_handle_text(solar_os_context_t *ctx, const char *text)
+{ (void)ctx; (void)text; return false; }
 static bool shell_handle_log_follow_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 { (void)ctx; (void)event; return false; }
 static bool shell_handle_watch_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 { (void)ctx; (void)event; return false; }
 static char *shell_trim_line(char *line) { return line; }
-static bool shell_execute_line(solar_os_context_t *ctx, const char *line, bool add_history,
-                               const char *source, size_t line_number);
+static bool shell_dispatch_line(solar_os_context_t *ctx, const char *line, bool add_history,
+                                const char *source, size_t line_number);
 
 static void solar_os_shell_io_printf(solar_os_shell_io_t *io, const char *format, ...)
 {
@@ -207,7 +211,10 @@ size_t strlcpy(char *dest, const char *source, size_t size)
 bool solar_os_shell_resolve_path_for_command(solar_os_context_t *ctx, solar_os_shell_io_t *io,
     const char *command, const char *arg, char *path, size_t capacity)
 {
-    (void)ctx; (void)io; (void)command;
+    (void)ctx; (void)io;
+    if (strcmp(command, "sh") == 0) {
+        return strlcpy(path, arg, capacity) < capacity;
+    }
     assert(strcmp(arg, "setup.py") == 0);
     return strlcpy(path, "/flash/setup.py", capacity) < capacity;
 }
@@ -291,14 +298,18 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
     return ESP_OK;
 }
 
-static bool shell_execute_line(solar_os_context_t *ctx, const char *line, bool add_history,
-                               const char *source, size_t line_number)
+static bool shell_dispatch_line(solar_os_context_t *ctx, const char *line, bool add_history,
+                                const char *source, size_t line_number)
 {
     assert(!add_history);
     ctx->shell_session->builtin_suppressed_prompt = false;
     if (strncmp(line, "sh ", 3) == 0) {
-        (void)solar_os_shell_run_script(ctx, line + 3, line + 3, true);
-        return !ctx->shell_session->builtin_suppressed_prompt;
+        const uint8_t depth = ctx->shell_session->script_depth;
+        char *argv[] = {"sh", (char *)line + 3};
+        cmd_sh(ctx, 2, argv);
+        assert(ctx->shell_session->script_depth == depth + 1U);
+        assert(!ctx->shell_session->work);
+        return true;
     }
     if (strcmp(line, "python --headless setup.py argument") == 0) {
         char *argv[] = {"python", "--headless", "setup.py", "argument"};
@@ -375,7 +386,9 @@ int main(int argc, char **argv)
     context.app = solar_os_shell_app();
     session.io.output[0] = '\0';
     session.interactive_command = false;
-    assert(!solar_os_shell_run_script(&context, argv[1], "startup", true));
+    char command[SHELL_INPUT_MAX];
+    assert(snprintf(command, sizeof(command), "sh %s", argv[1]) < (int)sizeof(command));
+    assert(!shell_execute_line(&context, command, false));
     assert(session.work && session.script_depth == 2 && python_runs == 0);
     assert(strcmp(session.io.output, "before\n") == 0);
     assert(solar_os_shell_session_event(&context, &session, &tick));

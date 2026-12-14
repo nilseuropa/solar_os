@@ -21,7 +21,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [adc command](commands.hardware.md) — Show ADC service status.
 - [agent command](agent.md) — Text/image questions and speech. Guide.
 - [apps command](commands.md) — List registered foreground apps compiled into the firmware.
-- [audio command](commands.hardware.md) — Show audio state, global speaker level, tone queue, and active synth telemetry.
+- [audio command](commands.hardware.md) — Show audio state, global speaker level, boost setting, tone queue, and active synth telemetry.
 - [battery command](commands.hardware.md) — Show voltage, state of charge, power source, charging state, and estimated time left.
 - [ble command](commands.md) — Show BLE keyboard state and the current/next boot setting.
 - [board command](commands.md) — Print board ID, name, and capabilities.
@@ -37,17 +37,17 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [contacts command](commands.md) — Open the searchable provider-neutral contact browser.
 - [control command](commands.hardware.md) — Inspect normalized controls, native app parameters, or target bindings.
 - [controller command](commands.hardware.md) — Inspect feedback controller configuration, state, output, and errors.
-- [cp command](commands.md) — Copy a file or matched set.
+- [cp command](commands.md) — Copy a file or matched set. Use -r to copy directories, including nested files and empty subdirectories.
 - [daq command](commands.md) — Print DAQ usage.
 - [date command](commands.hardware.md) — Show or set the local date.
 - [deepsleep command](commands.md) — Turn off the ESP32 radios and enter deep sleep. KEY, an armed RTC or scheduled timer, or RESET starts a fresh boot.
-- [df command](commands.md) — Show free space on mounted storage volumes.
+- [df command](commands.md) — Show free space on mounted storage volumes. Display shells under 50 columns show the mount path, free space, and total space on separate lines.
 - [disk command](commands.md) — Show persistent-storage status.
 - [display command](commands.md) — List targets and layouts, draw a test pattern, or change driver-specific display settings.
 - [dlp command](commands.md) — Receive DLP images on a named display through an exclusive duplex byte stream. See DLP.
 - [dpad command](commands.hardware.md) — Show ADC D-pad pins, raw values, zones, and calibration thresholds.
 - [echo command](commands.md) — Print the arguments separated by spaces, followed by a newline. Quotes preserve spaces and are not printed.
-- [email command](commands.md) — Open the receive-only email app.
+- [email command](commands.md) — Open the IMAP and SMTP email app.
 - [encoder command](encoder.md) — Configure PPR, transmission, polarity or filtering for enc.<name> velocity feedback.
 - [engine command](commands.md) — Print or reset generic engine utilization counters for CPU/SIMD-style backends and vector bulk operations.
 - [espnow command](commands.hardware.md) — Show ESP-NOW owner, channel, PHY, peers, traffic, drops, conflicts, and last error.
@@ -58,7 +58,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [gesture command](commands.md) — List gesture-capable sensors and touchscreens, readiness, and the gesture kinds each source advertises.
 - [git command](git.md) — Version projects locally, over SSH or anonymous HTTPS. See Git.
 - [gnss command](commands.hardware.md) — List registered GNSS receivers and their concrete drivers.
-- [gpio command](commands.hardware.md) — List board GPIOs with free, releasable, or fixed pin policy.
+- [gpio command](commands.hardware.md) — List board GPIOs with their pin policy and the line ranges of attached GPIO controllers.
 - [haptic command](commands.hardware.md) — List registered haptic devices, their concrete drivers, and supported effect range.
 - [help command](help.md) — Browse the package-aware manual or manage its signed exact-version SD copy. command.status escapes the maintenance keyword.
 - [humidity command](commands.hardware.md) — List humidity providers or read the default or named sensor.
@@ -76,7 +76,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [log command](commands.md) — Show runtime log ring status.
 - [ls command](commands.md) — List files. Hidden files are shown only with -a; sizes are human-readable with -h.
 - [man command](commands.md) — Read or search the package-aware SolarOS manual.
-- [mem command](commands.md) — Print heap and managed PSRAM status; policy also shows allocation-class counters, guarded fallback limits, and the last tagged failure.
+- [mem command](commands.md) — Print heap and managed PSRAM status. Display shells under 48 columns show free SRAM, PSRAM, and DMA memory in three lines. Use mem policy for detailed heap status, allocation-class counters, guarded fallback limits, and the last tagged failure.
 - [meshcore command](commands.hardware.md) — Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state.
 - [messages command](commands.md) — Open the tabbed instance, connection, and message manager.
 - [midi command](commands.hardware.md) — Show MIDI worker, traffic, parser, and queue status.
@@ -106,6 +106,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [radio command](commands.hardware.md) — Open the packet-radio TUI with live status and editable common config.
 - [ramfs command](commands.md) — List PSRAM-backed volatile filesystem mounts.
 - [reboot command](commands.md) — Restart the board.
+- [reticulum command](commands.hardware.md) — Show Reticulum identity, destination, the TCP server and LoRa radio in use, frame, announce, exception, and stack counters.
 - [rm command](commands.md) — Remove files. -f allows directories; -rf removes directories recursively.
 - [robot command](commands.hardware.md) — Inspect joints in the optional external robot library.
 - [rtc command](commands.md) — Show the RTC provider, capabilities, interrupt wiring, and alarm/timer owners. Reports unavailable when no RTC is present.
@@ -123,7 +124,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [sleep command](commands.md) — Enter explicit light sleep.
 - [spi command](commands.hardware.md) — Show every named SPI bus, or one selected bus.
 - [sshkey command](commands.md) — Show default SSH key status.
-- [status command](commands.md) — Print a compact system summary, including the last foreground-app exit code.
+- [status command](commands.md) — Print a system summary, including the last foreground-app exit code. Display shells under 32 columns default to the three-line clock, Wi-Fi, and battery summary. Use --full for the detailed report or --brief to select the short summary on any display shell.
 - [stream command](commands.md) — List dynamic typed stream endpoints.
 - [suspend command](commands.md) — Turn off the primary display and temporarily use the lowpower profile while services and jobs continue. Press KEY or a keyboard key to resume.
 - [temperature command](commands.hardware.md) — List temperature providers or read the default or named sensor.
@@ -160,8 +161,8 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [dlp application](apps.md#dlp) — Use a named SolarOS display as a Display Link Protocol receiver. The dlp package requires graphics support. One receiver may run at a time.
 - [DOOM application](app.doom.md) — Run DOOM IWAD files with the external PrBoom foreground app
 - [edit application](apps.md#edit) — Text editor for files on mounted storage. It supports cursor navigation, selection, clipboard operations, text-size changes, and syntax highlighting for known source files. The editor supports files up to 256 KiB on boards with PSRAM and 32 KiB on boards without PSRAM. Use hexedit for binary files.
-- [email application](apps.md#email) — Read IMAPS messages, including HTML text, and compose and submit email over SMTP with TLS.
-- [files application](apps.md#files) — File manager inspired by Midnight Commander. Its normal mode provides two panes for copy, move, delete, and launch workflows on mounted storage. Launcher mode provides a minimal single-pane application menu suitable for a startup script.
+- [email application](apps.md#email) — Read and send email from the device display or a port terminal. New IMAP messages also appear in the universal inbox and count toward its unread badge.
+- [files application](apps.md#files) — File manager inspired by Midnight Commander. Its normal mode provides two panes for copy, move, delete, and launch workflows on mounted storage. Launcher mode provides a minimal single-pane application menu suitable for a startup script. On small displays, normal mode shows one pane at a time. Use Tab to switch between the two locations.
 - [Flash another ESP board](flash.md) — Download verified SolarOS factory images and program another ESP board over UART or hosted USB serial
 - [flash application](apps.md#flash) — Download verified SolarOS factory artifacts to SD and program another supported ESP board over UART. The browser refreshes the signed catalog on request and shows which board, flavor, and version artifacts are already cached. Its tree starts folded and retains its selection and fold state after operations. Delete removes a selected cached artifact after confirmation. The shell form accepts a named UART plus optional boot and reset GPIO pins.
 - [ftp application](apps.md#ftp) — Two-pane FTP file manager. The left pane is local mounted storage. The right pane is a remote FTP server. The app uses unencrypted IPv4 FTP and passive data connections.
@@ -183,8 +184,8 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [notes application](apps.md#notes) — Markdown-backed checklist and category manager. It stores unchecked and checked items and supports one level of category folding. A persistent bottom help bar shows the available controls, with status or text input directly above it.
 - [photo application](apps.md#photo) — Live viewfinder and still capture from a registered JPEG video source or an RTSP JPEG camera. The default source is camera0; this application requires a graphical display and PSRAM. Select the photo package group. Local camera providers are supplied by the camera group; RTSP reception is included on Wi-Fi boards and uses the same UDP JPEG transport as the rtsp application. JPEG frames are limited to 2 megapixels and 512 KiB.
 - [player application](apps.md#player) — Interactive WAV/MP3 player and the user-facing counterpart to aplay. player keeps a persistent M3U playlist under .player on the current storage root. Opening an audio file from Files adds it to that playlist, selects it, and starts playback. Missing files remain listed so removable media can be reattached.
-- [Playground](playground.md) — Browse, install, uninstall, and run community Python and Lua applications
-- [playground application](apps.md#playground) — Browse the configured community catalog as a foldable category tree, search applications, and install, update, uninstall, or run Python and Lua scripts.
+- [Playground](playground.md) — Browse, install, uninstall, and run community Python, Lua, LiveScript, and C applications
+- [playground application](apps.md#playground) — Browse the configured community catalog as a foldable category tree, search applications, and install, update, uninstall, or run Python, Lua, LiveScript, and C apps.
 - [plot application](apps.md#plot) — Graphical plotter for DAQ CSV files and live scalar streams. It is compatible with CSV generated by the daq job.
 - [python application](apps.md#python) — Embedded MicroPython runtime. It can run an interactive REPL, .py scripts, or .mpy files from storage. Python scripts can use SolarOS service bindings when the selected firmware includes the corresponding packages. Foreground scripts can consume touch coordinates, relative mouse motion, buttons, and joystick axes through solaros.input.
 - [reader application](apps.md#reader) — Graphical document reader for plain text, Markdown, and EPUB. It remembers reading position and zoom per opened file when storage is available.
@@ -200,7 +201,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [synth application](apps.md#synth) — Open the native synthesizer and sound designer:
 - [telnet application](apps.md#telnet) — Telnet client for classic TCP terminal sessions. It supports basic Telnet option negotiation, terminal type reporting, window size reporting, and raw mode.
 - [Tiny386 application](app.tiny386.md) — Boot PC floppy and hard-disk images with the external 386 emulator
-- [view application](apps.md#view) — Graphical image viewer. It supports the image formats compiled into the current firmware, including common PNG/JPEG/GIF/WebP paths and automatic animated GIF playback when the media package is enabled. Images are decoded as RGB on a negotiated indexed-color display and as grayscale on a one-bit display. In the default fit mode, JPEG color conversion writes display-sized output directly, so a large source photograph does not require a full-size RGB destination.
+- [view application](apps.md#view) — Graphical image viewer. It supports the image formats compiled into the current firmware, including common PNG/JPEG/GIF/WebP paths and automatic animated GIF playback when the media package is enabled. Images are decoded as RGB on a negotiated indexed-color display and as grayscale on a one-bit display. In the default fit mode, JPEG decoding produces a display-sized raster for both color and monochrome displays. Actual size uses the full decoded raster and requires more memory.
 - [vplay application](apps.md#vplay) — Graphical MPEG-1 media player with optional MP2 audio. The bottom controls show playback status and elapsed time above the volume bar; full screen hides the controls and time. The middle Stop/Play icon indicates pause while paused.
 - [web application](apps.md#web) — Graphical browser for lightweight HTML pages, with an editable address bar, Back, Forward, Reload/Stop, Go, pointer navigation, and text zoom. Embedded and direct PNG, JPEG, GIF, and WebP images retain color on indexed-color displays; one-bit displays use grayscale decoding and dithering. Direct MJPEG URLs are shown as live video.
 - [webradio application](apps.md#webradio) — Stream a direct MP3 URL through the default registered audio output. On a graphical display shell, WebRadio opens a two-tab media-player GUI. The GUI uses compact controls, scrolling channels and fitted edit dialogs on small display targets. On UART, USB CDC, Telnet, SSH, and other text shells, it opens a station-list TUI.
@@ -229,8 +230,8 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [httpd job](jobs.reference.md#httpd) — Static HTTP file server for a folder on mounted storage.
 - [irc-sync job](jobs.reference.md#irc-sync) — Maintains enabled native IRC instances over verified TLS. Each instance has independent reconnect and channel membership state. Configure profiles with irc, then run job start irc-sync. The job accepts no arguments. Use irc status for each connection and job stop irc-sync to stop all IRC connections. Chat and retained messages remain available. See Native IRC.
 - [log job](jobs.reference.md#log) — Runtime SolarOS log follower. It mirrors log entries to a byte-stream port or appends them to a file.
-- [meshcore job](jobs.reference.md#meshcore) — Non-forwarding MeshCore companion provider for Contacts and Messages.
-- [meshcore-ble job](jobs.reference.md#meshcore-ble) — MeshCore companion-protocol client for a separate BLE radio device. The job connects to one explicit peer, synchronizes its contacts and channels, drains queued messages, and carries Chat messages through the standard MeshCore messaging provider.
+- [meshcore job](jobs.reference.md#meshcore) — Non-forwarding MeshCore companion provider for Contacts and Messages. Install the MeshCore module with pkg install meshcore before starting the job.
+- [meshcore-ble job](jobs.reference.md#meshcore-ble) — MeshCore companion-protocol client for a separate BLE radio device. The job connects to one explicit peer, synchronizes its contacts and channels, drains queued messages, and carries Chat messages through the standard MeshCore messaging provider. Install the MeshCore module with pkg install meshcore before starting the job.
 - [midi job](jobs.reference.md#midi) — Bidirectional MIDI transport on an exclusive named MIDI bus. The bus selects an available UART controller internally; users supply only its MIDI name, TX and RX pins, and an optional baud rate.
 - [ntp-sync job](jobs.reference.md#ntp-sync) — Network time synchronization job. It updates the SolarOS wall clock from NTP and also updates the hardware RTC when the board provides one.
 - [osc job](jobs.reference.md#osc) — OSC 1.0 IPv4 UDP adapter for incoming native-parameter writes, named scalar stream receive bindings, and outbound stream, event-stream or control bindings.
@@ -239,6 +240,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [pppd job](jobs.reference.md#pppd) — PPP over any bidirectional SolarOS byte-stream port. A physical UART, USB CDC, or a virtual port carried by a packet-radio link can provide the bytes; the PPP negotiation mode and the interface's routing role are configured separately.
 - [ps2-keyboard job](jobs.reference.md#ps2-keyboard) — Receives keyboard scan-code set 2 from an exclusive named PS/2 bus and publishes press and release transitions through the generic SolarOS input service. This job is a compatibility wrapper around a ps2-keyboard expansion attachment; new configurations can attach the device directly.
 - [radio-link job](jobs.reference.md#radio-link) — Packet-radio adapter for the transport-independent SolarOS Link service.
+- [reticulum job](jobs.reference.md#reticulum) — Reticulum network stack over a TCP connection to an existing Reticulum node, over a LoRa packet radio framed as an RNode frames the air, or both.
 - [rtspd job](jobs.reference.md#rtspd) — Publish explicitly selected sources as a standard single-client RTSP session. Video uses RTP/JPEG; audio uses RTP/L16 PCM. Each enabled track has its own RTP/RTCP UDP port pair, SSRC, and sender reports, with a shared RTCP CNAME and session start clock.
 - [screen-keyboard job](jobs.reference.md#screen-keyboard) — The screen keyboard supplies touch and keyboard input above the shell, TUIs, and graphical applications on a selected display. Start the background job to arm its activation actions:
 - [slip job](jobs.reference.md#slip) — IPv4 SLIP gateway on a byte-stream port. This is intended for retro machines, headless boards, and serial networking experiments. The active interface is named with the slip- prefix plus the selected port, for example slip-uart0. It appears as a downstream NAT link in the Network views; its traffic follows the selected SolarOS route, which can be Wi-Fi, cellular, or WireGuard.
@@ -335,6 +337,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [MeshCore companion messaging](meshcore.md) — Secure MeshCore messaging over a local packet radio or BLE companion device
 - [Messaging, contacts, and credential security](messaging.md) — Manage contacts, conversations, trust, and saved credentials
 - [Native IRC](messaging.irc.md) — Connect IRC servers to unified Chat
+- [Reticulum network stack](reticulum.md) — Connect to Reticulum over TCP or LoRa and exchange LXMF messages
 - [SolarOS Link](link.md) — Packet messaging and reliable virtual serial ports over packet radio or ESP-NOW
 
 ## Boards and firmware

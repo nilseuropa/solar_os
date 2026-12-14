@@ -5,6 +5,7 @@
 {"gfx", 1U, 0U},
 {"application", 1U, SOLAR_OS_NATIVE_SYSTEM_SCOPED},
 {"time", 1U, 0U},
+{"code", 1U, 0U},
 {"thread", 1U, 0U},
 {"libc", 1U, 0U},
 {"library", 1U, 0U},

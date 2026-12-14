@@ -2,6 +2,34 @@
 
 ## 4.x
 
+- **4.19.6** — 2026-12-13 — Added the Polish Programmer keyboard layout and
+  improved UTF-8 editing and case-insensitive Find in Edit and Writer. Fixed
+  UTF-8 cursor movement and deletion in the shell, along with crashes during
+  shell scripts and command completion. Network apps can use the active
+  uplink with Wi-Fi off. BLE keyboard pairing shows progress and passkeys.
+  Restored Python BLE HID access. Messages can add LXMF identities from its
+  instance menu. Added custom signed native-module repositories
+  through `pkg source`. Fixed Agent tool calls with models that require a
+  single system message at the start of the conversation.
+- **4.19.5** — 2026-12-11 — Playground now shows progress for catalog
+  refreshes and app installations, including on-device C builds. Press `Esc`
+  to cancel a refresh or installation in progress. Fixed crashes when loading
+  the local catalog or confirming an app uninstall.
+- **4.19.4** — 2026-12-09 — Added Reticulum as an optional module with
+  LXMF messaging in Chat over TCP or LoRa and message delivery via
+  propagation nodes. MeshCore moves to an installable ESP32-S3 module
+  for radio and BLE companion messaging and streams. Playground can build
+  C projects during installation on ESP32-S3 devices with PSRAM and a
+  C compiler.
+- **4.19.3** — 2026-12-07 — Added support for the optional LiveScript module
+  on ESP32-S3 boards with PSRAM, with command completion, `.sc` highlighting
+  in `edit`, and downloadable Playground scripts. Added MCP23017 GPIO
+  expansion and TAB5 navigation keys. Arrow keys now cross EPUB chapter
+  boundaries, and messaging state stays
+  on the selected storage volume. Fixed VPlay stalls, immediate wake after
+  shutdown, Sticky touch startup, and pulse-controlled backlights. Improved
+  T-Deck Plus trackball and USB behavior in Battery mode, added speaker-key
+  mute, and made the Grove UART detachable.
 - **4.19.2** — 2026-12-02 — Includes Seeed Studio reTerminal E1001 support.
   Email now opens full messages and sends mail over SMTP. Added compact
   app layouts and 5×3 and 7×5 terminal fonts for small displays. Foreground

@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+import os
 import shlex
 import subprocess
 import tempfile
@@ -12,8 +13,12 @@ ROOT=Path(__file__).resolve().parents[1]
 
 class ShellCompletionStackTest(unittest.TestCase):
     def test_target_completion_stack_frames(self):
-        commands=ROOT/'.pio/build/solar_term/compile_commands.json'
-        if not commands.is_file():self.skipTest('Configured SolarTerm target required')
+        build_dir = Path(os.environ.get('PLATFORMIO_BUILD_DIR', ROOT / '.pio/build'))
+        commands = next((build_dir / target / 'compile_commands.json'
+                         for target in ('cl_32', 'solar_term')
+                         if (build_dir / target / 'compile_commands.json').is_file()), None)
+        if commands is None:
+            self.skipTest('Configured CL-32 or SolarTerm target required')
         entry=next(c for c in json.loads(commands.read_text()) if Path(c['file']).name=='solar_os_shell.c')
         args=shlex.split(entry['command'])
         if not Path(args[0]).is_file():self.skipTest('ESP32-S3 compiler required')
@@ -22,9 +27,14 @@ class ShellCompletionStackTest(unittest.TestCase):
             subprocess.run(args+['-fstack-usage'],cwd=entry['directory'],check=True)
             frames={row.rsplit('\t',2)[0].rsplit(':',1)[-1]:int(row.rsplit('\t',2)[1])
                     for row in (Path(temp)/'shell.su').read_text().splitlines()}
-            # Preserve room for app discovery, filesystem calls and the caller
-            # on the display's 8 KiB main task. The regression used 2688 bytes.
-            self.assertLessEqual(frames['shell_complete_command'],1536)
+            # Keep unrelated providers from reserving stack on every Tab.
+            collector = max(size for name, size in frames.items()
+                            if name.startswith('shell_completion_collect_matches'))
+            self.assertLessEqual(collector, 1280)
+            self.assertLessEqual(frames['shell_complete_command'], 256)
+            for name, size in frames.items():
+                if name.startswith('shell_completion_emit_radio_profiles'):
+                    self.assertLessEqual(size, 128)
             self.assertLessEqual(frames['shell_complete_argument_with_work'],256)
             self.assertLessEqual(frames['shell_complete_argument'],128)
 

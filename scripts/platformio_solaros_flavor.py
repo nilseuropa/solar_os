@@ -43,7 +43,10 @@ def _selected_flavor_file(project_dir: Path, flavor: str) -> Path:
 
 
 def _selected_board() -> str:
-    return os.environ.get("SOLAR_OS_BOARD") or env["PIOENV"]
+    return (
+        os.environ.get("SOLAR_OS_BOARD")
+        or env.GetProjectOption("custom_solaros_board", env["PIOENV"])
+    )
 
 
 def _selected_cvbs_mode() -> str:

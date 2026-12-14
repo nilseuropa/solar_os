@@ -9,6 +9,10 @@ packages_any = ["service_meshcore", "job_meshcore", "service_meshcore_ble", "job
 +++
 # MeshCore companion messaging
 
+MeshCore is an optional module for ESP32-S3 builds with PSRAM.
+Install it with `pkg install meshcore`. The available transports depend on the
+firmware flavor and the board’s radio expansion and BLE capabilities.
+
 SolarOS exposes MeshCore through two background jobs. `meshcore`
 implements a non-forwarding companion node on a locally attached packet radio.
 `meshcore-ble` uses the companion protocol to connect to a separate MeshCore
@@ -33,6 +37,7 @@ Attach a packet-capable LoRa radio and start the worker with an explicit
 regional profile:
 
 ```text
+pkg install meshcore
 expansion attach rfm95 radio0 spi=spi0 cs=gpio4 reset=gpio5
 job start meshcore radio0 meshcore-eu868
 meshcore status
@@ -76,6 +81,10 @@ Direct sends remain in `sending` state until the companion reports the expected
 MeshCore acknowledgement; group sends become `sent` after the device accepts
 them.
 
+Stop both jobs and remove any MeshCore stream ports before using
+`pkg unload meshcore` or `pkg remove meshcore`. Saved bindings, identities,
+contacts, and message history remain on the device.
+
 Job status lists each instance, its connection state, and its current detail.
 SolarOS can retain up to 512
 contacts across providers; imports do not evict existing contacts when this
@@ -99,15 +108,17 @@ ports are currently available only with that local implementation.
 
 ## Named instances
 
+Start either available job to load the module after installation. The jobs can
+start with no arguments, then pick up named connections as you enable them.
 Create independent connections with the common Messaging commands:
 
 ```text
+job start meshcore
+job start meshcore-ble
 messages add meshcore field radio radio0 meshcore-eu868
 messages add meshcore desk ble 68:ee:8f:69:5f:35 public 123456
 messages connect field
 messages connect desk
-job start meshcore
-job start meshcore-ble
 messages join field #general
 messages instances
 ```

@@ -1085,6 +1085,16 @@ typedef struct {
     int ascent, descent;
 } gfx_text_span_metrics_t;
 
+/* Text reference heights only account for A and g, which may be absent from
+ * a font pack. Use the full face bounds when copying the rendered pixels. */
+static void gfx_include_font_height(gfx_text_span_metrics_t *run, const u8g2_t *u8g2)
+{
+    const int descent = u8g2->font_info.y_offset;
+    const int ascent = u8g2_GetMaxCharHeight(u8g2) + descent;
+    if (ascent > run->ascent) run->ascent = ascent;
+    if (descent < run->descent) run->descent = descent;
+}
+
 /* Measure and optionally draw a bounded run with exactly the same face choice.
  * Keep a wide pen: U8g2's 16-bit coordinate must never wrap long text back onto
  * the display. Font metrics include fallback faces and overhanging glyphs. */
@@ -1111,10 +1121,7 @@ static gfx_text_span_metrics_t gfx_text_span_walk(solar_os_gfx_t *gfx,
             (right > 0 && (uint64_t)right > max_pixels)) break;
         if (left < run.left) run.left = left;
         if (right > run.right) run.right = right;
-        const int ascent = u8g2_GetAscent(gfx->u8g2);
-        const int descent = u8g2_GetDescent(gfx->u8g2);
-        if (ascent > run.ascent) run.ascent = ascent;
-        if (descent < run.descent) run.descent = descent;
+        gfx_include_font_height(&run, gfx->u8g2);
         if (draw && run.advance >= INT16_MIN - x && run.advance <= INT16_MAX - x &&
             y >= INT16_MIN && y <= INT16_MAX)
             u8g2_DrawGlyph(gfx->u8g2, (u8g2_uint_t)(x + run.advance), (u8g2_uint_t)y, glyph);
@@ -1440,10 +1447,15 @@ static void gfx_render_text(solar_os_gfx_t *gfx, int x, int baseline_y,
     const int64_t origin_x = (int64_t)x + canvas.x;
     const int64_t origin_y = (int64_t)baseline_y + canvas.y;
     if (gfx_uses_index8(gfx)) {
-        const gfx_text_span_metrics_t run = bounded ?
-            gfx_text_span_walk(gfx, text, length, SIZE_MAX, false, 0, 0, 0) :
-            (gfx_text_span_metrics_t){.right = gfx_utf8_width(gfx, text),
-                .ascent = u8g2_GetAscent(gfx->u8g2), .descent = u8g2_GetDescent(gfx->u8g2)};
+        const bool measure_glyphs = bounded || gfx_text_needs_pack(gfx, text);
+        gfx_text_span_metrics_t run = {0};
+        if (measure_glyphs) {
+            if (!bounded) length = strlen(text);
+            run = gfx_text_span_walk(gfx, text, length, SIZE_MAX, false, 0, 0, 0);
+        } else {
+            run.right = u8g2_GetUTF8Width(gfx->u8g2, text);
+            gfx_include_font_height(&run, gfx->u8g2);
+        }
         int64_t x0 = origin_x + run.left - 2;
         int64_t y0 = origin_y - run.ascent - 1;
         int64_t x1 = origin_x + run.right + 2;
@@ -1457,8 +1469,11 @@ static void gfx_render_text(solar_os_gfx_t *gfx, int x, int baseline_y,
             u8g2_DrawBox(gfx->u8g2, (u8g2_uint_t)x0, (u8g2_uint_t)y0,
                          (u8g2_uint_t)(x1 - x0), (u8g2_uint_t)(y1 - y0));
             u8g2_SetDrawColor(gfx->u8g2, 1);
-            if (bounded) gfx_text_span_walk(gfx, text, length, SIZE_MAX, true, origin_x, origin_y, 0);
-            else gfx_draw_utf8(gfx, (int)origin_x, (int)origin_y, text);
+            if (measure_glyphs) {
+                gfx_text_span_walk(gfx, text, length, SIZE_MAX, true, origin_x, origin_y, 0);
+            } else {
+                u8g2_DrawUTF8(gfx->u8g2, (u8g2_uint_t)origin_x, (u8g2_uint_t)origin_y, text);
+            }
             for (int row = y0; row < y1; row++) {
                 for (int column = x0; column < x1; column++) {
                     if (gfx_u8g2_mask_pixel(gfx, column, row)) {

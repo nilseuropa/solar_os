@@ -89,6 +89,9 @@ typedef struct {
     solar_os_tui_input_state_t write_input;
     uint32_t timeout_ms;
     uint32_t last_refresh_ms;
+    bool pairing_watch;
+    uint32_t pairing_cursor;
+    solar_os_ble_pairing_progress_t pairing;
     char status[BLE_TUI_STATUS_MAX];
     bool popup_active;
     char popup_title[BLE_TUI_POPUP_TITLE_MAX];
@@ -516,8 +519,36 @@ static void ble_tui_draw_popup(const char *title, const char *text)
 
 static void ble_tui_draw_connect_progress(void);
 
+static void ble_tui_draw_pairing_progress(void)
+{
+    const solar_os_ble_pairing_progress_t *progress = &ble_tui.pairing;
+    const char *stage = solar_os_ble_pairing_stage_text(progress->stage);
+    char message[BLE_TUI_POPUP_TEXT_MAX];
+    if (progress->stage == SOLAR_OS_BLE_PAIR_PASSKEY) {
+        snprintf(message, sizeof(message), "Type %06lu on the keyboard.\nThen press Enter.",
+                 (unsigned long)progress->passkey);
+    } else {
+        snprintf(message, sizeof(message), "%s%s%s", stage,
+                 progress->keyboard[0] ? "\n" : "", progress->keyboard);
+    }
+    ble_tui_draw_popup("BLE keyboard pairing", message);
+}
+
+static bool ble_tui_refresh_pairing(void)
+{
+    bool changed = false;
+    while (ble_tui.pairing_watch &&
+           solar_os_ble_keyboard_pairing_progress(&ble_tui.pairing_cursor, &ble_tui.pairing)) {
+        changed = true;
+        ble_tui.pairing_watch = solar_os_ble_pairing_stage_active(ble_tui.pairing.stage);
+        ble_tui_set_status(solar_os_ble_pairing_stage_text(ble_tui.pairing.stage));
+    }
+    return changed;
+}
+
 static void ble_tui_render(void)
 {
+    (void)ble_tui_refresh_pairing();
     const size_t rows = solar_os_tui_rows(&ble_tui.tui);
     const size_t cols = solar_os_tui_cols(&ble_tui.tui);
     if (rows < BLE_TUI_MIN_ROWS || cols < BLE_TUI_MIN_COLS) {
@@ -612,7 +643,10 @@ static void ble_tui_render(void)
                             layout.help.width,
                             help,
                             SOLAR_OS_TUI_ATTR_INVERSE);
-    if (ble_tui.popup_active) {
+    if (ble_tui.pairing_watch &&
+        solar_os_shell_io_kind(ble_tui.tui.io) == SOLAR_OS_SHELL_IO_KIND_PORT) {
+        ble_tui_draw_pairing_progress();
+    } else if (ble_tui.popup_active) {
         ble_tui_draw_popup(ble_tui.popup_title, ble_tui.popup_text);
     } else if (ble_tui.operation == BLE_TUI_OPERATION_SCAN) {
         ble_tui_draw_popup("Scanning",
@@ -957,7 +991,7 @@ static void ble_tui_change_setting(int direction, bool activate)
             !solar_os_ble_keyboard_keepalive_enabled());
         break;
     case BLE_TUI_SETTING_LAYOUT: {
-        const int count = (int)SOLAR_OS_BLE_KEYBOARD_LAYOUT_RO + 1;
+        const int count = (int)SOLAR_OS_BLE_KEYBOARD_LAYOUT_PL + 1;
         const int next = ((int)solar_os_ble_keyboard_layout() + (direction < 0 ? -1 : 1) +
                           count) % count;
         err = solar_os_ble_keyboard_set_layout((solar_os_ble_keyboard_layout_t)next);
@@ -1001,7 +1035,7 @@ static void ble_tui_change_setting(int direction, bool activate)
                 ble_tui_set_status("enable BLE, then reboot before pairing");
                 return;
             }
-            err = solar_os_ble_keyboard_start_pairing();
+            err = solar_os_ble_keyboard_start_pairing_report(&ble_tui.pairing_cursor);
         } else {
             return;
         }
@@ -1023,7 +1057,8 @@ static void ble_tui_change_setting(int direction, bool activate)
     }
     if (err == ESP_OK) {
         if (setting == BLE_TUI_SETTING_PAIR) {
-            ble_tui_set_status("keyboard pairing scan started");
+            ble_tui.pairing_watch = true;
+            ble_tui_set_status("BLE keyboard pairing requested");
         } else if (setting == BLE_TUI_SETTING_FORGET) {
             ble_tui_set_status("remembered keyboard forgotten");
         } else {
@@ -1169,6 +1204,11 @@ static bool ble_tui_event(solar_os_context_t *ctx, const solar_os_event_t *event
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {
         const uint32_t now_ms = event->data.tick_ms;
+        if (ble_tui_refresh_pairing()) {
+            ble_tui.last_refresh_ms = now_ms;
+            ble_tui_render();
+            return true;
+        }
         if (ble_tui.operation != BLE_TUI_OPERATION_NONE) {
             if (ble_tui.operation_not_before_ms == 0U) {
                 ble_tui.operation_not_before_ms =

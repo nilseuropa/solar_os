@@ -11,6 +11,113 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class BacklightTest(unittest.TestCase):
+    def test_tft_pulse_dimmer_recovers_its_brightness(self):
+        source = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "esp_err.h"
+#define ESP_RETURN_ON_ERROR(expr, ...) do { esp_err_t err = (expr); if (err) return err; } while (0)
+#define ESP_LOGW(...) ((void)0)
+#define pdMS_TO_TICKS(ms) ((ms) / TICK_MS)
+typedef int gpio_num_t, _lock_t, portMUX_TYPE;
+typedef struct {
+    struct {
+        int backlight_pin;
+        uint8_t backlight_pulse_steps, backlight_step_percent;
+        bool backlight_active_high, backlight_pwm;
+        uint32_t backlight_pwm_hz;
+    } config;
+    bool backlight_power;
+    uint8_t backlight_percent;
+    esp_err_t last_error;
+} tft_ili9341_t;
+static _lock_t backlight_lock;
+static portMUX_TYPE backlight_pulse_lock;
+static unsigned now_us, last_fall_us, last_rise_us, hardware_step;
+static bool en_high;
+static unsigned writes_until_failure;
+static void _lock_acquire(_lock_t *lock) { assert(!*lock); *lock = 1; }
+static void _lock_release(_lock_t *lock) { assert(*lock); *lock = 0; }
+static void portENTER_CRITICAL(portMUX_TYPE *lock) { assert(backlight_lock); _lock_acquire(lock); }
+static void portEXIT_CRITICAL(portMUX_TYPE *lock) { _lock_release(lock); }
+static void vTaskDelay(unsigned ticks) {
+    assert(backlight_lock && !backlight_pulse_lock && !en_high && ticks > 0);
+    /* A tick can arrive immediately after the delay begins. */
+    now_us += (ticks - 1) * TICK_MS * 1000;
+}
+static void esp_rom_delay_us(unsigned us) { assert(backlight_pulse_lock); now_us += us; }
+static bool gpio_valid(int pin) { return pin == 42; }
+static esp_err_t gpio_set_level(int pin, unsigned high) {
+    assert(gpio_valid(pin) && backlight_lock);
+    if (writes_until_failure && --writes_until_failure == 0) return ESP_FAIL;
+    if (high == en_high) return ESP_OK;
+    en_high = high;
+    if (!high) {
+        last_fall_us = now_us;
+        assert(!backlight_pulse_lock || now_us > last_rise_us);
+    } else {
+        const unsigned low_us = now_us - last_fall_us;
+        assert(backlight_pulse_lock);
+        if (low_us >= 2500) {
+            hardware_step = STEPS;
+        } else {
+            assert(low_us >= 1 && low_us <= 500 && hardware_step > 0);
+            hardware_step = hardware_step == 1 ? STEPS : hardware_step - 1;
+        }
+        last_rise_us = now_us;
+    }
+    return ESP_OK;
+}
+static esp_err_t pwm_port_set(int pin, uint32_t hz, uint8_t duty) {
+    (void)pin; (void)hz; (void)duty;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+'''
+        source += production_functions((ROOT / "src/drivers/tft_ili9341.c").read_text(), (
+            "ili9341_backlight_supported", "ili9341_backlight_duty", "ili9341_apply_backlight_pulse",
+            "ili9341_apply_backlight", "ili9341_set_backlight_power", "tft_ili9341_get_backlight",
+            "tft_ili9341_set_backlight"))
+        source += r'''
+int main(void) {
+    tft_ili9341_t display = {.config = {.backlight_pin = 42, .backlight_pulse_steps = STEPS,
+        .backlight_step_percent = QUANTUM}, .backlight_percent = 25};
+    ili9341_set_backlight_power(&display, true);
+    assert(en_high && hardware_step == DIM_STEP);
+
+    /* The dimmer reset independently of the driver's saved percentage. */
+    hardware_step = STEPS;
+    assert(tft_ili9341_set_backlight(&display, 100) == ESP_OK && hardware_step == STEPS);
+    assert(tft_ili9341_set_backlight(&display, 25) == ESP_OK && hardware_step == DIM_STEP);
+    hardware_step = STEPS;
+    assert(tft_ili9341_set_backlight(&display, 25) == ESP_OK && hardware_step == DIM_STEP);
+
+    /* A failed pulse leaves the requested setting available for retry. */
+    writes_until_failure = 4;
+    assert(tft_ili9341_set_backlight(&display, 50) == ESP_FAIL);
+    uint8_t percent;
+    assert(tft_ili9341_get_backlight(&display, &percent) == ESP_OK && percent == 25);
+    assert(!backlight_lock && !backlight_pulse_lock);
+    assert(tft_ili9341_set_backlight(&display, 25) == ESP_OK && en_high && hardware_step == DIM_STEP);
+
+    ili9341_set_backlight_power(&display, false);
+    assert(!en_high);
+    assert(tft_ili9341_set_backlight(&display, 25) == ESP_OK && !en_high);
+    ili9341_set_backlight_power(&display, true);
+    assert(en_high && hardware_step == DIM_STEP);
+    assert(tft_ili9341_set_backlight(&display, 0) == ESP_OK && !en_high);
+}
+'''
+        for board, dim_step in (("t_deck_plus", 4), ("t_lora_pager", 3)):
+            defines = tomllib.loads((ROOT / f"boards/manifests/{board}.toml").read_text())["defines"]
+            self.assertEqual(defines["SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY"], "1")
+            for tick_ms in (1, 10):
+                with self.subTest(board=board, tick_ms=tick_ms):
+                    run_c(source, f"-DTICK_MS={tick_ms}", f"-DDIM_STEP={dim_step}",
+                          f"-DSTEPS={defines['SOLAR_OS_BOARD_LCD_BACKLIGHT_PULSE_STEPS']}",
+                          f"-DQUANTUM={defines['SOLAR_OS_BOARD_LCD_BACKLIGHT_STEP_PERCENT']}")
+
     def test_pwm_expansion_reserves_channel_and_retries_detach(self):
         run_c(r'''
 #define main standard_backlight_tests

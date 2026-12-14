@@ -178,11 +178,8 @@ static void pkg_tui_operation_task(void *arg)
             .should_cancel = pkg_tui_cancelled,
             .progress = pkg_tui_progress,
         };
-        err = solar_os_module_package_install(pkg_tui.operation_package.id,
-                                              &options,
-                                              &install_result,
-                                              detail,
-                                              sizeof(detail));
+        err = solar_os_module_package_install_from_catalog(pkg_tui.operation_package.id,
+            pkg_tui.catalog, &options, &install_result, detail, sizeof(detail));
         break;
     }
     case PKG_TUI_OPERATION_REMOVE:
@@ -451,15 +448,10 @@ static void pkg_tui_render_modal(void)
         const char *stage = pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? "Checking signed catalog" :
             pkg_tui.operation == PKG_TUI_OPERATION_REMOVE ? "Removing module" :
             total && bytes >= total ? "Verifying and installing" : "Downloading module";
-        snprintf(message, sizeof(message), "%s%s%s\n%s\n ", stage,
-            pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? "" : ": ",
-            pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? "" : pkg_tui.operation_package.id,
-            pkg_tui.stop_requested ? "Cancelling; please wait." : "Esc cancel");
-        solar_os_tui_rect_t popup = {0};
-        solar_os_tui_text_popup(&pkg_tui.tui, &bounds, "Working", message, &popup);
-        if (popup.height > 2U && popup.width > 4U)
-            solar_os_tui_progress_bar(&pkg_tui.tui, popup.row + popup.height - 2U,
-                popup.col + 2U, popup.width - 4U, stage, bytes, total, total > 0);
+        solar_os_tui_draw_progress_popup(&pkg_tui.tui, stage,
+            pkg_tui.operation == PKG_TUI_OPERATION_REFRESH ? NULL : pkg_tui.operation_package.id,
+            pkg_tui.stop_requested ? "Cancelling. Please wait." : "Esc cancel",
+            bytes, total, total > 0U);
     } else if (pkg_tui.prompt_operation != PKG_TUI_OPERATION_NONE) {
         bool installing = pkg_tui.prompt_operation == PKG_TUI_OPERATION_INSTALL;
         if (!installing && pkg_tui_prefers_builtin_app(&pkg_tui.operation_package)) {
@@ -561,10 +553,24 @@ static void pkg_tui_suspend(solar_os_context_t *ctx)
     solar_os_tui_refresh(&pkg_tui.tui);
 }
 
+static bool pkg_tui_discard_stale_catalog(void)
+{
+    if (pkg_tui.busy || !pkg_tui.catalog || solar_os_module_catalog_is_current(pkg_tui.catalog)) return false;
+    solar_os_module_catalog_free(pkg_tui.catalog);
+    pkg_tui.catalog = NULL;
+    pkg_tui.viewport = (solar_os_tui_viewport_t){0};
+    pkg_tui.details = false;
+    pkg_tui.prompt_operation = PKG_TUI_OPERATION_NONE;
+    pkg_tui.result_popup = false;
+    strlcpy(pkg_tui.status, "package source changed. Press R to refresh", sizeof(pkg_tui.status));
+    return true;
+}
+
 static void pkg_tui_resume(solar_os_context_t *ctx)
 {
     pkg_tui.ctx = ctx;
     pkg_tui_finish_operation();
+    pkg_tui_discard_stale_catalog();
     pkg_tui_render();
 }
 
@@ -615,6 +621,7 @@ static bool pkg_tui_event(solar_os_context_t *ctx,
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {
         pkg_tui_finish_operation();
+        if (pkg_tui_discard_stale_catalog()) pkg_tui_render();
         if (pkg_tui.busy) {
             uint32_t bytes;
             uint32_t total;
@@ -632,6 +639,7 @@ static bool pkg_tui_event(solar_os_context_t *ctx,
     if (event->type != SOLAR_OS_EVENT_CHAR) {
         return true;
     }
+    if (pkg_tui_discard_stale_catalog()) pkg_tui_render();
 
     const uint8_t key = (uint8_t)event->data.ch;
     if (key == SOLAR_OS_KEY_APP_EXIT) {

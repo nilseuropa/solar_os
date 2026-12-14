@@ -64,7 +64,6 @@ typedef struct {
     uint8_t backlight_percent;
     bool indexed_surface_valid;
     bool backlight_power;
-    uint8_t backlight_level; /* pulse dimmer: current step, 0 = off */
     tft_ili9341_config_t config;
     u8x8_display_info_t display_info;
     uint16_t tile_width;

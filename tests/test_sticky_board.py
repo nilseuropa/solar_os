@@ -342,7 +342,7 @@ esp_err_t solar_os_bus_i2c_receive(const char *, uint8_t, uint8_t *, size_t);
 typedef int gpio_num_t;
 #define GPIO_MODE_OUTPUT 1
 static int calls, fail_at = -1;
-static const int expected_pins[] = {45, 46, 47, 10, 42, 38, 39};
+static const int expected_pins[] = {45, 46, 47, 10, 42, 17, 41, 38, 39};
 static esp_err_t record(int operation, int pin) {
     assert(operation == calls % 5);
     assert(pin == expected_pins[calls / 5]);

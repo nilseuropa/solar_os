@@ -96,6 +96,7 @@ static esp_err_t parse_bindings(keyboard_t *keyboard, const solar_os_expansion_b
                                 size_t count)
 {
     mcp23017_matrix_t *matrix = &keyboard->matrix;
+    const char *address_bus = "";
     memset(matrix->row_pin, 0xFF, sizeof(matrix->row_pin));
     memset(matrix->col_pin, 0xFF, sizeof(matrix->col_pin));
     keyboard->debounce_ms = 10;
@@ -104,11 +105,12 @@ static esp_err_t parse_bindings(keyboard_t *keyboard, const solar_os_expansion_b
         const solar_os_expansion_binding_t *binding = &bindings[i];
         const char *role = binding->role;
         const int value = binding->value;
-        if (binding->kind == SOLAR_OS_EXPANSION_BINDING_I2C_BUS && !matrix->bus[0] && binding->target[0]) {
-            strlcpy(matrix->bus, binding->target, sizeof(matrix->bus));
+        if (binding->kind == SOLAR_OS_EXPANSION_BINDING_I2C_BUS && !matrix->chip.bus[0] && binding->target[0]) {
+            strlcpy(matrix->chip.bus, binding->target, sizeof(matrix->chip.bus));
         } else if (binding->kind == SOLAR_OS_EXPANSION_BINDING_I2C_ADDRESS &&
-                   !matrix->address && value >= 0x20 && value <= 0x27) {
-            matrix->address = value;
+                   !matrix->chip.address && value >= 0x20 && value <= 0x27) {
+            matrix->chip.address = value;
+            address_bus = binding->target;
         } else if (binding->kind != SOLAR_OS_EXPANSION_BINDING_PARAMETER) {
             return ESP_ERR_INVALID_ARG;
         } else if (strcmp(role, "drive") == 0 && !drive_seen && (value == 0 || value == 1)) {
@@ -133,7 +135,8 @@ static esp_err_t parse_bindings(keyboard_t *keyboard, const solar_os_expansion_b
             } else return ESP_ERR_INVALID_ARG;
         }
     }
-    return matrix->address && solar_os_expansion_find_i2c_bus(matrix->bus, NULL, NULL) &&
+    return matrix->chip.address && (!address_bus[0] || strcmp(address_bus, matrix->chip.bus) == 0) &&
+        solar_os_expansion_find_i2c_bus(matrix->chip.bus, NULL, NULL) &&
         valid_bank(matrix->row_pin, matrix->rows) && valid_bank(matrix->col_pin, matrix->cols)
         ? ESP_OK : ESP_ERR_INVALID_ARG;
 }

@@ -54,6 +54,20 @@ esp_err_t solar_os_crypto_sha256_start(solar_os_crypto_sha256_t *ctx)
     return ESP_OK;
 }
 
+esp_err_t solar_os_crypto_sha256_clone(solar_os_crypto_sha256_t *dst,
+                                       const solar_os_crypto_sha256_t *src)
+{
+    if (dst == NULL || src == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!src->started) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    mbedtls_sha256_clone(&dst->ctx, &src->ctx);
+    dst->started = true;
+    return ESP_OK;
+}
+
 esp_err_t solar_os_crypto_sha256_update(solar_os_crypto_sha256_t *ctx,
                                         const void *data,
                                         size_t len)
@@ -195,6 +209,32 @@ esp_err_t solar_os_crypto_base64_decode(const char *text,
 
     *actual_len = decoded_len;
     return ESP_OK;
+}
+
+esp_err_t solar_os_crypto_ecdsa_p256_public_key_validate(const char *public_key_pem)
+{
+    static const char begin[] = "-----BEGIN PUBLIC KEY-----";
+    static const char end[] = "-----END PUBLIC KEY-----";
+    if (!public_key_pem || strncmp(public_key_pem, begin, sizeof(begin) - 1U) != 0)
+        return ESP_ERR_INVALID_ARG;
+    const char *footer = strstr(public_key_pem, end);
+    if (!footer) return ESP_ERR_INVALID_ARG;
+    footer += sizeof(end) - 1U;
+    if (footer[strspn(footer, " \t\r\n")]) return ESP_ERR_INVALID_ARG;
+
+    mbedtls_pk_context key;
+    mbedtls_pk_init(&key);
+    esp_err_t err = ESP_ERR_INVALID_ARG;
+    if (mbedtls_pk_parse_public_key(&key, (const unsigned char *)public_key_pem,
+                                     strlen(public_key_pem) + 1U) == 0) {
+        err = ESP_ERR_NOT_SUPPORTED;
+        const mbedtls_ecp_keypair *ec = mbedtls_pk_ec(key);
+        if (ec && mbedtls_pk_can_do(&key, MBEDTLS_PK_ECDSA) &&
+            mbedtls_ecp_keypair_get_group_id(ec) == MBEDTLS_ECP_DP_SECP256R1)
+            err = ESP_OK;
+    }
+    mbedtls_pk_free(&key);
+    return err;
 }
 
 esp_err_t solar_os_crypto_ecdsa_p256_sha256_verify_pem(const char *public_key_pem,

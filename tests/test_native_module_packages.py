@@ -213,8 +213,8 @@ class NativeModulePackagesTest(unittest.TestCase):
         self.assertIn("native_shell_run(solar_os_shell_command_io(ctx)", native_shell)
         self.assertIn("solar_os_module_package_foreach_installed", shell)
 
-        dispatch = shell[shell.index("static bool shell_execute_line(") :]
-        alias = dispatch.index("if (alias_matched)")
+        dispatch = shell[shell.index("static bool shell_execute_line_step(") :]
+        alias = dispatch.index("if (shell_expand_alias(")
         native = dispatch.index("solar_os_shell_try_native_module")
         unknown = dispatch.index("shell_report_unknown_command(io")
         self.assertLess(alias, native)

@@ -19,7 +19,10 @@ static unsigned calls, fail_at;
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t cls, const char *tag)
 {
     (void)tag;
-    assert(cls == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
+    if (cls == SOLAR_OS_MEMORY_DMA)
+        assert(!strcmp(tag, "mpeg.audio.read") || !strcmp(tag, "mpeg.video.read"));
+    else
+        assert(cls == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
     if (++calls == fail_at)
         return NULL;
     allocation_t *a = malloc(sizeof(*a) + size);
@@ -337,6 +340,82 @@ static void fast_seek_tests(const char *path)
     cancel_after = 0;
     assert(live == 0);
 }
+static void independent_audio_test(const char *path)
+{
+    solar_os_mpeg_t *reference, *video, *audio;
+    assert(!solar_os_mpeg_open(path, NULL, NULL, &reference, NULL, 0));
+    assert(!solar_os_mpeg_open(path, NULL, NULL, &video, NULL, 0));
+    double expected, actual;
+    assert(!solar_os_mpeg_seek(reference, 10, &expected));
+    assert(!solar_os_mpeg_seek(video, 10, &actual) && actual == expected);
+    assert(!solar_os_mpeg_split_audio(video, path, &audio, NULL, 0));
+
+    uint32_t hashes[1000];
+    unsigned frames = 0, chunks = 0;
+    bool audio_end = false, video_end = false;
+    double video_time = actual;
+    while (!audio_end || !video_end) {
+        solar_os_mpeg_audio_t a = {0}, b = {0};
+        if (!audio_end) {
+            bool end;
+            assert(!solar_os_mpeg_audio(reference, &a, &audio_end));
+            assert(!solar_os_mpeg_audio(audio, &b, &end) && end == audio_end);
+            if (!audio_end) {
+                assert(a.time == b.time && a.frames == b.frames && a.sample_rate == b.sample_rate);
+                assert(!memcmp(a.samples, b.samples, a.frames * 2 * sizeof(*a.samples)));
+                chunks++;
+            }
+        }
+        while (!video_end && (audio_end || video_time <= a.time)) {
+            solar_os_mpeg_frame_t f;
+            assert(!solar_os_mpeg_video(reference, &f, &video_end));
+            if (!video_end) {
+                assert(frames < 1000);
+                hashes[frames++] = frame_hash(&f);
+                video_time = f.time;
+            }
+        }
+    }
+    assert(chunks > 1000 && frames > 700);
+    for (unsigned i = 0; i < frames; i++) {
+        solar_os_mpeg_frame_t frame;
+        bool end;
+        assert(!solar_os_mpeg_video(video, &frame, &end) && !end);
+        assert(frame_hash(&frame) == hashes[i]);
+    }
+    solar_os_mpeg_frame_t frame;
+    assert(!solar_os_mpeg_video(video, &frame, &video_end) && video_end);
+    solar_os_mpeg_close(audio);
+    solar_os_mpeg_close(video);
+    solar_os_mpeg_close(reference);
+    assert(!live);
+}
+
+static void late_b_picture_test(const char *path)
+{
+    solar_os_mpeg_t *reference, *late;
+    assert(!solar_os_mpeg_open(path, NULL, NULL, &reference, NULL, 0));
+    assert(!solar_os_mpeg_open(path, NULL, NULL, &late, NULL, 0));
+    unsigned total_skipped = 0;
+    for (;;) {
+        solar_os_mpeg_frame_t a, b;
+        unsigned skipped;
+        bool a_end, b_end;
+        assert(!solar_os_mpeg_video_late(late, 1.5, &skipped, &b, &b_end));
+        total_skipped += skipped;
+        for (unsigned i = 0; i <= skipped; i++)
+            assert(!solar_os_mpeg_video(reference, &a, &a_end));
+        assert(a_end == b_end);
+        if (b_end)
+            break;
+        assert(a.time == b.time && frame_hash(&a) == frame_hash(&b));
+    }
+    assert(total_skipped > 0);
+    solar_os_mpeg_close(late);
+    solar_os_mpeg_close(reference);
+    assert(!live);
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 11);
@@ -353,6 +432,8 @@ int main(int argc, char **argv)
     seek_tests(argv[2]);
     fast_seek_tests(argv[4]);
     fast_seek_tests(argv[5]);
+    independent_audio_test(argv[4]);
+    late_b_picture_test(argv[2]);
     seek_tests(argv[argc - 1]);
     for (unsigned i = 1; i <= allocations; i++) {
         calls = 0;

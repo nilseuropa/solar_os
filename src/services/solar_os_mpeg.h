@@ -26,7 +26,14 @@ void solar_os_mpeg_info(const solar_os_mpeg_t *decoder, solar_os_mpeg_info_t *in
  * Maintains audio alignment; both packet scanning and decoding are cancellable.
  * The next video/audio reads return the first retained frames at that position. */
 esp_err_t solar_os_mpeg_seek(solar_os_mpeg_t *decoder, double seconds, double *position);
+/* Transfer the buffered audio track to an independent reader of the same
+ * program. Call after any initial seek and before starting parallel decode. */
+esp_err_t solar_os_mpeg_split_audio(solar_os_mpeg_t *video, const char *path,
+                                    solar_os_mpeg_t **audio, char *detail, size_t detail_size);
 esp_err_t solar_os_mpeg_video(solar_os_mpeg_t *decoder, solar_os_mpeg_frame_t *frame, bool *ended);
+/* Skip reconstructing late B pictures, preserving their time and reference frames. */
+esp_err_t solar_os_mpeg_video_late(solar_os_mpeg_t *decoder, double skip_before, unsigned *skipped,
+                                   solar_os_mpeg_frame_t *frame, bool *ended);
 esp_err_t solar_os_mpeg_audio(solar_os_mpeg_t *decoder, solar_os_mpeg_audio_t *audio, bool *ended);
 const char *solar_os_mpeg_error(const solar_os_mpeg_t *decoder);
 /* Fused nearest-neighbour scaling/conversion, with no full-size RGB image.

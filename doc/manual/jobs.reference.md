@@ -343,11 +343,9 @@ Stopping or closing `app.chat` has no effect on this job. Its worker performs
 transport startup, polling, and retry work outside the cooperative session/job
 scheduler.
 
-The shared store retains at most 64 messages. SD-backed systems use the
-full-message `/.messages/messages.bin` ring. Systems using internal flash
-restore Chat history
-from the compact records already stored in `/.inbox/messages.bin`; no second
-ring is created, so Chat history cannot consume the remaining flash volume.
+The shared store saves full messages in `.messages/history.bin` on the volume
+selected at boot. The 64-message cache sits in RAM. The archive grows with
+available disk space on that volume.
 
 ## chatd
 
@@ -1023,7 +1021,7 @@ job start ntp-sync once 60 pool.ntp.org
 
 Notes:
 
-- Wi-Fi must be connected before sync can succeed.
+- Sync requires an active network uplink.
 - In `once` mode, the job retries at the interval until the first successful
   sync, then stops itself.
 - Without `once`, it keeps syncing periodically.
@@ -1117,6 +1115,7 @@ Notes:
 ## meshcore
 
 Non-forwarding MeshCore companion provider for Contacts and Messages.
+Install the MeshCore module with `pkg install meshcore` before starting the job.
 
 Usage:
 
@@ -1135,7 +1134,7 @@ meshcore advert flood
 chat
 ```
 
-The job requires PSRAM and a packet-radio expansion capability. It claims the
+The job requires an ESP32-S3 with PSRAM and a packet-radio expansion capability. It claims the
 radio, applies the explicit regional profile, sends one zero-hop startup
 advert, and continuously handles adverts, direct messages, ACKs, and group
 messages. Its complete protocol context is allocated as external-required
@@ -1152,7 +1151,8 @@ identity, trust, channel, regional-profile, and security details.
 MeshCore companion-protocol client for a separate BLE radio device. The job
 connects to one explicit peer, synchronizes its contacts and channels, drains
 queued messages, and carries Chat messages through the standard MeshCore
-messaging provider.
+messaging provider. Install the MeshCore module with `pkg install meshcore`
+before starting the job.
 
 Usage:
 
@@ -1344,6 +1344,38 @@ traffic counters, reconnects, and the most recent PPP error.
 While the job runs, `network` and `network status` show `ppp-<port>` with its
 uplink, downstream, or peer role. Only the uplink role appears in the Network
 Settings priority list.
+
+## reticulum
+
+Reticulum network stack over a TCP connection to an existing Reticulum node,
+over a LoRa packet radio framed as an RNode frames the air, or both.
+
+Usage:
+
+```text
+job start reticulum <host> [port]
+job start reticulum lora <radio> <profile>
+job start reticulum <host> [port] lora <radio> <profile>
+job stop reticulum
+job status reticulum
+reticulum status
+```
+
+Example:
+
+```text
+job start reticulum rns.example.net 4242
+reticulum announce
+reticulum announces
+```
+
+The job requires PSRAM and an SD-protocol storage volume. Its package builds
+with the Wi-Fi service, but a LoRa-only node does not need Wi-Fi connected. Over
+TCP it connects to a Reticulum `TCPServerInterface` (default port 4242),
+reconnects with backoff, and runs the protocol loop on a 16384-byte internal worker stack whose
+minimum watermark is reported by `reticulum status`. See
+[reticulum.md](reticulum.md) for identity, storage, and interoperability
+details.
 
 ## slip
 

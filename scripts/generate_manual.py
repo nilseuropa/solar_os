@@ -47,7 +47,7 @@ EMBEDDED_REFERENCE_TOPICS = frozenset(
 EMBEDDED_MANUAL_NOTICE = (
     "The full guide and API reference for this topic are in the downloadable "
     "manual.\n\n"
-    "On devices with Wi-Fi, PSRAM, and SD storage, connect Wi-Fi, mount the SD "
+    "On devices with PSRAM and SD storage, connect to a network, mount the SD "
     "card, and run help update. Read man help for setup instructions. "
     "The downloaded manual also works offline while its storage is mounted.\n\n"
     "For the full manual on another device, visit https://solar-os.eu/.\n"
@@ -93,6 +93,7 @@ DERIVED_ALIAS_OWNERS = {
     ("command.link", "link"): "link",
     ("command.meshcore", "meshcore"): "meshcore",
     ("command.motor", "motor"): "motor",
+    ("command.reticulum", "reticulum"): "reticulum",
     ("command.mqtt", "mqtt"): "network",
     ("command.network", "network"): "network",
     ("command.neopixel", "neopixel"): "expansion",
@@ -128,6 +129,7 @@ DERIVED_ALIAS_OWNERS = {
     ("job.osc", "osc"): "osc",
     ("job.pocsag", "pocsag"): "command.pocsag",
     ("job.radio-link", "radio-link"): "link",
+    ("job.reticulum", "reticulum"): "reticulum",
 }
 SECTION_INFO = {
     "concept": (10, "Getting started"),

@@ -279,6 +279,38 @@ esp_err_t solar_os_tui_draw_footer(solar_os_tui_t *tui,
     return text != NULL ? solar_os_tui_draw_help(tui, text) : ESP_OK;
 }
 
+esp_err_t solar_os_tui_draw_progress_popup(solar_os_tui_t *tui,
+                                           const char *stage,
+                                           const char *item,
+                                           const char *hint,
+                                           uint64_t value,
+                                           uint64_t total,
+                                           bool total_known)
+{
+    if (tui == NULL || stage == NULL) return ESP_ERR_INVALID_ARG;
+    const solar_os_tui_rect_t bounds = {
+        .row = 1U,
+        .height = solar_os_tui_screen_content_rows(tui, 1U, 1U),
+        .width = solar_os_tui_cols(tui),
+    };
+    if (bounds.height < 3U || bounds.width < 6U) {
+        return solar_os_tui_draw_title(tui, stage, NULL);
+    }
+    char message[128];
+    const bool show_hint = hint != NULL && bounds.height > 4U;
+    snprintf(message, sizeof(message), "%s%s%s%s%s\n ", stage,
+             item ? ": " : "", item ? item : "",
+             show_hint ? "\n" : "", show_hint ? hint : "");
+    solar_os_tui_rect_t popup;
+    const esp_err_t err = solar_os_tui_text_popup(tui, &bounds, "Working", message, &popup);
+    if (err != ESP_OK || popup.height <= 3U || popup.width <= 4U) {
+        return err;
+    }
+    return solar_os_tui_progress_bar(tui, popup.row + popup.height - 2U,
+                                     popup.col + 2U, popup.width - 4U,
+                                     stage, value, total, total_known);
+}
+
 esp_err_t solar_os_tui_draw_tab(solar_os_tui_t *tui,
                                 size_t row,
                                 size_t col,

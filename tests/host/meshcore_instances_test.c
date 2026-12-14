@@ -6,7 +6,7 @@
 #include "solar_os_meshcore_ble.h"
 #include "solar_os_native_client.h"
 #include "solar_os_native_meshcore.h"
-#include "../../src/services/solar_os_meshcore_instances.c"
+#include "../../modules/meshcore/engine/solar_os_meshcore_instances.c"
 
 static bool legacy_name = true, legacy_public = true;
 static unsigned nvs_writes, stops, destroyed, polls[256];
@@ -210,6 +210,7 @@ static void reboot_instances(void)
     vSemaphoreDelete(meshcore_instances.edit);
     for (unsigned kind = 1; kind < 3; kind++) vSemaphoreDelete(meshcore_instances.workers[kind]);
     memset(&meshcore_instances, 0, sizeof(meshcore_instances)); atomic_store(&ready, false);
+    class_registered = false;
     restart_messages(); install(); assert(solar_os_meshcore_instances_init() == ESP_OK);
 }
 
@@ -316,6 +317,19 @@ int main(void)
     assert(solar_os_messaging_provider_find("radio-b") == b && solar_os_messaging_provider_find("companion") == companion);
     solar_os_meshcore_instances_poll(1); solar_os_meshcore_instances_poll(2);
     assert(polls[b] == 5 && polls[companion] == 3);
+    solar_os_meshcore_instances_stop(1);
+    solar_os_meshcore_instances_stop(2);
+    assert(solar_os_messaging_instance_retain(b, &pin) == ESP_OK);
+    assert(solar_os_meshcore_instances_shutdown() == ESP_ERR_INVALID_STATE);
+    solar_os_messaging_instance_release(pin);
+    assert(solar_os_meshcore_instances_init() == ESP_OK);
+    assert_legacy_instance(1, b);
+    assert(solar_os_meshcore_instances_shutdown() == ESP_OK);
+    assert(solar_os_messaging_provider_find("radio-b") == b);
+    assert(solar_os_messaging_message_get(retained_key, &retained_message) == ESP_OK);
+    assert(solar_os_meshcore_instances_init() == ESP_OK);
+    assert_legacy_instance(1, b);
+    assert_legacy_instance(2, companion);
     /* A stopped binding still counts: start/stop must not redirect legacy
      * identity/channel writes between two configured radios. */
     solar_os_messaging_provider_id_t extra;
@@ -333,7 +347,7 @@ int main(void)
     assert(solar_os_meshcore_legacy_begin(0, &lease) == ESP_ERR_INVALID_ARG && !lease);
     assert(solar_os_meshcore_legacy_begin(1, NULL) == ESP_ERR_INVALID_ARG);
     char extra_file[64]; snprintf(extra_file, sizeof(extra_file), ".chat/profiles/%03" PRIu32 ".bin", extra);
-    const char *files[] = {".chat/profiles/002.bin", ".chat/profiles/004.bin", ".chat/profiles/005.bin", extra_file, ".messages/history.bin", ".messages/location", ".contacts/contacts.bin"};
+    const char *files[] = {".chat/profiles/002.bin", ".chat/profiles/004.bin", ".chat/profiles/005.bin", extra_file, ".messages/history.bin", ".contacts/contacts.bin"};
     char path[160];
     for (size_t i = 0; i < sizeof(files)/sizeof(files[0]); i++) {
         assert(solar_os_storage_default_path(files[i], path, sizeof(path)) == ESP_OK); assert(unlink(path) == 0);

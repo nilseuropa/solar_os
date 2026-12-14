@@ -426,33 +426,8 @@ static esp_err_t messaging_history_inbox_links_locked(uint32_t conversation,
 
 static esp_err_t messaging_history_select_path_unlocked(void)
 {
-    /* Pin the selected volume in internal storage. Mounting an SD card later
-     * must never switch an existing archive to a different, empty history. */
     char directory[SOLAR_OS_STORAGE_PATH_MAX];
-    if (solar_os_storage_flash_is_mounted()) {
-        esp_err_t error = solar_os_storage_join_path(solar_os_storage_flash_mount_point(),
-            SOLAR_OS_MESSAGING_STORE_DIR, directory, sizeof(directory));
-        if (error != ESP_OK) return error;
-        if (solar_os_storage_mkdir(directory) != ESP_OK && errno != EEXIST) return ESP_FAIL;
-        error = solar_os_storage_join_path(directory, "location", messaging.location_path, sizeof(messaging.location_path));
-        if (error != ESP_OK) return error;
-        struct stat info;
-        if (stat(messaging.location_path, &info) && errno == ENOENT) {
-            char backup[SOLAR_OS_STORAGE_PATH_MAX];
-            int n = snprintf(backup, sizeof(backup), "%s.bak", messaging.location_path);
-            if (n < 0 || (size_t)n >= sizeof(backup)) return ESP_ERR_INVALID_SIZE;
-            if (!stat(backup, &info) && rename(backup, messaging.location_path)) return ESP_FAIL;
-        }
-        FILE *location = fopen(messaging.location_path, "rb");
-        if (location) {
-            bool ok = fgets(messaging.store_path, sizeof(messaging.store_path), location) != NULL &&
-                messaging.store_path[0] == '/' && !ferror(location);
-            fclose(location);
-            return ok ? ESP_OK : ESP_FAIL;
-        }
-        if (errno != ENOENT) return ESP_FAIL;
-    }
-    esp_err_t error = solar_os_storage_default_path(SOLAR_OS_MESSAGING_STORE_DIR, directory, sizeof(directory));
+    esp_err_t error = messaging_storage_path(SOLAR_OS_MESSAGING_STORE_DIR, directory, sizeof(directory));
     if (error != ESP_OK) return error;
     if (solar_os_storage_mkdir(directory) != ESP_OK && errno != EEXIST) return ESP_FAIL;
     return solar_os_storage_join_path(directory, SOLAR_OS_MESSAGING_STORE_FILE, messaging.store_path, sizeof(messaging.store_path));
@@ -554,16 +529,10 @@ static esp_err_t messaging_history_migrate(void)
     FILE *file = messaging_history_fopen(temporary, "w+b");
     if (!file) return ESP_FAIL;
     size_t count = 0;
-    esp_err_t error = solar_os_storage_default_path(SOLAR_OS_MESSAGING_STORE_DIR "/messages.bin", path, sizeof(path));
+    esp_err_t error = messaging_storage_path(SOLAR_OS_MESSAGING_STORE_DIR "/messages.bin", path, sizeof(path));
     if (error == ESP_OK) error = messaging_history_import_ring(file, path, &count);
     if (error == ESP_OK) {
-        error = solar_os_storage_default_path(SOLAR_OS_INBOX_STORE_DIR "/messages.bin", path, sizeof(path));
-        if (error == ESP_OK) error = messaging_history_import_inbox(file, path, &count);
-    }
-    /* Also recover the internal fallback Inbox when SD is already mounted. */
-    if (error == ESP_OK && solar_os_storage_flash_is_mounted()) {
-        error = solar_os_storage_join_path(solar_os_storage_flash_mount_point(),
-            SOLAR_OS_INBOX_STORE_DIR "/messages.bin", path, sizeof(path));
+        error = messaging_storage_path(SOLAR_OS_INBOX_STORE_DIR "/messages.bin", path, sizeof(path));
         if (error == ESP_OK) error = messaging_history_import_inbox(file, path, &count);
     }
     messaging_unlock();
@@ -586,25 +555,7 @@ static esp_err_t messaging_store_load(void)
         else if (!messaging_history_stat(backup, &info) && messaging_history_rename(backup, messaging.store_path)) error = ESP_FAIL;
     }
     if (error == ESP_OK && messaging_history_stat(messaging.store_path, &info)) {
-        /* A pinned archive must exist. Its missing volume is never replaced. */
-        if (errno != ENOENT) error = ESP_FAIL;
-        else if (messaging.location_path[0] && access(messaging.location_path, F_OK) == 0) error = ESP_FAIL;
-        else error = messaging_history_migrate();
-    }
-    if (error == ESP_OK && messaging.location_path[0] && access(messaging.location_path, F_OK)) {
-        char temporary[SOLAR_OS_STORAGE_PATH_MAX];
-        int n = snprintf(temporary, sizeof(temporary), "%s.tmp", messaging.location_path);
-        if (n < 0 || (size_t)n >= sizeof(temporary)) return messaging.storage_error = ESP_ERR_INVALID_SIZE;
-        FILE *location = messaging_history_fopen(temporary, "wb");
-        if (!location) error = ESP_FAIL;
-        else {
-            messaging_unlock();
-            if (fputs(messaging.store_path, location) == EOF) error = ESP_FAIL;
-            if (error == ESP_OK) error = messaging_sync_file(location);
-            messaging_lock();
-            if (messaging_history_fclose(location) && error == ESP_OK) error = ESP_FAIL;
-            if (error == ESP_OK && messaging_history_rename(temporary, messaging.location_path)) error = ESP_FAIL;
-        }
+        error = errno == ENOENT ? messaging_history_migrate() : ESP_FAIL;
     }
     if (error == ESP_OK) error = messaging_history_rebuild_locked();
     messaging.persistent = error == ESP_OK;
@@ -623,99 +574,4 @@ static esp_err_t messaging_history_ensure_locked(void)
         error = messaging_history_clear_locked(node->status.id, 0, &removed);
     }
     return messaging.storage_error = error;
-}
-
-static esp_err_t messaging_history_relocate_locked(const char *target)
-{
-    if (!messaging.location_path[0] || !strcmp(target, messaging.store_path)) return ESP_ERR_INVALID_STATE;
-    char staged[SOLAR_OS_STORAGE_PATH_MAX], pin[SOLAR_OS_STORAGE_PATH_MAX], backup[SOLAR_OS_STORAGE_PATH_MAX];
-    if (snprintf(staged, sizeof(staged), "%s.promote", target) >= (int)sizeof(staged) ||
-        snprintf(pin, sizeof(pin), "%s.tmp", messaging.location_path) >= (int)sizeof(pin) ||
-        snprintf(backup, sizeof(backup), "%s.bak", messaging.location_path) >= (int)sizeof(backup)) return ESP_ERR_INVALID_SIZE;
-    struct stat info;
-    if (messaging_history_stat(target, &info) == 0 || errno != ENOENT) return ESP_ERR_INVALID_STATE;
-    unsigned char *buffer = solar_os_memory_calloc(1, 4096, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "messages.move");
-    if (!buffer) return ESP_ERR_NO_MEM;
-    FILE *source = messaging_history_fopen(messaging.store_path, "rb");
-    FILE *destination = source ? messaging_history_fopen(staged, "w+b") : NULL;
-    esp_err_t error = source && destination ? ESP_OK : ESP_FAIL;
-    if (error == ESP_OK) {
-        messaging_unlock();
-        size_t n;
-        while ((n = fread(buffer, 1, 4096, source)) != 0) {
-            if (fwrite(buffer, 1, n, destination) != n) { error = ESP_FAIL; break; }
-            vTaskDelay(1);
-        }
-        if (ferror(source)) error = ESP_FAIL;
-        if (error == ESP_OK) error = messaging_sync_file(destination);
-        messaging_lock();
-        for (size_t i = 0; error == ESP_OK && i < messaging.disk_head; i++) {
-            if (messaging_history_read_locked(destination, i, NULL) < 0) error = ESP_FAIL;
-        }
-    }
-    if (source && messaging_history_fclose(source) && error == ESP_OK) error = ESP_FAIL;
-    if (destination && messaging_history_fclose(destination) && error == ESP_OK) error = ESP_FAIL;
-    solar_os_memory_free(buffer);
-    bool published = false;
-    if (error == ESP_OK) {
-        if (messaging_history_rename(staged, target)) error = ESP_FAIL;
-        else published = true;
-    }
-    if (error == ESP_OK) {
-        FILE *location = messaging_history_fopen(pin, "wb");
-        if (!location) error = ESP_FAIL;
-        else {
-            messaging_unlock();
-            if (fputs(target, location) == EOF || messaging_sync_file(location) != ESP_OK) error = ESP_FAIL;
-            messaging_lock();
-            if (messaging_history_fclose(location) && error == ESP_OK) error = ESP_FAIL;
-        }
-        if (error == ESP_OK) {
-            messaging_unlock();
-            error = solar_os_storage_replace_file(pin, messaging.location_path, backup);
-            messaging_lock();
-        }
-    }
-    if (error == ESP_OK) {
-        char previous[SOLAR_OS_STORAGE_PATH_MAX];
-        strlcpy(previous, messaging.store_path, sizeof(previous));
-        strlcpy(messaging.store_path, target, sizeof(messaging.store_path));
-        /* The synced, checked copy and committed location now own history. */
-        messaging_unlock();
-        (void)unlink(previous);
-        messaging_lock();
-        messaging.storage_error = ESP_OK;
-    }
-    /* Failed copies leave the active archive and its location intact. */
-    messaging_unlock();
-    (void)unlink(staged);
-    if (error != ESP_OK && published) (void)unlink(target);
-    if (error != ESP_OK) (void)unlink(pin);
-    messaging_lock();
-    return error;
-}
-
-static esp_err_t messaging_history_promote_sd_locked(void)
-{
-    if (messaging.sd_promotion_checked || !solar_os_storage_sd_is_mounted()) return ESP_OK;
-    char directory[SOLAR_OS_STORAGE_PATH_MAX], target[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t error = solar_os_storage_join_path(solar_os_storage_sd_mount_point(),
-        SOLAR_OS_MESSAGING_STORE_DIR, directory, sizeof(directory));
-    if (error != ESP_OK) return error;
-    error = solar_os_storage_join_path(directory, SOLAR_OS_MESSAGING_STORE_FILE, target, sizeof(target));
-    if (error != ESP_OK) return error;
-    if (!strcmp(target, messaging.store_path)) { messaging.sd_promotion_checked = true; return ESP_OK; }
-    messaging_unlock();
-    error = solar_os_storage_mkdir(directory);
-    bool exists = errno == EEXIST;
-    messaging_lock();
-    if (error != ESP_OK && !exists) return error;
-    error = messaging_history_relocate_locked(target);
-    if (error == ESP_OK || error == ESP_ERR_INVALID_STATE) messaging.sd_promotion_checked = true;
-    if (error == ESP_OK && messaging.disk_head > messaging.disk_count + 1) {
-        error = messaging_history_compact_locked();
-        esp_err_t rebuilt = messaging_history_rebuild_locked();
-        if (error == ESP_OK) error = rebuilt;
-    }
-    return error;
 }

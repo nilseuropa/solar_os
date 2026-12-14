@@ -52,12 +52,18 @@ more controls.
 
 ## At the shell prompt
 
+The display shell and ANSI or VT100 port shells accept UTF-8 text. Left,
+Right, Backspace, and Delete operate on whole Unicode code points.
+
 | Key | Action |
 | --- | --- |
 | Enter | Run the typed command. |
 | Up / Down | Browse command history. |
-| Left / Right | Move the insertion cursor. |
+| Left / Right | Move the insertion cursor one character. |
+| Ctrl+Left / Ctrl+Right | Move by words. |
+| Home / End | Move to the beginning or end of the command. |
 | Backspace / Delete | Delete before / at the cursor. |
+| Ctrl+V | Paste from the SolarOS clipboard. Line breaks and tabs become spaces. |
 | Escape | Clear the typed command without running it. |
 | Tab | Complete a command, subcommand, or path. |
 | Tab twice | List matching completions; at an empty prompt, list commands. |
@@ -123,6 +129,7 @@ one pressed wins. This override is not part of the shipped default;
 | Tap microphone-icon key (Mic) | Tab on release — complete a shell command or argument; tap twice to list matches. |
 | Shift + microphone-icon key | Ctrl — keep Mic held while pressing the other key. |
 | Sym + microphone-icon key | Type `0`. |
+| Sym + `$` (speaker icon) | Toggle audio mute. |
 | Shift + trackball arrows | Extend the text selection in the editor. |
 | Shift + Mic + trackball left / right | Move the cursor one word left / right. |
 | Alt+C | Escape — back/cancel where supported. |

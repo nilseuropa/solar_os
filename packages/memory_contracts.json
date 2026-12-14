@@ -194,12 +194,6 @@
       },
       "reason": "Capability routing and retry implementation; SDK entry points break wrapper recursion."
     },
-    "src/services/solar_os_meshcore.cpp": {
-      "calls": {
-        "new": 1
-      },
-      "reason": "Placement new into tagged owned memory; creates no additional allocation."
-    },
     "src/services/solar_os_system_api.c": {
       "calls": {
         "xTaskCreateStaticPinnedToCore": 1

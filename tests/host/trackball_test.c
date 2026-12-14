@@ -11,8 +11,9 @@
 static void (*handlers[64])(void *);
 static void *handler_args[64];
 static bool configured[64];
+static bool sleep_selected[64];
 static gpio_int_type_t interrupts[64];
-static int fail_pin = -1;
+static int fail_pin = -1, fail_sleep_pin = -1;
 static unsigned stopped;
 esp_err_t gpio_config(const gpio_config_t *config)
 {
@@ -29,6 +30,19 @@ esp_err_t gpio_config(const gpio_config_t *config)
 esp_err_t gpio_reset_pin(gpio_num_t pin)
 {
     configured[pin] = false;
+    return ESP_OK;
+}
+esp_err_t gpio_sleep_sel_en(gpio_num_t pin)
+{
+    sleep_selected[pin] = true;
+    return ESP_OK;
+}
+esp_err_t gpio_sleep_sel_dis(gpio_num_t pin)
+{
+    assert(configured[pin] && !handlers[pin]);
+    if (pin == fail_sleep_pin)
+        return ESP_FAIL;
+    sleep_selected[pin] = false;
     return ESP_OK;
 }
 esp_err_t solar_os_gpio_isr_service_ensure(void)
@@ -171,15 +185,24 @@ int main(void)
 {
     assert(solar_os_input_init() == ESP_OK);
     now_us = 1000000;
+    for (size_t i = 0; i < 64; i++)
+        sleep_selected[i] = true;
+    fail_sleep_pin = 15;
+    assert(solar_os_trackball_attach("trackball0", bindings, 4) == ESP_FAIL);
+    for (size_t i = 0; i < 64; i++)
+        assert(!handlers[i] && !configured[i] && sleep_selected[i]);
+    fail_sleep_pin = -1;
     fail_pin = 1;
     assert(solar_os_trackball_attach("trackball0", bindings, 4) == ESP_FAIL);
     for (int i = 0; i < 64; i++)
-        assert(!handlers[i] && !configured[i]);
+        assert(!handlers[i] && !configured[i] && sleep_selected[i]);
     fail_pin = -1;
     bindings[3].value = 1;
     assert(solar_os_trackball_attach("trackball0", bindings, 4) == ESP_ERR_INVALID_ARG);
     bindings[3].value = 2;
     assert(solar_os_trackball_attach("trackball0", bindings, 4) == ESP_OK);
+    for (size_t i = 0; i < sizeof(bindings) / sizeof(bindings[0]); i++)
+        assert(!sleep_selected[bindings[i].value]);
     assert(solar_os_trackball_attach("trackball0", bindings, 4) == ESP_ERR_INVALID_STATE);
     solar_os_input_source_info_t track;
     assert(solar_os_input_source_find("trackball0", &track));
@@ -568,7 +591,7 @@ int main(void)
     no_key();
     assert(stopped == 1);
     for (int i = 0; i < 64; i++)
-        assert(!handlers[i] && !configured[i]);
+        assert(!handlers[i] && !configured[i] && sleep_selected[i]);
     assert(solar_os_trackball_attach("trackball0", bindings, 4) == ESP_OK);
     late_irq(late_arg); /* A detached generation may not touch the new device. */
     edge(1);

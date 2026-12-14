@@ -4,8 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = (ROOT / "packages/solar_os_packages.toml").read_text(encoding="utf-8")
-MESHCORE = (ROOT / "src/services/solar_os_meshcore.cpp").read_text(encoding="utf-8")
-STREAM = (ROOT / "src/services/solar_os_meshcore_stream.c").read_text(encoding="utf-8")
+MESHCORE = (ROOT / "modules/meshcore/engine/solar_os_meshcore.cpp").read_text(encoding="utf-8")
+STREAM = (ROOT / "modules/meshcore/engine/solar_os_meshcore_stream.c").read_text(encoding="utf-8")
 LINK_STREAM = (ROOT / "src/services/solar_os_link_stream.c").read_text(
     encoding="utf-8"
 )
@@ -14,13 +14,14 @@ MANUAL = (ROOT / "doc/manual/meshcore.md").read_text(encoding="utf-8")
 
 
 class MeshcoreStreamTest(unittest.TestCase):
-    def test_meshcore_package_owns_the_link_backed_adapter(self):
+    def test_meshcore_library_owns_the_link_backed_adapter(self):
         section = PACKAGES.split("[packages.service_meshcore]", 1)[1].split(
             "[packages.", 1
         )[0]
         self.assertIn('"service_link"', section)
-        self.assertIn('"services/solar_os_meshcore_stream.c"', section)
-        self.assertIn('"services/solar_os_meshcore_stream_codec.c"', section)
+        self.assertIn('"services/solar_os_meshcore_client.c"', PACKAGES)
+        self.assertNotIn('"services/solar_os_meshcore_stream.c"', PACKAGES)
+        self.assertTrue((ROOT / "modules/meshcore/engine/solar_os_meshcore_stream_codec.c").is_file())
 
     def test_stream_frames_use_encrypted_direct_requests(self):
         self.assertIn("sendRequest(\n            *contact,\n            envelope", MESHCORE)

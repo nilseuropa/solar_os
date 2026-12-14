@@ -56,7 +56,7 @@ esp_err_t solar_os_bus_i2c_read_reg(const char *bus, uint8_t address, uint8_t re
 
 int main(void)
 {
-    mcp23017_matrix_t matrix = {.bus = "i2c0", .address = 0x20, .rows = 6, .cols = 6,
+    mcp23017_matrix_t matrix = {.chip = {.bus = "i2c0", .address = 0x20}, .rows = 6, .cols = 6,
         .row_pin = {5, 4, 3, 2, 1, 0}, .col_pin = {0, 1, 2, 3, 4, 5}};
     wiring = &matrix;
     closed = (UINT64_C(1) << 1) | (UINT64_C(1) << 14) | (UINT64_C(1) << 35);
@@ -80,4 +80,4 @@ int main(void)
 }
 ''', '-I', str(ROOT / 'tests/host/expansion_stubs'), '-I', str(ROOT / 'src/drivers'),
           '-I', str(ROOT / 'src/services'), '-fsanitize=address,undefined', '-no-pie',
-          str(ROOT / 'src/drivers/mcp23017_matrix.c'))
+          str(ROOT / 'src/drivers/mcp23017_matrix.c'), str(ROOT / 'src/drivers/mcp23017.c'))

@@ -36,6 +36,9 @@ static void test_extensions(void)
     assert(solar_os_syntax_language_for_path("main.c.py") == SOLAR_OS_SYNTAX_PYTHON);
     assert(solar_os_syntax_language_for_path("/x/main.pyw") == SOLAR_OS_SYNTAX_PYTHON);
     assert(solar_os_syntax_language_for_path("/x/main.lua") == SOLAR_OS_SYNTAX_LUA);
+    assert(solar_os_syntax_language_for_path("/livescript/mandelbrot.sc") == SOLAR_OS_SYNTAX_LIVESCRIPT);
+    assert(solar_os_syntax_language_for_path("BALLSHADER.SC") == SOLAR_OS_SYNTAX_LIVESCRIPT);
+    assert(solar_os_syntax_language_for_path("example.sc.txt") == SOLAR_OS_SYNTAX_NONE);
     assert(solar_os_syntax_language_for_path("/x/main.c.txt") == SOLAR_OS_SYNTAX_NONE);
     assert(solar_os_syntax_language_for_path(NULL) == SOLAR_OS_SYNTAX_NONE);
 }
@@ -206,6 +209,58 @@ static void test_other_languages(void)
     for (size_t i = 0; i < 3; i++) check_windows(SOLAR_OS_SYNTAX_LUA, &state, lua[i], strlen(lua[i]));
 }
 
+static void test_livescript(void)
+{
+    const solar_os_syntax_language_t language = SOLAR_OS_SYNTAX_LIVESCRIPT;
+    solar_os_syntax_state_t state;
+    uint8_t styles[256];
+    solar_os_syntax_state_init(&state);
+
+    const char *shader = "shader uint16_t scene(vint16 x) { vrgb color; ffloat a = .5; }";
+    highlight(language, &state, shader, styles);
+    const char *words[] = {"shader", "uint16_t", "vint16", "vrgb", "ffloat"};
+    for (size_t i = 0; i < sizeof(words) / sizeof(words[0]); i++) {
+        expect(shader, styles, words[i], SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+    }
+    expect(shader, styles, "scene", SOLAR_OS_SYNTAX_STYLE_NORMAL);
+    expect(shader, styles, ".5", SOLAR_OS_SYNTAX_STYLE_NUMBER);
+
+    const char *script = "safe_mode external s_int shader_count[4]; int volatile = 0;";
+    highlight(language, &state, script, styles);
+    expect(script, styles, "safe_mode", SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+    expect(script, styles, "external", SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+    expect(script, styles, "s_int", SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+    expect(script, styles, "shader_count", SOLAR_OS_SYNTAX_STYLE_NORMAL);
+    expect(script, styles, "volatile", SOLAR_OS_SYNTAX_STYLE_NORMAL);
+
+    const char *directive = " #define WIDTH 0x20 // cells \134";
+    highlight(language, &state, directive, styles);
+    expect(directive, styles, "#define", SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+    expect(directive, styles, "0x20", SOLAR_OS_SYNTAX_STYLE_NUMBER);
+    expect(directive, styles, "// cells", SOLAR_OS_SYNTAX_STYLE_COMMENT);
+
+    const char *text_start = "printfln(\"first line";
+    highlight(language, &state, text_start, styles);
+    expect(text_start, styles, "\"first line", SOLAR_OS_SYNTAX_STYLE_STRING);
+    assert(state.mode == SOLAR_OS_SYNTAX_MODE_C_STRING);
+    const char *text_end = "/* still text */\"); return '\\n';";
+    highlight(language, &state, text_end, styles);
+    expect(text_end, styles, "/* still text */\"", SOLAR_OS_SYNTAX_STYLE_STRING);
+    expect(text_end, styles, "return", SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+    expect(text_end, styles, "'\\n'", SOLAR_OS_SYNTAX_STYLE_STRING);
+    assert(state.mode == SOLAR_OS_SYNTAX_MODE_NORMAL);
+
+    check_windows(language, &state, text_start, strlen(text_start));
+    check_windows(language, &state, text_end, strlen(text_end));
+    check_windows(language, &state, "/* start", 8);
+    const char clipped[] = {'*', '/', 'v', 'r', 'g', 'b'};
+    check_windows(language, &state, clipped, sizeof(clipped));
+
+    highlight(SOLAR_OS_SYNTAX_C, &state, script, styles);
+    expect(script, styles, "safe_mode", SOLAR_OS_SYNTAX_STYLE_NORMAL);
+    expect(script, styles, "volatile", SOLAR_OS_SYNTAX_STYLE_KEYWORD);
+}
+
 int main(void)
 {
     test_extensions();
@@ -213,6 +268,7 @@ int main(void)
     test_c_multiline();
     test_bounded_buffers_and_scrolling();
     test_other_languages();
-    puts("Syntax highlighting: C tokens, continuations, bounded buffers, scrolling, Python and Lua passed");
+    test_livescript();
+    puts("Syntax highlighting: tokens, multiline state, bounded buffers and scrolling passed");
     return 0;
 }

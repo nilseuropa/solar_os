@@ -1,29 +1,36 @@
-/* The signed bytes are cached together with their signature. Readers and
- * publishers serialize access because grouped replacement has error rollback,
- * but does not provide atomic visibility to concurrent readers. */
-static atomic_flag module_catalog_file_busy = ATOMIC_FLAG_INIT;
-
-static esp_err_t module_catalog_paths(char paths[6][SOLAR_OS_STORAGE_PATH_MAX])
+/* Preserve the built-in repository cache layout. A custom repository can
+ * only use a cache written for that exact URL and public key. */
+static esp_err_t module_catalog_paths(const module_source_t *source,
+    char paths[6][SOLAR_OS_STORAGE_PATH_MAX], char root[SOLAR_OS_STORAGE_PATH_MAX])
 {
+    char relative[sizeof("modules/.catalog/") + SOLAR_OS_CRYPTO_SHA256_HEX_LEN] = "modules/.catalog";
+    if (source->key[0]) {
+        uint8_t digest[SOLAR_OS_CRYPTO_SHA256_LEN];
+        esp_err_t err = solar_os_crypto_sha256_once(source, sizeof(*source), digest);
+        if (err != ESP_OK) return err;
+        const size_t suffix = strlen(relative) + 1U;
+        relative[suffix - 1U] = '/';
+        err = solar_os_crypto_bytes_to_hex(digest, sizeof(digest), relative + suffix, sizeof(relative) - suffix);
+        if (err != ESP_OK) return err;
+    }
+    esp_err_t err = solar_os_storage_default_path(relative, root, SOLAR_OS_STORAGE_PATH_MAX);
+    if (err != ESP_OK) return err;
     const char *names[] = {"catalog.json", "catalog.sig", "catalog.json.new",
         "catalog.sig.new", "catalog.json.old", "catalog.sig.old"};
     for (unsigned i = 0; i < 6; ++i) {
-        char relative[64];
-        snprintf(relative, sizeof(relative), "modules/.catalog/%s", names[i]);
-        esp_err_t err = solar_os_storage_default_path(relative, paths[i], sizeof(paths[i]));
-        if (err != ESP_OK) return err;
+        if (snprintf(paths[i], sizeof(paths[i]), "%s/%s", root, names[i]) >= (int)sizeof(paths[i]))
+            return ESP_ERR_INVALID_SIZE;
     }
     return ESP_OK;
 }
 
-static esp_err_t module_catalog_save(const void *body, size_t body_len,
+/* The caller holds module_catalog_busy across verification and publication. */
+static esp_err_t module_catalog_save(const module_source_t *source, const void *body, size_t body_len,
     const void *signature, size_t signature_len)
 {
-    if (atomic_flag_test_and_set(&module_catalog_file_busy)) return ESP_ERR_INVALID_STATE;
     char paths[6][SOLAR_OS_STORAGE_PATH_MAX], root[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t err = solar_os_storage_default_path("modules/.catalog", root, sizeof(root));
+    esp_err_t err = module_catalog_paths(source, paths, root);
     if (err == ESP_OK) err = solar_os_storage_makedirs(root, true);
-    if (err == ESP_OK) err = module_catalog_paths(paths);
     if (err == ESP_OK) err = solar_os_storage_write_file(paths[2], body, body_len, false);
     if (err == ESP_OK) err = solar_os_storage_write_file(paths[3], signature, signature_len, false);
     if (err == ESP_OK) {
@@ -32,7 +39,6 @@ static esp_err_t module_catalog_save(const void *body, size_t body_len,
         };
         err = solar_os_storage_replace_files(items, 2);
     }
-    atomic_flag_clear(&module_catalog_file_busy);
     return err;
 }
 
@@ -58,17 +64,22 @@ esp_err_t solar_os_module_catalog_load(solar_os_module_catalog_t **out_catalog,
     if (!out_catalog) return ESP_ERR_INVALID_ARG;
     *out_catalog = NULL;
     if (detail && detail_len) *detail = '\0';
-    if (atomic_flag_test_and_set(&module_catalog_file_busy)) return ESP_ERR_INVALID_STATE;
-    char paths[6][SOLAR_OS_STORAGE_PATH_MAX], release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
+    if (atomic_flag_test_and_set(&module_catalog_busy)) return ESP_ERR_INVALID_STATE;
+    char paths[6][SOLAR_OS_STORAGE_PATH_MAX], root[SOLAR_OS_STORAGE_PATH_MAX];
+    char release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
     char *body = NULL, *signature = NULL;
     size_t body_len = 0, signature_len = 0;
-    esp_err_t err = module_catalog_paths(paths);
-    if (err == ESP_OK) err = module_release_url(release_url, sizeof(release_url));
+    module_source_t source;
+    esp_err_t err = module_source_read(&source);
+    if (err != ESP_OK) module_set_detail(detail, detail_len, "could not read package source. Use 'pkg source reset'");
+    if (err == ESP_OK) err = module_catalog_paths(&source, paths, root);
+    if (err == ESP_OK) err = module_release_url(&source, release_url, sizeof(release_url));
     if (err == ESP_OK) err = module_catalog_read(paths[0], MODULE_CATALOG_MAX_BYTES, &body, &body_len);
     if (err == ESP_OK) err = module_catalog_read(paths[1], MODULE_SIGNATURE_MAX_BYTES, &signature, &signature_len);
-    if (err == ESP_OK) err = module_catalog_decode(body, body_len, signature, release_url, out_catalog, detail, detail_len);
+    if (err == ESP_OK) err = module_catalog_decode(body, body_len, signature, release_url, &source, out_catalog,
+        detail, detail_len);
     solar_os_memory_free(signature);
     solar_os_memory_free(body);
-    atomic_flag_clear(&module_catalog_file_busy);
+    atomic_flag_clear(&module_catalog_busy);
     return err;
 }

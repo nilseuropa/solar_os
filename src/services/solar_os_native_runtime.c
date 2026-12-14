@@ -20,12 +20,21 @@ static atomic_bool native_running;
  * it. Public module operations remain serialized and non-reentrant. */
 static _Thread_local bool native_operation_locked;
 static bool native_reclaimer_registered;
+static _Thread_local bool native_reclaiming;
 static size_t native_reclaim_unused_libraries(void);
 static size_t native_pressure_reclaim(const solar_os_memory_pressure_request_t *request, void *user)
 {
     (void)request; (void)user;
-    return native_reclaim_unused_libraries();
+    native_reclaiming = true;
+    const size_t released = native_reclaim_unused_libraries();
+    native_reclaiming = false;
+    return released;
 }
+bool solar_os_native_library_reclaiming(void)
+{
+    return native_reclaiming;
+}
+
 static solar_os_memory_reclaimer_t native_reclaimer = {
     .owner = "native.libraries", .reclaim = native_pressure_reclaim, .priority = 200,
 };

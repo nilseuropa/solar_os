@@ -14,6 +14,8 @@
 #include <string.h>
 
 #include "esp_err.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "solar_os_adc.h"
 #include "solar_os_adc_dpad.h"
 #include "solar_os_audio.h"
@@ -25,6 +27,7 @@
 #include "solar_os_buses.h"
 #include "solar_os_config.h"
 #include "solar_os_gpio.h"
+#include "solar_os_gpio_controller.h"
 #include "solar_os_i2c.h"
 #include "solar_os_onewire.h"
 #include "solar_os_pins.h"
@@ -34,6 +37,7 @@
 #endif
 #include "solar_os_sensors.h"
 #include "solar_os_shell.h"
+#include "solar_os_shutdown.h"
 #include "solar_os_status_led.h"
 #include "solar_os_storage.h"
 #include "solar_os_disk_image.h"
@@ -1598,6 +1602,55 @@ static void ble_print_keyboard_keepalive(solar_os_shell_io_t *term)
         (unsigned)status.attempts);
 }
 
+static esp_err_t ble_print_pairing_progress(solar_os_shell_io_t *term,
+                                            const solar_os_ble_pairing_progress_t *progress)
+{
+    const char *stage = solar_os_ble_pairing_stage_text(progress->stage);
+    switch (progress->stage) {
+    case SOLAR_OS_BLE_PAIR_CONNECTING:
+        return solar_os_shell_io_printf(term, "%s: %s. Connecting...\n", stage, progress->keyboard);
+    case SOLAR_OS_BLE_PAIR_SCANNING:
+        return solar_os_shell_io_writeln(term, "Scanning for keyboards in pairing mode...");
+    case SOLAR_OS_BLE_PAIR_PASSKEY:
+        return solar_os_shell_io_printf(term, "Type %06lu on the BLE keyboard, then press Enter.\n",
+                                        (unsigned long)progress->passkey);
+    case SOLAR_OS_BLE_PAIR_READY:
+        return solar_os_shell_io_printf(term, "%s: %s\n", stage, progress->keyboard);
+    case SOLAR_OS_BLE_PAIR_FAILED:
+        return solar_os_shell_io_printf(term, "%s: %s\n", stage,
+                                        solar_os_shell_error_text(progress->error));
+    default:
+        return solar_os_shell_io_writeln(term, stage);
+    }
+}
+
+static void ble_wait_for_pairing(solar_os_context_t *ctx, solar_os_shell_io_t *term,
+                                 uint32_t cursor)
+{
+    while (!solar_os_shutdown_requested() && !ctx->exit_requested &&
+           !ctx->sleep_requested && !ctx->deep_sleep_requested) {
+        solar_os_ble_pairing_progress_t progress;
+        while (solar_os_ble_keyboard_pairing_progress(&cursor, &progress)) {
+            if (ble_print_pairing_progress(term, &progress) != ESP_OK ||
+                !solar_os_ble_pairing_stage_active(progress.stage)) {
+                return;
+            }
+        }
+
+        uint8_t input[16];
+        size_t count;
+        const esp_err_t err = solar_os_shell_io_poll_input(term, input, sizeof(input), &count);
+        if (err != ESP_OK && err != ESP_ERR_TIMEOUT) return;
+        for (size_t i = 0; i < count; i++) {
+            if (input[i] == 0x03 || input[i] == 0x1d || input[i] == SOLAR_OS_KEY_APP_EXIT) {
+                solar_os_shell_io_writeln(term, "Stopped showing progress. BLE pairing continues.");
+                return;
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
+}
+
 void solar_os_shell_cmd_ble(solar_os_context_t *ctx, int argc, char **argv)
 {
     char ble_status[64];
@@ -1727,11 +1780,14 @@ void solar_os_shell_cmd_ble(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_unexpected(term, "ble pair", argv[2], "ble pair");
             return;
         }
-        const esp_err_t err = solar_os_ble_keyboard_start_pairing();
-        if (err == ESP_OK) {
-            solar_os_shell_io_writeln(term, "BLE pairing scan started");
-        } else {
+        uint32_t cursor;
+        const esp_err_t err = solar_os_ble_keyboard_start_pairing_report(&cursor);
+        if (err != ESP_OK) {
             solar_os_shell_io_printf(term, "BLE pairing failed: %s\n", solar_os_shell_error_text(err));
+        } else if (solar_os_shell_io_kind(term) == SOLAR_OS_SHELL_IO_KIND_PORT) {
+            ble_wait_for_pairing(ctx, term, cursor);
+        } else {
+            solar_os_shell_io_writeln(term, "BLE keyboard pairing requested");
         }
         return;
     }
@@ -2829,16 +2885,6 @@ void solar_os_shell_cmd_led(solar_os_context_t *ctx, int argc, char **argv)
 #endif
 
 #if SOLAR_OS_PACKAGE_SERVICE_GPIO
-static void gpio_print_usage(solar_os_shell_io_t *term)
-{
-    solar_os_shell_io_writeln(term, "usage:");
-    solar_os_shell_io_writeln(term, "  gpio list");
-    solar_os_shell_io_writeln(term, "  gpio mode <pin> <in|out> [none|up|down]");
-    solar_os_shell_io_writeln(term, "  gpio read <pin>");
-    solar_os_shell_io_writeln(term, "  gpio write <pin> <0|1>");
-    solar_os_shell_io_writeln(term, "  gpio release <pin>");
-}
-
 static bool gpio_parse_pin(const char *text, int *pin)
 {
     size_t parsed = 0;
@@ -2848,6 +2894,83 @@ static bool gpio_parse_pin(const char *text, int *pin)
 
     *pin = (int)parsed;
     return true;
+}
+
+typedef struct {
+    int pin;
+    solar_os_gpio_line_ref_t line;
+    char name[SOLAR_OS_GPIO_CONTROLLER_NAME_MAX + 4];
+} gpio_target_t;
+
+typedef enum {
+    GPIO_ACCESS_MODE,
+    GPIO_ACCESS_READ,
+    GPIO_ACCESS_WRITE,
+} gpio_access_t;
+
+static bool gpio_parse_target(const char *text, gpio_target_t *target)
+{
+    if (gpio_parse_pin(text, &target->pin)) {
+        snprintf(target->name, sizeof(target->name), "GPIO%d", target->pin);
+        return true;
+    }
+#if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
+    if (solar_os_gpio_line_parse(text, &target->line) && !solar_os_gpio_line_is_native(&target->line)) {
+        target->pin = -1;
+        snprintf(target->name, sizeof(target->name), "%s:%u", target->line.controller,
+                 (unsigned)target->line.line);
+        return true;
+    }
+#endif
+    return false;
+}
+
+#if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
+static esp_err_t gpio_access_line(const solar_os_gpio_line_ref_t *line, gpio_access_t access,
+                                  solar_os_gpio_mode_t mode, solar_os_gpio_pull_t pull, bool *level)
+{
+    /* Each operation owns the line until the I/O finishes, including across shells. */
+    static uint32_t sequence;
+    char owner[SOLAR_OS_RESOURCE_OWNER_MAX];
+    snprintf(owner, sizeof(owner), "gpio-shell-op:%08" PRIx32,
+             __atomic_add_fetch(&sequence, 1, __ATOMIC_RELAXED));
+    uint8_t controller_id;
+    esp_err_t err = solar_os_gpio_line_claim_controller(line, owner, &controller_id);
+    if (err != ESP_OK) return err;
+
+    switch (access) {
+    case GPIO_ACCESS_MODE: {
+        const solar_os_gpio_line_mode_t line_mode = mode == SOLAR_OS_GPIO_MODE_INPUT
+            ? SOLAR_OS_GPIO_LINE_MODE_INPUT : SOLAR_OS_GPIO_LINE_MODE_OUTPUT;
+        const solar_os_gpio_line_pull_t line_pull = pull == SOLAR_OS_GPIO_PULL_UP ? SOLAR_OS_GPIO_LINE_PULL_UP
+            : pull == SOLAR_OS_GPIO_PULL_DOWN ? SOLAR_OS_GPIO_LINE_PULL_DOWN : SOLAR_OS_GPIO_LINE_PULL_NONE;
+        err = solar_os_gpio_line_configure(line, line_mode, line_pull);
+        break;
+    }
+    case GPIO_ACCESS_READ:
+        err = solar_os_gpio_line_read(line, level);
+        break;
+    case GPIO_ACCESS_WRITE:
+        err = solar_os_gpio_line_write(line, *level);
+        break;
+    }
+    (void)solar_os_resource_release(SOLAR_OS_RESOURCE_GPIO_LINE, controller_id, line->line, owner);
+    return err;
+}
+#endif
+
+static esp_err_t gpio_access_target(const gpio_target_t *target, gpio_access_t access,
+                                    solar_os_gpio_mode_t mode, solar_os_gpio_pull_t pull, bool *level)
+{
+#if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
+    if (target->pin < 0) return gpio_access_line(&target->line, access, mode, pull, level);
+#endif
+    switch (access) {
+    case GPIO_ACCESS_MODE: return solar_os_gpio_configure(target->pin, mode, pull);
+    case GPIO_ACCESS_READ: return solar_os_gpio_read(target->pin, level);
+    case GPIO_ACCESS_WRITE: return solar_os_gpio_write(target->pin, *level);
+    }
+    return ESP_ERR_INVALID_ARG;
 }
 
 static void gpio_print_error(solar_os_shell_io_t *term, const char *action, int pin, esp_err_t err)
@@ -2881,6 +3004,17 @@ static void gpio_print_error(solar_os_shell_io_t *term, const char *action, int 
                              solar_os_shell_error_text(err));
 }
 
+static void gpio_print_target_error(solar_os_shell_io_t *term, const char *action,
+                                    const gpio_target_t *target, esp_err_t err)
+{
+    if (target->pin >= 0) {
+        gpio_print_error(term, action, target->pin, err);
+        return;
+    }
+    solar_os_shell_io_printf(term, "gpio %s %s failed: %s\n",
+                             action, target->name, solar_os_shell_error_text(err));
+}
+
 static void gpio_print_pin_info(solar_os_shell_io_t *term, const solar_os_gpio_pin_info_t *info)
 {
     const char *role = info->role != NULL ? info->role : "";
@@ -2911,86 +3045,97 @@ static void gpio_cmd_list(solar_os_shell_io_t *term)
 {
     if (!solar_os_board_has(SOLAR_OS_BOARD_CAP_GPIO)) {
         solar_os_shell_io_table_writeln(term, "gpio: GPIO hardware not available on this board");
-        return;
-    }
-    for (size_t i = 0; i < solar_os_gpio_pin_count(); i++) {
-        solar_os_gpio_pin_info_t info;
-        if (solar_os_gpio_get_pin_info(i, &info)) {
-            gpio_print_pin_info(term, &info);
+    } else {
+        for (size_t i = 0; i < solar_os_gpio_pin_count(); i++) {
+            solar_os_gpio_pin_info_t info;
+            if (solar_os_gpio_get_pin_info(i, &info)) {
+                gpio_print_pin_info(term, &info);
+            }
         }
     }
+#if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
+    for (size_t i = 0; i < solar_os_gpio_controller_count(); i++) {
+        solar_os_gpio_controller_info_t controller;
+        if (solar_os_gpio_controller_get(i, &controller)) {
+            solar_os_shell_io_table_printf(term, "%s:0..%u\n", controller.name, controller.line_count - 1U);
+        }
+    }
+#endif
 }
 
 static void gpio_cmd_mode(solar_os_shell_io_t *term, int argc, char **argv)
 {
-    int pin = -1;
+    gpio_target_t target;
     solar_os_gpio_mode_t mode;
     solar_os_gpio_pull_t pull = SOLAR_OS_GPIO_PULL_NONE;
 
     if (argc < 4 ||
         argc > 5 ||
-        !gpio_parse_pin(argv[2], &pin) ||
+        !gpio_parse_target(argv[2], &target) ||
         !solar_os_gpio_parse_mode(argv[3], &mode) ||
         (argc == 5 && !solar_os_gpio_parse_pull(argv[4], &pull))) {
         solar_os_shell_diag_problem(term, "gpio mode", "invalid pin, mode, pull, or argument count",
-                                    "gpio mode <pin> <in|out> [none|up|down]", NULL);
+                                    "gpio mode <pin|controller:line> <in|out> [none|up|down]", NULL);
         return;
     }
 
-    const esp_err_t err = solar_os_gpio_configure(pin, mode, pull);
+    const esp_err_t err = gpio_access_target(&target, GPIO_ACCESS_MODE, mode, pull, NULL);
     if (err != ESP_OK) {
-        gpio_print_error(term, "mode", pin, err);
+        gpio_print_target_error(term, "mode", &target, err);
         return;
     }
 
     solar_os_shell_io_printf(term,
-                             "GPIO%d: %s pull %s\n",
-                             pin,
+                             "%s: %s pull %s\n",
+                             target.name,
                              solar_os_gpio_mode_name(mode),
                              solar_os_gpio_pull_name(pull));
 }
 
 static void gpio_cmd_read(solar_os_shell_io_t *term, int argc, char **argv)
 {
-    int pin = -1;
+    gpio_target_t target;
     bool level = false;
 
-    if (argc != 3 || !gpio_parse_pin(argv[2], &pin)) {
-        solar_os_shell_diag_problem(term, "gpio read", "expected one GPIO pin from 0 to 48",
-                                    "gpio read <pin>", NULL);
+    if (argc != 3 || !gpio_parse_target(argv[2], &target)) {
+        solar_os_shell_diag_problem(term, "gpio read", "expected one GPIO pin or controller line",
+                                    "gpio read <pin|controller:line>", NULL);
         return;
     }
 
-    const esp_err_t err = solar_os_gpio_read(pin, &level);
+    const esp_err_t err = gpio_access_target(&target, GPIO_ACCESS_READ,
+        SOLAR_OS_GPIO_MODE_INPUT, SOLAR_OS_GPIO_PULL_NONE, &level);
     if (err != ESP_OK) {
-        gpio_print_error(term, "read", pin, err);
+        gpio_print_target_error(term, "read", &target, err);
         return;
     }
 
-    solar_os_shell_io_printf(term, "GPIO%d: %u\n", pin, level ? 1U : 0U);
+    solar_os_shell_io_printf(term, "%s: %u\n", target.name, level ? 1U : 0U);
 }
 
 static void gpio_cmd_write(solar_os_shell_io_t *term, int argc, char **argv)
 {
-    int pin = -1;
-    uint8_t level = 0;
+    gpio_target_t target;
+    uint8_t value = 0;
 
     if (argc != 4 ||
-        !gpio_parse_pin(argv[2], &pin) ||
-        !parse_u8(argv[3], &level) ||
-        level > 1) {
+        !gpio_parse_target(argv[2], &target) ||
+        !parse_u8(argv[3], &value) ||
+        value > 1) {
         solar_os_shell_diag_problem(term, "gpio write", "invalid pin, level, or argument count",
-                                    "gpio write <pin> <0|1>", NULL);
+                                    "gpio write <pin|controller:line> <0|1>", NULL);
         return;
     }
 
-    const esp_err_t err = solar_os_gpio_write(pin, level != 0);
+    bool level = value != 0;
+    const esp_err_t err = gpio_access_target(&target, GPIO_ACCESS_WRITE,
+        SOLAR_OS_GPIO_MODE_OUTPUT, SOLAR_OS_GPIO_PULL_NONE, &level);
     if (err != ESP_OK) {
-        gpio_print_error(term, "write", pin, err);
+        gpio_print_target_error(term, "write", &target, err);
         return;
     }
 
-    solar_os_shell_io_printf(term, "GPIO%d <- %u\n", pin, (unsigned)level);
+    solar_os_shell_io_printf(term, "%s <- %u\n", target.name, (unsigned)value);
 }
 
 static void gpio_cmd_release(solar_os_shell_io_t *term, int argc, char **argv)

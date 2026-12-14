@@ -12,6 +12,7 @@
 #include "solar_os_identity.h"
 #include "solar_os_memory.h"
 #include "solar_os_messaging.h"
+#include "solar_os_storage.h"
 
 #define CHAT_NVS_NAMESPACE "chat"
 #define CHAT_NVS_URL_KEY "url"
@@ -321,10 +322,12 @@ static void chat_load_config(void)
     if (file_error == ESP_OK && chat_saved_config_valid(config)) {
         chat_apply_saved_config(config);
         /* Also finish a migration interrupted after file promotion. */
-        if (solar_os_gateway_current_id() == SOLAR_OS_MESSAGING_PROVIDER_GATEWAY) chat_erase_legacy_config();
+        if (solar_os_gateway_current_id() == SOLAR_OS_MESSAGING_PROVIDER_GATEWAY &&
+            !solar_os_storage_sd_is_mounted()) chat_erase_legacy_config();
         goto done;
     }
-    if (solar_os_gateway_current_id() != SOLAR_OS_MESSAGING_PROVIDER_GATEWAY) goto done;
+    if (solar_os_gateway_current_id() != SOLAR_OS_MESSAGING_PROVIDER_GATEWAY ||
+        solar_os_storage_sd_is_mounted()) goto done;
     /* Read-only legacy fallback. Delete old keys only after a verified file
      * round trip, so an absent/full volume never destroys configuration. */
     nvs_handle_t nvs;

@@ -28,6 +28,12 @@ and firmware versions, UTF-8 shell output, and optional versioned services;
 see [Native media and inference](native-media.md). The original output-only
 prefix remains compatible; arbitrary firmware internals are not exported.
 
+On ESP32-S3 builds with native-module support, the `code` service ABI 1
+publishes machine code from a caller-owned, pinned PSRAM buffer. Its
+`publish` method synchronizes the data and instruction caches and returns an
+executable address on success. Publish again after changing the bytes. Keep
+the buffer allocated until execution has stopped.
+
 ELFs declaring lifecycle-2 app metadata launch through the
 [foreground app runtime](native-app.md), retaining their image while suspended.
 Installed apps launch by module name.
@@ -153,6 +159,39 @@ Keep resources alive if shutdown must be retried.
 
 Use `cc sdk list`, `cc sdk show HEADER`, and `cc sdk export NEW_DIRECTORY` to
 browse or export the headers installed on the device. See [C compiler](c.md).
+
+## Use a development repository
+
+`pkg source` shows the active native-module repository. To select a custom
+repository, pass its HTTP or HTTPS base URL and a local PEM file containing the
+repository's ECDSA P-256 public key. Verify the key before trusting it. A
+repository can supply native code that runs with firmware privileges.
+
+```text
+pkg source https://example.com/ota/modules --key /sdcard/dev-public.pem
+pkg update
+```
+
+The server must publish `catalog.json` and `catalog.sig` under
+`<base-url>/<running-solaros-version>/`, along with the ELF files at the paths
+named in the catalog. `catalog.sig` contains the base64-encoded DER ECDSA
+P-256/SHA-256 signature of the exact catalog bytes. Signature, ELF hash, target,
+and ABI checks apply to every repository. The URL and key are saved across
+reboots, and cached catalogs are tied to that pair. Run `pkg update` after
+changing the source to get its catalog.
+
+After publishing a new build of an installed job, replace it without rebooting.
+
+```text
+job stop my-job
+pkg unload my-job
+pkg install my-job
+job start my-job
+```
+
+`pkg install` fetches the latest catalog. Use `pkg source reset` to return to the
+built-in repository and key. Firmware OTA and Playground have their own source
+settings.
 
 ## Update installed modules
 

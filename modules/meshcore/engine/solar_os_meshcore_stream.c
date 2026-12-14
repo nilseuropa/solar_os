@@ -1,8 +1,10 @@
-#include "solar_os_meshcore_stream.h"
+#include "meshcore_stream.h"
+#ifdef SOLAR_OS_MESHCORE_EXTERNAL
+#include "../platform.h"
+#endif
 
 #include <string.h>
 #include <stdio.h>
-#include "esp_attr.h"
 #include "solar_os_messaging.h"
 
 #include "freertos/FreeRTOS.h"
@@ -35,11 +37,16 @@ typedef struct {
 } meshcore_stream_binding_t;
 
 static SemaphoreHandle_t meshcore_stream_mutex;
-static StaticSemaphore_t meshcore_stream_mutex_storage;
+#ifdef SOLAR_OS_MESHCORE_EXTERNAL
+#define meshcore_stream_mutex_storage (*solar_os_meshcore_platform->stream_mutex_storage)
+#define meshcore_stream_init_lock (*solar_os_meshcore_platform->stream_lock)
+#else
 static portMUX_TYPE meshcore_stream_init_lock = portMUX_INITIALIZER_UNLOCKED;
+static StaticSemaphore_t meshcore_stream_mutex_storage;
+#endif
 static meshcore_stream_binding_t
     meshcore_stream_bindings[SOLAR_OS_MESHCORE_STREAM_MAX];
-static EXT_RAM_BSS_ATTR struct { bool running; uint32_t local_peer_id; }
+static struct { bool running; uint32_t local_peer_id; }
     transports[SOLAR_OS_MESSAGING_INSTANCE_ID_MAX + 1];
 
 static esp_err_t meshcore_stream_ensure_init(void)
@@ -560,3 +567,11 @@ esp_err_t solar_os_meshcore_stream_ingest(
     xSemaphoreGive(meshcore_stream_mutex);
     return error;
 }
+
+#ifdef SOLAR_OS_MESHCORE_EXTERNAL
+void solar_os_meshcore_stream_shutdown(void)
+{
+    if (meshcore_stream_mutex) vSemaphoreDelete(meshcore_stream_mutex);
+    meshcore_stream_mutex = NULL;
+}
+#endif

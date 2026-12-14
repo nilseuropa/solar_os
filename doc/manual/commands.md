@@ -172,6 +172,7 @@ The display-shell app exit chord is `CTRL+ALT+DEL`. Port shells use `Ctrl+]`.
 | `messages` | `messages add link <name> <transport>` | Bind an independent Chat projection to a named Link transport. |
 | `messages` | `messages add sc2 <name> <domain> [admit] [key=<b64>]` | Add an SC2 relay from its signed descriptor at `https://<domain>/.well-known/solaros-relay` (CA and host name checked; never plain HTTP). The relay key (and the fallback relays and their keys) are pinned; every login must prove the key, a different key is refused. `key=` must match the descriptor when given. `messages configure <name> key <b64>\|off` changes the pin. See `man messaging`. |
 | `messages` | `messages add sc2 <name> chats://<host>:<port>[#pin=sha256/<b64>] [admit]` | Save a disabled SC2 end-to-end relay instance. Enable it with `messages connect <name>` and start its worker with `job start sc2-sync`; `messages disconnect <name>` disables it. `messages configure <name> admit <code>\|off` or `pin <pin>\|off` change it; `fallback <url> [<url> <url>]\|off` sets up to three fallback relays (failover and return to the primary; `sc2 relay` shows which is in use). With a pin, the pinned key alone authenticates the relay (self-signed certificates work); without one the CA bundle is used. See `man messaging`. |
+| `messages` | `messages add lxmf <name> [display-name]` | Add an LXMF identity with its own delivery address; the first Reticulum start creates `lxmf`. |
 | `gateway` | `gateway connect [url] [token]` | Enable gateway synchronization, optionally updating settings. |
 | `gateway` | `gateway disconnect` | Disable gateway synchronization. |
 | `gateway` | `gateway rooms` | List known and joined gateway rooms. |
@@ -274,6 +275,9 @@ job for periodic polling.
 | `version` | `version` | Print the SolarOS version and firmware flavor. |
 | `pkg` | `pkg` | Open the native-module package manager. |
 | `pkg` | `pkg system` | Print compiled package groups and build units. |
+| `pkg` | `pkg source` | Show the active native-module repository and whether it uses a built-in or custom signing key. |
+| `pkg` | `pkg source <url> --key <public.pem>` | Select and trust a custom signed native-module repository. |
+| `pkg` | `pkg source reset` | Restore the built-in repository and signing key. |
 | `pkg` | `pkg available` | Verify the signed native-module catalog and print its compact module list. |
 | `pkg` | `pkg installed` | List installed modules, versions, and compatibility with the current OS using the saved catalog. |
 | `pkg` | `pkg install <module>` | Download, verify, validate, and atomically install a native module; Ctrl+C, Esc, or the app-exit key cancels. |
@@ -353,7 +357,7 @@ job for periodic polling.
 | `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
 | `setterm` | `setterm backlight [0..100\|follow]` | Show or set auxiliary lighting, such as the keyboard backlight, independently or following display brightness. |
 | `setterm` | `setterm profile [vt100\|ansi\|dumb]`; `setterm charset [utf8\|ascii]` | Configure escape sequences and TUI glyph output for the current port shell. |
-| `setterm` | `setterm keyboard [<layout>[,<layout>...]]`; `setterm powerkey [short\|long] [action]` | Save keyboard layouts (`us`, `de`, `ua`, `fr`, `ro`) and the dedicated KEY action. Ctrl+Space cycles layouts. |
+| `setterm` | `setterm keyboard [<layout>[,<layout>...]]`; `setterm powerkey [short\|long] [action]` | Save keyboard layouts (`us`, `de`, `ua`, `fr`, `ro`, `pl`) and the dedicated KEY action. Ctrl+Space cycles layouts. |
 | `setterm` | `setterm keyrate [off\|1..60 [delay-ms]]` | Show or set the shared keyboard and button repeat policy. |
 | `setterm` | `setterm ble [default\|on\|off]` | Show or set the BLE preference for the next boot. |
 | `setterm` | `setterm timezone [UTC\|UTC+/-offset\|Europe/Berlin\|POSIX-TZ]` | Show or set the timezone used for local time. |
@@ -610,6 +614,12 @@ source and currently resolved path.
 `setterm keyboard us,ua` saves a list and boots in `us`. Ctrl+Space cycles
 once per press without saving. The status bar shows `US`, `UA`, etc.
 A single layout disables switching.
+
+Select the Polish Programmer layout with `setterm keyboard pl`. Hold Right
+Alt to type Polish letters in the shell, Edit, and Writer. Add Shift for
+uppercase. To display those letters on the device, copy the repository's
+`fonts/packs/latin-ext.sfp` to `fonts/latin-ext.sfp` on the default storage
+volume and run `setterm font load latin-ext`. Use text size 8 or larger in Edit.
 
 `setterm font load <pack>` loads `fonts/<pack>.sfp` from the default volume
 and `unload` drops it. Text sizes 8 to 20 draw missing characters from a
@@ -1107,7 +1117,7 @@ xfer recv <port> <file> --zmodem [--append|--replace]
 | `ble` | `ble default` | Clear the saved override and use the board default on the next boot. |
 | `ble` | `ble keepalive [on\|off]` | Show or save the best-effort BLE keyboard keepalive setting. |
 | `ble` | `ble scan` | Scan nearby BLE devices. |
-| `ble` | `ble pair` | Forget the remembered keyboard and its bond, then start pairing a replacement. |
+| `ble` | `ble pair` | Forget the remembered keyboard and its bond, then pair a replacement. Pairing progress and any required code appear on the display and in the invoking port shell. |
 | `ble` | `ble forget` | Erase the remembered keyboard, its BLE bond, and its cached GATT service database. |
 | `ble gatt` | `ble gatt status` | Show the generic GATT connection state and discovered-service count. |
 | `ble gatt` | `ble gatt connect <aa:bb:cc:dd:ee:ff> <public\|random\|rpa_public\|rpa_random>` | Connect to a BLE peripheral by address and address type. |

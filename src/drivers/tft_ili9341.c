@@ -1,6 +1,7 @@
 #include "tft_ili9341.h"
 
 #include <string.h>
+#include <sys/lock.h>
 
 #include "driver/gpio.h"
 #include "esp_check.h"
@@ -21,6 +22,8 @@
 
 static const char *TAG = "tft_ili9341";
 static tft_ili9341_t *active_display;
+static _lock_t backlight_lock;
+static portMUX_TYPE backlight_pulse_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static uint16_t ili9341_rgb888_to_rgb565(uint32_t rgb888) {
   return (uint16_t)(((rgb888 >> 8) & 0xf800U) | ((rgb888 >> 5) & 0x07e0U) |
@@ -144,13 +147,8 @@ static uint8_t ili9341_backlight_duty(const tft_ili9341_t *display,
                                                : (uint8_t)(100U - percent);
 }
 
-/* Single-wire pulse dimmers (AW9364 and friends): EN held low = off; a
- * rising edge out of "off" lights at full brightness; each subsequent
- * low/high pulse steps the level down by one, wrapping from 1 back to full.
- * The chip has no readback, so the current step is tracked here. EN is
- * active-high by chip design; backlight_active_high is ignored in this mode.
- * Timing: pulses must be well under the chip's ~2.5 ms shutdown threshold;
- * turning off must hold EN low past it so the level counter really resets. */
+/* Single-wire pulse dimmers have no readback. Hold EN low to reset the
+ * counter, then start at full brightness and step down to the target. */
 static esp_err_t ili9341_apply_backlight_pulse(tft_ili9341_t *display,
                                                uint8_t percent) {
   const uint8_t steps = display->config.backlight_pulse_steps;
@@ -170,31 +168,29 @@ static esp_err_t ili9341_apply_backlight_pulse(tft_ili9341_t *display,
     if (target == 0) target = 1;
     if (target > steps) target = steps;
   }
-  if (target == display->backlight_level) {
-    return ESP_OK;
-  }
+  ESP_RETURN_ON_ERROR(gpio_set_level(pin, 0), TAG, "backlight reset failed");
+  /* Hold EN low past the dimmer's 2.5 ms shutdown limit, including on
+   * scheduler configurations with a coarse tick. */
+  vTaskDelay(pdMS_TO_TICKS(5) + 2U);
   if (target == 0) {
-    ESP_RETURN_ON_ERROR(gpio_set_level(pin, 0), TAG, "backlight off failed");
-    vTaskDelay(pdMS_TO_TICKS(5));
-    display->backlight_level = 0;
     return ESP_OK;
   }
-  if (display->backlight_level == 0) {
-    ESP_RETURN_ON_ERROR(gpio_set_level(pin, 1), TAG, "backlight on failed");
+
+  /* A task switch while EN is low could turn a dimming pulse into a reset. */
+  portENTER_CRITICAL(&backlight_pulse_lock);
+  esp_err_t err = gpio_set_level(pin, 1);
+  if (err == ESP_OK) {
     esp_rom_delay_us(50);
-    display->backlight_level = steps;
   }
-  const unsigned from = steps - display->backlight_level;
-  const unsigned to = steps - target;
-  const unsigned pulses = (steps + to - from) % steps;
-  for (unsigned i = 0; i < pulses; i++) {
-    gpio_set_level(pin, 0);
+  for (unsigned step = steps; step > target && err == ESP_OK; step--) {
+    err = gpio_set_level(pin, 0);
+    if (err != ESP_OK) break;
     esp_rom_delay_us(2);
-    gpio_set_level(pin, 1);
+    err = gpio_set_level(pin, 1);
     esp_rom_delay_us(2);
   }
-  display->backlight_level = target;
-  return ESP_OK;
+  portEXIT_CRITICAL(&backlight_pulse_lock);
+  return err;
 }
 
 static esp_err_t ili9341_apply_backlight(tft_ili9341_t *display,
@@ -221,9 +217,11 @@ static void ili9341_set_backlight_power(tft_ili9341_t *display, bool on) {
     return;
   }
 
+  _lock_acquire(&backlight_lock);
   display->backlight_power = on;
   const uint8_t percent = on ? display->backlight_percent : 0;
   const esp_err_t err = ili9341_apply_backlight(display, percent);
+  _lock_release(&backlight_lock);
   if (err != ESP_OK && err != ESP_ERR_NOT_SUPPORTED) {
     display->last_error = err;
     ESP_LOGW(TAG, "backlight set failed: %s", esp_err_to_name(err));
@@ -249,6 +247,12 @@ static esp_err_t ili9341_configure_control_pins(tft_ili9341_t *display) {
       .intr_type = GPIO_INTR_DISABLE,
   };
   ESP_RETURN_ON_ERROR(gpio_config(&io_config), TAG, "gpio config failed");
+  if (display->config.backlight_pulse_steps > 0 &&
+      gpio_valid(display->config.backlight_pin)) {
+    /* A floating EN is pulled low by the dimmer during automatic light sleep. */
+    ESP_RETURN_ON_ERROR(gpio_sleep_sel_dis(display->config.backlight_pin), TAG,
+                        "backlight sleep retention failed");
+  }
   ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
                       "dc high failed");
   if (gpio_valid(display->config.reset_pin)) {
@@ -1602,7 +1606,9 @@ esp_err_t tft_ili9341_get_backlight(const tft_ili9341_t *display,
     return ESP_ERR_NOT_SUPPORTED;
   }
 
+  _lock_acquire(&backlight_lock);
   *percent = display->backlight_percent;
+  _lock_release(&backlight_lock);
   return ESP_OK;
 }
 
@@ -1617,9 +1623,12 @@ esp_err_t tft_ili9341_set_backlight(tft_ili9341_t *display, uint8_t percent) {
     return ESP_ERR_NOT_SUPPORTED;
   }
 
-  display->backlight_percent = percent;
-  if (display->backlight_power) {
-    return ili9341_apply_backlight(display, percent);
+  _lock_acquire(&backlight_lock);
+  const esp_err_t err = display->backlight_power ?
+      ili9341_apply_backlight(display, percent) : ESP_OK;
+  if (err == ESP_OK) {
+    display->backlight_percent = percent;
   }
-  return ESP_OK;
+  _lock_release(&backlight_lock);
+  return err;
 }

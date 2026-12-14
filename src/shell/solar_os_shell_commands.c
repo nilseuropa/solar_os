@@ -74,7 +74,7 @@
 #include "solar_os_time.h"
 #include "solar_os_transfer.h"
 #if SOLAR_OS_PACKAGE_SERVICE_OTA
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 #endif
 
 #define XFER_DELAY_MAX_MS 60000U
@@ -875,15 +875,13 @@ static void ota_print_status(solar_os_shell_io_t *term)
     ota_print_partition(term, "Next update", &status.next_update);
 }
 
-static bool ota_wifi_ready(solar_os_shell_io_t *term)
+static bool ota_network_ready(solar_os_shell_io_t *term)
 {
-    solar_os_wifi_status_t wifi;
-    solar_os_wifi_get_status(&wifi);
-    if (wifi.started && wifi.connected && wifi.has_ip) {
+    if (solar_os_network_path_get_preferred(NULL)) {
         return true;
     }
 
-    solar_os_shell_io_writeln(term, "ota: wifi not connected");
+    solar_os_shell_io_writeln(term, "ota: network not connected");
     return false;
 }
 
@@ -1150,7 +1148,7 @@ void solar_os_shell_cmd_ota(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_unexpected(term, "ota check", argv[2], "ota check");
             return;
         }
-        if (!ota_wifi_ready(term)) {
+        if (!ota_network_ready(term)) {
             return;
         }
 
@@ -1199,7 +1197,7 @@ void solar_os_shell_cmd_ota(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_diag_unexpected(term, "ota upgrade", argv[2], "ota upgrade");
             return;
         }
-        if (!ota_wifi_ready(term)) {
+        if (!ota_network_ready(term)) {
             return;
         }
 
@@ -1775,8 +1773,15 @@ void solar_os_shell_cmd_job(solar_os_context_t *ctx, int argc, char **argv)
             return;
         } else if (err == ESP_ERR_NOT_FOUND) {
             solar_os_job_status_t status;
+            char error_detail[SOLAR_OS_JOB_ERROR_DETAIL_MAX];
             if (!solar_os_jobs_get_by_name(argv[2], &status)) {
                 solar_os_shell_io_printf(term, "job: not found: %s\n", argv[2]);
+            } else if (solar_os_jobs_get_error_detail(argv[2],
+                                                      error_detail,
+                                                      sizeof(error_detail))) {
+                solar_os_shell_io_printf(term,
+                                         "job start failed: %s\n",
+                                         error_detail);
             } else {
                 solar_os_shell_io_printf(term,
                                          "job start failed: not found\n");
@@ -2514,7 +2519,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
             if (solar_os_input_keyboard_layout_list(layouts, sizeof(layouts)) == ESP_OK) {
                 solar_os_shell_io_printf(term, "layouts: %s\n", layouts);
             }
-            solar_os_shell_io_writeln(term, "values: us de ua fr ro");
+            solar_os_shell_io_writeln(term, "values: us de ua fr ro pl");
             solar_os_shell_io_writeln(term, "comma-separated list: Ctrl+Space switches layouts");
             return;
         }
@@ -2527,7 +2532,7 @@ void solar_os_shell_cmd_setterm(solar_os_context_t *ctx, int argc, char **argv)
         const esp_err_t err = solar_os_input_set_keyboard_layout_list(argv[2]);
         if (err == ESP_ERR_INVALID_ARG) {
             solar_os_shell_diag_invalid(term, "setterm keyboard", "layout", argv[2],
-                                        "unique comma-separated layouts: us, de, ua, fr, ro",
+                                        "up to five unique comma-separated layouts: us, de, ua, fr, ro, pl",
                                         "setterm keyboard [<layout>[,<layout>...]]", false);
             return;
         }

@@ -130,9 +130,11 @@ static inline esp_err_t solar_os_saved_config_load(solar_os_saved_config_t *stor
         }
         if (error == ESP_OK) {
             if (!valid(data, *length)) return ESP_ERR_INVALID_RESPONSE;
-            solar_os_saved_config_erase_legacy(space, key); return ESP_OK;
+            if (space) solar_os_saved_config_erase_legacy(space, key);
+            return ESP_OK;
         }
     }
+    if (!space) return error;
     nvs_handle_t handle;
     error = nvs_open(space, NVS_READONLY, &handle); if (error != ESP_OK) return error;
     *length = capacity; error = nvs_get_blob(handle, key, data, length); nvs_close(handle);

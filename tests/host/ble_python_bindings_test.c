@@ -15,6 +15,12 @@ static void *python_runner_control;
 static atomic_bool stopped;
 static bool python_should_cancel(void *user) { (void)user; return atomic_load(&stopped); }
 static mp_obj_t python_key(const char *key) { return mp_obj_new_str(key, strlen(key)); }
+static void python_module_store(mp_obj_t module, const char *name, mp_obj_t value)
+{
+    mp_store_attr(module, qstr_from_str(name), value);
+}
+#include "../../src/apps/solar_os_python_submodule.inc"
+
 static void python_dict_store_cstr(mp_obj_t d, const char *k, const char *v)
 { mp_obj_dict_store(d, python_key(k), mp_obj_new_str(v, strlen(v))); }
 static void python_dict_store_int(mp_obj_t d, const char *k, mp_int_t v)
@@ -88,6 +94,30 @@ static void *stop_waiting_vm(void *user)
     atomic_store(&stopped, true);
     return NULL;
 }
+
+static void check_module_namespaces(void)
+{
+    const mp_obj_t solaros = mp_obj_new_module(qstr_from_str("solaros"));
+    const mp_obj_t ble = python_new_submodule(solaros, "ble");
+    const mp_obj_t ble_hid = python_new_submodule(ble, "hid");
+    const mp_obj_t ble_keyboard = python_new_submodule(ble_hid, "keyboard");
+    const mp_obj_t usb_hid = python_new_submodule(solaros, "hid");
+    const mp_obj_t usb_keyboard = python_new_submodule(usb_hid, "keyboard");
+    python_module_store(ble_hid, "status", MP_OBJ_FROM_PTR(&solaros_ble_hid_status_obj));
+    python_module_store(ble_keyboard, "press", MP_OBJ_FROM_PTR(&solaros_ble_hid_keyboard_press_obj));
+    python_module_store(usb_hid, "status", mp_const_none);
+    python_module_store(usb_keyboard, "press", mp_const_none);
+    const mp_obj_t streams = python_new_submodule(solaros, "streams");
+    python_new_submodule(streams, "ble");
+
+    run("import solaros\n"
+        "assert solaros.ble.hid is not solaros.hid\n"
+        "assert solaros.ble.hid.__name__ == 'solaros.ble.hid'\n"
+        "assert solaros.ble.hid.keyboard is not solaros.hid.keyboard\n"
+        "assert callable(solaros.ble.hid.status) and callable(solaros.ble.hid.keyboard.press)\n"
+        "assert solaros.streams.ble is not solaros.ble\n");
+}
+
 int main(void)
 {
     assert(!ble_service_suite());
@@ -95,6 +125,7 @@ int main(void)
     void *heap = malloc(2 * 1024 * 1024); assert(heap);
     mp_cstack_init_with_top(&top, 1024 * 1024);
     gc_init(heap, (char *)heap + 2 * 1024 * 1024); mp_init();
+    check_module_namespaces();
     mp_obj_dict_t *globals = module("ble");
 #define EXPOSE(name, object) mp_obj_dict_store(MP_OBJ_FROM_PTR(globals), python_key(name), MP_OBJ_FROM_PTR(&(object)))
     EXPOSE("scan", solaros_ble_scan_obj);

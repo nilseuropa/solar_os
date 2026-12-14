@@ -31,6 +31,8 @@ typedef struct {
 
 esp_err_t gpio_config(const gpio_config_t *config);
 esp_err_t gpio_reset_pin(gpio_num_t pin);
+esp_err_t gpio_sleep_sel_en(gpio_num_t pin);
+esp_err_t gpio_sleep_sel_dis(gpio_num_t pin);
 int gpio_get_level(gpio_num_t pin);
 esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level);
 esp_err_t gpio_install_isr_service(int flags);

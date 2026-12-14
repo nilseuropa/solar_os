@@ -85,8 +85,12 @@ static void clear_device(trackball_t *device)
             (void)gpio_set_intr_type(channel->pin, GPIO_INTR_DISABLE);
             (void)gpio_isr_handler_remove(channel->pin);
         }
-        if (channel->configured)
+        if (channel->configured) {
             (void)gpio_reset_pin(channel->pin);
+#if CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND || CONFIG_PM_SLP_DISABLE_GPIO
+            (void)gpio_sleep_sel_en(channel->pin);
+#endif
+        }
     }
     if (device->source)
         solar_os_input_source_close(device->source);
@@ -169,6 +173,13 @@ esp_err_t solar_os_trackball_attach(const char *name, const solar_os_expansion_b
         if (err != ESP_OK)
             break;
         channel->configured = true;
+#if CONFIG_ESP_SLEEP_GPIO_RESET_WORKAROUND || CONFIG_PM_SLP_DISABLE_GPIO
+        /* Disabling the Hall input in light sleep can create GPIO edges
+         * when the pad switches between sleep and active configurations. */
+        err = gpio_sleep_sel_dis(channel->pin);
+        if (err != ESP_OK)
+            break;
+#endif
         err = gpio_isr_handler_add(channel->pin, trackball_edge, (void *)(token | (slot * 4U + i)));
         if (err != ESP_OK)
             break;

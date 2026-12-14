@@ -490,6 +490,11 @@ label = "MeshCore BLE companion"
 category = "Radio"
 members = ["job_meshcore_ble"]
 
+[groups.reticulum]
+label = "Reticulum"
+category = "Network"
+members = ["job_reticulum", "service_lxmf"]
+
 [groups.audio_commands]
 label = "Audio playback and recording commands"
 category = "Audio"
@@ -754,6 +759,11 @@ members = ["xl9555"]
 label = "PCA9535 GPIO controller"
 category = "Expansion hardware"
 members = ["pca9535"]
+
+[groups.mcp23017]
+label = "MCP23017 GPIO controller"
+category = "Expansion hardware"
+members = ["expansion_mcp23017"]
 
 [groups.m5ioe1]
 label = "M5IOE1 GPIO controller"
@@ -1285,7 +1295,7 @@ sources = [
   "services/solar_os_native.c",
   "services/solar_os_native_elf.c",
 ]
-requires = ["espressif__elf_loader", "esp_timer", "pthread"]
+requires = ["espressif__elf_loader", "esp_mm", "esp_timer", "nvs_flash", "pthread"]
 targets = ["esp32s3"]
 capabilities = ["psram"]
 
@@ -1377,6 +1387,10 @@ sources = ["shell/solar_os_shell_hardware.c"]
 label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
+
+[packages.service_lxmf]
+label = "service.lxmf"
+depends = ["service_reticulum"]
 
 [packages.service_contacts]
 label = "service.contacts"
@@ -1606,7 +1620,7 @@ depends = [
   "service_json",
   "service_zip",
 ]
-sources = ["services/solar_os_playground.c"]
+sources = ["services/solar_os_playground.c", "services/solar_os_playground_build.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
 
@@ -2085,62 +2099,30 @@ requires = ["esp_hw_support"]
 
 [packages.service_meshcore_common]
 label = "service.meshcore-common"
-depends = ["service_contacts", "service_messaging"]
-sources = ["services/solar_os_meshcore_instances.c"]
-requires = ["nvs_flash"]
+depends = ["service_contacts", "service_messaging", "service_native_modules"]
+sources = ["services/solar_os_meshcore_client.c"]
+requires = ["mbedtls", "nvs_flash"]
+targets = ["esp32s3"]
 capabilities = ["psram"]
 
 [packages.service_meshcore]
 label = "service.meshcore"
-depends = [
-  "service_meshcore_common",
-  "service_contacts",
-  "service_credentials",
-  "service_link",
-  "service_messaging",
-  "service_radio",
-]
-sources = [
-  "services/solar_os_meshcore.cpp",
-  "services/solar_os_meshcore_channel_key.cpp",
-  "services/solar_os_meshcore_stream.c",
-  "services/solar_os_meshcore_stream_codec.c",
-  "vendor/meshcore/Dispatcher.cpp",
-  "vendor/meshcore/Identity.cpp",
-  "vendor/meshcore/Mesh.cpp",
-  "vendor/meshcore/Packet.cpp",
-  "vendor/meshcore/Utils.cpp",
-  "vendor/meshcore/helpers/AdvertDataHelpers.cpp",
-  "vendor/meshcore/helpers/BaseChatMesh.cpp",
-  "vendor/meshcore/helpers/TxtDataHelpers.cpp",
-  "vendor/meshcore/crypto/AESEsp32.cpp",
-  "vendor/meshcore/crypto/BlockCipher.cpp",
-  "vendor/meshcore/crypto/Crypto.cpp",
-  "vendor/meshcore/crypto/Hash.cpp",
-  "vendor/meshcore/crypto/SHA256.cpp",
-  "vendor/meshcore/ed25519/add_scalar.c",
-  "vendor/meshcore/ed25519/fe.c",
-  "vendor/meshcore/ed25519/ge.c",
-  "vendor/meshcore/ed25519/key_exchange.c",
-  "vendor/meshcore/ed25519/keypair.c",
-  "vendor/meshcore/ed25519/sc.c",
-  "vendor/meshcore/ed25519/seed.c",
-  "vendor/meshcore/ed25519/sha512.c",
-  "vendor/meshcore/ed25519/sign.c",
-  "vendor/meshcore/ed25519/verify.c",
-]
-requires = ["mbedtls", "nvs_flash"]
+depends = ["service_meshcore_common", "service_credentials", "service_link", "service_radio"]
 capabilities = ["psram"]
 any_capabilities = ["expansion_spi", "expansion_gpio", "expansion_uart"]
 
 [packages.service_meshcore_ble]
 label = "service.meshcore-ble"
-depends = ["service_ble", "service_contacts", "service_messaging", "service_meshcore_common"]
-sources = [
-  "services/solar_os_meshcore_ble.c",
-  "services/solar_os_meshcore_ble_protocol.c",
-]
+depends = ["service_meshcore_common", "service_ble"]
 capabilities = ["ble", "psram"]
+
+[packages.service_reticulum]
+label = "service.reticulum"
+depends = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_wifi"]
+sources = ["services/solar_os_reticulum_client.c"]
+requires = ["bootloader_support", "bt", "esp_timer", "lwip", "mbedtls", "nvs_flash"]
+targets = ["esp32s3"]
+capabilities = ["psram", "sd", "wifi"]
 
 [packages.expansion_rfm69]
 label = "expansion.rfm69"
@@ -2879,11 +2861,25 @@ sources = ["services/solar_os_gpio_matrix.c", "services/solar_os_gpio_matrix_dri
 requires = ["espressif__keyboard_button", "esp_driver_gpio"]
 capabilities = ["expansion_gpio"]
 
+[packages.driver_mcp23017]
+label = "driver.mcp23017"
+depends = ["service_i2c"]
+sources = ["drivers/mcp23017.c"]
+capabilities = ["expansion_i2c"]
+
+[packages.expansion_mcp23017]
+label = "expansion.mcp23017"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_mcp23017_gpio_expansion_driver"]
+depends = ["driver_mcp23017", "service_expansion"]
+sources = ["services/solar_os_mcp23017_gpio.c"]
+capabilities = ["expansion_i2c"]
+
 [packages.expansion_mcp23017_keyboard]
 label = "expansion.mcp23017-keyboard"
 targets = ["esp32", "esp32s3"]
 expansion_drivers = ["solar_os_mcp23017_keyboard_expansion_driver"]
-depends = ["service_expansion", "service_i2c", "service_input_keymap"]
+depends = ["driver_mcp23017", "service_expansion", "service_input_keymap"]
 sources = ["drivers/mcp23017_matrix.c", "services/solar_os_mcp23017_keyboard.c"]
 requires = ["esp_timer"]
 capabilities = ["expansion_i2c"]
@@ -3296,7 +3292,7 @@ sources = [
   "services/solar_os_gt911.c",
   "services/solar_os_gt911_driver.c",
 ]
-requires = ["esp_driver_gpio"]
+requires = ["esp_driver_gpio", "esp_pm"]
 capabilities = ["i2c", "gpio"]
 
 [packages.driver_mgc3130]
@@ -4057,6 +4053,15 @@ label = "job.ntp-sync"
 depends = ["service_net"]
 sources = ["jobs/solar_os_ntp_sync_job.c"]
 capabilities = ["wifi"]
+
+[packages.job_reticulum]
+label = "job.reticulum"
+depends = ["service_reticulum"]
+sources = [
+  "jobs/solar_os_reticulum_job.c",
+  "shell/solar_os_shell_reticulum.c",
+]
+capabilities = ["psram", "sd", "wifi"]
 
 [packages.service_speech]
 label = "service.speech"

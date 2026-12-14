@@ -462,7 +462,7 @@ void Link::validate_proof(const Packet& packet) {
 				TRACEF("Link %s validating identity", link_id().toHex().c_str());
 				if (_object->_destination.identity().validate(signature, signed_data)) {
 					if (_object->_status != Type::Link::HANDSHAKE) {
-						throw std::runtime_error("Invalid link state for proof validation: " + _object->_status);
+						throw std::runtime_error("Invalid link state for proof validation: " + std::to_string(_object->_status));
 					}
 					_object->_rtt = OS::time() - _object->_request_time;
 					_object->_attached_interface = packet.receiving_interface();
@@ -892,6 +892,9 @@ void Link::tick_resources() {
 void Link::start_watchdog() {
 }
 
+// One pass of the reference watchdog loop (Link.__watchdog_job() in RNS).
+// The reference sleeps between passes; here each pass checks the time
+// instead, so the sleep times become deadlines.
 void Link::__watchdog_job() {
 	assert(_object);
 	if (_object->_watchdog_lock) {
@@ -920,11 +923,15 @@ void Link::__watchdog_job() {
 		}
 		case Type::Link::ACTIVE:
 		{
+			//p last_inbound = max(max(self.last_inbound, self.last_proof), activated_at)
 			const double last_inbound = std::max(std::max(_object->_last_inbound, _object->_last_proof), _object->_activated_at);
-			if (now >= last_inbound + _object->_keepalive || now >= _object->_last_outbound + _object->_keepalive) {
+			//p if now >= last_inbound + self.keepalive:
+			if (now >= last_inbound + _object->_keepalive) {
+				//p if self.initiator and now >= self.last_keepalive + self.keepalive:
 				if (_object->_initiator && now >= _object->_last_keepalive + _object->_keepalive) {
 					send_keepalive();
 				}
+				//p if time.time() >= last_inbound + self.stale_time:
 				if (now >= last_inbound + _object->_stale_time) {
 					_object->_status = Type::Link::STALE;
 				}
@@ -933,9 +940,14 @@ void Link::__watchdog_job() {
 		}
 		case Type::Link::STALE:
 		{
+			// The reference sleeps rtt*keepalive_timeout_factor + STALE_GRACE
+			// after marking the link stale, capped at WATCHDOG_MAX_SLEEP, then
+			// closes it unless inbound traffic made it active again. The link
+			// went stale at last_inbound + stale_time.
 			const double last_inbound = std::max(std::max(_object->_last_inbound, _object->_last_proof), _object->_activated_at);
-			const double grace = _object->_rtt * _object->_keepalive_timeout_factor + Type::Link::STALE_GRACE;
+			const double grace = std::min(_object->_rtt * _object->_keepalive_timeout_factor + Type::Link::STALE_GRACE, (double)Type::Link::WATCHDOG_MAX_SLEEP);
 			if (now >= last_inbound + _object->_stale_time + grace) {
+				//p self.__teardown_packet()
 				Packet(*this, _object->_link_id).context(Type::Packet::LINKCLOSE).send();
 				had_outbound();
 				_object->_status = Type::Link::CLOSED;
@@ -1266,9 +1278,14 @@ void Link::receive(const Packet& packet) {
                             //p transfer_size = len(umsgpack.packb(response_data))-2
 							Bytes request_id;
 							Bytes response_data;
+							// Splice, as response_resource_concluded() does: response_data
+							// is the raw msgpack of the response, whatever its type.
 							if (unpack_response_envelope(packed_response, request_id, response_data)) {
 								size_t transfer_size = response_data.size() > 2 ? response_data.size() - 2 : 0;
 								handle_response(request_id, response_data, transfer_size, transfer_size);
+							}
+							else {
+								DEBUG("Failed to parse incoming response packet envelope");
 							}
 						}
 					}

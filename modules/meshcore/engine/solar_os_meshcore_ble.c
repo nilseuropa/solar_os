@@ -1,4 +1,5 @@
-#include "solar_os_meshcore_ble.h"
+#include "meshcore_ble.h"
+#include "../platform.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -11,7 +12,7 @@
 #include "solar_os_memory.h"
 #include "solar_os_meshcore_ble_protocol.h"
 #include "solar_os_messaging.h"
-#include "solar_os_meshcore_instances.h"
+#include "meshcore_instances.h"
 #include "solar_os_time.h"
 
 #define MESHCORE_BLE_CONNECT_TIMEOUT_MS 12000U
@@ -67,7 +68,7 @@ static meshcore_ble_service_t *current_service(void)
 #define service (*current_service())
 static void finish_legacy_call(void **lease) { solar_os_meshcore_legacy_end(*lease); }
 
-static portMUX_TYPE service_lock = portMUX_INITIALIZER_UNLOCKED;
+#define service_lock (*solar_os_meshcore_platform->ble_lock)
 
 static uint32_t now_ms(void)
 {
@@ -960,19 +961,6 @@ void solar_os_meshcore_ble_note_stack_watermark(uint32_t bytes)
         service.status.stack_watermark_bytes = bytes;
     }
     portEXIT_CRITICAL(&service_lock);
-}
-
-const char *solar_os_meshcore_ble_state_name(solar_os_meshcore_ble_state_t state)
-{
-    switch (state) {
-    case SOLAR_OS_MESHCORE_BLE_STOPPED: return "stopped";
-    case SOLAR_OS_MESHCORE_BLE_CONNECTING: return "connecting";
-    case SOLAR_OS_MESHCORE_BLE_PAIRING: return "pairing";
-    case SOLAR_OS_MESHCORE_BLE_SYNCING: return "syncing";
-    case SOLAR_OS_MESHCORE_BLE_ONLINE: return "online";
-    case SOLAR_OS_MESHCORE_BLE_BACKOFF: return "backoff";
-    default: return "unknown";
-    }
 }
 
 static esp_err_t ble_instance_start(const solar_os_meshcore_instance_config_t *config, const char *owner)

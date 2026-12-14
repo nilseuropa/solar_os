@@ -5,6 +5,9 @@
 #include "esp_check.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#if CONFIG_PM_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE
+#include "esp_pm.h"
+#endif
 #include "solar_os_buses.h"
 
 #define GT911_REG_PRODUCT_ID 0x8140U
@@ -46,9 +49,8 @@ esp_err_t gt911_init(const char *i2c_bus,
     return gt911_init_with_reset(i2c_bus, address, alternate_address, irq_pin, -1, -1, 1);
 }
 
-static esp_err_t reset_controller(int irq_pin, int reset_pin, uint8_t address)
+static esp_err_t reset_controller_pins(int irq_pin, int reset_pin, uint8_t address)
 {
-    if (reset_pin < 0) return ESP_OK;
     const gpio_config_t output = {
         .pin_bit_mask = (1ULL << irq_pin) | (1ULL << reset_pin),
         .mode = GPIO_MODE_OUTPUT,
@@ -63,6 +65,27 @@ static esp_err_t reset_controller(int irq_pin, int reset_pin, uint8_t address)
     ESP_RETURN_ON_ERROR(gpio_config(&input), TAG, "release irq failed");
     vTaskDelay(pdMS_TO_TICKS(50));
     return ESP_OK;
+}
+
+static esp_err_t reset_controller(int irq_pin, int reset_pin, uint8_t address)
+{
+    if (reset_pin < 0) return ESP_OK;
+#if CONFIG_PM_ENABLE && CONFIG_FREERTOS_USE_TICKLESS_IDLE
+    /* GT911 samples INT when reset is released to select its I2C address.
+     * Idle light sleep can float the pin during the reset delays. */
+    esp_pm_lock_handle_t sleep_lock;
+    ESP_RETURN_ON_ERROR(esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "gt911-reset", &sleep_lock),
+                        TAG, "reset sleep lock failed");
+    esp_err_t err = esp_pm_lock_acquire(sleep_lock);
+    if (err == ESP_OK) {
+        err = reset_controller_pins(irq_pin, reset_pin, address);
+        (void)esp_pm_lock_release(sleep_lock);
+    }
+    (void)esp_pm_lock_delete(sleep_lock);
+    return err;
+#else
+    return reset_controller_pins(irq_pin, reset_pin, address);
+#endif
 }
 
 esp_err_t gt911_init_with_reset(const char *i2c_bus, uint8_t address,

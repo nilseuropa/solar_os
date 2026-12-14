@@ -444,6 +444,7 @@ int main(void) {
         source = (ROOT / "src/main.c").read_text()
         power = source.split("case SOLAR_OS_SHUTDOWN_POWER: {", 1)[1].split(
             "\n    default:", 1)[0].rsplit("}", 1)[0]
+        power_off = function("src/main.c", "shutdown_power_off")
         run_c(r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -475,6 +476,7 @@ static esp_err_t configure_rtc_wakeup(uint64_t mask, int mode) { return esp_slee
 static esp_err_t solar_os_power_off(void) { cutoff++; return off_result; }
 static void vTaskDelay(int delay) { assert(delay == 100); delays++; }
 static void esp_deep_sleep_start(void) { slept++; }
+''' + power_off + r'''
 static esp_err_t power_step(void) {
 ''' + power + r'''
 }

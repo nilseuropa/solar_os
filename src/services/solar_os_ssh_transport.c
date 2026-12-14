@@ -19,7 +19,7 @@
 #include "solar_os_ssh.h"
 #include "solar_os_ssh_keys.h"
 #include "solar_os_storage.h"
-#include "solar_os_wifi.h"
+#include "solar_os_network.h"
 
 #define SOLAR_OS_SSH_TRANSPORT_SOCKET_WAIT_MS 100
 #define SOLAR_OS_SSH_TRANSPORT_DIR ".ssh"
@@ -698,10 +698,8 @@ esp_err_t solar_os_ssh_transport_open(const solar_os_ssh_transport_config_t *con
         .socket_fd = -1,
     };
 
-    solar_os_wifi_status_t wifi_status;
-    solar_os_wifi_get_status(&wifi_status);
-    if (!wifi_status.has_ip) {
-        transport_send_error(config, "WiFi is not connected");
+    if (!solar_os_network_path_get_preferred(NULL)) {
+        transport_send_error(config, "Network is not connected");
         return ESP_ERR_INVALID_STATE;
     }
 

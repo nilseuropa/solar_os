@@ -4,7 +4,7 @@ title = "Messaging, contacts, and credential security"
 section = "service"
 summary = "Manage contacts, conversations, trust, and saved credentials"
 aliases = ["contacts.service", "credentials"]
-keywords = "messaging contacts credentials trust endpoint gateway meshcore security"
+keywords = "messaging contacts credentials trust endpoint gateway meshcore reticulum lxmf security"
 packages_any = ["service_contacts", "service_credentials"]
 +++
 # Messaging identities and security
@@ -91,8 +91,9 @@ Imports keep existing contacts and report skipped entries when full.
 
 The credential store holds provider keys and tokens. Secret values are not
 shown in Inbox, logs, autocomplete, agent tools, Python, or Lua. They are saved in
-`.settings/credentials.bin` on mounted storage. Existing NVS records migrate only
-after a checked file is committed. The file is not encrypted. SSH keys, agent API keys, and other provider tokens keep their separate
+`.settings/credentials.bin` on mounted storage. Existing device-wide NVS records
+can migrate to internal flash when booting without an SD card. The migration
+removes those records after a checked file is committed. The file is not encrypted. SSH keys, agent API keys, and other provider tokens keep their separate
 stores.
 
 See `contacts` for the TUI and mutation commands. `chat` is the unified
@@ -108,16 +109,22 @@ older messages. Chat loads each conversation from disk. Use Page Up and Page
 Down to move through older and newer history pages. `messages list ID` reads
 the complete saved conversation.
 
-SolarOS selects mounted storage when creating the archive and saves that
-location in internal flash. If SD mounts after startup, an internal archive
-moves to SD through a checked, synced copy before the saved location changes.
-Existing files on SD are not overwritten. An unavailable saved volume is retried
-when it returns; a new empty archive does not replace its history.
+At startup, Messaging uses the mounted SD card or falls back to internal
+flash. Each volume keeps its own profiles, contacts, Inbox, and message
+history. To switch cards, shut down before removing the card and start SolarOS
+with the replacement card. Putting the previous card back restores its saved
+state on the next boot. Internal-flash history stays on internal flash.
+
+To start fresh on a card, back up or rename `.chat`, `.contacts`, `.inbox`,
+and `.messages` on the card, then start SolarOS. Chat starts with empty
+history and fresh profiles on that card. Provider keys and tokens in
+`.settings/credentials.bin` are managed separately.
+
 If storage is unavailable or a write fails, `messages status` reports the error.
 New sends are queued only after their history is saved.
 
-Existing full message records and incoming message records from the compact
-Inbox store migrate to the archive. Their original files are retained.
+Existing full message records and compact Inbox records migrate to the archive
+on the same volume. Their original files are retained.
 
 Direct messages to a blocked endpoint are always rejected. A discovered
 endpoint requires an explicit second confirmation in Chat or
@@ -319,3 +326,10 @@ use the same conversations and trust states as gateway messages; shared-key
 groups remain visibly sender-unverified. A `radio-link` or `espnow-link` job
 started with `chat=on` adds unencrypted, packet-sized Link broadcast and direct
 conversations and discovers source device IDs as Contacts.
+
+The `lxmf` provider carries LXMF messages over a Reticulum network, with
+peers discovered from their `lxmf.delivery` announces; the `reticulum`
+instance only holds the node identity. Messages are signed and encrypted end
+to end. A message with an invalid signature is dropped, and one from a sender
+that has not announced yet is held back until its signature can be checked.
+See `reticulum` for its limits.

@@ -39,14 +39,14 @@ const char *esp_err_to_name(esp_err_t e) { (void)e;return "error"; }
 static size_t solar_os_tui_cols(solar_os_tui_t *t) { (void)t;return cols; }
 static size_t solar_os_tui_screen_content_rows(solar_os_tui_t *t,size_t a,size_t b) { (void)t;return rows-a-b; }
 static void solar_os_tui_clear(solar_os_tui_t *t) { (void)t;memset(screen,0,sizeof(screen));*popup_title=*popup_text=0; }
-static void solar_os_tui_draw_title(solar_os_tui_t *t,const char *a,const char *b) { (void)t;(void)b;strlcpy(screen[0],a,cols+1); }
+static esp_err_t solar_os_tui_draw_title(solar_os_tui_t *t,const char *a,const char *b) { (void)t;(void)b;strlcpy(screen[0],a,cols+1);return ESP_OK; }
 static void solar_os_tui_write_cell(solar_os_tui_t *t,size_t row,size_t col,size_t width,const char *text,unsigned attr)
 { (void)t;(void)attr;assert(row<rows && col+width<=cols);strlcpy(screen[row]+col,text,width+1); }
 static void solar_os_tui_draw_footer(solar_os_tui_t *t,const char *a,const char *b) { (void)t;strlcpy(screen[rows-1],*a?a:b,cols+1); }
-static void solar_os_tui_text_popup(solar_os_tui_t *t,const solar_os_tui_rect_t *b,const char *title,const char *text,solar_os_tui_rect_t *out)
-{ (void)t;assert(b->row+b->height<=rows && b->width<=cols);strlcpy(popup_title,title,sizeof(popup_title));strlcpy(popup_text,text,sizeof(popup_text));if(out)*out=*b; }
-static void solar_os_tui_progress_bar(solar_os_tui_t *t,size_t r,size_t c,size_t w,const char *label,uint64_t v,uint64_t total,bool known)
-{ (void)t;(void)label;(void)known;assert(r<rows && c+w<=cols);bars++;progress_value=v;progress_total=total; }
+static esp_err_t solar_os_tui_text_popup(solar_os_tui_t *t,const solar_os_tui_rect_t *b,const char *title,const char *text,solar_os_tui_rect_t *out)
+{ (void)t;assert(b->row+b->height<=rows && b->width<=cols);strlcpy(popup_title,title,sizeof(popup_title));strlcpy(popup_text,text,sizeof(popup_text));if(out)*out=*b;return ESP_OK; }
+static esp_err_t solar_os_tui_progress_bar(solar_os_tui_t *t,size_t r,size_t c,size_t w,const char *label,uint64_t v,uint64_t total,bool known)
+{ (void)t;(void)label;(void)known;assert(r<rows && c+w<=cols);bars++;progress_value=v;progress_total=total;return ESP_OK; }
 static void solar_os_tui_set_cursor_visible(solar_os_tui_t *t,bool v) { (void)t;(void)v; }
 static void solar_os_tui_refresh(solar_os_tui_t *t) { (void)t; }
 static void solar_os_tui_end(solar_os_tui_t *t) { (void)t; }
@@ -63,9 +63,12 @@ esp_err_t solar_os_module_catalog_load(solar_os_module_catalog_t **out,char *d,s
 esp_err_t solar_os_module_catalog_fetch_ex(solar_os_module_catalog_t **out,solar_os_module_package_cancel_fn cancel,void *u,char *d,size_t n)
 { fetches++;*out=NULL;if(fail_refresh || cancel(u)){strlcpy(d,"network unavailable",n);return ESP_FAIL;}*out=copy_catalog();return ESP_OK; }
 void solar_os_module_catalog_free(solar_os_module_catalog_t *c) { if(c)free(c->packages);free(c); }
+bool solar_os_module_catalog_is_current(const solar_os_module_catalog_t *c)
+{ return c && c->source_generation == saved.source_generation; }
 const char *solar_os_module_type_name(solar_os_module_type_t t) { (void)t;return "module"; }
-esp_err_t solar_os_module_package_install(const char *id,const solar_os_module_install_options_t *o,solar_os_module_install_result_t *r,char *d,size_t n)
-{ (void)r;(void)d;(void)n;assert(!strcmp(id,"robot"));installs++;o->progress(50,100,o->user);return ESP_OK; }
+esp_err_t solar_os_module_package_install_from_catalog(const char *id, const solar_os_module_catalog_t *viewed,
+    const solar_os_module_install_options_t *o, solar_os_module_install_result_t *r, char *d, size_t n)
+{ (void)r;(void)d;(void)n;assert(solar_os_module_catalog_is_current(viewed));assert(!strcmp(id,"robot"));installs++;o->progress(50,100,o->user);return ESP_OK; }
 esp_err_t solar_os_module_package_remove(const char *id,char *d,size_t n)
 {
     (void)d;
@@ -79,7 +82,7 @@ esp_err_t solar_os_module_package_remove(const char *id,char *d,size_t n)
     return ESP_OK;
 }
 
-/* VIEWPORT */
+/* WIDGETS */
 /* TUI */
 
 static solar_os_context_t ctx;
@@ -179,6 +182,16 @@ int main(void) {
     pkg_tui_operation_task(NULL);assert(pkg_tui_state_release_ready());
     pkg_tui_cleanup();cache_available=false;fail_worker=false;
     assert(pkg_tui_start(&ctx)==ESP_OK && !pkg_tui.busy && !pkg_tui.catalog && fetches==5);
-    assert(pkg_tui_visible_count()==4);pkg_tui_cleanup();free(pkg_tui_state);
+    assert(pkg_tui_visible_count()==4);pkg_tui_cleanup();
+    cache_available = true;
+    assert(pkg_tui_start(&ctx) == ESP_OK && pkg_tui.catalog);
+    find_id("robot");
+    key('I');
+    assert(pkg_tui.prompt_operation == PKG_TUI_OPERATION_INSTALL);
+    ++saved.source_generation;
+    key('y');
+    assert(!pkg_tui.catalog && !pkg_tui.prompt_operation && !pkg_tui.busy && installs == 1);
+    assert(strstr(screen[rows - 1], "source changed"));
+    pkg_tui_cleanup();free(pkg_tui_state);
     puts("pkg TUI: offline open, folders, navigation, confirmation, progress, cancellation and results passed");
 }

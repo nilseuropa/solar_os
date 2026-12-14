@@ -81,6 +81,9 @@ typedef enum {
     SOLAR_OS_INPUT_KEYBOARD_LAYOUT_RO,
 } solar_os_input_keyboard_layout_t;
 
+/* New layout IDs extend the values accepted by the v1 ABI. */
+#define SOLAR_OS_INPUT_KEYBOARD_LAYOUT_PL ((solar_os_input_keyboard_layout_t)5)
+
 typedef enum {
     SOLAR_OS_INPUT_KEY_PRESS,
     SOLAR_OS_INPUT_KEY_RELEASE,

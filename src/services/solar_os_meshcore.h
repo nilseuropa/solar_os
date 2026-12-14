@@ -16,7 +16,6 @@ extern "C" {
 #define SOLAR_OS_MESHCORE_UPSTREAM_COMMIT \
     "03b6ef4b0de98fc70b49ef10a6d0d61f8381fb7a"
 
-esp_err_t solar_os_meshcore_init(void);
 esp_err_t solar_os_meshcore_get_status(solar_os_meshcore_status_t *status);
 
 esp_err_t solar_os_meshcore_identity_generate(bool force);
@@ -39,14 +38,8 @@ esp_err_t solar_os_meshcore_channel_add(const char *name,
 esp_err_t solar_os_meshcore_channel_remove(const char *name);
 esp_err_t solar_os_meshcore_channel_public_set(bool enabled);
 
-esp_err_t solar_os_meshcore_start(const char *radio,
-                                  const char *profile,
-                                  const char *owner);
-void solar_os_meshcore_loop_once(void);
 esp_err_t solar_os_meshcore_request_advert(
     solar_os_meshcore_advert_t advert);
-void solar_os_meshcore_note_stack_watermark(uint32_t bytes);
-void solar_os_meshcore_stop(void);
 
 #ifdef __cplusplus
 }

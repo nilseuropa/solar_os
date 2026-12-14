@@ -79,7 +79,7 @@ TickType_t xTaskGetTickCount(void) { return 1000; }
 void vTaskDelay(TickType_t ticks) { (void)ticks; }
 const char *esp_err_to_name(esp_err_t error) { (void)error; return "test error"; }
 bool __wrap_solar_os_storage_is_mounted(void) { return true; }
-bool __wrap_solar_os_storage_sd_is_mounted(void) { return true; }
+bool __wrap_solar_os_storage_sd_is_mounted(void) { return test_sd_root != NULL; }
 const char *__wrap_solar_os_storage_sd_mount_point(void) { return test_sd_root ? test_sd_root : test_root; }
 bool __wrap_solar_os_storage_flash_is_mounted(void) { return true; }
 const char *__wrap_solar_os_storage_flash_mount_point(void) { return test_root; }
@@ -94,10 +94,8 @@ esp_err_t __wrap_solar_os_storage_get_usage(solar_os_storage_usage_t *usage)
 { memset(usage, 0, sizeof(*usage)); usage->free_bytes = 1024 * 1024; return ESP_OK; }
 int __real_rename(const char *source, const char *destination);
 static bool fail_migration_promotion;
-static bool fail_history_move;
 int __wrap_rename(const char *source, const char *destination)
 {
-    if (fail_history_move && strstr(source, ".promote")) { fail_history_move = false; errno = EIO; return -1; }
     if (fail_migration_promotion && strstr(source, ".tmp") != NULL && strstr(source, "/.messages/") == NULL) {
         fail_migration_promotion = false;
         errno = EIO;
@@ -113,7 +111,8 @@ esp_err_t solar_os_inbox_init(void) { return ESP_OK; }
 esp_err_t solar_os_inbox_saved_snapshot(const char *path, solar_os_inbox_entry_t *entries,
     size_t capacity, size_t *count)
 {
-    (void)path; assert(capacity >= 1); *count = inbox_migration_fixture ? 1 : 0;
+    assert(capacity >= 1);
+    *count = inbox_migration_fixture && strstr(path, "/card/") == NULL ? 1 : 0;
     if (*count) {
         memset(entries, 0, sizeof(*entries)); entries->id = 10; entries->source_id = 9999;
         entries->timestamp_ms = 1700000000000ULL; entries->unread = true;
@@ -770,7 +769,6 @@ static void test_disk_history_beyond_cache(void)
     /* A later-mounted default volume cannot hide the selected archive. */
     char sd[256]; snprintf(sd, sizeof(sd), "%s/sd", test_root); assert(mkdir(sd, 0700) == 0);
     test_default_root = sd;
-    restart_messages();
     assert(solar_os_messaging_message_get(sent, &m) == ESP_OK);
     test_default_root = test_root; assert(rmdir(sd) == 0);
     size_t removed;
@@ -804,8 +802,8 @@ static void test_disk_history_beyond_cache(void)
     snprintf(offline, sizeof(offline), "%s.offline", messaging.store_path);
     assert(rename(messaging.store_path, offline) == 0);
     restart_messages();
-    assert(solar_os_messaging_get_status(&status) == ESP_OK && !status.persistent && status.storage_error != ESP_OK);
-    assert(access(messaging.store_path, F_OK) != 0 && access(offline, F_OK) == 0);
+    assert(solar_os_messaging_get_status(&status) == ESP_OK && status.persistent && !status.messages);
+    assert(access(offline, F_OK) == 0 && unlink(messaging.store_path) == 0);
     assert(rename(offline, messaging.store_path) == 0);
     restart_messages();
     assert(solar_os_messaging_message_get(irc, &m) == ESP_OK);
@@ -844,54 +842,107 @@ static void test_concurrent_history(void)
     assert(solar_os_messaging_clear(0, NULL) == ESP_OK);
 }
 
-static void test_late_sd_promotion(void)
+static void test_card_local_history(void)
 {
-    solar_os_messaging_inbound_t in = {.provider=1, .conversation_key="late-sd", .conversation_title="Late SD",
-        .conversation_kind=SOLAR_OS_CONVERSATION_ROOM, .provider_message_key=991, .sender="peer", .body="preserved during promotion"};
-    solar_os_message_key_t key;
-    assert(solar_os_messaging_publish_inbound(&in,NULL,&key)==ESP_OK);
-    char sd[256], target[256], original[256];
-    snprintf(sd,sizeof(sd),"%s/late-sd",test_root); assert(mkdir(sd,0700)==0);
-    snprintf(target,sizeof(target),"%s/late-sd/.messages",test_root); assert(mkdir(target,0700)==0);
-    snprintf(target,sizeof(target),"%s/late-sd/.messages/history.bin",test_root);
-    strlcpy(original,messaging.store_path,sizeof(original));
-    fail_history_move=true;
-    messaging_history_lock();
-    assert(messaging_history_relocate_locked(target)!=ESP_OK);
-    messaging_history_unlock();
-    assert(!strcmp(original,messaging.store_path) && access(original,F_OK)==0 && access(target,F_OK)!=0);
-    test_sd_root=sd; messaging.sd_promotion_checked=false;
-    solar_os_messaging_status_t status;
-    assert(solar_os_messaging_get_status(&status)==ESP_OK && status.persistent && status.storage_error==ESP_OK);
-    assert(!strcmp(messaging.store_path,target) && access(original,F_OK)!=0);
+    solar_os_messaging_inbound_t inbound = {
+        .provider = 1, .conversation_key = "chat", .conversation_title = "Chat",
+        .conversation_kind = SOLAR_OS_CONVERSATION_ROOM, .provider_message_key = 991,
+        .sender = "peer", .body = "Flash history",
+    };
+    solar_os_message_key_t flash_key, card_key;
+    assert(solar_os_messaging_publish_inbound(&inbound, NULL, &flash_key) == ESP_OK);
+
+    char card[128], saved_card[128], old_location[128];
+    snprintf(card, sizeof(card), "%s/card", test_root);
+    snprintf(saved_card, sizeof(saved_card), "%s/card-a", test_root);
+    assert(solar_os_storage_default_path(".messages/location", old_location, sizeof(old_location)) == ESP_OK);
+    FILE *location = fopen(old_location, "wb"); assert(location);
+    assert(fputs("/missing-card/.messages/history.bin", location) >= 0 && fclose(location) == 0);
     restart_messages();
     solar_os_messaging_message_t message;
-    assert(solar_os_messaging_message_get(key,&message)==ESP_OK && !strcmp(message.body,in.body));
-    /* Conversation listing and cursors must attach a returned volume even
-     * when no status query or incoming message has run since boot. */
-    char offline[272]; snprintf(offline,sizeof(offline),"%s.offline",target);
-    assert(rename(target,offline)==0);
-    restart_messages(); assert(!messaging.persistent);
-    assert(rename(offline,target)==0);
-    solar_os_messaging_conversation_t conversations[SOLAR_OS_MESSAGING_CONVERSATION_CAPACITY];
-    assert(solar_os_messaging_conversation_snapshot(conversations,SOLAR_OS_MESSAGING_CONVERSATION_CAPACITY)>0);
-    assert(messaging.persistent);
-    assert(solar_os_messaging_message_get(key,&message)==ESP_OK);
-    assert(rename(target,offline)==0);
-    restart_messages(); assert(!messaging.persistent);
-    assert(rename(offline,target)==0);
-    assert(solar_os_messaging_provider_cursor(1,"late-sd")==991);
-    /* An interrupted location replacement recovers the old location record. */
-    char pin_backup[256]; snprintf(pin_backup,sizeof(pin_backup),"%s.bak",messaging.location_path);
-    assert(rename(messaging.location_path,pin_backup)==0);
-    restart_messages(); assert(solar_os_messaging_message_get(key,&message)==ESP_OK);
-    messaging_history_lock();
-    assert(messaging_history_relocate_locked(original)==ESP_OK);
-    messaging_history_unlock();
-    test_sd_root=NULL;
-    snprintf(target,sizeof(target),"%s/late-sd/.messages",test_root); assert(rmdir(target)==0);
-    assert(rmdir(sd)==0);
-    assert(solar_os_messaging_clear(0,NULL)==ESP_OK);
+    assert(solar_os_messaging_message_get(flash_key, &message) == ESP_OK);
+
+    assert(mkdir(card, 0700) == 0);
+    test_sd_root = test_default_root = card;
+    inbox_migration_fixture = true;
+    restart_contacts();
+    restart_messages();
+    inbox_migration_fixture = false;
+    solar_os_messaging_status_t status;
+    assert(solar_os_messaging_get_status(&status) == ESP_OK && status.persistent && !status.messages);
+    solar_os_contacts_status_t contacts_status;
+    assert(solar_os_contacts_get_status(&contacts_status) == ESP_OK && !contacts_status.contact_count);
+    assert(solar_os_messaging_message_get(flash_key, &message) == ESP_ERR_NOT_FOUND);
+    solar_os_contact_id_t contact_id;
+    const uint8_t address[] = "card-a-peer";
+    assert(solar_os_contacts_upsert_discovered(1, address, sizeof(address) - 1, "Card A contact",
+        SOLAR_OS_ENDPOINT_CAP_DIRECT, 1, NULL, 0, &contact_id, NULL) == ESP_OK);
+    assert(solar_os_messaging_profile_save(1, "A", 2) == ESP_OK);
+    assert(messaging_room_set_left(1, "chat", true) == ESP_OK);
+    char legacy_rooms[160], rooms[160], settings[160];
+    assert(solar_os_storage_default_path(".settings", settings, sizeof(settings)) == ESP_OK && mkdir(settings, 0700) == 0);
+    assert(solar_os_storage_default_path(".settings/messaging_rooms.bin.bak", legacy_rooms, sizeof(legacy_rooms)) == ESP_OK);
+    assert(solar_os_storage_default_path(".chat/rooms.bin", rooms, sizeof(rooms)) == ESP_OK);
+    assert(rename(rooms, legacy_rooms) == 0);
+    inbound.provider_message_key = 992;
+    inbound.body = "Card A history";
+    assert(solar_os_messaging_publish_inbound(&inbound, NULL, &card_key) == ESP_OK);
+    assert(rename(card, saved_card) == 0 && mkdir(card, 0700) == 0);
+    restart_contacts();
+    restart_messages();
+    assert(solar_os_messaging_get_status(&status) == ESP_OK && status.persistent && !status.messages);
+    assert(solar_os_messaging_message_get(card_key, &message) == ESP_ERR_NOT_FOUND);
+    assert(!solar_os_messaging_room_left(1, "chat"));
+    char profile[2];
+    assert(solar_os_messaging_profile_load(1, profile, sizeof(profile)) == ESP_ERR_NOT_FOUND);
+    assert(solar_os_contacts_get_status(&contacts_status) == ESP_OK && !contacts_status.contact_count);
+    inbound.provider_message_key = 993;
+    inbound.body = "Card B history";
+    assert(solar_os_messaging_publish_inbound(&inbound, NULL, NULL) == ESP_OK);
+    assert(unlink(messaging.store_path) == 0);
+    char path[160];
+    assert(solar_os_storage_default_path(".messages", path, sizeof(path)) == ESP_OK);
+    assert(rmdir(path) == 0);
+    assert(solar_os_storage_default_path(".contacts/contacts.bin", path, sizeof(path)) == ESP_OK);
+    assert(unlink(path) == 0);
+    assert(solar_os_storage_default_path(".contacts", path, sizeof(path)) == ESP_OK);
+    assert(rmdir(path) == 0 && rmdir(card) == 0);
+
+    assert(rename(saved_card, card) == 0);
+    restart_contacts();
+    restart_messages();
+    assert(solar_os_messaging_message_get(card_key, &message) == ESP_OK && !strcmp(message.body, "Card A history"));
+    assert(solar_os_messaging_room_left(1, "chat"));
+    assert(solar_os_messaging_profile_load(1, profile, sizeof(profile)) == ESP_OK && !strcmp(profile, "A"));
+    solar_os_contact_t contact;
+    assert(solar_os_contacts_get(contact_id, &contact) == ESP_OK && !strcmp(contact.display_name, "Card A contact"));
+    const char *files[] = {".messages/history.bin", ".chat/profiles/001.bin", ".chat/rooms.bin", ".contacts/contacts.bin"};
+    for (size_t i = 0; i < sizeof(files) / sizeof(files[0]); ++i) {
+        assert(solar_os_storage_default_path(files[i], path, sizeof(path)) == ESP_OK);
+        assert(unlink(path) == 0);
+    }
+    const char *dirs[] = {".messages", ".chat/profiles", ".chat", ".contacts"};
+    for (size_t i = 0; i < sizeof(dirs) / sizeof(dirs[0]); ++i) {
+        assert(solar_os_storage_default_path(dirs[i], path, sizeof(path)) == ESP_OK);
+        assert(rmdir(path) == 0);
+    }
+    /* The same card boots fresh after its state directories are deleted. */
+    restart_messages();
+    assert(solar_os_messaging_get_status(&status) == ESP_OK && status.persistent && !status.messages);
+    assert(!solar_os_messaging_room_left(1, "chat"));
+    assert(unlink(messaging.store_path) == 0 && unlink(rooms) == 0);
+    assert(solar_os_storage_default_path(".settings/messaging_rooms.bin", legacy_rooms, sizeof(legacy_rooms)) == ESP_OK);
+    assert(unlink(legacy_rooms) == 0 && rmdir(settings) == 0);
+    assert(solar_os_storage_default_path(".chat", path, sizeof(path)) == ESP_OK && rmdir(path) == 0);
+    assert(solar_os_storage_default_path(".messages", path, sizeof(path)) == ESP_OK && rmdir(path) == 0);
+    assert(rmdir(card) == 0);
+    test_sd_root = NULL;
+    test_default_root = test_root;
+    restart_contacts();
+    restart_messages();
+    assert(solar_os_messaging_message_get(flash_key, &message) == ESP_OK && !strcmp(message.body, "Flash history"));
+    assert(access(old_location, F_OK) == 0 && unlink(old_location) == 0);
+    assert(solar_os_messaging_clear(0, NULL) == ESP_OK);
 }
 
 static void test_history_navigation_io(void)
@@ -1148,7 +1199,7 @@ int main(void)
     test_disk_history_beyond_cache();
     test_sequential_history_rebuild();
     test_concurrent_history();
-    test_late_sd_promotion();
+    test_card_local_history();
     test_history_navigation_io();
     test_masked_provider_cursor();
     test_channel_ownership_and_restart();
@@ -1158,10 +1209,10 @@ int main(void)
     test_portable_provider();
 #endif
     char path[160];
-    const char *paths[] = { ".contacts/contacts.bin", ".messages/history.bin", ".messages/location", ".contacts", ".messages" };
-    for (size_t i = 0; i < 5; i++) {
+    const char *paths[] = { ".contacts/contacts.bin", ".messages/history.bin", ".contacts", ".messages" };
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
         assert(solar_os_storage_default_path(paths[i], path, sizeof(path)) == ESP_OK);
-        assert((i < 3 ? unlink(path) : rmdir(path)) == 0);
+        assert((i < 2 ? unlink(path) : rmdir(path)) == 0);
     }
     assert(rmdir(test_root) == 0);
     puts("messaging service tests: ok");

@@ -93,7 +93,7 @@ int main(void)
     assert(solar_os_input_set_keyboard_layout_list("us,ua") == ESP_OK);
     expect_list("us,ua");
     const unsigned saved_writes = writes;
-    const char *invalid[] = {NULL, "", ",us", "us,", "us,,ua", "us,us", "US,ua", "xx", "us, ua", "us,de,ua,fr,ro,us"};
+    const char *invalid[] = {NULL, "", ",us", "us,", "us,,ua", "us,us", "US,ua", "xx", "us, ua", "us,de,ua,fr,ro,pl"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
         assert(solar_os_input_set_keyboard_layout_list(invalid[i]) == ESP_ERR_INVALID_ARG);
     assert(writes == saved_writes);

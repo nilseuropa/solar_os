@@ -64,11 +64,9 @@ namespace RNS { namespace Cryptography {
 			}
 			// read last byte which is pad length
 			//pad = data[-1]
-			// Only the last byte is read, as Python's unpad() does: earlier
-			// versions of this file filled the rest of the padding with zeros.
 			size_t padlen = (size_t)data.data()[len-1];
 			//DEBUGF("PKCS7::unpad: pad len: %lu", padlen);
-			if (padlen == 0 || padlen > bs || padlen > len) {
+			if (padlen > bs || padlen > len) {
 				throw std::runtime_error("Cannot unpad, invalid padding length of " + std::to_string(padlen) + " bytes");
 			}
 			// truncate data to strip padding
