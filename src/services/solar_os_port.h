@@ -63,8 +63,12 @@ typedef esp_err_t (*solar_os_port_write_fn)(void *user,
                                             const uint8_t *data,
                                             size_t len,
                                             size_t *written);
-/* Best-effort flush of transport-side output. A NULL callback means the
- * driver has no buffered output. */
+/* Optional transport-side output flush. A NULL callback means the driver has
+ * no buffered output. The driver must make progress transmitting accepted
+ * output without requiring this callback while the transport is operational;
+ * flush accelerates pending output and provides a batching boundary. It must
+ * not retain accepted output indefinitely merely because no flush was
+ * requested. */
 typedef esp_err_t (*solar_os_port_flush_fn)(void *user, uint32_t timeout_ms);
 typedef esp_err_t (*solar_os_port_open_fn)(void *user);
 typedef esp_err_t (*solar_os_port_close_fn)(void *user);
@@ -75,11 +79,11 @@ typedef struct {
     uint32_t capabilities;
     solar_os_port_read_fn read;
     solar_os_port_write_fn write;
-    solar_os_port_flush_fn flush;
     solar_os_port_open_fn open;
     solar_os_port_close_fn close;
     void *user;
     solar_os_port_control_fn control;
+    solar_os_port_flush_fn flush;
 } solar_os_port_driver_t;
 
 typedef struct {
@@ -128,6 +132,16 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *handle,
  * the port service does not retry the flush or keep a retry queue. Drivers
  * without buffered output leave the flush callback NULL and accept this as a
  * no-op. Other errors may also leave output pending.
+ *
+ * The flush callback is an accelerator and boundary, not the only progress
+ * mechanism. While the transport is operational and able to accept data, a
+ * driver must transmit accepted output without waiting for an explicit flush.
+ * Progress that occurs only while read() is called is insufficient for
+ * write-only consumers. A timeout does not transfer ownership of the pending
+ * output to the port service.
+ *
+ * The driver owns serialization of concurrent read, write, flush and close
+ * callbacks; the port service does not serialize them.
  *
  * A flush callback keeps both the operation and the driver's user state alive:
  * solar_os_port_release() returns ESP_ERR_INVALID_STATE while a flush is

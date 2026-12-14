@@ -32,8 +32,7 @@ class PortShellCycleTest(unittest.TestCase):
             # the same behavioral fixture fail.
             checkpoint = (
                 "        if (shell_owns_output &&\n"
-                "            (input_activity || escape_activity || request_activity ||\n"
-                "             app_activity || tick_activity)) {\n"
+                "            (input_activity || escape_activity || tick_activity)) {\n"
                 "            (void)solar_os_shell_io_flush(io);\n"
                 "        }\n"
             )
@@ -43,9 +42,8 @@ class PortShellCycleTest(unittest.TestCase):
                 "        (void)shell_owns_output;\n"
                 "        (void)input_activity;\n"
                 "        (void)escape_activity;\n"
-                "        (void)request_activity;\n"
-                "        (void)app_activity;\n"
                 "        (void)tick_activity;\n"
+                "        (void)solar_os_shell_io_flush;\n"
             ))
             (tmp / "cycle_no_flush.inc").write_text(mutated)
             no_flush = tmp / "cycle-no-flush"

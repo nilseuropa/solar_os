@@ -1,5 +1,4 @@
 from pathlib import Path
-import platform
 import subprocess
 import tempfile
 import unittest
@@ -8,9 +7,8 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class NativeStreamApiTest(unittest.TestCase):
     def compile(self, fixture, sources, binary, flags=()):
-        pie = [] if platform.system() == 'Darwin' else ['-fno-pie', '-no-pie']
         subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-            '-fsanitize=address,undefined', *pie, '-DSOLAR_OS_PACKAGE_SERVICE_STREAMS=1', *flags,
+            '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-DSOLAR_OS_PACKAGE_SERVICE_STREAMS=1', *flags,
             '-include', str(ROOT / 'tests/host/compat.h'),
             '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),
             '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),

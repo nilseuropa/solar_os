@@ -66,16 +66,16 @@ static port_shell_state_t state;
 static const uint8_t *read_batch;
 static size_t read_batch_len;
 static bool first_read = true;
+static bool inject_esc_on_second_read;
 static bool stop;
-static bool pre_ops_activity;
-static bool request_activity;
-static bool app_ops_activity;
 static bool tick_activity;
 static bool tick_is_async;
 static unsigned flush_calls;
 static char wire[1024];
 static size_t wire_len;
 static uint32_t now_ms;
+
+static bool port_shell_emit_char(char ch, void *user);
 
 static void *xTaskGetCurrentTaskHandle(void) { return (void *)1; }
 
@@ -106,6 +106,12 @@ static esp_err_t solar_os_port_read(const int *port,
         *read_len = read_batch_len;
         return read_batch_len ? 0 : 1;
     }
+    if (inject_esc_on_second_read) {
+        inject_esc_on_second_read = false;
+        assert(solar_os_vt100_input_feed_byte(&state.input, 0x1b,
+                                                port_shell_emit_char, &state));
+        now_ms += 50;
+    }
     stop = true;
     *read_len = 0;
     return 1;
@@ -133,16 +139,10 @@ static void port_shell_apply_dimensions(port_shell_state_t *s) { (void)s; }
 static esp_err_t solar_os_shell_session_start(void *ctx, void *s, void *p,
                                                bool preserve, bool startup)
 { (void)ctx; (void)s; (void)p; (void)preserve; (void)startup; return 0; }
-static bool port_shell_process_requests(port_shell_state_t *s)
-{ (void)s; bool r = request_activity; request_activity = false; return r; }
-static bool port_shell_process_app_operations(port_shell_state_t *s)
-{
-    (void)s;
-    bool r = first_read ? pre_ops_activity : app_ops_activity;
-    if (first_read) pre_ops_activity = false;
-    else app_ops_activity = false;
-    return r;
-}
+static void port_shell_process_requests(port_shell_state_t *s)
+{ (void)s; }
+static void port_shell_process_app_operations(port_shell_state_t *s)
+{ (void)s; }
 static bool port_shell_send_tick(port_shell_state_t *s, uint32_t now)
 {
     (void)s; (void)now;
@@ -157,7 +157,6 @@ static const solar_os_app_t *port_shell_foreground_app(port_shell_state_t *s)
 }
 static void port_shell_cleanup(port_shell_state_t *s, uint32_t generation)
 { (void)generation; if (s) s->used = false; stop = true; }
-static bool port_shell_emit_char(char ch, void *user);
 static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
 {
     return port_shell_emit_char((char)byte, state);
@@ -199,6 +198,10 @@ static bool port_shell_emit_char(char ch, void *user)
         io_append("START", 5);
         return true;
     }
+    if (ch == '\x1b') {
+        io_append("ESCREDRAW", 9);
+        return true;
+    }
     io_append(&ch, 1);
     return true;
 }
@@ -225,9 +228,7 @@ static void reset_case(const char *batch, bool app_start)
     flush_calls = 0;
     wire_len = 0;
     now_ms = 0;
-    pre_ops_activity = false;
-    request_activity = false;
-    app_ops_activity = false;
+    inject_esc_on_second_read = false;
     tick_activity = false;
     tick_is_async = false;
 }
@@ -264,9 +265,9 @@ int main(void)
     assert(flush_calls == 1 && wire_len == 0);
 
     reset_case("", false);
-    pre_ops_activity = true;
+    inject_esc_on_second_read = true;
     port_shell_run(&state);
-    assert(flush_calls >= 1);
+    assert(flush_calls == 1 && wire_len == 9 && memcmp(wire, "ESCREDRAW", 9) == 0);
 
     return 0;
 }

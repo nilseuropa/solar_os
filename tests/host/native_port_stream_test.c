@@ -389,8 +389,51 @@ static void check_native_port_group(void)
     assert(!solar_os_port_unregister("native1"));
     assert(!solar_os_stream_unregister("native0"));
 }
+
+static char progress_wire[64];
+static size_t progress_len;
+static unsigned progress_flush_calls;
+
+static esp_err_t progress_write(void *user, const uint8_t *data, size_t len,
+                                size_t *written)
+{
+    assert(user == &progress_len);
+    assert(progress_len + len <= sizeof(progress_wire));
+    memcpy(progress_wire + progress_len, data, len);
+    progress_len += len;
+    *written = len;
+    return ESP_OK;
+}
+
+static esp_err_t progress_flush(void *user, uint32_t timeout_ms)
+{
+    assert(user == &progress_len);
+    (void)timeout_ms;
+    ++progress_flush_calls;
+    return ESP_OK;
+}
+
+static void check_autonomous_write_progress(void)
+{
+    const solar_os_port_driver_t driver = {
+        .name = "auto-progress", .label = "autonomous progress",
+        .capabilities = SOLAR_OS_PORT_CAP_WRITE, .write = progress_write,
+        .flush = progress_flush, .user = &progress_len,
+    };
+    assert(!solar_os_port_register(&driver));
+    solar_os_port_handle_t handle = SOLAR_OS_PORT_HANDLE_INIT;
+    assert(!solar_os_port_claim("auto-progress", "producer", &handle));
+    size_t written = 0;
+    assert(!solar_os_port_write(&handle, (const uint8_t *)"wire", 4, &written));
+    assert(written == 4 && progress_len == 4 && !memcmp(progress_wire, "wire", 4));
+    assert(progress_flush_calls == 0);
+    assert(!solar_os_port_release(&handle));
+    assert(!solar_os_port_unregister("auto-progress"));
+}
+
 int main(int argc, char **argv)
 {
+    check_autonomous_write_progress();
     if (argc > 1 && strcmp(argv[1], "flush") == 0) {
         check_port_flush();
         return 0;

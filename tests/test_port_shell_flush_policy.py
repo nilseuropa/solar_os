@@ -6,7 +6,7 @@ from test_foreground_presenter import production_functions
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class PortShellCPlusPolicyTest(unittest.TestCase):
+class PortShellFlushPolicyTest(unittest.TestCase):
     def test_cycle_checkpoint_uses_batch_ownership_and_shell_tick_signal(self):
         source = (ROOT / "src/services/solar_os_port_shell.c").read_text()
         run = production_functions(source, ("port_shell_run",))

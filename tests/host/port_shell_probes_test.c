@@ -53,6 +53,7 @@ static bool flushed;
 static bool has_flush = true;
 static bool write_fail;
 static esp_err_t flush_status = ESP_OK;
+static uint32_t write_delay_ms;
 static uint32_t flush_delay_ms;
 static uint32_t last_flush_timeout;
 static unsigned write_calls;
@@ -83,6 +84,7 @@ static void reset_fixture(void)
     has_flush = true;
     write_fail = false;
     flush_status = ESP_OK;
+    write_delay_ms = 0;
     flush_delay_ms = 0;
     last_flush_timeout = 0;
     write_calls = 0;
@@ -123,6 +125,7 @@ esp_err_t solar_os_shell_io_write_raw(solar_os_shell_io_t *io_arg,
 {
     assert(io_arg == &io && data != NULL);
     ++write_calls;
+    now_ms += write_delay_ms;
     if (write_fail) {
         return ESP_FAIL;
     }
@@ -181,8 +184,9 @@ esp_err_t solar_os_port_read(const solar_os_port_handle_t *handle,
     assert(solar_os_port_handle_valid(handle) && data != NULL && read_len != NULL);
     ++read_calls;
     last_read_timeout = timeout_ms;
-    if (has_flush && !flushed) {
+    if (has_flush && !flushed && flush_status != ESP_ERR_TIMEOUT) {
         read_before_flush = true;
+        now_ms += timeout_ms;
         return ESP_ERR_TIMEOUT;
     }
     if (response_pos < response_len) {
@@ -224,13 +228,43 @@ static void test_identity_write_failure(void)
     assert(write_calls == 1 && flush_calls == 0 && read_calls == 0);
 }
 
-static void test_identity_flush_failure(void)
+static void test_identity_flush_timeout_then_response(void)
 {
     reset_fixture();
     set_response("\x1b[?1;2c");
     flush_status = ESP_ERR_TIMEOUT;
+    flush_delay_ms = 10;
+    assert(port_shell_probe_terminal_identity(&state));
+    assert(flush_calls == 1 && read_calls > 0);
+    assert(last_read_timeout > 0 && last_read_timeout <= 25);
+}
+
+static void test_identity_flush_timeout_consumes_deadline(void)
+{
+    reset_fixture();
+    set_response("\x1b[?1;2c");
+    flush_status = ESP_ERR_TIMEOUT;
+    flush_delay_ms = 200;
     assert(!port_shell_probe_terminal_identity(&state));
     assert(flush_calls == 1 && read_calls == 0);
+}
+
+static void test_identity_permanent_flush_failure(void)
+{
+    reset_fixture();
+    set_response("\x1b[?1;2c");
+    flush_status = ESP_FAIL;
+    assert(!port_shell_probe_terminal_identity(&state));
+    assert(flush_calls == 1 && read_calls == 0);
+}
+
+static void test_identity_write_reduces_flush_budget(void)
+{
+    reset_fixture();
+    set_response("\x1b[?1;2c");
+    write_delay_ms = 50;
+    assert(port_shell_probe_terminal_identity(&state));
+    assert(flush_calls == 1 && last_flush_timeout == 150);
 }
 
 static void test_identity_shared_deadline(void)
@@ -240,7 +274,8 @@ static void test_identity_shared_deadline(void)
     flush_delay_ms = 190;
     assert(port_shell_probe_terminal_identity(&state));
     assert(flush_calls == 1);
-    assert(last_read_timeout <= 10);
+    assert(last_flush_timeout == 200);
+    assert(last_read_timeout > 0 && last_read_timeout <= 10);
 }
 
 static void test_size_fragmented_sets_dimensions(void)
@@ -297,7 +332,10 @@ int main(void)
 {
     test_identity_fragmented_after_flush();
     test_identity_write_failure();
-    test_identity_flush_failure();
+    test_identity_flush_timeout_then_response();
+    test_identity_flush_timeout_consumes_deadline();
+    test_identity_permanent_flush_failure();
+    test_identity_write_reduces_flush_budget();
     test_identity_shared_deadline();
     test_size_fragmented_sets_dimensions();
     test_size_write_failure_keeps_fallback();

@@ -118,9 +118,9 @@ static TaskHandle_t port_shell_reserved_task;
 static port_shell_state_t *port_shell_reserved_state;
 static bool port_shell_reserved_initializing;
 
-static bool port_shell_process_requests(port_shell_state_t *state);
+static void port_shell_process_requests(port_shell_state_t *state);
 static void port_shell_run(port_shell_state_t *state);
-static bool port_shell_process_app_operations(port_shell_state_t *state);
+static void port_shell_process_app_operations(port_shell_state_t *state);
 static esp_err_t port_app_foreground(port_shell_state_t *state,
                                      uint8_t session_id);
 static esp_err_t port_app_close(port_shell_state_t *state,
@@ -362,7 +362,7 @@ static bool port_shell_probe_exchange(port_shell_state_t *state,
     }
     const esp_err_t flush_err =
         solar_os_port_flush(&state->port, budget_ms - elapsed);
-    if (flush_err != ESP_OK) {
+    if (flush_err != ESP_OK && flush_err != ESP_ERR_TIMEOUT) {
         return false;
     }
 
@@ -941,7 +941,7 @@ static bool port_shell_emit_event(port_shell_state_t *state,
         solar_os_shell_io_writeln(solar_os_shell_session_io(state->session),
                                   "suspend is only available from the display shell");
     }
-    (void)port_shell_process_requests(state);
+    port_shell_process_requests(state);
     return !port_shell_should_stop(state);
 }
 
@@ -1094,10 +1094,10 @@ static void port_shell_return_to_shell(port_shell_state_t *state)
     (void)port_app_close(state, active_id, true, true, true);
 }
 
-static bool port_shell_process_requests(port_shell_state_t *state)
+static void port_shell_process_requests(port_shell_state_t *state)
 {
     if (state == NULL || state->session == NULL) {
-        return false;
+        return;
     }
 
     if (solar_os_context_take_exit_request(&state->ctx)) {
@@ -1110,12 +1110,12 @@ static bool port_shell_process_requests(port_shell_state_t *state)
             }
             portEXIT_CRITICAL(&port_shells_lock);
         }
-        return true;
+        return;
     }
 
     const solar_os_app_t *requested_app = solar_os_context_take_launch_request(&state->ctx);
     if (requested_app == NULL) {
-        return false;
+        return;
     }
     const solar_os_launch_policy_t policy =
         solar_os_context_take_launch_policy(&state->ctx);
@@ -1127,7 +1127,6 @@ static bool port_shell_process_requests(port_shell_state_t *state)
             solar_os_shell_session_prompt(&state->ctx, state->session);
         }
     }
-    return true;
 }
 
 /* The slot stays reserved until close succeeds. Only its current owner may
@@ -1287,13 +1286,7 @@ static void port_shell_run(port_shell_state_t *state)
 
     while (!port_shell_should_stop(state)) {
         port_shell_apply_dimensions(state);
-        const bool pre_app_activity =
-            port_shell_process_app_operations(state);
-        if (pre_app_activity && port_shell_foreground_app(state) == NULL) {
-            /* A queued foreground/close request may have written a prompt
-             * before this iteration blocks in read(). */
-            (void)solar_os_shell_io_flush(io);
-        }
+        port_shell_process_app_operations(state);
 
         size_t read_len = 0;
         err = solar_os_port_read(&state->port,
@@ -1322,12 +1315,12 @@ static void port_shell_run(port_shell_state_t *state)
             (void)solar_os_vt100_input_flush(&state->input, port_shell_emit_char, state);
             escape_activity = true;
         }
-        bool request_activity = port_shell_process_requests(state);
-        bool app_activity = port_shell_process_app_operations(state);
+        port_shell_process_requests(state);
+        port_shell_process_app_operations(state);
 
         const bool tick_activity = port_shell_send_tick(state, now_ms);
-        request_activity |= port_shell_process_requests(state);
-        app_activity |= port_shell_process_app_operations(state);
+        port_shell_process_requests(state);
+        port_shell_process_app_operations(state);
 
         /* Ownership is decided by the final owner of the batch. If an app
          * closes mid-batch and the shell handles the following characters,
@@ -1336,8 +1329,7 @@ static void port_shell_run(port_shell_state_t *state)
         const bool shell_owns_output =
             port_shell_foreground_app(state) == NULL;
         if (shell_owns_output &&
-            (input_activity || escape_activity || request_activity ||
-             app_activity || tick_activity)) {
+            (input_activity || escape_activity || tick_activity)) {
             (void)solar_os_shell_io_flush(io);
         }
 
@@ -1539,15 +1531,13 @@ static esp_err_t port_app_submit(port_shell_state_t *state,
     return result;
 }
 
-static bool port_shell_process_app_operations(port_shell_state_t *state)
+static void port_shell_process_app_operations(port_shell_state_t *state)
 {
     if (state == NULL || state->app_operations == NULL) {
-        return false;
+        return;
     }
-    bool handled = false;
     port_app_operation_request_t *request = NULL;
     while (xQueueReceive(state->app_operations, &request, 0) == pdTRUE) {
-        handled = true;
         if (request == NULL) {
             continue;
         }
@@ -1561,7 +1551,6 @@ static bool port_shell_process_app_operations(port_shell_state_t *state)
                                false);
         (void)xSemaphoreGive(request->complete);
     }
-    return handled;
 }
 
 static port_shell_state_t *port_shell_alloc_locked(void)
