@@ -1,5 +1,6 @@
 #include "solar_os_native_foreground.h"
 #include "solar_os_app_registry.h"
+#include "solar_os.h"
 
 #include <limits.h>
 #include <stdatomic.h>
@@ -59,6 +60,7 @@ typedef struct foreground_slot foreground_slot_t;
 
 typedef struct {
     const foreground_slot_t *slot;
+    solar_os_context_t *ctx;
     _Atomic(TaskHandle_t) worker;
     solar_os_gfx_t *gfx;
     bool keyboard_captured;
@@ -1042,8 +1044,14 @@ static void foreground_worker(void *arg)
         }
     } else {
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+        /* Lifecycle-2 ELF modules run as the session's foreground app so the
+         * Application service reports the descriptor, argv and launch cwd. */
+        solar_os_application_scope_t app_scope = {0};
+        solar_os_application_scope_enter(&app_scope, &((foreground_slot_t *)state->slot)->app,
+                                         state->ctx);
         state->result = solar_os_native_run(state->slot->path, state->argc, argv,
             &options, NULL, detail, sizeof(detail));
+        solar_os_application_scope_leave(&app_scope);
 #else
         state->result = ESP_ERR_NOT_SUPPORTED;
         foreground_worker_cleanup(state);
@@ -1104,6 +1112,7 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
         return ESP_ERR_NOT_SUPPORTED;
     }
     state->gfx = ctx->gfx;
+    state->ctx = ctx;
     state->argc = ctx->argc;
     memcpy(state->args, ctx->argv, sizeof(state->args));
     strlcpy(state->args[0], state->slot->path, sizeof(state->args[0]));
