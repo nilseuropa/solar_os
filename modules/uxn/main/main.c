@@ -489,10 +489,13 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 		dev[0x0f] |= 0x80U;
 		return;
 	}
-	/* Printable characters and control keys reach both Console and Controller. */
+	/* Printable characters and control keys reach the Controller device
+	 * only, matching upstream uxn2 keyboard semantics: SDL_TEXTINPUT feeds
+	 * controller_key and never the Console stream. Bridging keys into the
+	 * Console as well double-delivers text into ROMs that set both
+	 * vectors. */
 	if((key->key >= 32 && key->key <= 255) || key->key == '\n' || key->key == '\r' ||
 		key->key == 0x08 || key->key == 0x1b) {
-		console_input(key->key, CONSOLE_STD);
 		uxn_cli_key(key->key, mods);
 	}
 }
