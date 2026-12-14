@@ -9,6 +9,7 @@
 #include "solar_os_native_fs_abi.h"
 #include <string.h>
 
+#include "uxn_workspace.h"
 #include "uxn_core.h"
 
 static const solar_os_native_host_api_v1_t *host;
@@ -42,10 +43,14 @@ SOLAR_OS_NATIVE_APP_MANIFEST = {
 
 /* Relative ROM and File-device paths resolve against the shell working
  * directory when the host provides one, otherwise against the directory of
- * the launched ROM. */
+ * the launched ROM. The File device is jailed to that workspace: guest
+ * paths that escape it are refused, so a ROM can only touch the files of
+ * the session that launched it. */
 static char rom_dir[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 static char resolved_path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 static char rom_path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
+static char guest_path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
+static char workspace_root[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 
 /* strrchr is outside the component import set; scan locally. */
 static const char *
@@ -65,6 +70,31 @@ resolve_argument(const char *path)
 		SOLAR_OS_NATIVE_OK)
 		return NULL;
 	return resolved_path;
+}
+
+/* Record the guest workspace: the shell working directory the module was
+ * launched from, or the ROM's directory when the host provides none. The
+ * ROM image itself is host-provided argv, so it resolves ungated; the jail
+ * applies to the File device the guest drives. */
+static void
+workspace_note(void)
+{
+	const char *cwd = application && application->cwd() && *application->cwd()
+		? application->cwd() : rom_dir;
+	size_t length = 0;
+	while(cwd[length] && length < sizeof(workspace_root) - 1)
+		workspace_root[length] = cwd[length], length++;
+	workspace_root[length] = 0;
+}
+
+static const char *
+guest_resolve(const char *path)
+{
+	const char *resolved = resolve_argument(path);
+	if(!resolved) return NULL;
+	if(!uxn_workspace_contains(workspace_root, resolved, fs_service->normalize))
+		return NULL;
+	return memcpy(guest_path, resolved, sizeof(guest_path));
 }
 
 /*
@@ -122,6 +152,7 @@ uxn_platform_rom_open(const char *path)
 	if(!resolved) return 0;
 	memcpy(rom_path, resolved, sizeof(rom_path));
 	rom_dir_note(resolved);
+	workspace_note();
 	rom_offset = 0;
 	rom_stream = true;
 	return 1;
@@ -169,7 +200,7 @@ file_state(unsigned id)
 unsigned
 uxn_platform_file_stat(const char *path, unsigned *size, unsigned *dir)
 {
-	const char *resolved = resolve_argument(path);
+	const char *resolved = guest_resolve(path);
 	solar_os_native_fs_metadata_v1_t metadata;
 	*size = 0, *dir = 0;
 	if(!resolved) return 0;
@@ -183,7 +214,7 @@ unsigned
 uxn_platform_file_open_read(unsigned id, const char *path)
 {
 	platform_file_t *file = file_state(id);
-	const char *resolved = resolve_argument(path);
+	const char *resolved = guest_resolve(path);
 	solar_os_native_fs_metadata_v1_t metadata;
 	if(!resolved) return UXN_FILE_NONE;
 	file->stream_open = false, file->dir_open = false;
@@ -205,7 +236,7 @@ unsigned
 uxn_platform_file_open_write(unsigned id, const char *path, unsigned append)
 {
 	platform_file_t *file = file_state(id);
-	const char *resolved = resolve_argument(path);
+	const char *resolved = guest_resolve(path);
 	if(!resolved) return UXN_FILE_NONE;
 	memcpy(file->path, resolved, sizeof(file->path));
 	file->stream_open = true, file->dir_open = false;
@@ -280,7 +311,7 @@ uxn_platform_file_close(unsigned id)
 unsigned
 uxn_platform_file_delete(const char *path)
 {
-	const char *resolved = resolve_argument(path);
+	const char *resolved = guest_resolve(path);
 	if(!resolved) return 0;
 	return fs_service->remove(resolved, false) == SOLAR_OS_NATIVE_OK;
 }
@@ -288,7 +319,7 @@ uxn_platform_file_delete(const char *path)
 unsigned
 uxn_platform_file_make_dirs(const char *path)
 {
-	const char *resolved = resolve_argument(path);
+	const char *resolved = guest_resolve(path);
 	const char *slash;
 	char parent[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 	if(!resolved) return 0;
