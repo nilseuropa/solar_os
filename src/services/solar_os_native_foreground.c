@@ -241,10 +241,20 @@ static int foreground_video_open_ex(uint16_t width, uint16_t height,
     const uint16_t *palette, uint16_t fps, uint8_t background_index)
 {
     foreground_state_t *state = foreground_current();
-    if (!foreground_caller()) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    if (!foreground_caller()) {
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open: no foreground caller");
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
     if (!width || !height || width > 1024U || height > 1024U ||
-        !palette || fps > 60U) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    if (state->presenter) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+        !palette || fps > 60U) {
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open rejected %ux%u fps=%u",
+            width, height, fps);
+        return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    }
+    if (state->presenter) {
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open while presenter alive");
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
     memcpy(state->palette, palette, sizeof(state->palette));
     const solar_os_frame_presenter_options_v1_t config = {
         .format = SOLAR_OS_DISPLAY_FORMAT_INDEX8,
@@ -256,6 +266,9 @@ static int foreground_video_open_ex(uint16_t width, uint16_t height,
         .literal_direct_palette = true, .background_index = background_index,
     };
     esp_err_t err = solar_os_frame_presenter_init(&state->presenter, state->gfx, &config);
+    if (err != ESP_OK)
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open %ux%u init failed: %s",
+            width, height, esp_err_to_name(err));
     if (err == ESP_OK) state->frame_size = (size_t)width * height;
     return foreground_result(err);
 }
@@ -548,8 +561,15 @@ static int foreground_synth_open(solar_os_native_foreground_audio_render_v1_t re
 static int foreground_present(const uint8_t *pixels, size_t length)
 {
     foreground_state_t *state = foreground_current();
-    if (!foreground_caller() || !state->presenter) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
-    if (!pixels || length != state->frame_size) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+    if (!foreground_caller() || !state->presenter) {
+        SOLAR_OS_LOGW("solar_os_foreground", "present: no caller or presenter");
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
+    if (!pixels || length != state->frame_size) {
+        SOLAR_OS_LOGW("solar_os_foreground", "present: size %u != %u",
+            (unsigned)length, (unsigned)state->frame_size);
+        return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+    }
     return solar_os_frame_presenter_submit(state->presenter, pixels, length) ?
         SOLAR_OS_NATIVE_OK : SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
 }
