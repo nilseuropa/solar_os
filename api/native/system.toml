@@ -3074,11 +3074,11 @@ review = "4c173547f51d2a9b0031b383bb91a11e3fe692cad1bce3227df84c3a5dcf5b3d"
 
 [internal.solar_os_port_shell_init]
 reason = "Core creates the port-shell host and reserves its optional startup worker before accepting connections."
-review = "cc5388645d047158664961693e98892f08fc23b1fb8d4465ca5708db7ece944f"
+review = "051ddadbd581db19d01f24c8c5620777651a15d561b1f4aebfa21eaa72941525"
 
 [internal.solar_os_port_shell_prepare_shutdown]
 reason = "System shutdown requests cancellation of port-owned shell and application contexts."
-review = "6a339e8ac3e906be388b131bfc6ebac3ee140c8a5754125f63196b4e9b2e4960"
+review = "c9ada75efef8da24e260676606e4ae3c5d8ec5b512fe2776421516833d9597ba"
 
 [internal.solar_os_power_init]
 reason = "Startup configures the board power policy and initializes runtime power state."
@@ -3722,7 +3722,7 @@ review = "330d3fb2ccf319c6a7b4adbbfdb26c6848402049262182f1bdb8faebc581e3c2"
 
 [internal.solar_os_port_shell_print_list]
 reason = "The session list formatter appends port shell rows to the current shell IO. Portable callers can query the same sessions as records."
-review = "2b71095a5f706a14c8366ac9a3b4dcaa8b517748f0a250cfe6918da1a9298c6e"
+review = "a721e5e7154b437720b69e002fc17ff0e390a1b328395312dc3d2ae8ce99a094"
 
 [internal.solar_os_gpio_isr_service_ensure]
 reason = "Drivers share the installation of the ESP-IDF GPIO interrupt dispatcher before registering their handlers."
@@ -4382,7 +4382,7 @@ review = "5a82ed36a3ac57114f196d93baf37e68f0f7e0b18c1282d0397c39e2f4dcf289"
 
 [internal.solar_os_port_shell_is_app_session_id]
 reason = "Tests the reserved numeric range used by the private port-shell dispatcher, including unallocated slots. The sessions table exposes live session records and kind instead."
-review = "a6cba5b5f0a55cfcf0350c2d156cf09a7004e2bc33b7a557a2a2947b241db015"
+review = "8fa6d9fd655abdf5220f6b2fe74d968799bcb046e64d69f7d099247451a04daf"
 
 [internal.solar_os_matrix_keyboard_default_map]
 reason = "Loads the built-in TCA8418 reference wiring table. Portable clients inspect each attached producer default through keymap.get, or initialize and provide their own matrix with keymap.init_matrix and keymap.provider_open."

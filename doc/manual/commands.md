@@ -780,6 +780,9 @@ terminal displays Unicode TUI glyphs as unrelated code-page characters.
 
 Closing a port shell releases its worker stack, including the worker reserved
 for a board's default boot console. Reopening a shell allocates a new worker.
+If the port still fails to close after an automatic retry, `session list`
+shows `close err` and the driver's error. Run `session close <id>` to retry
+releasing that port after the driver can close it.
 
 `jobs` prints a compact table that fits the built-in display terminal:
 

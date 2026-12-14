@@ -1,4 +1,6 @@
 from pathlib import Path
+import subprocess
+import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
@@ -8,6 +10,33 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PortShellLifecycleTest(unittest.TestCase):
+    def test_driver_close_failures_keep_a_retryable_claim(self):
+        source = (ROOT / "src/services/solar_os_port_shell.c").read_text()
+        functions = production_functions(source, (
+            "port_shell_owner", "port_shell_release", "port_shell_cleanup",
+            "port_shell_validate_port", "port_shell_by_id_locked", "port_shell_alloc_locked",
+            "solar_os_port_shell_is_session_id", "solar_os_port_shell_session_count",
+            "solar_os_port_shell_start_with_options", "solar_os_port_shell_prepare_shutdown",
+            "solar_os_port_shell_stop"))
+        types = source[source.index("typedef struct {"):source.index("/* Port-shell state")]
+        with tempfile.TemporaryDirectory() as tmp:
+            temporary = Path(tmp)
+            (temporary / "port_shell_lifecycle_types.inc").write_text(types)
+            (temporary / "port_shell_lifecycle.inc").write_text(functions)
+            binary = temporary / "port-shell-lifecycle"
+            subprocess.run([
+                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                "-include", str(ROOT / "tests/host/compat.h"),
+                "-I", tmp, "-I", str(ROOT / "tests/host/native_abi_stubs"),
+                "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
+                "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
+                str(ROOT / "tests/host/port_shell_lifecycle_test.c"),
+                str(ROOT / "src/services/solar_os_port.c"),
+                str(ROOT / "src/services/solar_os_stream.c"), "-lm", "-o", str(binary),
+            ], check=True)
+            subprocess.run([str(binary)], check=True, timeout=20)
+
     def test_boot_reservation_retires_after_cleanup_and_workers_can_restart(self):
         source = (ROOT / "src/services/solar_os_port_shell.c").read_text()
         functions = production_functions(source, (
