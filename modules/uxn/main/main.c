@@ -388,6 +388,7 @@ uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height
 	uint16_t palette[256];
 	unsigned i;
 	if(!pixels || !width || !height) return;
+	memset(palette, 0, sizeof(palette));
 	if(!screen_presented_once) {
 		for(i = 0; i < 256; i++)
 			palette[i] = screen_palette_rgb565[i & 3];
