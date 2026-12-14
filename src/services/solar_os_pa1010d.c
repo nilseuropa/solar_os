@@ -40,7 +40,9 @@
 #define PA1010D_OUTPUT_DEFAULT "PMTK314,-1"
 
 typedef struct {
+    bool claimed; /* slot reserved by an attach; protected by slot_lock */
     bool active;
+    bool gnss_registered;
     char name[SOLAR_OS_EXPANSION_DEVICE_NAME_MAX];
     char i2c_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     uint8_t address;
@@ -60,6 +62,15 @@ typedef struct {
 
 static const char *TAG = "pa1010d";
 static pa1010d_device_t devices[PA1010D_DEVICE_MAX];
+/* Guards the claimed flags, so two attaches cannot take the same slot. */
+static portMUX_TYPE slot_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static void release_slot(pa1010d_device_t *device)
+{
+    portENTER_CRITICAL(&slot_lock);
+    memset(device, 0, sizeof(*device));
+    portEXIT_CRITICAL(&slot_lock);
+}
 
 static esp_err_t send_command(const pa1010d_device_t *device, const char *body)
 {
@@ -193,8 +204,10 @@ static bool reader_stop(pa1010d_device_t *device)
     if (device->reader_task == NULL) {
         return true;
     }
+    /* No task notification here: the reader can exit and delete itself at
+     * any time after it sees the flag, so its handle may be stale. The reader
+     * wakes at least every PA1010D_ERROR_WAIT_MS and sees the flag itself. */
     device->reader_stop = true;
-    (void)xTaskNotifyGive(device->reader_task);
     if (!solar_os_task_wait_done(device->reader_task, &device->reader_done, SOLAR_OS_TASK_STOP_WAIT_MS)) {
         return false;
     }
@@ -319,44 +332,61 @@ esp_err_t solar_os_pa1010d_attach(const char *name,
     if (name == NULL || name[0] == '\0' || strnlen(name, SOLAR_OS_GNSS_NAME_MAX) >= SOLAR_OS_GNSS_NAME_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
-    pa1010d_device_t *device = NULL;
-    for (size_t i = 0; i < PA1010D_DEVICE_MAX; i++) {
-        if (devices[i].active && strcmp(devices[i].name, name) == 0) {
-            return ESP_ERR_INVALID_STATE;
-        }
-        if (!devices[i].active && device == NULL) {
-            device = &devices[i];
-        }
-    }
-    if (device == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
     char i2c_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     uint8_t address = 0U;
     ESP_RETURN_ON_ERROR(parse_bindings(bindings, binding_count, i2c_bus, sizeof(i2c_bus), &address),
                         TAG, "invalid bindings");
+
+    /* Reserve the slot before any blocking I2C work. A claimed slot counts
+     * for the name and address checks, so two attaches cannot share it. */
+    pa1010d_device_t *device = NULL;
+    esp_err_t ret = ESP_OK;
+    portENTER_CRITICAL(&slot_lock);
     for (size_t i = 0; i < PA1010D_DEVICE_MAX; i++) {
-        if (devices[i].active && devices[i].address == address && strcmp(devices[i].i2c_bus, i2c_bus) == 0) {
-            return ESP_ERR_INVALID_STATE;
+        pa1010d_device_t *other = &devices[i];
+        if (!other->claimed) {
+            if (device == NULL) {
+                device = other;
+            }
+            continue;
+        }
+        if (strcmp(other->name, name) == 0 ||
+            (other->address == address && strcmp(other->i2c_bus, i2c_bus) == 0)) {
+            ret = ESP_ERR_INVALID_STATE;
         }
     }
-    ESP_RETURN_ON_ERROR(solar_os_bus_i2c_probe(i2c_bus, address), TAG, "PA1010D not found");
+    if (ret == ESP_OK && device == NULL) {
+        ret = ESP_ERR_NO_MEM;
+    }
+    if (ret == ESP_OK) {
+        memset(device, 0, sizeof(*device));
+        device->claimed = true;
+        strlcpy(device->name, name, sizeof(device->name));
+        strlcpy(device->i2c_bus, i2c_bus, sizeof(device->i2c_bus));
+        device->address = address;
+    }
+    portEXIT_CRITICAL(&slot_lock);
+    if (ret != ESP_OK) {
+        return ret;
+    }
 
-    memset(device, 0, sizeof(*device));
-    strlcpy(device->name, name, sizeof(device->name));
-    strlcpy(device->i2c_bus, i2c_bus, sizeof(device->i2c_bus));
-    device->address = address;
+    ret = solar_os_bus_i2c_probe(i2c_bus, address);
+    if (ret != ESP_OK) {
+        ESP_LOGE(TAG, "%s: PA1010D not found at 0x%02x", name, address);
+        release_slot(device);
+        return ret;
+    }
     device->enabled = true;
     portMUX_INITIALIZE(&device->snapshot_lock);
     device->mutex = xSemaphoreCreateMutexStatic(&device->mutex_storage);
     if (device->mutex == NULL) {
-        memset(device, 0, sizeof(*device));
+        release_slot(device);
         return ESP_ERR_NO_MEM;
     }
 
     /* RMC and GGA only. The module answers with a PMTK001 that the parser
      * ignores. A sentence proves that the module streams NMEA. */
-    esp_err_t ret = send_command(device, SOLAR_OS_PA1010D_OUTPUT_RMC_GGA);
+    ret = send_command(device, SOLAR_OS_PA1010D_OUTPUT_RMC_GGA);
     if (ret == ESP_OK) {
         ret = await_sentence(device, PA1010D_DETECT_TIMEOUT_MS);
         if (ret == ESP_ERR_TIMEOUT) {
@@ -370,7 +400,7 @@ esp_err_t solar_os_pa1010d_attach(const char *name,
     }
     if (ret != ESP_OK) {
         vSemaphoreDelete(device->mutex);
-        memset(device, 0, sizeof(*device));
+        release_slot(device);
         return ret;
     }
 
@@ -383,12 +413,15 @@ esp_err_t solar_os_pa1010d_attach(const char *name,
     };
     ret = solar_os_gnss_register(&registration);
     if (ret != ESP_OK) {
+        /* If the reader does not stop, the slot stays active, and a later
+         * detach retries the cleanup. */
         if (reader_stop(device)) {
             vSemaphoreDelete(device->mutex);
-            memset(device, 0, sizeof(*device));
+            release_slot(device);
         }
         return ret;
     }
+    device->gnss_registered = true;
     ESP_LOGI(TAG, "%s attached on %s address 0x%02x", name, i2c_bus, address);
     return ESP_OK;
 }
@@ -403,11 +436,18 @@ esp_err_t solar_os_pa1010d_detach(const char *name)
         if (!device->active || strcmp(device->name, name) != 0) {
             continue;
         }
-        ESP_RETURN_ON_ERROR(solar_os_gnss_unregister(name), TAG, "GNSS provider still in use");
+        /* Each step records its progress, so a retry after a timeout skips
+         * the steps that are done and finishes the cleanup. */
+        if (device->gnss_registered) {
+            ESP_RETURN_ON_ERROR(solar_os_gnss_unregister(name), TAG, "GNSS provider still in use");
+            device->gnss_registered = false;
+        }
         xSemaphoreTake(device->mutex, portMAX_DELAY);
         const bool stopped = reader_stop(device);
-        /* Give the module back its default sentence set. */
-        (void)send_command(device, PA1010D_OUTPUT_DEFAULT);
+        if (stopped) {
+            /* Give the module back its default sentence set. */
+            (void)send_command(device, PA1010D_OUTPUT_DEFAULT);
+        }
         xSemaphoreGive(device->mutex);
         if (!stopped) {
             return ESP_ERR_TIMEOUT;
@@ -415,7 +455,7 @@ esp_err_t solar_os_pa1010d_detach(const char *name)
         ESP_LOGI(TAG, "%s detached: %lu bytes, %lu bus errors", name, (unsigned long)device->bytes,
                  (unsigned long)device->bus_errors);
         vSemaphoreDelete(device->mutex);
-        memset(device, 0, sizeof(*device));
+        release_slot(device);
         return ESP_OK;
     }
     return ESP_ERR_NOT_FOUND;

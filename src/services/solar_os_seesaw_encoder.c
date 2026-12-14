@@ -55,6 +55,7 @@
 #define SEESAW_KEY_COUNTER_CLOCKWISE SOLAR_OS_KEY_UP
 
 typedef struct {
+    bool claimed; /* slot reserved by an attach; protected by slot_lock */
     bool active;
     volatile bool stop_requested;
     volatile bool worker_done;
@@ -86,6 +87,8 @@ static const char *TAG = "seesaw-enc";
 static EXT_RAM_BSS_ATTR solar_os_seesaw_device_t seesaw_devices[SEESAW_DEVICE_MAX];
 /* FreeRTOS objects stay in internal RAM. */
 static StaticSemaphore_t seesaw_lock_storage[SEESAW_DEVICE_MAX];
+/* Guards the claimed flags, so two attaches cannot take the same slot. */
+static portMUX_TYPE slot_lock = portMUX_INITIALIZER_UNLOCKED;
 
 static uint32_t now_ms(void)
 {
@@ -105,25 +108,38 @@ static solar_os_seesaw_device_t *find_device(const char *name)
     return NULL;
 }
 
-static size_t alloc_slot(void)
+/* Reserve a slot for config before any blocking I2C work. A claimed slot
+ * counts for the name and address checks of a later attach, so two attaches
+ * cannot share a slot. Return the slot index or SEESAW_DEVICE_MAX. */
+static size_t claim_slot(const solar_os_seesaw_device_t *config, esp_err_t *err)
 {
+    size_t slot = SEESAW_DEVICE_MAX;
+    *err = ESP_OK;
+    portENTER_CRITICAL(&slot_lock);
     for (size_t i = 0; i < SEESAW_DEVICE_MAX; i++) {
-        if (!seesaw_devices[i].active) {
-            return i;
+        const solar_os_seesaw_device_t *other = &seesaw_devices[i];
+        if (!other->claimed) {
+            if (slot == SEESAW_DEVICE_MAX) {
+                slot = i;
+            }
+            continue;
+        }
+        if (strcmp(other->name, config->name) == 0 ||
+            (other->address == config->address && strcmp(other->i2c_bus, config->i2c_bus) == 0)) {
+            *err = ESP_ERR_INVALID_STATE;
         }
     }
-    return SEESAW_DEVICE_MAX;
-}
-
-static bool address_in_use(const char *i2c_bus, uint8_t address)
-{
-    for (size_t i = 0; i < SEESAW_DEVICE_MAX; i++) {
-        if (seesaw_devices[i].active && seesaw_devices[i].address == address &&
-            strcmp(seesaw_devices[i].i2c_bus, i2c_bus) == 0) {
-            return true;
-        }
+    if (*err == ESP_OK && slot == SEESAW_DEVICE_MAX) {
+        *err = ESP_ERR_NO_MEM;
     }
-    return false;
+    if (*err == ESP_OK) {
+        seesaw_devices[slot] = *config;
+        seesaw_devices[slot].claimed = true;
+    } else {
+        slot = SEESAW_DEVICE_MAX;
+    }
+    portEXIT_CRITICAL(&slot_lock);
+    return slot;
 }
 
 static bool role_is(const solar_os_expansion_binding_t *binding, const char *role)
@@ -500,7 +516,9 @@ static void clear_device(solar_os_seesaw_device_t *device)
     if (device->lock != NULL) {
         vSemaphoreDelete(device->lock);
     }
+    portENTER_CRITICAL(&slot_lock);
     memset(device, 0, sizeof(*device));
+    portEXIT_CRITICAL(&slot_lock);
 }
 
 esp_err_t solar_os_seesaw_encoder_attach(const char *name,
@@ -513,24 +531,22 @@ esp_err_t solar_os_seesaw_encoder_attach(const char *name,
     if (name == NULL || name[0] == '\0' || strnlen(name, SOLAR_OS_ENCODER_NAME_MAX) >= SOLAR_OS_ENCODER_NAME_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (find_device(name) != NULL) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    const size_t slot = alloc_slot();
-    if (slot >= SEESAW_DEVICE_MAX) {
-        return ESP_ERR_NO_MEM;
-    }
     memset(&config, 0, sizeof(config));
     ESP_RETURN_ON_ERROR(parse_bindings(bindings, binding_count, &config), TAG, "invalid bindings");
-    if (address_in_use(config.i2c_bus, config.address)) {
-        return ESP_ERR_INVALID_STATE;
+    config.input_source = SOLAR_OS_INPUT_SOURCE_INVALID;
+    strlcpy(config.name, name, sizeof(config.name));
+    esp_err_t err = ESP_OK;
+    const size_t slot = claim_slot(&config, &err);
+    if (slot >= SEESAW_DEVICE_MAX) {
+        return err;
     }
-    ESP_RETURN_ON_ERROR(solar_os_bus_i2c_probe(config.i2c_bus, config.address), TAG, "seesaw not found");
-
     solar_os_seesaw_device_t *device = &seesaw_devices[slot];
-    *device = config;
-    device->input_source = SOLAR_OS_INPUT_SOURCE_INVALID;
-    strlcpy(device->name, name, sizeof(device->name));
+    err = solar_os_bus_i2c_probe(device->i2c_bus, device->address);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "%s: seesaw not found at 0x%02x", name, device->address);
+        clear_device(device);
+        return err;
+    }
     device->lock = xSemaphoreCreateMutexStatic(&seesaw_lock_storage[slot]);
     if (device->lock == NULL) {
         clear_device(device);
@@ -538,7 +554,7 @@ esp_err_t solar_os_seesaw_encoder_attach(const char *name,
     }
 
     xSemaphoreTake(device->lock, portMAX_DELAY);
-    esp_err_t err = seesaw_setup(device, &product);
+    err = seesaw_setup(device, &product);
     xSemaphoreGive(device->lock);
     if (err != ESP_OK) {
         clear_device(device);
@@ -598,10 +614,11 @@ esp_err_t solar_os_seesaw_encoder_detach(const char *name)
         ESP_RETURN_ON_ERROR(solar_os_encoder_unregister(device->name), TAG, "encoder still in use");
         device->encoder_registered = false;
     }
+    /* No task notification here: the worker can exit and delete itself at
+     * any time after it sees the flag, so its handle may be stale. The worker
+     * wakes on its poll timer and sees the flag itself. A
+     * retry after a timeout only waits again. */
     device->stop_requested = true;
-    if (device->worker_task != NULL) {
-        (void)xTaskNotifyGive(device->worker_task);
-    }
     if (!solar_os_task_wait_done(device->worker_task, &device->worker_done, SOLAR_OS_TASK_STOP_WAIT_MS)) {
         return ESP_ERR_TIMEOUT;
     }
