@@ -394,6 +394,14 @@ static char progress_wire[64];
 static size_t progress_len;
 static unsigned progress_flush_calls;
 
+static esp_err_t progress_read(void *user, uint8_t *data, size_t capacity,
+                               uint32_t timeout_ms, size_t *read_len)
+{
+    (void)user; (void)data; (void)capacity; (void)timeout_ms; (void)read_len;
+    assert(false && "autonomous write must not require read");
+    return ESP_FAIL;
+}
+
 static esp_err_t progress_write(void *user, const uint8_t *data, size_t len,
                                 size_t *written)
 {
@@ -417,8 +425,8 @@ static void check_autonomous_write_progress(void)
 {
     const solar_os_port_driver_t driver = {
         .name = "auto-progress", .label = "autonomous progress",
-        .capabilities = SOLAR_OS_PORT_CAP_WRITE, .write = progress_write,
-        .flush = progress_flush, .user = &progress_len,
+        .capabilities = SOLAR_OS_PORT_CAP_WRITE, .read = progress_read,
+        .write = progress_write, .flush = progress_flush, .user = &progress_len,
     };
     assert(!solar_os_port_register(&driver));
     solar_os_port_handle_t handle = SOLAR_OS_PORT_HANDLE_INIT;
