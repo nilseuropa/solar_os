@@ -2770,75 +2770,75 @@ review = "9a73fc5087038a6f1f77d0c962c9b26e29377b2e29c219e73130e0bb2352ae38"
 
 [internal.solar_os_sessions_init]
 reason = "Main initializes the session scheduler and installs private terminal and overlay hooks before application dispatch starts."
-review = "0ea7c683a1caf1f3d972acb64a32d60854c0b96da73eba92202481d4fc197088"
+review = "4fbb9fdd18d00b70d02f7ca3794f0072cdb948bbae335ba2de23e9dba877ce9c"
 
 [internal.solar_os_sessions_foreground_is_shell]
 reason = "The main input loop uses this shell-specific condition to dispatch launcher keys and choose the current input policy."
-review = "223f4eac29b3357b2bf03df564c7364316e2878fa3497e2415a648f8acd166d4"
+review = "92400bbfc9812ba50fea02a67b424cc05bebe7696d9c390f9f0ab1ffdc8ab2ce"
 
 [internal.solar_os_sessions_has_display_shell]
 reason = "The boot and input runtime checks whether a display shell exists before choosing its own console handling."
-review = "bf483db13714694f7250b61a73b9128b1e87d73c23842ed387509ace0d8248e8"
+review = "7359d185a648fabf0f6909b80c0f9eb499282b95be7b2278bc803eecfd61938f"
 
 [internal.solar_os_sessions_set_status_bar]
 reason = "Main publishes the system status bar to shell terminals. Applications use terminal and TUI operations for their own status and content."
-review = "855cf9bd93b663cde6260145fc813d165728e8910beb9db80ed531ffd7a5109a"
+review = "78501d8ef28f2608a1db55bddf6db3c446e99413525afc2daf080062aae5c3a6"
 
 [internal.solar_os_sessions_switch_to_app]
 reason = "The main runtime enters a Core descriptor synchronously while it owns the UI scheduler. Applications request launches through application.launch."
-review = "1f857640912fa913d7afb60f52080ffd070ae0d1921e92b97dc0e60ef9bf1aa6"
+review = "6371905e6d7afa943784034f4a3da2c862f022c0de0f122855d36076238791a8"
 
 [internal.solar_os_sessions_switch_to_app_with_policy]
 reason = "The session host consumes a pending launch and chooses whether to suspend or replace the current descriptor. Applications submit the launch policy with application.launch."
-review = "0d4cce526931a16e0f7b0429afd16f5f4b48d446f2c94966aee2993fbea844a3"
+review = "de37f19f8493aae817f82db1f83314e78f89098e24cecbd098ea88edb5fafcc5"
 
 [internal.solar_os_sessions_show_input_focus_overlay]
 reason = "The input runtime announces a focus change using Core's display overlay callback."
-review = "c92bedf78ae207a81a4f0fcf7b49385d2456c830828501bdd3fab40f0d358684"
+review = "8f709db7c8ee43e7998b4c37b2b02fafb22d4891f734afb09fffe0dd1f2f09df"
 
 [internal.solar_os_sessions_dispatch_foreground_event]
 reason = "The session scheduler routes events through the active application's context. Producers submit input through input; applications receive lifecycle event callbacks."
-review = "a4979160629e63a4a80b38be93ebd5ab4368e84c8c3d2317d6d723bb986581ad"
+review = "2c1dfde95a9893800e205b50a8c93b4a1dbd5f7503acc67100298ac6a8585fa6"
 
 [internal.solar_os_sessions_dispatch_input_event]
 reason = "Main routes normalized input to the session owning current focus. Producers submit input through the input service."
-review = "323415a86808a579d4fdf0afcfbd0d85116ec5298411814da662c0bdc47e4964"
+review = "afa4529fd7a60f07ea0667efea8c6637a881896b2b4a1f8762d2356236d887f0"
 
 [internal.solar_os_sessions_input_app]
 reason = "Main reads the active input descriptor to choose key and text routing. The descriptor and focus transitions belong to the scheduler."
-review = "e989940474bf0f075444e7df5f5cdc5f97b7acd7e52fe54db31117bb68cb07f4"
+review = "f157db65d306e4ccefbe75067c9a36341a4352b0b58413ebe2cafced879446b1"
 
 [internal.solar_os_sessions_next_tick_wait_ms]
 reason = "The main scheduling loop chooses its next wake deadline from all runnable sessions. Applications declare cadence in their lifecycle table."
-review = "f3d836ee59c94df379f730806b22fdef361db65153c8fcd4003151ba31b62eb2"
+review = "06880ce25c652c98f493e16361e547840eecf65b5b37c64438f9d5436fc3de2e"
 
 [internal.solar_os_sessions_dispatch_tick]
 reason = "Main asks the session scheduler to deliver due tick events with the appropriate context and deadline accounting."
-review = "93be942650ab72f1c2cbf16363b974a89a1db555ae02cc6ef577434bdb5eee0b"
+review = "beb203f5d5c1a250e72c8d6ad0a6d1cb5a94fe6185d8174eacf8a3c6e9183247"
 
 [internal.solar_os_sessions_dispatch_resume]
 reason = "The power and session runtime dispatches resume events and restores UI context after sleep."
-review = "2d87b44105ed1c43407c449edf1c5f781a35d16e2b0ec93f80d8459713700849"
+review = "b6d05e4d53c3db9aa1d448c54ffe2efdd7cee3eb6fe26a86d4fd6be0f81841c8"
 
 [internal.solar_os_sessions_process_requests]
 reason = "Main drains pending launches, completion results and focus operations on the owner task. The application service submits requests from callbacks."
-review = "3b2f3ddb6c29f8dde196ef77f31221bcd95d3e35b5fa9704e767d5d64b6a2b4b"
+review = "189355f6f0a6b9b3991f1bf8f5a39d4f7b59d8397cbb3cd91e05faa6bdc98481"
 
 [internal.solar_os_sessions_drain_operations]
 reason = "The session owner consumes its internal operation queue during the runtime loop and shutdown."
-review = "3bea812383a400422406dbf71c673f1b45788b57935c973215180bd6f943aa3f"
+review = "cb50117aa985fc6b62535b15ae31fcc568c2db199867068bea2e2a7e3bbe38d0"
 
 [internal.solar_os_sessions_prepare_shutdown]
 reason = "The Core shutdown hook retires active and suspended sessions before other resources are torn down."
-review = "4dc778900a5f5b583818e5631f5804da8dd8a687062449d84b1b1b6f4f3a2e17"
+review = "27c0535785bfde20ae8544ea1656a3e06d0c23ee01b891240521b43102f92b5f"
 
 [internal.solar_os_sessions_prompt_if_shell_active]
 reason = "The shell host restores its prompt when a foreground transition fails or returns to the shell."
-review = "6b6954ac7693f4bb41c2bc7451f156fd03b250e7b8e086efffe18dd18e705659"
+review = "44fcc66c9686ddab88481c5beefd31eda2e5c4a208f66871d4c2286b77bc4eb3"
 
 [internal.solar_os_sessions_display_accepts_pointer_events]
 reason = "The input dispatcher checks the selected internal descriptor's event flags before forwarding pointer events."
-review = "1ad0136f436c218eeebfa38bf944073f1a52a57044817fa5b245989a815b3f53"
+review = "f970b703d204d67463c9be04af99c26133e8af02bb885e77c31933abb54e77f3"
 
 [internal.solar_os_context_take_launch_request]
 reason = "The session and port-shell hosts consume a pending launch descriptor from the current context. Applications enqueue launches through application.launch and application.open."
@@ -3690,35 +3690,35 @@ review = "1fe4f2e8d244ebcbf29f023232c277482cfe7308cb1d591196546a43c028b33e"
 
 [internal.solar_os_sessions_set_display]
 reason = "Core replaces its built-in shell display and binds the raw controller state during a system display transition."
-review = "593506e6acad1f82017ebe6a260ae10c49a336f8a49d83f1606ce8d4bf0467a9"
+review = "8bf9aa89e70967278582305680688be51993376da2bae81ddc598960f78f2b62"
 
 [internal.solar_os_sessions_foreground_app]
 reason = "The scheduler exposes a borrowed firmware application pointer to its shell dispatch path. Session snapshots expose copied app identity."
-review = "f79494ed546a72b30f39ca666f32cedbbaf64417f32a843d9167187438a76fb6"
+review = "06c3f49afa02b3a1d9f0457baf0e7efbf55c11229c5e2b6ecbe75383ca967739"
 
 [internal.solar_os_sessions_foreground_terminal]
 reason = "The scheduler exposes its borrowed current terminal pointer. Applications borrow their own terminal from the active application scope."
-review = "7133153fd0319b356fbd44817f0c16dd19775631d116dfb3b08fc4a8f621afd6"
+review = "f5c349eedf77d26291fa17ddccdbc8690bcaccc12d1c5cc5af50c7579de23c4c"
 
 [internal.solar_os_sessions_attach_tui]
 reason = "The TUI service associates its live state with the shell IO that owns it to coordinate scheduler rendering."
-review = "e07152861d905109b92e70456d226ac6bbdd34c91a2b2c5af4f5257512b03238"
+review = "e10d373436064fe61559e46416516d0c4fc3590fe2fa7efd6fd985b4cd320af1"
 
 [internal.solar_os_sessions_detach_tui]
 reason = "The TUI service removes its private shell IO association before freeing the live TUI state."
-review = "31dfa2d3c9489cd329f18877d65322c6f3e1f86973e3b834a823f94c8dd656d0"
+review = "10a296186e842e335e6f245172b8ffd952592a093fe9ad444a7e62b6bbc31831"
 
 [internal.solar_os_sessions_requested_tick_interval_ms]
 reason = "The session owner computes an aggregate scheduler interval from live firmware callbacks."
-review = "da748b3df373df975cda101a83b449c15f9b184929bea0464a13f185edd6ee57"
+review = "5eb589563d44274c7f1ea85393df67ab92b793178fc46afa47ffeaf755f05c42"
 
 [internal.solar_os_sessions_run_on_owner]
 reason = "Service adapters marshal their private synchronous operations onto the session task using a Core completion queue."
-review = "e5640d27d9c182be5988eec8d31a0f551fce307e3fbbc06aca214fea21268f0e"
+review = "9556b30f345367bd17a01c0337f006cd9cb3455d161bdaad371c01f995dd372c"
 
 [internal.solar_os_sessions_print_list]
 reason = "The shell dispatches its private format and output callback for session lists. Applications can request output or read copied sessions."
-review = "180a605f304cb15bede24f7ef697c9195125d92d003526b146f3bda5c7ac309c"
+review = "b209d79d0267352a0454d55eefbf510ad2b06c65161f4ea488ab863848c5ce86"
 
 [internal.solar_os_port_shell_print_list]
 reason = "The session list formatter appends port shell rows to the current shell IO. Portable callers can query the same sessions as records."
@@ -4214,7 +4214,7 @@ review = "6109a507a7065cd2bd7ec34676c4e6f6d3e910a5220bdb22caefeba9abe850be"
 
 [internal.solar_os_sessions_mark_foreground_dirty]
 reason = "The dispatcher invalidates the current or fallback terminal after an input or display change. Applications invalidate their own terminal through terminal.invalidate_render."
-review = "50c2ec2b104c33a64fda36c0191790790205e4aeabfd0bda27cd11a0c03465e4"
+review = "878ff89b14ceefb2238b406f7212bc4d777d1d6098cb542d1fd209513c1d81f6"
 
 [internal.solar_os_tls_write]
 reason = "Private one-record transport primitive used by Core to implement managed net sends and by libgit2's partial stream callback. The public byte channel takes responsibility for sending the entire buffer or retiring the channel on failure."
