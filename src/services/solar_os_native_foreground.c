@@ -1211,7 +1211,7 @@ static void foreground_stop(solar_os_context_t *ctx)
      * first present, and the per-event context restore would otherwise
      * resurrect it and keep the terminal from repainting after exit. Scoped
      * to the stopped app's session, never whatever is foreground now. */
-    solar_os_sessions_set_app_graphics(state->slot->app, false);
+    solar_os_sessions_set_app_graphics(&state->slot->app, false);
     if (state->keys) vQueueDelete(state->keys);
     state->keys = NULL;
     if (state->pointers) vQueueDelete(state->pointers);
