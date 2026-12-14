@@ -73,6 +73,10 @@ void solar_os_sessions_mark_foreground_dirty(void);
  * session entry must learn about it or the per-event context restore
  * clobbers the flag and the terminal repaints over presented frames. */
 void solar_os_sessions_set_foreground_graphics(bool active);
+/* App-scoped variant: targets the session that owns `app` rather than
+ * whatever is foreground now, for stop paths that run after the session
+ * switch already happened. */
+void solar_os_sessions_set_app_graphics(const solar_os_app_t *app, bool active);
 
 void solar_os_sessions_dispatch_foreground_event(const solar_os_event_t *event);
 bool solar_os_sessions_dispatch_input_event(const solar_os_event_t *event);
