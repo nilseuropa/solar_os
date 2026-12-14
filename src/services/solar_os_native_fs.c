@@ -11,7 +11,6 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
-#include "esp_log.h"
 #include <string.h>
 #include <unistd.h>
 
@@ -183,28 +182,25 @@ static int fs_read_at(const char *path,uint64_t offset,void *bytes,size_t capaci
 }
 static int fs_write_at(const char *path,uint64_t offset,const void *bytes,size_t size,bool create,size_t *written)
 {
-    /* Writes follow the builtin editor's pattern: fopen "wb" replaces and
-     * "ab" appends, fwrite, fclose. The Varvara file-save protocol streams
-     * chunks sequentially, so offset 0 replaces and later chunks append at
-     * the end. No normalization or mount resolution in between: callers
-     * pass already-resolved absolute paths. */
+    /* Positional write per the v1 contract: one bounded operation at the
+     * given offset into the existing file, without truncating or appending.
+     * Normalization, mount validation and image-busy checks stay in the
+     * shared file_open path so every mutation gets the same guarantees.
+     * Streaming guests (the uxn File device) track their own offset and
+     * advance it by the written length. */
     if (!written || (!bytes && size) || size>SOLAR_OS_NATIVE_FS_IO_MAX)
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     *written=0;
     if (offset>INT32_MAX || size>(uint64_t)INT32_MAX-offset) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    if (size>(uint64_t)SOLAR_OS_STORAGE_WRITE_MAX_BYTES) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    solar_os_disk_image_registry_lock();
-    const char *mode=offset==0?"wb":"ab";
-    FILE *file=fopen(path,mode);
-    int result=file?SOLAR_OS_NATIVE_OK:fs_errno();
+    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[160];
+    int result=file_open(path,"r+b",true,create,&file,normalized);
+    if (!result && fseek(file,(long)offset,SEEK_SET)) result=fs_errno();
     if (!result && size) {
         *written=fwrite(bytes,1,size,file);
         if (*written!=size) result=fs_errno();
     }
-    if (fclose(file)!=0 && !result) result=fs_errno();
-    solar_os_disk_image_registry_unlock();
-    if (!result) *written=size;
-    return result;
+    result=file_finish(file,result,true);
+    solar_os_disk_image_registry_unlock();return result;
 }
 static int fs_truncate(const char *path,uint64_t size)
 {
