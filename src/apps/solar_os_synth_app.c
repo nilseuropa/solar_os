@@ -17,6 +17,7 @@
 #include "solar_os_keys.h"
 #include "solar_os_midi.h"
 #include "solar_os_parameters.h"
+#include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
 #include "solar_os_synth_voice.h"
 
@@ -4194,8 +4195,16 @@ static esp_err_t synth_start(solar_os_context_t *ctx) {
   if (argc > 2 || (argc == 2 && !headless && !tabs)) {
     return ESP_ERR_INVALID_ARG;
   }
-  if (!headless && solar_os_context_gfx(ctx) == NULL) {
-    return ESP_ERR_INVALID_STATE;
+  if (!headless) {
+    if (solar_os_shell_io_kind(solar_os_context_shell_io(ctx)) ==
+        SOLAR_OS_SHELL_IO_KIND_PORT) {
+      solar_os_context_finish(ctx, 1,
+          "synth: use synth --headless or session create synth <display-target>");
+      return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (solar_os_context_gfx(ctx) == NULL) {
+      return ESP_ERR_INVALID_STATE;
+    }
   }
 
   memset(&synth_app, 0, sizeof(synth_app));
@@ -4240,8 +4249,10 @@ static esp_err_t synth_start(solar_os_context_t *ctx) {
     return ESP_OK;
   }
   synth_parameters_register();
-  solar_os_context_set_graphics_active(ctx, !synth_app.headless);
-  synth_render(ctx);
+  if (!synth_app.headless) {
+    solar_os_context_set_graphics_active(ctx, true);
+    synth_render(ctx);
+  }
   return ESP_OK;
 }
 
@@ -4250,7 +4261,9 @@ static void synth_stop(solar_os_context_t *ctx) {
   synth_midi_unsubscribe();
   synth_release_all(true);
   synth_app.suspended = false;
-  solar_os_context_set_graphics_active(ctx, false);
+  if (!synth_app.headless) {
+    solar_os_context_set_graphics_active(ctx, false);
+  }
 }
 
 static void synth_suspend(solar_os_context_t *ctx) {
@@ -4258,7 +4271,9 @@ static void synth_suspend(solar_os_context_t *ctx) {
   synth_midi_unsubscribe();
   synth_release_all(true);
   synth_app.suspended = true;
-  solar_os_context_set_graphics_active(ctx, false);
+  if (!synth_app.headless) {
+    solar_os_context_set_graphics_active(ctx, false);
+  }
 }
 
 static void synth_resume(solar_os_context_t *ctx) {
@@ -4274,8 +4289,10 @@ static void synth_resume(solar_os_context_t *ctx) {
         SYNTH_APP_OWNER, &synth_app.performance);
   }
   synth_parameters_register();
-  solar_os_context_set_graphics_active(ctx, !synth_app.headless);
-  synth_render(ctx);
+  if (!synth_app.headless) {
+    solar_os_context_set_graphics_active(ctx, true);
+    synth_render(ctx);
+  }
 }
 
 static bool synth_event(solar_os_context_t *ctx,
