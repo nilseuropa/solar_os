@@ -8,8 +8,8 @@ from test_foreground_presenter import production_functions
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class PortShellEchoEditTest(unittest.TestCase):
-    def test_shell_echo_is_delivered_only_at_the_batch_boundary(self):
+class PortShellLineEditBytesTest(unittest.TestCase):
+    def test_line_editing_retains_bytes_until_explicit_flush(self):
         source = (ROOT / "src/apps/solar_os_shell.c").read_text()
         functions = production_functions(source, (
             "shell_max_input_len",
@@ -39,7 +39,7 @@ class PortShellEchoEditTest(unittest.TestCase):
                 "-I", str(ROOT / "src/shell"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "src"),
                 "-idirafter", str(ROOT / "include"),
-                str(ROOT / "tests/host/port_shell_echo_edit_test.c"),
+                str(ROOT / "tests/host/port_shell_line_edit_bytes_test.c"),
                 str(ROOT / "src/shell/solar_os_shell_line.c"),
                 str(ROOT / "src/shell/solar_os_vt100.c"),
                 "-o", str(binary),

@@ -126,7 +126,7 @@ static void reset(solar_os_context_t *ctx, bool addressable)
     flush_calls = 0;
 }
 
-static void flush_policy(solar_os_context_t *ctx)
+static void explicit_fixture_flush(solar_os_context_t *ctx)
 {
     (void)solar_os_shell_io_flush(ctx->io);
 }
@@ -185,7 +185,7 @@ int main(void)
     reset(&ctx, false);
     shell_insert_text(&ctx, "a", 1);
     assert(io.buffer_len == 1 && wire_len == 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len == 1 && wire[0] == 'a' && flush_calls == 1);
 
     reset(&ctx, false);
@@ -193,7 +193,7 @@ int main(void)
     shell_insert_text(&ctx, "b", 1);
     shell_insert_text(&ctx, "c", 1);
     assert(io.buffer_len == 3 && wire_len == 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len == 3 && memcmp(wire, "abc", 3) == 0 && flush_calls == 1);
 
     reset(&ctx, false);
@@ -202,7 +202,7 @@ int main(void)
     s->input_cursor = 2;
     shell_backspace(&ctx);
     assert(io.buffer_len == 3 && memcmp(io.buffer, "\b \b", 3) == 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len == 3 && memcmp(wire, "\b \b", 3) == 0);
 
     reset(&ctx, true);
@@ -211,7 +211,7 @@ int main(void)
     s->input_cursor = 2;
     shell_backspace(&ctx);
     assert(io.buffer_len > 0 && wire_len == 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0 && memcmp(wire, "\x1b[R", 3) == 0);
 
     reset(&ctx, true);
@@ -220,17 +220,17 @@ int main(void)
     s->input_cursor = 3;
     shell_move_cursor_left(&ctx);
     assert(s->input_cursor == 2 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0 && memcmp(wire, "\x1b[R", 3) == 0);
     shell_move_cursor_right(&ctx);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0);
     shell_move_cursor_home(&ctx);
     assert(s->input_cursor == 0 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     shell_move_cursor_end(&ctx);
     assert(s->input_cursor == 3 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
 
     reset(&ctx, true);
     shell_insert_text(&ctx, "\xC3\xA9", 2);
@@ -241,13 +241,13 @@ int main(void)
     assert(s->input_cursor == 2);
     shell_backspace(&ctx);
     assert(s->input_cursor == 0 && s->input_len == 0 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0);
 
     reset(&ctx, true);
     shell_replace_input(&ctx, "help");
     assert(!strcmp(s->input, "help") && s->input_len == 4 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0);
 
     test_fragmented_escape_sequences();
@@ -255,7 +255,7 @@ int main(void)
     reset(&ctx, true);
     shell_paste_clipboard(&ctx);
     assert(!strcmp(s->input, "paste") && s->input_len == 5 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0);
 
     reset(&ctx, true);
@@ -264,7 +264,7 @@ int main(void)
     s->input_cursor = 1;
     shell_delete_char(&ctx);
     assert(!strcmp(s->input, "ac") && s->input_len == 2 && io.buffer_len > 0);
-    flush_policy(&ctx);
+    explicit_fixture_flush(&ctx);
     assert(wire_len > 0);
 
     return 0;
