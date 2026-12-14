@@ -541,6 +541,17 @@ main(int argc, char **argv)
 		host->write_utf8(message, sizeof(message) - 1U);
 		return 1;
 	}
+	/* Screen front-ends probe .Screen/width at reset to choose GUI vs
+	 * console mode; upstream uxn2 pre-resizes to 512x320 before eval.
+	 * Report the host display surface so GUI ROMs lay out to it; on a
+	 * console-only session the device stays zeroed, which reports no
+	 * screen and selects the console front-end, as on uxncli. */
+	{
+		Uint16 w = 0, h = 0;
+		if(foreground->video_dimensions &&
+			foreground->video_dimensions(&w, &h) == SOLAR_OS_NATIVE_OK && w && h)
+			screen_resize(w, h);
+	}
 	if(uxn_eval(0x100) && (console_vector || screen_vector || controller_vector ||
 		mouse_vector)) {
 		uint64_t next_frame_us = foreground->time_us();
