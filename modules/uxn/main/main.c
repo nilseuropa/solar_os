@@ -516,14 +516,22 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 	 * controller_key and never the Console stream. Bridging keys into the
 	 * Console as well double-delivers text into ROMs that set both
 	 * vectors. The console runner feeds them into the Console stream
-	 * instead, like upstream uxncli's stdin. */
-	if((key->key >= 32 && key->key <= 255) || key->key == '\n' || key->key == '\r' ||
-		key->key == 0x08 || key->key == 0x1b) {
-#ifdef UXN_CLI_MODE
-		console_input(key->key, CONSOLE_STD);
-#else
-		uxn_cli_key(key->key, mods);
+	 * instead, like upstream uxncli's stdin. SolarOS marks Enter as '\n'
+	 * while the 79K Controller delivers it as '\r' (upstream get_key
+	 * passes the raw SDL keysym). */
+	{
+		Uint8 ch = key->key;
+#ifndef UXN_CLI_MODE
+		if(ch == '\n') ch = '\r';
 #endif
+		if((ch >= 32 && ch <= 255) || ch == '\n' || ch == '\r' ||
+			ch == 0x08 || ch == 0x1b) {
+#ifdef UXN_CLI_MODE
+			console_input(ch, CONSOLE_STD);
+#else
+			uxn_cli_key(ch, mods);
+#endif
+		}
 	}
 }
 
