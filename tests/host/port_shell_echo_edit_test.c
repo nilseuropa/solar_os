@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "solar_os_shell_line.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_vt100.h"
 #include "solar_os_keys.h"
 
@@ -20,6 +21,7 @@ typedef struct {
     size_t input_col;
     bool history_browsing;
     int history_index;
+    bool previous_key_was_tab;
 } solar_os_shell_session_t;
 
 typedef struct {
@@ -181,15 +183,15 @@ int main(void)
     solar_os_shell_session_t *s = &session;
 
     reset(&ctx, false);
-    shell_insert_char(&ctx, 'a');
+    shell_insert_text(&ctx, "a", 1);
     assert(io.buffer_len == 1 && wire_len == 0);
     flush_policy(&ctx);
     assert(wire_len == 1 && wire[0] == 'a' && flush_calls == 1);
 
     reset(&ctx, false);
-    shell_insert_char(&ctx, 'a');
-    shell_insert_char(&ctx, 'b');
-    shell_insert_char(&ctx, 'c');
+    shell_insert_text(&ctx, "a", 1);
+    shell_insert_text(&ctx, "b", 1);
+    shell_insert_text(&ctx, "c", 1);
     assert(io.buffer_len == 3 && wire_len == 0);
     flush_policy(&ctx);
     assert(wire_len == 3 && memcmp(wire, "abc", 3) == 0 && flush_calls == 1);
@@ -229,6 +231,18 @@ int main(void)
     shell_move_cursor_end(&ctx);
     assert(s->input_cursor == 3 && io.buffer_len > 0);
     flush_policy(&ctx);
+
+    reset(&ctx, true);
+    shell_insert_text(&ctx, "\xC3\xA9", 2);
+    assert(s->input_len == 2 && s->input_cursor == 2);
+    shell_move_cursor_left(&ctx);
+    assert(s->input_cursor == 0);
+    shell_move_cursor_right(&ctx);
+    assert(s->input_cursor == 2);
+    shell_backspace(&ctx);
+    assert(s->input_cursor == 0 && s->input_len == 0 && io.buffer_len > 0);
+    flush_policy(&ctx);
+    assert(wire_len > 0);
 
     reset(&ctx, true);
     shell_replace_input(&ctx, "help");

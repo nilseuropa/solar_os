@@ -30,7 +30,7 @@ class PortShellCPlusPolicyTest(unittest.TestCase):
 
     def test_editing_functions_do_not_flush(self):
         source = (ROOT / "src/apps/solar_os_shell.c").read_text()
-        for name in ("shell_insert_char", "shell_render_input",
+        for name in ("shell_insert_text", "shell_render_input",
                      "shell_backspace", "shell_delete_char",
                      "shell_paste_clipboard"):
             body = production_functions(source, (name,))

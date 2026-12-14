@@ -23,7 +23,7 @@ class PortShellEchoEditTest(unittest.TestCase):
             "shell_move_cursor_right",
             "shell_move_cursor_home",
             "shell_move_cursor_end",
-            "shell_insert_char",
+            "shell_insert_text",
             "shell_paste_clipboard",
             "shell_backspace",
             "shell_delete_char",

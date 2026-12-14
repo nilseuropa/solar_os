@@ -158,6 +158,10 @@ static const solar_os_app_t *port_shell_foreground_app(port_shell_state_t *s)
 static void port_shell_cleanup(port_shell_state_t *s, uint32_t generation)
 { (void)generation; if (s) s->used = false; stop = true; }
 static bool port_shell_emit_char(char ch, void *user);
+static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
+{
+    return port_shell_emit_char((char)byte, state);
+}
 
 static void io_append(const char *text, size_t len)
 {
