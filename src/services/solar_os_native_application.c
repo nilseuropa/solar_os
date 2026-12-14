@@ -50,11 +50,10 @@ static int application_set_graphics(bool active)
     if (!ctx) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     if (active && !ctx->gfx) return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED;
     solar_os_context_set_graphics_active(ctx, active);
-    /* The worker set this asynchronously; keep the owning session entry in
-     * sync or the per-event context restore reverts it and the terminal
-     * repaints over presented frames. Scoped to this app's own session so a
-     * background launch never flips another session's display state. */
-    solar_os_sessions_set_app_graphics(solar_os_application_descriptor(), active);
+    /* The worker set this asynchronously; keep the foreground session
+     * entry in sync or the per-event context restore reverts it and the
+     * terminal repaints over presented frames. */
+    solar_os_sessions_set_foreground_graphics(active);
     return SOLAR_OS_NATIVE_OK;
 }
 static int application_set_streaming(bool active)
