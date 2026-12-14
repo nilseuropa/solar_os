@@ -15,6 +15,20 @@
  * everything: without a known workspace no guest path is allowed. The
  * boundary test requires the character after the shared prefix to be the
  * end of the path or a separator, so /sdcard never contains /sdcard-other. */
+/* Local bounded prefix compare with strncmp semantics; strncmp is
+ * outside the component import set. */
+static int
+uxn_workspace_prefix_cmp(const char *path, const char *prefix, size_t length)
+{
+	size_t i;
+	for(i = 0; i < length; i++) {
+		if(path[i] != prefix[i])
+			return (unsigned char)path[i] < (unsigned char)prefix[i] ? -1 : 1;
+		if(!path[i]) return 0;
+	}
+	return 0;
+}
+
 static bool
 uxn_workspace_contains(const char *root, const char *path,
 	int (*normalize)(const char *path, char *out, size_t capacity))
@@ -29,6 +43,7 @@ uxn_workspace_contains(const char *root, const char *path,
 	if(normalize(path, normalized, sizeof(normalized)) != 0) return false;
 	if(!normalized_root[0]) return false;
 	length = strlen(normalized_root);
-	if(strncmp(normalized, normalized_root, length) != 0) return false;
+	if(uxn_workspace_prefix_cmp(normalized, normalized_root, length) != 0)
+		return false;
 	return normalized[length] == 0 || normalized[length] == '/';
 }
