@@ -1,0 +1,71 @@
+#include <assert.h>
+#include <stdio.h>
+
+#define main uxn_entry
+#include "../../modules/uxn/main/main.c"
+#undef main
+
+const solar_os_native_host_api_v1_t *solar_os_native_host_v1(void)
+{
+    return NULL;
+}
+
+static const char *launch_directory;
+
+static int normalize(const char *path, char *out, size_t capacity)
+{
+    int written = snprintf(out, capacity, "%s", path);
+    return written >= 0 && (size_t)written < capacity
+        ? SOLAR_OS_NATIVE_OK : SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+}
+
+static int resolve(const char *cwd, const char *path, char *out, size_t capacity)
+{
+    if (path[0] == '/') return normalize(path, out, capacity);
+    if (!strcmp(path, ".")) return normalize(cwd, out, capacity);
+    int written = snprintf(out, capacity, "%s%s%s", cwd, !strcmp(cwd, "/") ? "" : "/", path);
+    return written >= 0 && (size_t)written < capacity
+        ? SOLAR_OS_NATIVE_OK : SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+}
+
+static int resolve_launch(const char *path, char *out, size_t capacity)
+{
+    return resolve(launch_directory, path, out, capacity);
+}
+
+static int mount_point(const char *path, char *out, size_t capacity)
+{
+    const char *mount = !strncmp(path, "/sdcard", 7) && (path[7] == '/' || !path[7])
+        ? "/sdcard" : "/";
+    return normalize(mount, out, capacity);
+}
+
+int main(void)
+{
+    static const solar_os_native_fs_api_v1_t fs = {
+        .resolve = resolve, .normalize = normalize, .mount_point = mount_point,
+    };
+    static const solar_os_native_foreground_api_v1_t worker = {.resolve_path = resolve_launch};
+    fs_service = &fs;
+    foreground = &worker;
+
+    launch_directory = "/work";
+    assert(uxn_platform_rom_open("/roms/app.rom"));
+    assert(!strcmp(guest_resolve("save"), "/work/save"));
+    assert(!guest_resolve("/work2/save"));
+
+    launch_directory = "/";
+    assert(uxn_platform_rom_open("/roms/app.rom"));
+    assert(!strcmp(guest_resolve("save"), "/roms/save"));
+    assert(!guest_resolve("/out"));
+    assert(uxn_platform_rom_open("/app.rom"));
+    assert(!strcmp(guest_resolve("save"), "/save"));
+    assert(!guest_resolve("/sdcard/save"));
+
+    launch_directory = "/sdcard";
+    assert(uxn_platform_rom_open("/sdcard/roms/app.rom"));
+    assert(!strcmp(guest_resolve("save"), "/sdcard/roms/save"));
+    assert(!guest_resolve("/sdcard/save"));
+    puts("uxn_adapter_test: ok");
+    return 0;
+}

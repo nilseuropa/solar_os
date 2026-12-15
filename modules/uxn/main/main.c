@@ -14,7 +14,6 @@
 
 static const solar_os_native_host_api_v1_t *host;
 static const solar_os_native_fs_api_v1_t *fs_service;
-static const solar_os_native_application_api_v1_t *application;
 static const solar_os_native_memory_api_v1_t *memory_service;
 static const solar_os_native_foreground_api_v1_t *foreground;
 
@@ -41,16 +40,10 @@ SOLAR_OS_NATIVE_APP_MANIFEST = {
 #endif
 };
 
-/* Relative ROM and File-device paths resolve against the shell working
- * directory when the host provides one, otherwise against the directory of
- * the launched ROM. The File device is jailed to that workspace: guest
- * paths that escape it are refused, so a ROM can only touch the files of
- * the session that launched it. */
-static char rom_dir[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
-static char resolved_path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 static char rom_path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 static char guest_path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 static char workspace_root[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
+static char workspace_mount[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
 
 /* strrchr is outside the component import set; scan locally. */
 static const char *
@@ -62,39 +55,35 @@ last_slash(const char *path)
 	return slash;
 }
 
-static const char *
-resolve_argument(const char *path)
-{
-	const char *cwd = application && application->cwd() ? application->cwd() : rom_dir;
-	if(fs_service->resolve(cwd, path, resolved_path, sizeof(resolved_path)) !=
-		SOLAR_OS_NATIVE_OK)
-		return NULL;
-	return resolved_path;
-}
-
-/* Record the guest workspace: the shell working directory the module was
- * launched from, or the ROM's directory when the host provides none. The
- * ROM image itself is host-provided argv, so it resolves ungated; the jail
- * applies to the File device the guest drives. */
 static void
 workspace_note(void)
 {
-	const char *cwd = application && application->cwd() && *application->cwd()
-		? application->cwd() : rom_dir;
-	size_t length = 0;
-	while(cwd[length] && length < sizeof(workspace_root) - 1)
-		workspace_root[length] = cwd[length], length++;
+	if(foreground->resolve_path(".", workspace_root, sizeof(workspace_root)) == SOLAR_OS_NATIVE_OK &&
+		fs_service->mount_point(workspace_root, workspace_mount, sizeof(workspace_mount)) == SOLAR_OS_NATIVE_OK &&
+		uxn_workspace_prefix_cmp(workspace_root, workspace_mount, strlen(workspace_mount) + 1) != 0)
+		return;
+
+	/* A launch without a work directory, or from the root of a volume,
+	 * gives the guest the ROM's own directory on that volume. */
+	size_t length = (size_t)(last_slash(rom_path) - rom_path);
+	if(!length) length = 1;
+	memcpy(workspace_root, rom_path, length);
 	workspace_root[length] = 0;
+	if(fs_service->mount_point(workspace_root, workspace_mount, sizeof(workspace_mount)) != SOLAR_OS_NATIVE_OK)
+		workspace_root[0] = 0;
 }
 
 static const char *
 guest_resolve(const char *path)
 {
-	const char *resolved = resolve_argument(path);
-	if(!resolved) return NULL;
-	if(!uxn_workspace_contains(workspace_root, resolved, fs_service->normalize))
+	char mount[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
+	if(!workspace_root[0] ||
+		fs_service->resolve(workspace_root, path, guest_path, sizeof(guest_path)) != SOLAR_OS_NATIVE_OK ||
+		!uxn_workspace_contains(workspace_root, guest_path, fs_service->normalize) ||
+		fs_service->mount_point(guest_path, mount, sizeof(mount)) != SOLAR_OS_NATIVE_OK ||
+		uxn_workspace_prefix_cmp(workspace_mount, mount, strlen(mount) + 1) != 0)
 		return NULL;
-	return memcpy(guest_path, resolved, sizeof(guest_path));
+	return guest_path;
 }
 
 /*
@@ -132,26 +121,11 @@ uxn_platform_write_err(Uint8 c)
 static bool rom_stream;
 static uint64_t rom_offset;
 
-static void
-rom_dir_note(const char *resolved)
-{
-	const char *slash = last_slash(resolved);
-	size_t length;
-	rom_dir[0] = 0;
-	if(!(slash = last_slash(resolved))) return;
-	length = (size_t)(slash - resolved);
-	if(length >= sizeof(rom_dir)) return;
-	memcpy(rom_dir, resolved, length);
-	rom_dir[length] = 0;
-}
-
 int
 uxn_platform_rom_open(const char *path)
 {
-	const char *resolved = resolve_argument(path);
-	if(!resolved) return 0;
-	memcpy(rom_path, resolved, sizeof(rom_path));
-	rom_dir_note(resolved);
+	if(foreground->resolve_path(path, rom_path, sizeof(rom_path)) != SOLAR_OS_NATIVE_OK)
+		return 0;
 	workspace_note();
 	rom_offset = 0;
 	rom_stream = true;
@@ -561,7 +535,7 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 #ifndef UXN_CLI_MODE
 		if(ch == '\n') ch = '\r';
 #endif
-		if((ch >= 32 && ch <= 255) || ch == '\n' || ch == '\r' ||
+		if(ch >= 32 || ch == '\n' || ch == '\r' ||
 			ch == 0x08 || ch == 0x1b) {
 #ifdef UXN_CLI_MODE
 			console_input(ch, CONSOLE_STD);
@@ -591,8 +565,6 @@ main(int argc, char **argv)
 		return 1;
 	fs_service = solar_os_native_fs_get(host->get_service,
 		SOLAR_OS_NATIVE_THROUGH(solar_os_native_fs_api_v1_t, read_at));
-	application = solar_os_native_application_get(host->get_service,
-		SOLAR_OS_NATIVE_THROUGH(solar_os_native_application_api_v1_t, argv));
 	foreground = solar_os_native_foreground_get(host->get_service,
 		SOLAR_OS_NATIVE_THROUGH(solar_os_native_foreground_api_v1_t, console_gfx_release));
 	memory_service = solar_os_native_memory_get(host->get_service,

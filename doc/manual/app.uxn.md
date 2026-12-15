@@ -45,7 +45,7 @@ A ROM exits by setting `System/state`; the session then returns to the terminal.
 
 ## Files
 
-Both runners implement the Varvara File device for device ports 0xa0 and 0xb0, with independent open states per device. Paths given through `.File/name` resolve against the launching shell's current directory; writes honor the `.File/append` flag for append or replace semantics, and directory listings return the upstream 79K byte layout.
+Both runners implement independent Varvara File devices at ports 0xa0 and 0xb0. The launching directory defines the guest workspace. A launch from a volume root or without a working directory uses the ROM's directory. File paths stay inside that workspace and its volume. Writes honor `.File/append`, and directory listings use the upstream 79K byte layout.
 
 ## Console runner
 
