@@ -27,6 +27,13 @@ static char uxn_dir_path[2][256];
 static Uint8 *screen_capture;
 static unsigned screen_capture_w, screen_capture_h;
 static unsigned screen_open_count;
+static unsigned eval_check_limit;
+
+int
+uxn_platform_eval_continue(void)
+{
+	return !eval_check_limit || --eval_check_limit > 0;
+}
 
 void
 uxn_platform_write_out(Uint8 c)
@@ -436,6 +443,13 @@ main(void)
 		system_deo_expansion();
 		assert(ram[0x300] == 0xab && ram[0x301] == 0xab && ram[0x302] == 0x00);
 	}
+
+	/* A stop during a long vector must return without running its tail. */
+	memset(ram + 0x100, 0x01, 5000);
+	ram[0x100 + 5000] = 0;
+	eval_check_limit = 2;
+	assert(!uxn_eval(0x100));
+	assert(eval_check_limit == 0);
 
 	assert(fclose(uxn_out) == 0);
 	assert(fclose(uxn_err) == 0);

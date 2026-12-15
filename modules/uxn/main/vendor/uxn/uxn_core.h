@@ -790,7 +790,12 @@ uxn_eval(Uint16 vector)
 {
 	Uint16 pc = vector;
 	Uint8 *const _ram = ram, _ptr[2] = {ptr[0], ptr[1]};
-	for(;;)
+	unsigned int instructions = 0;
+	for(;;) {
+	if((instructions++ & 0xfffU) == 0 && !uxn_platform_eval_continue()) {
+		ptr[0] = _ptr[0], ptr[1] = _ptr[1];
+		return 0;
+	}
 	switch(_ram[pc++]) {
 	/* BRK */ case 0x00: ptr[0] = _ptr[0], ptr[1] = _ptr[1]; return 1;
 	/* JCI */ case 0x20: { const Uint16 a=_ram[pc]<<8|_ram[(Uint16)(pc+1)]; pc+=2; if(stk[0][--_ptr[0]]) pc+=a; } break;
@@ -831,6 +836,7 @@ uxn_eval(Uint16 vector)
 	/* ORA */ OP(0x1d, Lx(d,1,2), Lx(d,2,4), 0,2,4, Px(d,r,y|x))
 	/* EOR */ OP(0x1e, Lx(d,1,2), Lx(d,2,4), 0,2,4, Px(d,r,y^x))
 	/* SFT */ OP(0x1f, Lx(0,1,1), Lx(d,2,3), 0,2,3, Px(d,r,(y>>(x&0xf))<<(x>>4)))
+	}
 	}
 	return 0;
 }

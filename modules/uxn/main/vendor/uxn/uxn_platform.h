@@ -9,6 +9,8 @@
 /* Console ports 0x18/0x19 and the 0x1a/0x1b debug and 0x0e stack dumps. */
 void uxn_platform_write_out(Uint8 c);
 void uxn_platform_write_err(Uint8 c);
+/* Called between bounded batches of instructions. Zero cancels evaluation. */
+int uxn_platform_eval_continue(void);
 
 /* ROM image loading for system_boot. */
 int uxn_platform_rom_open(const char *path);

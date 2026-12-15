@@ -22,7 +22,8 @@ SOLAR_OS_NATIVE_APP_MANIFEST = {
     .lifecycle_abi = SOLAR_OS_NATIVE_APP_LIFECYCLE_ABI,
     .struct_size = sizeof(solar_os_native_app_manifest_v2_t),
     .app_class = SOLAR_OS_NATIVE_APP_CLASS_TUI,
-    .flags = SOLAR_OS_NATIVE_APP_CONSOLE | SOLAR_OS_NATIVE_APP_POINTER_EVENTS,
+    .flags = SOLAR_OS_NATIVE_APP_CONSOLE | SOLAR_OS_NATIVE_APP_POINTER_EVENTS |
+        SOLAR_OS_NATIVE_APP_RESUMABLE,
     .worker_stack_bytes = 12288,
     .worker_priority = 2,
     .minimum_psram_bytes = 1536U * 1024U,
@@ -566,6 +567,30 @@ drain_input(void)
 		handle_key(&key);
 }
 
+static int
+check_session(void)
+{
+	if(foreground->stop_requested()) return 0;
+	if(foreground->suspend_requested()) {
+		dev[0x82] = 0;
+		dev[0x96] = 0;
+		if(foreground->suspend() != SOLAR_OS_NATIVE_OK) {
+			dev[0x0f] = 0x81;
+			return 0;
+		}
+		screen_reqdraw = 1;
+		if(foreground->stop_requested()) return 0;
+	}
+	return 1;
+}
+
+int
+uxn_platform_eval_continue(void)
+{
+	foreground->cooperate();
+	return check_session();
+}
+
 int
 main(int argc, char **argv)
 {
@@ -613,17 +638,8 @@ main(int argc, char **argv)
 		mouse_vector)) {
 		uint64_t next_frame_us = foreground->time_us();
 		uxn_cli_args(argc - 2, argv + 2);
-		while(!dev[0x0f] && !foreground->stop_requested()) {
+		while(!dev[0x0f] && check_session()) {
 			const uint64_t now = foreground->time_us();
-			if(foreground->suspend_requested()) {
-				dev[0x82] = 0;
-				if(foreground->suspend() != SOLAR_OS_NATIVE_OK) break;
-				if(foreground->stop_requested()) break;
-				dev[0x82] = 0;
-				next_frame_us = foreground->time_us();
-				if(screen_presented_once) screen_redraw();
-				continue;
-			}
 			drain_input();
 			{
 				int px, py;
@@ -639,8 +655,6 @@ main(int argc, char **argv)
 			foreground->cooperate();
 			foreground->sleep_ms(2);
 		}
-		if(!dev[0x0f]) console_input('\n', CONSOLE_END);
-		screen_redraw();
 	}
 	out_flush();
 	{
