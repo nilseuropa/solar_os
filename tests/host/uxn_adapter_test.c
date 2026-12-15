@@ -17,6 +17,53 @@ static size_t rom_read_limit;
 static int file_open_result;
 static unsigned screen_allocations;
 static unsigned screen_fail_after;
+static solar_os_display_raster_t drawn_frame;
+static uint16_t drawn_color;
+static solar_os_native_foreground_pointer_v1_t pointer_event;
+
+static int display_size(uint16_t *width, uint16_t *height)
+{
+    *width = 320;
+    *height = 240;
+    return SOLAR_OS_NATIVE_OK;
+}
+
+static int display_acquire(solar_os_gfx_t **gfx)
+{
+    *gfx = (solar_os_gfx_t *)&drawn_frame;
+    return SOLAR_OS_NATIVE_OK;
+}
+
+static int display_release(void)
+{
+    return SOLAR_OS_NATIVE_OK;
+}
+
+static bool display_supports(const solar_os_gfx_t *gfx, solar_os_display_format_t format)
+{
+    assert(gfx);
+    return format == SOLAR_OS_DISPLAY_FORMAT_INDEX2;
+}
+
+static int draw_frame(solar_os_gfx_t *gfx, const solar_os_display_raster_t *frame)
+{
+    assert(gfx);
+    drawn_frame = *frame;
+    drawn_color = frame->palette_rgb565[0];
+    return SOLAR_OS_NATIVE_OK;
+}
+
+static solar_os_gfx_color_t rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    return (uint32_t)r << 16 | (uint32_t)g << 8 | b;
+}
+
+static int pointer_read(solar_os_native_foreground_pointer_v1_t *pointer, bool *available)
+{
+    *pointer = pointer_event;
+    *available = true;
+    return SOLAR_OS_NATIVE_OK;
+}
 
 static void *resize_screen_buffer(void *ptr, size_t size, uint32_t memory_class, const char *tag)
 {
@@ -90,11 +137,18 @@ int main(void)
         .resolve = resolve, .normalize = normalize, .mount_point = mount_point,
         .read_at = read_rom, .truncate = file_truncate, .stat = file_metadata,
     };
-    static const solar_os_native_foreground_api_v1_t worker = {.resolve_path = resolve_launch};
+    static const solar_os_native_foreground_api_v1_t worker = {
+        .resolve_path = resolve_launch, .video_dimensions = display_size,
+        .console_gfx_acquire = display_acquire, .console_gfx_release = display_release, .read_pointer = pointer_read,
+    };
     static const solar_os_native_memory_api_v1_t memory = {.realloc_class = resize_screen_buffer};
+    static const solar_os_native_gfx_api_v1_t gfx = {
+        .rgb = rgb, .supports_frame_format = display_supports, .present_frame = draw_frame,
+    };
     fs_service = &fs;
     foreground = &worker;
     memory_service = &memory;
+    graphics = &gfx;
 
     launch_directory = "/work";
     assert(uxn_platform_rom_open("/roms/app.rom"));
@@ -151,6 +205,25 @@ int main(void)
     assert(screen_allocations == 2 && screen_width == 32 && screen_height == 24);
     screen_release();
     assert(!screen_allocations && !screen_layers && !screen_pixels);
+
+    screen_resize(640, 320);
+    const Uint8 white[12] = {15, 15, 15};
+    uxn_platform_screen_palette(white);
+    screen_redraw();
+    assert(drawn_frame.width == 320 && drawn_frame.height == 160 && drawn_frame.y == 40);
+    assert(drawn_frame.source_stride == 160 && drawn_frame.data_size == 51200 && drawn_color == 0xffff);
+    const Uint8 red[12] = {15};
+    uxn_platform_screen_palette(red);
+    screen_redraw();
+    assert(drawn_color == 0xf800);
+    int x, y;
+    unsigned buttons;
+    pointer_event = (solar_os_native_foreground_pointer_v1_t){.x = 160, .y = 120, .buttons = 2};
+    assert(uxn_platform_read_pointer(&x, &y, &buttons) && x == 320 && y == 160 && buttons == 4);
+    screen_resize(160, 120);
+    screen_redraw();
+    assert(drawn_frame.width == 160 && drawn_frame.height == 120 && drawn_frame.x == 80 && drawn_frame.y == 60);
+    screen_release();
     key = (solar_os_native_foreground_key_v1_t){.usage = 0xe0, .modifiers = SOLAR_OS_INPUT_MOD_LEFT_CTRL};
     handle_key(&key);
     assert(dev[0x82] == VARVARA_MOD_CTRL);

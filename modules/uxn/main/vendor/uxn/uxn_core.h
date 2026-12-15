@@ -481,10 +481,15 @@ screen_resize(unsigned int width, unsigned int height)
 	if(height > 1024U) height = 1024U;
 	if(width == (unsigned int)screen_width && height == (unsigned int)screen_height)
 		return;
+	if(!uxn_platform_screen_open(width, height)) {
+		poke2(&dev[0x22], (Uint16)screen_width);
+		poke2(&dev[0x24], (Uint16)screen_height);
+		return;
+	}
 	if(width && height) {
 		unsigned int length = (width + 0x10) * (height + 0x10);
 		layers = uxn_platform_realloc(NULL, length);
-		if(layers) pixels = uxn_platform_realloc(NULL, width * height);
+		if(layers) pixels = uxn_platform_realloc(NULL, (width * height + 3U) / 4U);
 		if(!pixels) {
 			if(layers) uxn_platform_realloc(layers, 0);
 			poke2(&dev[0x22], (Uint16)screen_width);
@@ -499,7 +504,6 @@ screen_resize(unsigned int width, unsigned int height)
 	poke2(&dev[0x22], (Uint16)screen_width);
 	screen_height = (int)height, screen_hmar2 = (int)height + 0x10;
 	poke2(&dev[0x24], (Uint16)screen_height);
-	uxn_platform_screen_open(screen_width, screen_height);
 	screen_reqdraw = 1;
 }
 
@@ -522,20 +526,22 @@ system_deo_colorize(void)
 		colors[i * 3 + 2] = (dev[0xc + i / 2] >> (i % 2 ? 0 : 4)) & 0xf;
 	}
 	uxn_platform_screen_palette(colors);
+	screen_reqdraw = 1;
 }
 
 static void
 screen_redraw(void)
 {
-	int x, y;
+	unsigned int pixel = 0;
 	if(!screen_pixels || !screen_layers) return;
-	for(y = 0; y < screen_height; y++) {
-		Uint8 *dst = screen_pixels + (unsigned int)y * (unsigned int)screen_width;
+	memset(screen_pixels, 0, ((unsigned int)screen_width * screen_height + 3U) / 4U);
+	for(int y = 0; y < screen_height; y++) {
 		const Uint8 *src = &screen_layers[(unsigned int)(y + SCREEN_MARGIN) *
 			(unsigned int)screen_wmar2 + SCREEN_MARGIN];
-		for(x = 0; x < screen_width; x++, src++, dst++) {
-			const unsigned int shade = *src;
-			*dst = (Uint8)(shade >> 2 ? shade >> 2 : shade & 3);
+		for(int x = 0; x < screen_width; x++, pixel++) {
+			const unsigned int layers = src[x];
+			const Uint8 shade = (Uint8)((layers >> 2) ? layers >> 2 : layers & 3);
+			screen_pixels[pixel >> 2] |= shade << ((pixel & 3U) * 2U);
 		}
 	}
 	uxn_platform_screen_present(screen_pixels, screen_width, screen_height);

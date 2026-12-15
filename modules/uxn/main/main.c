@@ -356,70 +356,99 @@ uxn_platform_realloc(void *ptr, unsigned size)
 
 #define SCREEN_FPS 60U
 
+static const solar_os_native_gfx_api_v1_t *graphics;
+static solar_os_gfx_t *screen_gfx;
+static solar_os_display_rect_t screen_viewport;
 static bool screen_presented_once;
-static unsigned screen_open_width, screen_open_height;
-/* Varvara ROMs set the System palette before drawing; this default only
- * covers shades shown before the first write. */
-static uint16_t screen_palette_rgb565[4] = {0xffff, 0x0000, 0x7bef, 0x0000};
-
-static uint16_t
-rgb12_to_rgb565(const Uint8 *rgb)
-{
-	const unsigned r = rgb[0], g = rgb[1], b = rgb[2];
-	const unsigned rgb888 = (r << 20U) | (r << 16U) | (g << 12U) | (g << 8U) |
-		(b << 4U) | b;
-	return (uint16_t)(((rgb888 >> 8) & 0xf800U) | ((rgb888 >> 5) & 0x7e0U) |
-		((rgb888 >> 3) & 0x1fU));
-}
+static uint16_t screen_surface_width, screen_surface_height, screen_background;
+static uint16_t screen_source_width, screen_source_height;
+static uint16_t screen_palette[4];
+static solar_os_gfx_color_t screen_colors[4];
 
 void
 uxn_platform_screen_palette(const Uint8 *colors)
 {
-	unsigned int i;
-	for(i = 0; i < 4; i++)
-		screen_palette_rgb565[i] = rgb12_to_rgb565(colors + i * 3);
+	for(unsigned i = 0; i < 4; i++) {
+		uint8_t r = colors[i * 3] * 17U, g = colors[i * 3 + 1] * 17U, b = colors[i * 3 + 2] * 17U;
+		screen_palette[i] = (uint16_t)(((r & 0xf8U) << 8) | ((g & 0xfcU) << 3) | (b >> 3));
+		if(graphics) screen_colors[i] = graphics->rgb(r, g, b);
+	}
+}
+
+static solar_os_display_rect_t
+screen_fit(unsigned width, unsigned height, unsigned surface_width, unsigned surface_height)
+{
+	unsigned draw_width = width, draw_height = height;
+	if(draw_width > surface_width || draw_height > surface_height) {
+		if(width * surface_height > height * surface_width) {
+			draw_width = surface_width;
+			draw_height = (height * surface_width + width / 2) / width;
+		} else {
+			draw_height = surface_height;
+			draw_width = (width * surface_height + height / 2) / height;
+		}
+		if(!draw_width) draw_width = 1;
+		if(!draw_height) draw_height = 1;
+	}
+	return (solar_os_display_rect_t){
+		.x = (int)(surface_width - draw_width) / 2,
+		.y = (int)(surface_height - draw_height) / 2,
+		.width = (int)draw_width,
+		.height = (int)draw_height,
+	};
 }
 
 int
 uxn_platform_screen_open(unsigned width, unsigned height)
 {
-	if(!width || !height || width > 1024U || height > 1024U) return 0;
-	screen_open_width = width, screen_open_height = height;
-	return 1;
+	return graphics && width <= 1024U && height <= 1024U;
 }
 
 void
 uxn_platform_screen_close(void)
 {
-	screen_open_width = 0, screen_open_height = 0;
+	if(screen_gfx) (void)foreground->console_gfx_release();
+	screen_gfx = NULL;
+	screen_presented_once = false;
 }
 
 void
 uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height)
 {
-#ifdef UXN_CLI_MODE
-	(void)pixels, (void)width, (void)height;
-#else
-	uint16_t palette[256];
-	unsigned i;
-	if(!pixels || !width || !height) return;
-	memset(palette, 0, sizeof(palette));
-	if(!screen_presented_once) {
-		solar_os_gfx_t *gfx = NULL;
-		for(i = 0; i < 256; i++)
-			palette[i] = screen_palette_rgb565[i & 3];
-		if(foreground->console_gfx_acquire(&gfx) != SOLAR_OS_NATIVE_OK)
-			return;
-		if(foreground->video_open((uint16_t)width, (uint16_t)height, palette,
-			SCREEN_FPS) != SOLAR_OS_NATIVE_OK) {
-			(void)foreground->console_gfx_release();
-			return;
-		}
-		screen_presented_once = true;
+	uint16_t surface_width, surface_height;
+	if(!graphics || !pixels || !width || !height ||
+		foreground->video_dimensions(&surface_width, &surface_height) != SOLAR_OS_NATIVE_OK ||
+		!surface_width || !surface_height)
+		return;
+	if(!screen_gfx && foreground->console_gfx_acquire(&screen_gfx) != SOLAR_OS_NATIVE_OK)
+		return;
+
+	const solar_os_display_rect_t viewport = screen_fit(width, height, surface_width, surface_height);
+	const bool clear = !screen_presented_once || screen_surface_width != surface_width ||
+		screen_surface_height != surface_height || screen_viewport.x != viewport.x ||
+		screen_viewport.y != viewport.y || screen_viewport.width != viewport.width ||
+		screen_viewport.height != viewport.height || screen_background != screen_palette[0];
+	const size_t size = ((size_t)width * height + 3U) / 4U;
+	const solar_os_display_raster_t frame = {
+		.data = pixels, .data_size = size, .palette_rgb565 = screen_palette, .palette_size = 4,
+		.source_width = width, .source_height = height, .source_stride = width / 4U,
+		.x = viewport.x, .y = viewport.y, .width = viewport.width, .height = viewport.height,
+		.format = SOLAR_OS_DISPLAY_FORMAT_INDEX2, .clear_background = clear,
+	};
+	/* Direct scanout takes a row stride. The canvas path also accepts odd
+	 * widths, for which the guest's packed rows can share a byte. */
+	if(width % 4U || !graphics->supports_frame_format(screen_gfx, frame.format) ||
+		graphics->present_frame(screen_gfx, &frame) != SOLAR_OS_NATIVE_OK) {
+		if(clear) graphics->clear(screen_gfx, screen_colors[0]);
+		graphics->bitmap_2bpp_scaled(screen_gfx, viewport.x, viewport.y, viewport.width,
+			viewport.height, pixels, size, width, height, screen_colors);
+		graphics->present(screen_gfx);
 	}
-	if(width != screen_open_width || height != screen_open_height) return;
-	(void)foreground->present(pixels, (size_t)width * (size_t)height);
-#endif
+	screen_viewport = viewport;
+	screen_surface_width = surface_width, screen_surface_height = surface_height;
+	screen_source_width = width, screen_source_height = height;
+	screen_background = screen_palette[0];
+	screen_presented_once = true;
 }
 
 /*
@@ -430,29 +459,26 @@ uxn_platform_read_pointer(int *x, int *y, unsigned *buttons)
 {
 	solar_os_native_foreground_pointer_v1_t pointer;
 	bool available;
-	uint16_t surface_width, surface_height;
-	int scaled_x, scaled_y, offset_x;
-	unsigned scale;
-	*x = 0, *y = 0, *buttons = 0;
-	if(foreground->read_pointer(&pointer, &available) != SOLAR_OS_NATIVE_OK || !available)
+	if(!graphics || foreground->read_pointer(&pointer, &available) != SOLAR_OS_NATIVE_OK || !available)
 		return 0;
-	if(pointer.mode != SOLAR_OS_NATIVE_POINTER_ABSOLUTE || !screen_open_width) return 0;
-	/* The presenter fits the frame to the display height; map the surface
-	 * coordinates into that fitted rectangle. */
-	if(foreground->video_dimensions(&surface_width, &surface_height) !=
-		SOLAR_OS_NATIVE_OK)
+	if(pointer.reset) {
+		*x = peek2(&dev[0x92]), *y = peek2(&dev[0x94]), *buttons = 0;
+		return dev[0x96] != 0;
+	}
+	if(pointer.mode != SOLAR_OS_NATIVE_POINTER_ABSOLUTE || !screen_presented_once ||
+		screen_viewport.width <= 0 || screen_viewport.height <= 0)
 		return 0;
-	if(!surface_height) return 0;
-	scale = (unsigned)surface_height / screen_open_height;
-	if(!scale) return 0;
-	offset_x = ((int)surface_width - (int)(screen_open_width * scale)) / 2;
-	scaled_x = ((int)pointer.x - offset_x) / (int)scale;
-	scaled_y = (int)pointer.y / (int)scale;
-	if(scaled_x < 0) scaled_x = 0;
-	if(scaled_y < 0) scaled_y = 0;
-	*x = scaled_x, *y = scaled_y;
-	*buttons = pointer.buttons & 0x3U;
-	return 1;
+	int px = pointer.x - screen_viewport.x, py = pointer.y - screen_viewport.y;
+	const bool inside = px >= 0 && py >= 0 && px < screen_viewport.width && py < screen_viewport.height;
+	if(px < 0) px = 0;
+	if(py < 0) py = 0;
+	if(px >= screen_viewport.width) px = screen_viewport.width - 1;
+	if(py >= screen_viewport.height) py = screen_viewport.height - 1;
+	*x = px * screen_source_width / screen_viewport.width;
+	*y = py * screen_source_height / screen_viewport.height;
+	/* SolarOS reports left/right; Varvara's right button is bit 2. */
+	*buttons = inside ? (pointer.buttons & 1U) | ((pointer.buttons & 2U) << 1) : 0;
+	return *x != peek2(&dev[0x92]) || *y != peek2(&dev[0x94]) || *buttons != dev[0x96];
 }
 
 /*
@@ -578,6 +604,8 @@ check_session(void)
 			dev[0x0f] = 0x81;
 			return 0;
 		}
+		screen_presented_once = false;
+		screen_gfx = NULL;
 		screen_reqdraw = 1;
 		if(foreground->stop_requested()) return 0;
 	}
@@ -627,17 +655,23 @@ main(int argc, char **argv)
 	 * screen and selects the console front-end, as on uxncli. The
 	 * uxncli runner never reports a screen regardless of session. */
 #ifndef UXN_CLI_MODE
+	graphics = solar_os_native_gfx_get(host->get_service,
+		SOLAR_OS_NATIVE_THROUGH(solar_os_native_gfx_api_v1_t, present));
 	{
+		const Uint8 defaults[12] = {15, 15, 15, 0, 0, 0, 7, 7, 7, 0, 0, 0};
 		Uint16 w = 0, h = 0;
-		if(foreground->video_dimensions &&
-			foreground->video_dimensions(&w, &h) == SOLAR_OS_NATIVE_OK && w && h)
+		uxn_platform_screen_palette(defaults);
+		if(graphics && foreground->video_dimensions(&w, &h) == SOLAR_OS_NATIVE_OK && w && h) {
 			screen_resize(w, h);
+			screen_reqdraw = 0;
+		}
 	}
 #endif
-	if(uxn_eval(0x100) && (console_vector || screen_vector || controller_vector ||
-		mouse_vector)) {
+	const bool booted = uxn_eval(0x100);
+	if(booted && !dev[0x0f]) uxn_cli_args(argc - 2, argv + 2);
+	if(booted && screen_reqdraw && !dev[0x0f] && check_session()) screen_redraw();
+	if(booted && (screen_gfx || console_vector || screen_vector || controller_vector || mouse_vector)) {
 		uint64_t next_frame_us = foreground->time_us();
-		uxn_cli_args(argc - 2, argv + 2);
 		while(!dev[0x0f] && check_session()) {
 			const uint64_t now = foreground->time_us();
 			drain_input();
@@ -647,13 +681,14 @@ main(int argc, char **argv)
 				if(uxn_platform_read_pointer(&px, &py, &buttons))
 					uxn_cli_mouse(px, py, buttons);
 			}
-			if(now >= next_frame_us) {
+			if(screen_vector && now >= next_frame_us) {
 				uxn_cli_frame();
-				next_frame_us = foreground->time_us() + 16667U;
-				continue;
+				next_frame_us = now + 16667U;
+			} else if(screen_reqdraw) {
+				screen_redraw();
 			}
 			foreground->cooperate();
-			foreground->sleep_ms(2);
+			foreground->sleep_ms(screen_vector ? 2 : 10);
 		}
 	}
 	out_flush();

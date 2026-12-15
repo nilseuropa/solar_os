@@ -33,7 +33,7 @@ load /sdcard/uxn.app.elf /sdcard/roms/nx.uxn
 
 ## Screen
 
-At boot the graphical runner reports the host display size to the ROM before the first vector evaluation, so ROMs that query the screen start with the real dimensions, for example 480x320 on the color QEMU target. A ROM's requested screen size is presented centered and unscaled within the display, so smaller frames such as 200x256 are letterboxed. Screen sizes are clamped to 1024 pixels. The Screen device follows the upstream `uxn2` implementation with layered 2bpp output, blend modes, and auto advance.
+At boot the graphical runner reports the host display size to the ROM, for example 480×320 on color QEMU. Smaller guest screens are centered at their original size. Larger screens are scaled down to fit, with the pointer mapped into the same rectangle. ROMs can resize the screen and change the four-color palette while running. The maximum guest size is 1024 pixels per axis.
 
 ## Controls
 

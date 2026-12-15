@@ -222,7 +222,8 @@ uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height
 	if(!pixels || !width || !height) return;
 	copy = realloc(screen_capture, (size_t)width * height);
 	assert(copy);
-	memcpy(copy, pixels, (size_t)width * height);
+	for(size_t i = 0; i < (size_t)width * height; i++)
+		copy[i] = (pixels[i / 4] >> ((i % 4) * 2)) & 3;
 	screen_capture = copy;
 	screen_capture_w = width, screen_capture_h = height;
 }
