@@ -245,8 +245,9 @@ uxn_platform_file_open_write(unsigned id, const char *path, unsigned append)
 		solar_os_native_fs_metadata_v1_t metadata;
 		if(fs_service->stat(resolved, &metadata) == SOLAR_OS_NATIVE_OK)
 			file->offset = metadata.bytes;
-	} else if(fs_service->truncate(resolved, 0) == SOLAR_OS_NATIVE_OK)
-		(void)0;
+	} else {
+		fs_service->truncate(resolved, 0);
+	}
 	return UXN_FILE_FILE;
 }
 
@@ -328,6 +329,7 @@ uxn_platform_file_make_dirs(const char *path)
 	{
 		size_t length = (size_t)(slash - resolved);
 		if(length >= sizeof(parent)) return 0;
+		if(length == 0) return 1; /* directly under the root: nothing to create */
 		memcpy(parent, resolved, length);
 		parent[length] = 0;
 	}
