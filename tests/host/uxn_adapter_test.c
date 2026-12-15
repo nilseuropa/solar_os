@@ -13,6 +13,20 @@ const solar_os_native_host_api_v1_t *solar_os_native_host_v1(void)
 static const char *launch_directory;
 static size_t rom_size;
 static size_t rom_read_limit;
+static int file_open_result;
+
+static int file_truncate(const char *path, uint64_t size)
+{
+    assert(!strcmp(path, "/save") && size == 0);
+    return file_open_result;
+}
+
+static int file_metadata(const char *path, solar_os_native_fs_metadata_v1_t *metadata)
+{
+    assert(!strcmp(path, "/save"));
+    *metadata = (solar_os_native_fs_metadata_v1_t){.bytes = 10, .type = SOLAR_OS_NATIVE_FS_FILE};
+    return file_open_result;
+}
 
 static int read_rom(const char *path, uint64_t offset, void *out, size_t capacity, size_t *length)
 {
@@ -56,7 +70,7 @@ int main(void)
 {
     static const solar_os_native_fs_api_v1_t fs = {
         .resolve = resolve, .normalize = normalize, .mount_point = mount_point,
-        .read_at = read_rom,
+        .read_at = read_rom, .truncate = file_truncate, .stat = file_metadata,
     };
     static const solar_os_native_foreground_api_v1_t worker = {.resolve_path = resolve_launch};
     fs_service = &fs;
@@ -90,6 +104,15 @@ int main(void)
     assert(!system_boot("/app.rom", 0) && !rom_stream);
     rom_read_limit = 0xff00;
     assert(!system_boot("/app.rom", 0) && !rom_stream);
+
+    assert(uxn_platform_file_open_write(0, "save", false) == UXN_FILE_FILE && !file_state(0)->offset);
+    assert(uxn_platform_file_open_write(0, "save", true) == UXN_FILE_FILE && file_state(0)->offset == 10);
+    file_open_result = SOLAR_OS_NATIVE_ERROR_IO;
+    assert(uxn_platform_file_open_write(0, "save", false) == UXN_FILE_NONE && !file_state(0)->stream_open);
+    assert(uxn_platform_file_open_write(0, "save", true) == UXN_FILE_NONE && !file_state(0)->stream_open);
+    file_open_result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    assert(uxn_platform_file_open_write(0, "save", false) == UXN_FILE_FILE && !file_state(0)->offset);
+    assert(uxn_platform_file_open_write(0, "save", true) == UXN_FILE_FILE && !file_state(0)->offset);
     puts("uxn_adapter_test: ok");
     return 0;
 }

@@ -12,7 +12,7 @@ required_capabilities = ["psram", "display"]
 artifact = "solaros_native_uxn.app.elf"
 file_extensions = ".rom"
 required_services = [
-    { name = "fs", abi = 1, minimum_struct_size = 72 },
+    { name = "fs", abi = 1, minimum_struct_size = 80 },
     { name = "memory", abi = 1, minimum_struct_size = 60 },
 ]
 

@@ -211,17 +211,24 @@ uxn_platform_file_open_write(unsigned id, const char *path, unsigned append)
 {
 	platform_file_t *file = file_state(id);
 	const char *resolved = guest_resolve(path);
+	file->stream_open = false, file->dir_open = false;
 	if(!resolved) return UXN_FILE_NONE;
-	memcpy(file->path, resolved, sizeof(file->path));
-	file->stream_open = true, file->dir_open = false;
 	file->offset = 0;
 	if(append) {
 		solar_os_native_fs_metadata_v1_t metadata;
-		if(fs_service->stat(resolved, &metadata) == SOLAR_OS_NATIVE_OK)
+		int result = fs_service->stat(resolved, &metadata);
+		if(result == SOLAR_OS_NATIVE_OK) {
+			if(metadata.type != SOLAR_OS_NATIVE_FS_FILE) return UXN_FILE_NONE;
 			file->offset = metadata.bytes;
+		} else if(result != SOLAR_OS_NATIVE_ERROR_NOT_FOUND)
+			return UXN_FILE_NONE;
 	} else {
-		fs_service->truncate(resolved, 0);
+		int result = fs_service->truncate(resolved, 0);
+		if(result != SOLAR_OS_NATIVE_OK && result != SOLAR_OS_NATIVE_ERROR_NOT_FOUND)
+			return UXN_FILE_NONE;
 	}
+	memcpy(file->path, resolved, sizeof(file->path));
+	file->stream_open = true;
 	return UXN_FILE_FILE;
 }
 
@@ -564,7 +571,7 @@ main(int argc, char **argv)
 		!host->get_service || !host->write_utf8)
 		return 1;
 	fs_service = solar_os_native_fs_get(host->get_service,
-		SOLAR_OS_NATIVE_THROUGH(solar_os_native_fs_api_v1_t, read_at));
+		SOLAR_OS_NATIVE_THROUGH(solar_os_native_fs_api_v1_t, truncate));
 	foreground = solar_os_native_foreground_get(host->get_service,
 		SOLAR_OS_NATIVE_THROUGH(solar_os_native_foreground_api_v1_t, console_gfx_release));
 	memory_service = solar_os_native_memory_get(host->get_service,

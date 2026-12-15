@@ -11,7 +11,7 @@ minimum_host_api_size = 20
 required_capabilities = ["psram"]
 artifact = "solaros_native_uxncli.app.elf"
 required_services = [
-    { name = "fs", abi = 1, minimum_struct_size = 72 },
+    { name = "fs", abi = 1, minimum_struct_size = 80 },
     { name = "memory", abi = 1, minimum_struct_size = 60 },
 ]
 
