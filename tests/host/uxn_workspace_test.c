@@ -56,6 +56,12 @@ main(void)
 	assert(uxn_workspace_contains("/sdcard", "/sdcard/roms/nx.rom", normalize_path));
 	assert(uxn_workspace_contains("/sdcard/roms", "/sdcard/roms/nx.rom", normalize_path));
 
+	/* The filesystem root carries its own separator and contains every
+	 * absolute path. */
+	assert(uxn_workspace_contains("/", "/", normalize_path));
+	assert(uxn_workspace_contains("/", "/foo.txt", normalize_path));
+	assert(uxn_workspace_contains("/", "/system/config", normalize_path));
+
 	/* Sibling prefixes must not match. */
 	assert(!uxn_workspace_contains("/sdcard", "/sdcard-other", normalize_path));
 	assert(!uxn_workspace_contains("/sdcard/roms", "/sdcard/roms2/x", normalize_path));

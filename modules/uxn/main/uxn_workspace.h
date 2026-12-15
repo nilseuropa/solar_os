@@ -45,5 +45,10 @@ uxn_workspace_contains(const char *root, const char *path,
 	length = strlen(normalized_root);
 	if(uxn_workspace_prefix_cmp(normalized, normalized_root, length) != 0)
 		return false;
+	/* A root that carries its own separator (the filesystem root "/")
+	 * already bounds the match: the next character begins an entry that
+	 * lives under the root, so only the prefix needs to agree. */
+	if(length > 0 && normalized_root[length - 1] == '/')
+		return true;
 	return normalized[length] == 0 || normalized[length] == '/';
 }
