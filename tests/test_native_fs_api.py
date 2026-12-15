@@ -12,7 +12,7 @@ class NativeFsApiTest(unittest.TestCase):
                 (ROOT / 'src/services/solar_os_storage.c').read_text(), ('solar_os_storage_entry_type_name',)))
             binary=Path(tmp)/'fs'
             subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-pthread',
-                '-fsanitize=address,undefined','-fno-pie','-no-pie',
+                '-fsanitize=address,undefined','-fno-pie','-no-pie','-Wl,--wrap=fopen',
                 '-I',tmp,'-I',str(ROOT/'tests/host'),'-I',str(ROOT/'include'),
                 '-I',str(ROOT/'src'),'-I',str(ROOT/'src/services'),
                 str(ROOT/'tests/host/native_fs_api_test.c'),

@@ -1767,7 +1767,6 @@ static bool close_detached_session_and_resume(solar_os_session_entry_t *session)
     solar_os_session_entry_t *return_session = session->has_return_session ?
         session_return_target(session->return_session_id, session) :
         NULL;
-    session->has_return_session = false;
     if (!close_session(session, false)) {
         return false;
     }
@@ -4203,14 +4202,15 @@ esp_err_t solar_os_sessions_close_any(uint8_t session_id, solar_os_shell_io_t *i
         return err;
     }
     if (solar_os_port_shell_is_session_id(session_id)) {
-        if (solar_os_sessions_shell_count() <= 1U) {
-            session_print_close_result(io,
-                                       session_id,
-                                       ESP_ERR_NOT_ALLOWED);
-            return ESP_ERR_NOT_ALLOWED;
+        const esp_err_t err = solar_os_port_shell_stop(session_id,
+            solar_os_sessions_shell_count() > 1U);
+        if (io != NULL && err != ESP_OK && err != ESP_ERR_NOT_ALLOWED) {
+            solar_os_shell_io_printf(io, "close: port shell %u: %s\n",
+                                     (unsigned)session_id, esp_err_to_name(err));
+            solar_os_shell_io_flush(io);
+        } else {
+            session_print_close_result(io, session_id, err);
         }
-        const esp_err_t err = solar_os_port_shell_stop(session_id);
-        session_print_close_result(io, session_id, err);
         return err;
     }
 

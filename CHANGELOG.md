@@ -2,6 +2,14 @@
 
 ## 4.x
 
+- **4.19.7** — 2026-12-15 — Added Uxn for ESP32-S3 devices with PSRAM.
+  Run Varvara 79K ROMs with keyboard and pointer input in `uxn`, open `.rom`
+  files from Files, or run console ROMs with `uxncli`. Added Solar Synth board
+  support with a touchscreen, stereo DAC, and MIDI I/O. Messages can set up
+  and start Reticulum connections over TCP or LoRa. QEMU display targets can
+  run without a desktop window and accept input through QMP. Agent now sees
+  all installed tools allowed for the current request. Fixed LiveScript
+  output routing. Port shell closures can be retried after a driver error.
 - **4.19.6** — 2026-12-13 — Added the Polish Programmer keyboard layout and
   improved UTF-8 editing and case-insensitive Find in Edit and Writer. Fixed
   UTF-8 cursor movement and deletion in the shell, along with crashes during

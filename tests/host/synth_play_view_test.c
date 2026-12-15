@@ -2,6 +2,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include "solar_os_audio.h"
 #include "solar_os_gfx.h"
 #include "solar_os_synth_voice.h"
 #include "synth_types.inc"
@@ -9,6 +10,9 @@
 #define SYNTH_APP_FACTORY_PRESET_COUNT 8U
 #define SYNTH_APP_USER_PRESET_COUNT 8U
 #define SYNTH_APP_TOUCH_TARGETS_MAX 24U
+#define SYNTH_APP_HEADER_HEIGHT 34
+#define SYNTH_APP_STATUS_POLL_MS 250U
+#define SYNTH_APP_COMPACT_VISUAL_QUIET_MS 250U
 static struct {
     synth_touch_target_t pointer_target, touch_targets[24];
     size_t touch_target_count;
@@ -28,6 +32,9 @@ static struct {
     synth_preset_slot_state_t preset_slots[8];
     char preset_message[40];
     esp_err_t last_error;
+    synth_view_t view;
+    bool compact_parameter_valid, visual_dirty;
+    uint32_t last_status_poll_ms, last_performance_ms;
 } synth_app;
 static const uint16_t synth_envelope_values[] = {0, 5, 80, 120, 10000};
 static const uint16_t synth_filter_cutoff_values[] = {40, 1000, 18000};
@@ -36,13 +43,17 @@ static const char *const synth_factory_preset_names[8] = {
     "ANALOG BASS", "POLY BRASS", "SYNTH STRINGS", "DIGI E.PIANO"};
 struct solar_os_gfx {
     int width, height, bottom;
+    int right;
     solar_os_gfx_font_t font;
     bool in_bottom;
-    unsigned bottom_draws;
     int last_circle_x, last_circle_y, last_circle_radius;
-    unsigned selected_knobs;
+    unsigned circles, selected_knobs, waveform_draws;
+    unsigned full_clears, full_presents, partial_presents;
+    solar_os_display_rect_t damage[3];
+    size_t damage_count;
 };
 size_t solar_os_gfx_width(const solar_os_gfx_t *g) { return g->width; }
+size_t solar_os_gfx_height(const solar_os_gfx_t *g) { return g->height; }
 static void record(solar_os_gfx_t *g, int x, int y, int w, int h) {
     if (!(x >= 0 && y >= 0 && w > 0 && h > 0 && x+w <= g->width && y+h <= g->height)) {
         fprintf(stderr,"tab=%d keys=%d %dx%d primitive=(%d,%d,%d,%d)\n",
@@ -50,6 +61,7 @@ static void record(solar_os_gfx_t *g, int x, int y, int w, int h) {
         assert(0);
     }
     if (!g->in_bottom && y + h - 1 > g->bottom) g->bottom = y + h - 1;
+    if (x + w > g->right) g->right = x + w;
 }
 void solar_os_gfx_set_color(solar_os_gfx_t *g, solar_os_gfx_color_t color) { (void)g; (void)color; }
 void solar_os_gfx_set_font(solar_os_gfx_t *g, solar_os_gfx_font_t font) { g->font = font; }
@@ -71,30 +83,106 @@ void solar_os_gfx_line(solar_os_gfx_t *g, int x, int y, int x1, int y1) {
 }
 void solar_os_gfx_circle(solar_os_gfx_t *g, int x, int y, int r) {
     record(g,x-r,y-r,2*r+1,2*r+1);
+    g->circles++;
     if(x==g->last_circle_x && y==g->last_circle_y && r==g->last_circle_radius+3)g->selected_knobs++;
     g->last_circle_x=x;g->last_circle_y=y;g->last_circle_radius=r;
 }
+void solar_os_gfx_clear(solar_os_gfx_t *g, solar_os_gfx_color_t color) {
+    assert(color == SOLAR_OS_GFX_COLOR_WHITE);
+    g->full_clears++;
+}
+void solar_os_gfx_present(solar_os_gfx_t *g) { g->full_presents++; }
+bool solar_os_gfx_needs_present(const solar_os_gfx_t *g) { (void)g; return false; }
+void solar_os_gfx_present_regions(solar_os_gfx_t *g,
+    const solar_os_display_rect_t *areas, size_t count) {
+    assert(count <= sizeof(g->damage) / sizeof(g->damage[0]));
+    memcpy(g->damage, areas, count * sizeof(*areas));
+    g->damage_count = count;
+    g->partial_presents++;
+}
+static solar_os_synth_voice_status_t voice_status;
+static uint16_t held_notes;
+static uint8_t audio_volume = 50;
+void solar_os_synth_voice_get_status(solar_os_synth_voice_status_t *status) { *status = voice_status; }
+void solar_os_audio_get_status(solar_os_audio_status_t *status) { status->volume = audio_volume; }
+static uint16_t synth_held_notes(void) { return held_notes; }
+static void synth_draw_compact(solar_os_gfx_t *g, int width, int height,
+    const solar_os_synth_voice_status_t *status);
 const char *esp_err_to_name(esp_err_t err) { (void)err; return "ESP_FAIL"; }
-static bool synth_semitone_held(uint8_t semitone) { return semitone == 0 || semitone == 1; }
 static const char *synth_baseline_name(synth_wave_baseline_t b) { (void)b; return "SQUARE"; }
 static const char *synth_wave_short_name(solar_os_synth_waveform_t w) { (void)w; return "SQR"; }
 static void synth_draw_wave_icon(solar_os_gfx_t *g, int x, int y, int w, int h,
     solar_os_synth_waveform_t wave, const solar_os_synth_voice_status_t *status) {
-    (void)wave; (void)status; record(g,x,y,w+1,h+1);
+    (void)wave; (void)status;
+    g->waveform_draws++;
+    record(g,x,y,w+1,h+1);
 }
 static void synth_format_wave_status(const solar_os_synth_voice_status_t *status, char *text, size_t size) {
     (void)status; snprintf(text,size,"SQR abcd");
 }
-static void synth_draw_bottom(solar_os_gfx_t *gfx, int width, int height);
 #include "synth_play_view.inc"
-static void synth_draw_bottom(solar_os_gfx_t *g, int width, int height) {
-    const int top = height - synth_bottom_height(height) - 6;
-    if (g->bottom >= top) fprintf(stderr,"tab %d body bottom=%d panel top=%d\n",synth_app.tab,g->bottom,top);
-    assert(g->bottom < top);
-    g->in_bottom=true; g->bottom_draws++;
-    synth_draw_bottom_pixels(g,width,height);
-    g->in_bottom=false;
+static void synth_draw_compact(solar_os_gfx_t *g, int width, int height,
+    const solar_os_synth_voice_status_t *status) {
+    assert(synth_app.tab == SYNTH_TAB_SCOPE);
+    synth_draw_scope(g, width, height, status, true);
 }
+
+static void test_incremental_redraw(void) {
+    solar_os_gfx_t gfx = {.width = 480, .height = 320};
+    synth_app.tab = SYNTH_TAB_PLAY;
+    synth_app.keyboard_visible = true;
+    synth_render(&gfx, true, false, 0);
+    assert(gfx.full_clears == 1 && gfx.full_presents == 1);
+    const size_t play_targets = synth_app.touch_target_count;
+
+    held_notes = 1U << 2;
+    gfx.right = 0;
+    synth_render_tick(&gfx, false, true, 5);
+    assert(gfx.partial_presents == 1 && gfx.damage_count == 1);
+    assert(gfx.damage[0].y == 320 - synth_bottom_height(320) - 6);
+    assert(gfx.right > 6 && gfx.right < gfx.width / 2);
+    assert(synth_app.touch_target_count == play_targets);
+
+    voice_status.pcm_generation++;
+    synth_render_tick(&gfx, false, false, 10);
+    assert(gfx.partial_presents == 2 && gfx.damage_count == 1);
+    assert(gfx.damage[0].width < gfx.width && gfx.damage[0].y == 35);
+    synth_render_tick(&gfx, false, false, 15);
+    assert(gfx.partial_presents == 2);
+
+    audio_volume = 45;
+    gfx.right = 0;
+    synth_render_tick(&gfx, true, false, 20);
+    assert(gfx.partial_presents == 3 && gfx.damage_count == 1);
+    assert(gfx.right > 6 && gfx.right <= gfx.width / 4);
+    assert(synth_app.touch_target_count == play_targets);
+
+    const unsigned circles = gfx.circles;
+    const unsigned waveform_draws = gfx.waveform_draws;
+    synth_app.config.attack_ms = 80;
+    synth_render_tick(&gfx, true, false, 25);
+    assert(gfx.partial_presents == 4 && gfx.damage_count == 1);
+    assert(gfx.circles == circles + 1 && gfx.waveform_draws == waveform_draws);
+
+    synth_app.tab = SYNTH_TAB_SCOPE;
+    synth_render_tick(&gfx, true, false, 30);
+    assert(gfx.partial_presents == 5 && gfx.damage_count == 2);
+    assert(synth_app.touch_target_count == 1);
+    voice_status.pcm_generation++;
+    synth_render_tick(&gfx, false, false, 35);
+    assert(gfx.partial_presents == 6 && gfx.damage_count == 1);
+    assert(gfx.damage[0].y == SYNTH_APP_HEADER_HEIGHT);
+    assert(gfx.full_clears == 1 && gfx.full_presents == 1);
+
+    gfx = (solar_os_gfx_t){.width = 128, .height = 64};
+    synth_render(&gfx, true, false, 40);
+    synth_app.last_performance_ms = 41;
+    voice_status.pcm_generation++;
+    synth_render_tick(&gfx, false, false, 45);
+    assert(gfx.full_clears == 1 && gfx.partial_presents == 1);
+    assert(gfx.damage_count == 1 && gfx.damage[0].y == 14);
+}
+
 int main(void) {
     const int sizes[][2] = {{240,200},{300,400},{480,320},{400,240},{320,240},{400,280},{400,300},{800,480}};
     synth_app.volume=50; synth_app.velocity=100; synth_app.octave=4;
@@ -112,17 +200,10 @@ int main(void) {
             synth_app.keyboard_visible=keys; synth_app.tab=tab; synth_app.touch_target_count=0;
             solar_os_gfx_t gfx={.width=width,.height=height};
             synth_draw_header(&gfx,&status);
-            switch (tab) {
-            case SYNTH_TAB_PLAY: synth_draw_play(&gfx,width,height,&status); break;
-            case SYNTH_TAB_FILTER: synth_draw_filter_editor(&gfx,width,height); break;
-            case SYNTH_TAB_WAVE: synth_draw_wave_editor(&gfx,width,height); break;
-            case SYNTH_TAB_OSCILLATOR2: synth_draw_oscillator2_editor(&gfx,width,height); break;
-            case SYNTH_TAB_MODE: synth_draw_mode_editor(&gfx,width,height); break;
-            case SYNTH_TAB_PRESET: synth_draw_preset_editor(&gfx,width,height); break;
-            case SYNTH_TAB_SCOPE: synth_draw_scope(&gfx,width,height,&status); break;
-            default: assert(0);
-            }
-            assert(gfx.bottom_draws==1);
+            synth_draw_editor(&gfx,width,height,&status);
+            assert(gfx.bottom < height - synth_bottom_height(height) - 6);
+            gfx.in_bottom = true;
+            synth_draw_bottom(&gfx,width,height,3U,UINT16_MAX);
             synth_touch_target_t target;
             assert(synth_touch_target_at(width-24,12,&target) && target.kind==SYNTH_TOUCH_KEYBOARD);
             for (size_t i=0; i<synth_app.touch_target_count; i++) {
@@ -159,7 +240,7 @@ int main(void) {
     for (unsigned running=0;running<2;running++) for (unsigned count=0;count<=65;count++) {
         status.running=running;status.pcm_sample_count=count;
         solar_os_gfx_t gfx={.width=128,.height=64};
-        synth_draw_scope(&gfx,128,64,&status);
+        synth_draw_scope(&gfx,128,64,&status,true);
         assert(synth_use_micro_layout(64,32));
         assert(synth_piano_note_at(128,64,32,60)==-1);
     }
@@ -172,5 +253,6 @@ int main(void) {
         synth_draw_oscillator2_editor(&gfx,480,320);
         assert(gfx.selected_knobs==!first_oscillator);
     }
-    puts("Synth: all seven tabs fit, bottom modes share geometry, buttons hit correctly, PCM trace bounds pass");
+    test_incremental_redraw();
+    puts("Synth: tab geometry, touch targets, incremental keys and PCM redraws passed");
 }

@@ -194,6 +194,9 @@ typedef struct {
      * Release after closing any display resources and before returning to text. */
     int (*console_gfx_acquire)(solar_os_gfx_t **gfx);
     int (*console_gfx_release)(void);
+    /* Console graphics workers consume a redraw request after an overlay
+     * or display interruption. Repaint the entire surface when true. */
+    bool (*console_gfx_take_redraw)(void);
 } solar_os_native_foreground_api_v1_t;
 
 static inline bool solar_os_native_foreground_has_exchange(

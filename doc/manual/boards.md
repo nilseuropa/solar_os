@@ -22,6 +22,7 @@ The current tree includes these board targets:
 | `seeed_sensecap_watcher` | `seeed_sensecap_watcher` | [Seeed Studio SenseCAP Watcher](https://wiki.seeedstudio.com/watcher_hardware_overview/) | 412x412 SPD2010 QSPI display and touch, Himax HX6538 JPEG camera sampling, ES8311/ES7243E audio, microSD, battery ADC, PCF8563 RTC, wheel with push switch, one RGB LED, Wi-Fi, BLE keyboard input, and an optional USB-to-UART console. J2 exposes GPIO19/20 and shared I2C; Grove carries the same I2C bus. See [Watcher](watcher.md). |
 | `solar_term` | `solar_term` | [SolarTerm](https://github.com/nilseuropa/solar_term), built from the Waveshare ESP32-S3-RLCD-4.2 | Primary ST7305 reflective display target with SDMMC, CDC, UART, RTC, SHTC3, battery ADC, ES8311/ES7210 audio, expansion I2C/SPI/UART/GPIO/ADC/PWM, and runtime-routable SPI3 on GPIO1/GPIO2/GPIO3/GPIO17. SolarOS refers to this hardware configuration as SolarTerm. |
 | `solar_writer` | `solar_writer` | SolarWriter, built from the Elecrow CrowPanel 5.79-inch | 792x272 dual-SSD1683 display, ICS-43432 microphone, shared PCM5102A line output and MAX98357A speaker output, DAC/amp power enabled by default on GPIO21, MAX17048G fuel gauge, DS3231MZ RTC, microSD, and CH340/UART console. GPIO18/19/20/38 belong to the I/O board's USB host wiring. |
+| `solar_synth` | `solar_synth` | [Solar Synth](#solar-synth-pin-map), built from the ESP32-S3-DevKitC-1-N16R8 | 480x320 landscape ILI9488 and XPT2046 resistive touch on the LCDWIKI MSP3520, PCM5102 stereo line output, UART MIDI IN/OUT, and six navigation buttons. |
 | `freenove_esp32_s3_display_4_0` | `freenove_esp32_s3_display_4_0` | Freenove ESP32-S3 Display 4.0-inch (FNK0104S) | Integrated 480x320 ST7796 display, FT6336 capacitive pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B RGB LED, native USB CDC/host switching, and UART/I2C/GPIO expansion connectors. |
 | `qdtech_es3c28p` | `qdtech_es3c28p` | [QDtech ES3C28P 2.8-inch ESP32-S3 Touch Display](https://www.lcdwiki.com/2.8inch_ESP32-S3_Display) | Capacitive-touch ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 landscape ILI9341V display, FT6336 pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B, native USB CDC, and UART/I2C/GPIO expansion connectors. |
 | `qdtech_es3n28p` | `qdtech_es3n28p` | [QDtech ES3N28P 2.8-inch ESP32-S3 Display](https://www.lcdwiki.com/2.8inch_ESP32-S3_Display) | Non-touch ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 landscape ILI9341V display, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B, native USB CDC, and UART/I2C/GPIO expansion connectors. |
@@ -1312,6 +1313,64 @@ assembled board exposes no unallocated runtime-safe GPIOs on U5. See
 
 Build with `pio run -e solar_writer`. The target uses the same 8 MB OTA and
 serial partition layouts as the base CrowPanel.
+
+## Solar Synth pin map
+
+Build with `pio run -e solar_synth`. At boot, SolarOS brings up the 480x320
+landscape display, touch, stereo DAC, and six fixed GPIO buttons. Start the
+MIDI worker with `job start midi midi0`, then run `synth` in the default `full`
+flavor. The ILI9488 uses rotation 3. The XPT2046 swaps its axes and inverts
+the resulting vertical axis to match.
+Use `input test touch0` to check alignment and the
+[XPT2046 calibration instructions](xpt2046.md) to measure the panel's touch bounds.
+
+The ILI9488 and XPT2046 share `spi0` and have separate chip selects. MSP3520
+pin numbers and labels follow the [LCDWIKI module manual](https://www.lcdwiki.com/res/MSP3520/3.5inch_SPI_Module_MSP3520_User_Manual_EN.pdf#page=3).
+
+| MSP3520 pin | Module signal | ESP32-S3 GPIO | DevKitC-1 header |
+| ---: | --- | ---: | --- |
+| 1 | VCC | — | J1-1 or J1-2 (3V3), or J1-21 (5V) |
+| 2 | GND | — | J1-22 |
+| 3 | CS | 10 | J1-16 |
+| 4 | RESET | 15 | J1-8 |
+| 5 | DC/RS | 14 | J1-20 |
+| 6 | SDI (MOSI) | 11 | J1-17 |
+| 7 | SCK | 12 | J1-18 |
+| 8 | LED (active-high PWM) | 16 | J1-9 |
+| 9 | SDO (LCD MISO) | — | Leave open |
+| 10 | T_CLK | 12 | J1-18 |
+| 11 | T_CS | 4 | J1-4 |
+| 12 | T_DIN | 11 | J1-17 |
+| 13 | T_DO (touch MISO) | 13 | J1-19 |
+| 14 | T_IRQ (active low) | 5 | J1-5 |
+
+| Peripheral | Module signal | ESP32-S3 GPIO | DevKitC-1 header |
+| --- | --- | ---: | --- |
+| PCM5102 (`I2S1`) | BCK | 6 | J1-6 |
+| PCM5102 (`I2S1`) | DIN | 7 | J1-7 |
+| PCM5102 (`I2S1`) | LRCK / LCK / WS | 21 | J3-18 |
+| MIDI (`UART1`, 31,250 baud) | TX → MIDI OUT driver | 17 | J1-10 |
+| MIDI (`UART1`, 31,250 baud) | RX ← MIDI IN receiver | 18 | J1-11 |
+| Button | Up | 1 | J3-4 |
+| Button | Down | 47 | J3-17 |
+| Button | Left | 39 | J3-9 |
+| Button | Right | 40 | J3-8 |
+| Button | Enter | 41 | J3-7 |
+| Button | Escape | 42 | J3-6 |
+
+- Set the J1 power jumper on the MSP3520 PCB to open for 5 V VCC or bridged
+  for 3.3 V VCC. Use 3.3 V logic with either supply. The module has an onboard
+  T_IRQ pull-up and a backlight driver. Leave LCD SDO open so XPT2046 T_DO
+  alone drives MISO. See the [MSP3520 schematic](https://www.lcdwiki.com/res/MSP3520/3.5%E5%AF%B8SPI%E6%A8%A1%E5%9D%97%E5%8E%9F%E7%90%86%E5%9B%BE.pdf)
+  and the [DevKitC-1 header reference](https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s3/esp32-s3-devkitc-1/user_guide_v1.1.html#header-block).
+- Configure the PCM5102 module for three-wire I2S with SCK/MCLK and FMT held
+  low and XSMT high, using the module's straps if present. The DAC provides
+  left and right line outputs. See the [PCM5102A datasheet](https://www.ti.com/lit/ds/symlink/pcm5102a.pdf).
+- For DIN MIDI, use an optoisolated input receiver with a 3.3 V logic output and
+  a current-limited output driver. See the [MIDI DIN electrical specification](https://midi.org/5-pin-din-electrical-specs).
+- Wire each normally open button between its GPIO and ground. SolarOS enables
+  the internal pull-ups. The four switches on GPIO39–42 occupy the external
+  JTAG signals. GPIO2 (J3-5) is available for expansion GPIO, ADC, or PWM.
 
 ## Waveshare 4G E-paper
 

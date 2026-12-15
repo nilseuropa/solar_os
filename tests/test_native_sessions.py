@@ -112,7 +112,8 @@ esp_err_t solar_os_sessions_close_display(const char *target) {
     assert(!app_scope);
     return !target ? ESP_ERR_INVALID_ARG : !strcmp(target, "display1") ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
-esp_err_t solar_os_port_shell_stop(uint8_t id) {
+esp_err_t solar_os_port_shell_stop(uint8_t id, bool allow_active_stop) {
+    assert(allow_active_stop);
     return id == 16 ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 bool solar_os_port_shell_is_app_session_id(uint8_t id) { return id >= 32 && id < 36; }

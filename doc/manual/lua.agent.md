@@ -122,8 +122,9 @@ agent-owned script fail with `ESP_ERR_INVALID_STATE`. Agent requests made
 from scripts do not advertise or execute Python/Lua script tools, so they
 cannot re-enter either interpreter.
 
-The configured tool policy remains in force. Calls requiring confirmation are
-denied because these bindings have no confirmation UI. Read-only tools remain
+The configured tool policy remains in force. These bindings have no
+confirmation UI, so tools requiring confirmation are not offered to the model
+and calls to them are denied. Read-only tools remain
 available under `confirm`; `off` disables tools. Selecting `all` explicitly
 allows the other installed native tools without confirmation.
 

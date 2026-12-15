@@ -142,14 +142,15 @@ static int file_open(const char *path,const char *mode,bool mutation,bool create
     if (!result) result=fs_mount_point(normalized,mount,sizeof(mount));
     if (!result && mutation && solar_os_disk_image_path_busy(normalized)) result=SOLAR_OS_NATIVE_ERROR_BUSY;
     if (result) return result;
-    errno=0;*out=fopen(normalized,mode);
+    errno=0;
+    *out=fopen(normalized,mode);
     if (!*out && errno==ENOENT && create) {
-        /* Creation is attempted only after mount and ownership validation.
-         * O_CREAT preserves a file concurrently created by another writer. */
-        int fd=open(normalized,O_RDWR|O_CREAT,0666);
-        if (fd<0) return fs_errno();
-        *out=fdopen(fd,mode);
-        if (!*out) { int saved=errno;close(fd);errno=saved; }
+        /* Create through stdio for VFS backends that cannot fdopen a raw
+         * descriptor. An append open preserves a file created concurrently.
+         * Reopen without append so the caller can still write at its offset. */
+        FILE *created=fopen(normalized,"ab");
+        if (!created || fclose(created)) return fs_errno();
+        *out=fopen(normalized,mode);
     }
     return *out?SOLAR_OS_NATIVE_OK:fs_errno();
 }
@@ -182,6 +183,12 @@ static int fs_read_at(const char *path,uint64_t offset,void *bytes,size_t capaci
 }
 static int fs_write_at(const char *path,uint64_t offset,const void *bytes,size_t size,bool create,size_t *written)
 {
+    /* Positional write per the v1 contract: one bounded operation at the
+     * given offset into the existing file, without truncating or appending.
+     * Normalization, mount validation and image-busy checks stay in the
+     * shared file_open path so every mutation gets the same guarantees.
+     * Streaming guests (the uxn File device) track their own offset and
+     * advance it by the written length. */
     if (!written || (!bytes && size) || size>SOLAR_OS_NATIVE_FS_IO_MAX)
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     *written=0;

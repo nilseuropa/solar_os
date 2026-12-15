@@ -139,7 +139,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(foreground, "foreground", solar_os_native_foreground
     M(joystick_source) \
     M(video_open_mono1) \
     M(console_gfx_acquire) \
-    M(console_gfx_release)
+    M(console_gfx_release) \
+    M(console_gfx_take_redraw)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

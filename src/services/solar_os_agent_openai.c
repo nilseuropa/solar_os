@@ -12,9 +12,9 @@
 #include "solar_os_memory.h"
 #include "solar_os_agent_images.h"
 
-#define AGENT_OPENAI_BODY_MAX (32U * 1024U)
+#define AGENT_OPENAI_BODY_MAX (48U * 1024U)
 #define AGENT_OPENAI_HISTORY_MAX (16U * 1024U)
-#define AGENT_OPENAI_TOOLS_MAX 6144U
+#define AGENT_OPENAI_TOOLS_MAX (16U * 1024U)
 #define AGENT_OPENAI_SSE_LINE_MAX (24U * 1024U)
 #define AGENT_OPENAI_ERROR_MAX 512U
 #define AGENT_OPENAI_HTTP_TIMEOUT_MS 15000U
@@ -23,9 +23,7 @@
 #define AGENT_OPENAI_TX_BUFFER 1024U
 #define AGENT_OPENAI_OUTPUT_MAX (16U * 1024U)
 #define AGENT_OPENAI_INSTRUCTIONS                                           \
-    "You are the native SolarOS agent. Use tools for device state. Before " \
-    "using a storage, display, hardware, GPIO, bus, network, sensor, or "      \
-    "script tool that is not visible, call tool_search with the exact task. " \
+    "You are the native SolarOS agent. Use tools for device state. "         \
     "Before writing or running Python or Lua that uses SolarOS APIs, call "  \
     "solaros_reference with exactly one argument shaped "                    \
     "{\\\"query\\\":\\\"lua gfx drawing\\\"}, combining the language and " \
@@ -45,9 +43,7 @@
     "that a script ran, unless the corresponding tool returned success in "   \
     "the current turn. Do not repeat a read-only tool with the same arguments; "\
     "use its earlier result and continue the task. Before writing graphics "   \
-    "code for an attached "                                                    \
-    "display, activate "                                                       \
-    "display tools with tool_search, call display_list, and use only a "       \
+    "code for an attached display, call display_list and use only a "         \
     "returned ready target. Keep answers concise."
 
 typedef enum {

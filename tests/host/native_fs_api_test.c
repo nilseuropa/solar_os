@@ -14,6 +14,20 @@
 #include "solar_os_memory.h"
 
 static const char *root;
+static const char *concurrently_created;
+FILE *__real_fopen(const char *path,const char *mode);
+FILE *__wrap_fopen(const char *path,const char *mode)
+{
+    FILE *file=__real_fopen(path,mode);
+    if (!file && errno==ENOENT && concurrently_created &&
+        !strcmp(path,concurrently_created) && !strcmp(mode,"r+b")) {
+        concurrently_created=NULL;
+        FILE *writer=__real_fopen(path,"wb");
+        assert(writer && fwrite("abcdef",1,6,writer)==6 && !fclose(writer));
+        errno=ENOENT;
+    }
+    return file;
+}
 static bool busy,fail_sync,fail_alloc,cancel_copy;
 static uint32_t revision;
 static unsigned allocations,notifications,topology_changes,progress_calls;
@@ -194,6 +208,10 @@ int main(int argc,char **argv)
     fclose(checked);unlink(outside);
     assert(!fs->join(root,"created",renamed,sizeof(renamed)));
     assert(!fs->write_at(renamed,0,"new",3,true,&size) && size==3);
+    assert(!fs->remove(renamed,false));
+    concurrently_created=renamed;
+    assert(!fs->write_at(renamed,2,"XY",2,true,&size) && size==2);
+    assert(!fs->read(renamed,data,sizeof(data),&size) && size==6 && !memcmp(data,"abXYef",6));
     assert(!fs->remove(renamed,false));
     busy=true;assert(fs->write_at(path,0,"bad",3,false,&size)==SOLAR_OS_NATIVE_ERROR_BUSY);
     assert(fs->write(path,"bad",3,false)==SOLAR_OS_NATIVE_ERROR_BUSY);busy=false;

@@ -100,7 +100,10 @@ esp_err_t solar_os_reticulum_start(const solar_os_reticulum_config_t *config)
     char error[sizeof(last_start_error)] = "";
     esp_err_t result = library_open(&session);
     if (result == ESP_OK) {
+        /* Starting the transport also initializes the messaging provider. */
+        xSemaphoreTake(prepare_lock, portMAX_DELAY);
         result = session.api->start(config);
+        xSemaphoreGive(prepare_lock);
         if (result != ESP_OK) {
             session.api->start_error(error, sizeof(error));
             solar_os_native_library_release(session.lease);
@@ -152,6 +155,23 @@ size_t solar_os_reticulum_announce_snapshot(solar_os_reticulum_announce_t *recor
     const size_t count = library.api->announces(records, capacity);
     solar_os_native_library_release(library.lease);
     return count;
+}
+
+esp_err_t solar_os_lxmf_init(void)
+{
+    reticulum_library_t library;
+    esp_err_t result = library_open(&library);
+    if (result != ESP_OK) {
+        return result;
+    }
+    /* Library ABI v1 restores the provider before looking up an instance.
+     * Zero is unassigned, so NOT_FOUND confirms initialization succeeded. */
+    solar_os_lxmf_status_t status;
+    xSemaphoreTake(prepare_lock, portMAX_DELAY);
+    result = library.api->lxmf_status(0, &status);
+    xSemaphoreGive(prepare_lock);
+    solar_os_native_library_release(library.lease);
+    return result == ESP_ERR_NOT_FOUND ? ESP_OK : result;
 }
 
 void solar_os_lxmf_settings_get(solar_os_lxmf_settings_t *settings)
