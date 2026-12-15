@@ -657,6 +657,7 @@ main(int argc, char **argv)
 		}
 	}
 	out_flush();
+	screen_release();
 	{
 		const unsigned int status = dev[0x0f] & 0x7f;
 		foreground->set_exit_code((int)status);

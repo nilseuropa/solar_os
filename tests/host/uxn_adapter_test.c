@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #define main uxn_entry
 #include "../../modules/uxn/main/main.c"
@@ -14,6 +15,23 @@ static const char *launch_directory;
 static size_t rom_size;
 static size_t rom_read_limit;
 static int file_open_result;
+static unsigned screen_allocations;
+static unsigned screen_fail_after;
+
+static void *resize_screen_buffer(void *ptr, size_t size, uint32_t memory_class, const char *tag)
+{
+    assert(tag && memory_class == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
+    if (!size) {
+        assert(ptr && screen_allocations);
+        --screen_allocations;
+        free(ptr);
+        return NULL;
+    }
+    assert(!ptr);
+    if (screen_fail_after && --screen_fail_after == 0) return NULL;
+    ++screen_allocations;
+    return malloc(size);
+}
 
 static int file_truncate(const char *path, uint64_t size)
 {
@@ -73,8 +91,10 @@ int main(void)
         .read_at = read_rom, .truncate = file_truncate, .stat = file_metadata,
     };
     static const solar_os_native_foreground_api_v1_t worker = {.resolve_path = resolve_launch};
+    static const solar_os_native_memory_api_v1_t memory = {.realloc_class = resize_screen_buffer};
     fs_service = &fs;
     foreground = &worker;
+    memory_service = &memory;
 
     launch_directory = "/work";
     assert(uxn_platform_rom_open("/roms/app.rom"));
@@ -123,6 +143,14 @@ int main(void)
     key.action = SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE;
     handle_key(&key);
     assert(dev[0x82] == 0);
+
+    screen_resize(32, 24);
+    assert(screen_allocations == 2 && screen_width == 32 && screen_height == 24);
+    screen_fail_after = 2;
+    screen_resize(64, 48);
+    assert(screen_allocations == 2 && screen_width == 32 && screen_height == 24);
+    screen_release();
+    assert(!screen_allocations && !screen_layers && !screen_pixels);
     key = (solar_os_native_foreground_key_v1_t){.usage = 0xe0, .modifiers = SOLAR_OS_INPUT_MOD_LEFT_CTRL};
     handle_key(&key);
     assert(dev[0x82] == VARVARA_MOD_CTRL);

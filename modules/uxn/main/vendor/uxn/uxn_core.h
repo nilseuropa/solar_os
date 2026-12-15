@@ -466,24 +466,49 @@ static const Uint8 blend_lut[16][2][4] = {
 /* clang-format on */
 
 static void
+screen_free_buffers(void)
+{
+	if(screen_layers) uxn_platform_realloc(screen_layers, 0);
+	if(screen_pixels) uxn_platform_realloc(screen_pixels, 0);
+	screen_layers = NULL, screen_pixels = NULL;
+}
+
+static void
 screen_resize(unsigned int width, unsigned int height)
 {
-	unsigned int length;
+	Uint8 *layers = NULL, *pixels = NULL;
 	if(width > 1024U) width = 1024U;
 	if(height > 1024U) height = 1024U;
 	if(width == (unsigned int)screen_width && height == (unsigned int)screen_height)
 		return;
+	if(width && height) {
+		unsigned int length = (width + 0x10) * (height + 0x10);
+		layers = uxn_platform_realloc(NULL, length);
+		if(layers) pixels = uxn_platform_realloc(NULL, width * height);
+		if(!pixels) {
+			if(layers) uxn_platform_realloc(layers, 0);
+			poke2(&dev[0x22], (Uint16)screen_width);
+			poke2(&dev[0x24], (Uint16)screen_height);
+			return;
+		}
+		memset(layers, 0, length);
+	}
+	screen_free_buffers();
+	screen_layers = layers, screen_pixels = pixels;
 	screen_width = (int)width, screen_wmar2 = (int)width + 0x10;
 	poke2(&dev[0x22], (Uint16)screen_width);
 	screen_height = (int)height, screen_hmar2 = (int)height + 0x10;
 	poke2(&dev[0x24], (Uint16)screen_height);
-	length = (unsigned int)screen_wmar2 * (unsigned int)screen_hmar2;
-	screen_layers = uxn_platform_realloc(screen_layers, length);
-	if(screen_layers) memset(screen_layers, 0, length);
-	screen_pixels = uxn_platform_realloc(screen_pixels,
-		(unsigned int)screen_width * (unsigned int)screen_height);
 	uxn_platform_screen_open(screen_width, screen_height);
 	screen_reqdraw = 1;
+}
+
+static void
+screen_release(void)
+{
+	screen_free_buffers();
+	screen_width = 0, screen_height = 0;
+	uxn_platform_screen_close();
 }
 
 static void

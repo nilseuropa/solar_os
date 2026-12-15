@@ -451,6 +451,8 @@ main(void)
 	assert(!uxn_eval(0x100));
 	assert(eval_check_limit == 0);
 
+	screen_release();
+	free(screen_capture);
 	assert(fclose(uxn_out) == 0);
 	assert(fclose(uxn_err) == 0);
 	assert(chdir("..") == 0);
