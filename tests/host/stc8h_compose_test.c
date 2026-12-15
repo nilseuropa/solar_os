@@ -80,21 +80,19 @@ static void test_control_shortcuts(void)
     }
 }
 
-static void test_shortcut_run(void)
+static void test_control_shortcuts_are_one_shot(void)
 {
     solar_os_stc8h_compose_t compose = {0};
 
     message(&compose);
     expect(&compose, 'a', 0x01U);
-    now_us += SOLAR_OS_STC8H_SHORTCUT_RUN_US - 1;
-    expect(&compose, 'c', 0x03U);
-    expect(&compose, 'v', 0x16U);
-    expect(&compose, 'p', 'p');
+    expect(&compose, 'c', 'c');
 
     message(&compose);
-    expect(&compose, 'z', 0x1aU);
-    now_us += SOLAR_OS_STC8H_SHORTCUT_RUN_US;
-    expect(&compose, 'z', 'z');
+    expect(&compose, 'c', 0x03U);
+    message(&compose);
+    expect(&compose, 'v', 0x16U);
+    expect(&compose, 'v', 'v');
 }
 
 static void test_navigation_and_delete_repeat(void)
@@ -119,7 +117,7 @@ int main(void)
     test_symbols_are_one_shot();
     test_message_toggles_and_times_out();
     test_control_shortcuts();
-    test_shortcut_run();
+    test_control_shortcuts_are_one_shot();
     test_navigation_and_delete_repeat();
     puts("STC8H compose tests: ok");
     return 0;

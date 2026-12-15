@@ -91,7 +91,6 @@ void solar_os_stc8h_compose_message(solar_os_stc8h_compose_t *compose,
      * layer counts as disarmed, so the press re-arms it. */
     compose->armed = !compose->armed || now_us >= compose->deadline_us;
     compose->deadline_us = now_us + SOLAR_OS_STC8H_COMPOSE_TIMEOUT_US;
-    compose->shortcut_run = false;
 }
 
 uint8_t solar_os_stc8h_compose_key(solar_os_stc8h_compose_t *compose,
@@ -104,15 +103,6 @@ uint8_t solar_os_stc8h_compose_key(solar_os_stc8h_compose_t *compose,
 
     uint8_t composed = 0U;
     if (now_us >= compose->deadline_us) {
-        compose->armed = false;
-    } else if (stc8h_shortcut(key, &composed)) {
-        /* The keypad does not report a held Message key, so a shortcut
-         * keeps the layer armed briefly for the next shortcut only:
-         * select all, copy, and paste then take one Message press. */
-        key = composed;
-        compose->shortcut_run = true;
-        compose->deadline_us = now_us + SOLAR_OS_STC8H_SHORTCUT_RUN_US;
-    } else if (compose->shortcut_run) {
         compose->armed = false;
     } else if (key == SOLAR_OS_KEY_UP || key == SOLAR_OS_KEY_DOWN ||
                key == SOLAR_OS_KEY_RIGHT || key == (uint8_t)'\b') {
@@ -136,8 +126,9 @@ uint8_t solar_os_stc8h_compose_key(solar_os_stc8h_compose_t *compose,
         }
         compose->deadline_us = now_us + SOLAR_OS_STC8H_COMPOSE_TIMEOUT_US;
     } else {
+        /* Symbols and control shortcuts are one-shot. */
         compose->armed = false;
-        if (stc8h_compose(key, &composed)) {
+        if (stc8h_shortcut(key, &composed) || stc8h_compose(key, &composed)) {
             key = composed;
         }
     }
