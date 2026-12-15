@@ -3256,19 +3256,6 @@ void solar_os_sessions_mark_foreground_dirty(void)
     }
 }
 
-void solar_os_sessions_set_foreground_graphics(bool active)
-{
-    if (session_state.foreground_session != NULL)
-        session_state.foreground_session->graphics_active = active;
-}
-
-void solar_os_sessions_set_app_graphics(const solar_os_app_t *app, bool active)
-{
-    solar_os_session_entry_t *session = session_find_by_app(app);
-    if (session != NULL)
-        session->graphics_active = active;
-}
-
 void solar_os_sessions_dispatch_foreground_event(const solar_os_event_t *event)
 {
     if (event == NULL) {

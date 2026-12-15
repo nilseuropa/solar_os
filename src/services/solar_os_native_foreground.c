@@ -1230,11 +1230,6 @@ static void foreground_stop(solar_os_context_t *ctx)
     solar_os_input_release_keyboard(state);
     state->keyboard_captured = false;
     solar_os_context_set_streaming_graphics_active(ctx, false);
-    /* Clear the session entry too: the worker set it asynchronously at the
-     * first present, and the per-event context restore would otherwise
-     * resurrect it and keep the terminal from repainting after exit. Scoped
-     * to the stopped app's session, never whatever is foreground now. */
-    solar_os_sessions_set_app_graphics(&state->slot->app, false);
     if (state->keys) vQueueDelete(state->keys);
     state->keys = NULL;
     if (state->pointers) vQueueDelete(state->pointers);

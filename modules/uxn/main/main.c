@@ -423,12 +423,16 @@ uxn_platform_screen_present(const Uint8 *pixels, unsigned width, unsigned height
 	if(!pixels || !width || !height) return;
 	memset(palette, 0, sizeof(palette));
 	if(!screen_presented_once) {
+		solar_os_gfx_t *gfx = NULL;
 		for(i = 0; i < 256; i++)
 			palette[i] = screen_palette_rgb565[i & 3];
-		if(foreground->video_open((uint16_t)width, (uint16_t)height, palette,
-			SCREEN_FPS) != SOLAR_OS_NATIVE_OK)
+		if(foreground->console_gfx_acquire(&gfx) != SOLAR_OS_NATIVE_OK)
 			return;
-		if(application) (void)application->set_graphics_active(true);
+		if(foreground->video_open((uint16_t)width, (uint16_t)height, palette,
+			SCREEN_FPS) != SOLAR_OS_NATIVE_OK) {
+			(void)foreground->console_gfx_release();
+			return;
+		}
 		screen_presented_once = true;
 	}
 	if(width != screen_open_width || height != screen_open_height) return;
