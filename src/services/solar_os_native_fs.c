@@ -141,9 +141,17 @@ static int file_open(const char *path,const char *mode,bool mutation,bool create
     char mount[SOLAR_OS_STORAGE_MOUNT_POINT_MAX];
     if (!result) result=fs_mount_point(normalized,mount,sizeof(mount));
     if (!result && mutation && solar_os_disk_image_path_busy(normalized)) result=SOLAR_OS_NATIVE_ERROR_BUSY;
-    errno=0;
-    if (!result) { *out=fopen(normalized,mode); if(!*out && errno==ENOENT && create) { /* w+b creates the missing file without the fdopen detour: fdopen on a raw VFS descriptor fails with ENOTSOCK on this libc, and the create branch only runs for files that do not exist yet, so the implicit truncation is safe. */ *out=fopen(normalized,"w+b"); } }
     if (result) return result;
+    errno=0;
+    *out=fopen(normalized,mode);
+    if (!*out && errno==ENOENT && create) {
+        /* Create through stdio for VFS backends that cannot fdopen a raw
+         * descriptor. An append open preserves a file created concurrently.
+         * Reopen without append so the caller can still write at its offset. */
+        FILE *created=fopen(normalized,"ab");
+        if (!created || fclose(created)) return fs_errno();
+        *out=fopen(normalized,mode);
+    }
     return *out?SOLAR_OS_NATIVE_OK:fs_errno();
 }
 static int file_finish(FILE *file,int result,bool mutation)
