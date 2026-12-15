@@ -439,7 +439,8 @@ static Uint8 datetime_dei_dst(void) { uxn_platform_datetime(&datetime); return d
 
 #define SCREEN_MARGIN 0x8
 
-static int screen_width, screen_height, screen_wmar2, screen_hmar2;
+static int screen_width, screen_height;
+static unsigned int screen_layer_stride;
 static int rX, rY, rA, rMX, rMY, rMA, rML, rDX, rDY;
 static Uint8 *screen_layers, *screen_pixels;
 
@@ -487,7 +488,7 @@ screen_resize(unsigned int width, unsigned int height)
 		return;
 	}
 	if(width && height) {
-		unsigned int length = (width + 0x10) * (height + 0x10);
+		unsigned int length = ((width + 0x11) / 2U) * (height + 0x10);
 		layers = uxn_platform_realloc(NULL, length);
 		if(layers) pixels = uxn_platform_realloc(NULL, (width * height + 3U) / 4U);
 		if(!pixels) {
@@ -500,9 +501,10 @@ screen_resize(unsigned int width, unsigned int height)
 	}
 	screen_free_buffers();
 	screen_layers = layers, screen_pixels = pixels;
-	screen_width = (int)width, screen_wmar2 = (int)width + 0x10;
+	screen_width = (int)width;
+	screen_layer_stride = (width + 0x11) / 2U;
 	poke2(&dev[0x22], (Uint16)screen_width);
-	screen_height = (int)height, screen_hmar2 = (int)height + 0x10;
+	screen_height = (int)height;
 	poke2(&dev[0x24], (Uint16)screen_height);
 	screen_reqdraw = 1;
 }
@@ -529,23 +531,71 @@ system_deo_colorize(void)
 	screen_reqdraw = 1;
 }
 
+static inline Uint8
+screen_shade(Uint8 layers)
+{
+	return layers >> 2 ? layers >> 2 : layers & 3;
+}
+
+static inline Uint8
+screen_shades(Uint8 layers)
+{
+	return screen_shade(layers & 0xf) | (screen_shade(layers >> 4) << 2);
+}
+
 static void
 screen_redraw(void)
 {
-	unsigned int pixel = 0;
 	if(!screen_pixels || !screen_layers) return;
-	memset(screen_pixels, 0, ((unsigned int)screen_width * screen_height + 3U) / 4U);
-	for(int y = 0; y < screen_height; y++) {
-		const Uint8 *src = &screen_layers[(unsigned int)(y + SCREEN_MARGIN) *
-			(unsigned int)screen_wmar2 + SCREEN_MARGIN];
-		for(int x = 0; x < screen_width; x++, pixel++) {
-			const unsigned int layers = src[x];
-			const Uint8 shade = (Uint8)((layers >> 2) ? layers >> 2 : layers & 3);
-			screen_pixels[pixel >> 2] |= shade << ((pixel & 3U) * 2U);
+	if(screen_width % 4 == 0) {
+		const unsigned int stride = (unsigned int)screen_width / 4U;
+		for(int y = 0; y < screen_height; y++) {
+			const Uint8 *src = screen_layers + (y + SCREEN_MARGIN) * screen_layer_stride + SCREEN_MARGIN / 2;
+			Uint8 *dst = screen_pixels + y * stride;
+			for(unsigned int x = 0; x < stride; x++, src += 2)
+				dst[x] = screen_shades(src[0]) | (screen_shades(src[1]) << 4);
+		}
+	} else {
+		unsigned int pixel = 0;
+		memset(screen_pixels, 0, ((unsigned int)screen_width * screen_height + 3U) / 4U);
+		for(int y = 0; y < screen_height; y++) {
+			const Uint8 *src = screen_layers + (y + SCREEN_MARGIN) * screen_layer_stride + SCREEN_MARGIN / 2;
+			for(int x = 0; x < screen_width; x++, pixel++) {
+				Uint8 layers = (src[x / 2] >> ((x & 1) * 4)) & 0xf;
+				screen_pixels[pixel / 4] |= screen_shade(layers) << ((pixel & 3U) * 2U);
+			}
 		}
 	}
 	uxn_platform_screen_present(screen_pixels, screen_width, screen_height);
 	screen_reqdraw = 0;
+}
+
+/* Each nibble holds two background bits and two foreground bits. */
+static inline unsigned int
+screen_merge(Uint8 *dest, Uint8 mask, Uint8 color)
+{
+	Uint8 before = *dest, after = (before & mask) | color;
+	*dest = after;
+	return before != after;
+}
+
+static inline unsigned int
+screen_put(Uint8 *row, unsigned int x, Uint8 mask, Uint8 color)
+{
+	unsigned int shift = (x & 1U) * 4U;
+	return screen_merge(&row[x / 2U], (Uint8)~((0xfU ^ mask) << shift), color << shift);
+}
+
+static unsigned int
+screen_fill_row(Uint8 *row, unsigned int start, unsigned int end, Uint8 mask, Uint8 color)
+{
+	unsigned int changed = 0;
+	if(start >= end) return 0;
+	if(start & 1U) changed |= screen_put(row, start++, mask, color);
+	for(; start + 1U < end; start += 2U)
+		changed |= screen_merge(&row[start / 2U], mask | (mask << 4), color | (color << 4));
+	if(start < end) changed |= screen_put(row, start, mask, color);
+	return changed;
 }
 
 static void
@@ -558,28 +608,19 @@ screen_deo_pixel(void)
 	const Uint8 color = hi ? (Uint8)((ctrl & 0x3) << 2) : (Uint8)(ctrl & 0x3);
 	if(!screen_layers || x >= screen_width || y >= screen_height) return;
 	if(ctrl & 0x80) {
-		int x1 = (ctrl & 0x10) ? SCREEN_MARGIN : x + SCREEN_MARGIN;
+		int x1 = (ctrl & 0x10) ? 0 : x;
 		int x2 = (ctrl & 0x10) ? x : screen_width;
-		int y1 = (ctrl & 0x20) ? SCREEN_MARGIN : y + SCREEN_MARGIN;
+		int y1 = (ctrl & 0x20) ? 0 : y;
 		int y2 = (ctrl & 0x20) ? y : screen_height;
-		const int hor = (x2 + SCREEN_MARGIN) - x1;
-		const int ver = (y2 + SCREEN_MARGIN) - y1;
-		Uint8 *row = &screen_layers[(unsigned int)y1 * (unsigned int)screen_wmar2 + x1];
-		Uint8 *end = row + (unsigned int)ver * (unsigned int)screen_wmar2;
-		if(x1 < 0 || y1 < 0 || x2 > screen_width || y2 > screen_height) return;
-		for(; row < end; row += screen_wmar2) {
-			Uint8 *dst = row, *dst_end = row + hor;
-			while(dst < dst_end)
-				*dst = (*dst & mask) | color, dst++;
-		}
+		for(int line = y1; line < y2; line++)
+			screen_reqdraw |= screen_fill_row(screen_layers + (line + SCREEN_MARGIN) * screen_layer_stride,
+				x1 + SCREEN_MARGIN, x2 + SCREEN_MARGIN, mask, color);
 	} else {
-		Uint8 *dst = &screen_layers[(unsigned int)(y + SCREEN_MARGIN) *
-			(unsigned int)screen_wmar2 + (x + SCREEN_MARGIN)];
-		*dst = (*dst & mask) | color;
+		screen_reqdraw |= screen_put(screen_layers + (y + SCREEN_MARGIN) * screen_layer_stride,
+			x + SCREEN_MARGIN, mask, color);
 		if(rMX) rX += ctrl & 0x10 ? -1 : 1;
 		if(rMY) rY += ctrl & 0x20 ? -1 : 1;
 	}
-	screen_reqdraw = 1;
 }
 
 static void
@@ -593,42 +634,24 @@ screen_deo_sprite(void)
 	const int layer = ctrl & 0x40, layer_mask = layer ? 0x3 : 0xc;
 	const int is_2bpp = ctrl >> 7;
 	const int addr_incr = rMA << is_2bpp;
-	const int stride = screen_wmar2;
 	const int blend = ctrl & 0xf;
-	const int row_step = dy * stride;
-	const Uint8 opaque_mask = blend % 5;
+	const Uint8 opaque = blend % 5;
 	const Uint8 *table = blend_lut[blend][layer >> 6];
-	int i, j, x = rX, y = rY;
-	int row_base = (y + SCREEN_MARGIN) * stride;
+	int x = rX, y = rY;
 	if(!screen_layers) return;
-	for(i = 0; i <= rML; i++, x += dx, y += dy, rA = (rA + addr_incr) & 0xffff, row_base += row_step) {
-		if(x < -8 || y < -8 || x + 16 > stride || y + 16 > screen_hmar2) continue;
-		{
-			Uint8 *dst = screen_layers + row_base + x + SCREEN_MARGIN;
-			const Uint8 *col = &ram[rA + col_start];
-			if(opaque_mask)
-				for(j = 0; j < 8; j++, dst += stride, col += col_delta) {
-					Uint8 *d = dst;
-					const int ch1 = *col, ch2 = is_2bpp ? (col[8] << 1) : 0;
-					int row = row_start;
-					for(int k = 0; k < 8; k++, d++, row += row_delta) {
-						const int color = ((ch1 >> row) & 1) | ((ch2 >> row) & 2);
-						*d = (*d & layer_mask) | table[color];
-					}
-				}
-			else
-				for(j = 0; j < 8; j++, dst += stride, col += col_delta) {
-					Uint8 *d = dst;
-					const int ch1 = *col, ch2 = is_2bpp ? (col[8] << 1) : 0;
-					int row = row_start;
-					for(int k = 0; k < 8; k++, d++, row += row_delta) {
-						const int color = ((ch1 >> row) & 1) | ((ch2 >> row) & 2);
-						if(color) *d = (*d & layer_mask) | table[color];
-					}
-				}
+	for(int i = 0; i <= rML; i++, x += dx, y += dy, rA = (rA + addr_incr) & 0xffff) {
+		if(x < -SCREEN_MARGIN || y < -SCREEN_MARGIN || x > screen_width || y > screen_height) continue;
+		Uint8 *dest = screen_layers + (y + SCREEN_MARGIN) * screen_layer_stride;
+		for(int j = 0, col = col_start; j < 8; j++, dest += screen_layer_stride, col += col_delta) {
+			const int ch1 = ram[(Uint16)(rA + col)];
+			const int ch2 = is_2bpp ? ram[(Uint16)(rA + col + 8)] << 1 : 0;
+			for(int k = 0, row = row_start; k < 8; k++, row += row_delta) {
+				const int color = ((ch1 >> row) & 1) | ((ch2 >> row) & 2);
+				if(opaque || color)
+					screen_reqdraw |= screen_put(dest, x + SCREEN_MARGIN + k, layer_mask, table[color]);
+			}
 		}
 	}
-	screen_reqdraw = 1;
 	if(rMX) rX += flipx ? -rDX : rDX;
 	if(rMY) rY += flipy ? -rDY : rDY;
 }

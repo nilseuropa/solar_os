@@ -419,6 +419,19 @@ main(void)
 		assert(px[28 * 32 + 2] == 2 && px[28 * 32 + 10] == 2 && px[28 * 32 + 18] == 2);
 		assert(px[29 * 32 + 10] == 0);
 	}
+	/* Packed scanlines may share a byte when the guest width is odd. */
+	screen_resize(33, 2);
+	assert(screen_layer_stride == 25);
+	rMX = rMY = 0;
+	rX = 32, rY = 0, dev[0x2e] = 1;
+	screen_deo_pixel();
+	rX = 0, rY = 1, dev[0x2e] = 2;
+	screen_deo_pixel();
+	screen_redraw();
+	assert(screen_capture[31] == 0 && screen_capture[32] == 1 && screen_capture[33] == 2);
+	screen_deo_pixel();
+	assert(!screen_reqdraw);
+
 	/* Expansion device: fill, copy. */
 	{
 		boot_dir("../console.rom", console_rom, sizeof(console_rom));
