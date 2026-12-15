@@ -1767,7 +1767,6 @@ static bool close_detached_session_and_resume(solar_os_session_entry_t *session)
     solar_os_session_entry_t *return_session = session->has_return_session ?
         session_return_target(session->return_session_id, session) :
         NULL;
-    session->has_return_session = false;
     if (!close_session(session, false)) {
         return false;
     }

@@ -1158,6 +1158,21 @@ static void foreground_request_stop(foreground_state_t *state)
         state->stop_deadline_us = foreground_time_us() + FOREGROUND_STOP_WAIT_US;
 }
 
+static void foreground_drain_console(solar_os_context_t *ctx, foreground_state_t *state)
+{
+    solar_os_shell_io_t fallback;
+    solar_os_shell_io_t *io = ctx->shell_io;
+    if (!io) {
+        solar_os_shell_io_init_terminal(&fallback, ctx->terminal);
+        io = &fallback;
+    }
+    foreground_console_output_t chunk;
+    for (unsigned pass = 0; pass < FOREGROUND_CONSOLE_QUEUE_LENGTH; ++pass) {
+        if (xQueueReceive(state->console, &chunk, 0) != pdTRUE) break;
+        (void)solar_os_shell_io_write_len(io, chunk.text, chunk.length);
+    }
+}
+
 static void foreground_stop(solar_os_context_t *ctx)
 {
     foreground_state_t *state = foreground_context_state(ctx);
@@ -1184,7 +1199,10 @@ static void foreground_stop(solar_os_context_t *ctx)
     state->pointers = NULL;
     if (state->axes) solar_os_queue_delete(state->axes);
     state->axes = NULL;
-    if (state->console) solar_os_queue_delete(state->console);
+    if (state->console) {
+        if (state->slot->command) foreground_drain_console(ctx, state);
+        solar_os_queue_delete(state->console);
+    }
     state->console = NULL;
     atomic_store(&((foreground_slot_t *)state->slot)->active, false);
 }
@@ -1334,17 +1352,7 @@ static bool foreground_event(solar_os_context_t *ctx, const solar_os_event_t *ev
                 if (!graphics && ctx->terminal) solar_os_terminal_invalidate_render(ctx->terminal);
                 atomic_store(&state->console_gfx_applied, graphics);
             }
-            solar_os_shell_io_t fallback;
-            solar_os_shell_io_t *io = ctx->shell_io;
-            if (!io) {
-                solar_os_shell_io_init_terminal(&fallback, ctx->terminal);
-                io = &fallback;
-            }
-            foreground_console_output_t chunk;
-            for (unsigned pass = 0; pass < FOREGROUND_CONSOLE_QUEUE_LENGTH; ++pass) {
-                if (xQueueReceive(state->console, &chunk, 0) != pdTRUE) break;
-                (void)solar_os_shell_io_write_len(io, chunk.text, chunk.length);
-            }
+            foreground_drain_console(ctx, state);
             if (done) solar_os_context_request_terminal_preserve(ctx);
         }
         if (done) solar_os_context_finish(ctx,
@@ -1400,7 +1408,9 @@ static esp_err_t foreground_prepare_slot(const char *path,
     strlcpy(slot->path, path, sizeof(slot->path));
     slot->app = (solar_os_app_t){
         .name = slot->manifest.id, .summary = slot->manifest.summary,
-        .app_class = (solar_os_app_class_t)manifest.app_class,
+        /* Mirror command output into the launching shell while retaining the
+         * app's own terminal and graphics surface. */
+        .app_class = command ? SOLAR_OS_APP_CLASS_COMMAND : (solar_os_app_class_t)manifest.app_class,
         .flags = SOLAR_OS_APP_FLAG_KEY_EVENTS |
             ((manifest.flags & SOLAR_OS_NATIVE_APP_POINTER_EVENTS) ? SOLAR_OS_APP_FLAG_POINTER_EVENTS : 0U) |
             ((manifest.flags & SOLAR_OS_NATIVE_APP_AXIS_EVENTS) ? SOLAR_OS_APP_FLAG_AXIS_EVENTS : 0U) |

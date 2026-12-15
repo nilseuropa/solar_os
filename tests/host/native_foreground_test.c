@@ -8,6 +8,7 @@
 #include "solar_os_native_app_abi.h"
 #include "../../src/services/solar_os_memory.h"
 #define FOREGROUND_STOP_WAIT_US 5000000ULL
+#define FOREGROUND_CONSOLE_QUEUE_LENGTH 8U
 #define SOLAR_OS_TASK_STOP_POLL_MS 20U
 #define SOLAR_OS_TASK_REAP_WAIT_MS 100U
 #define SOLAR_OS_PACKAGE_SERVICE_AUDIO 1
@@ -25,8 +26,27 @@ static bool solar_os_input_source_get(size_t i, solar_os_input_source_info_t *ou
 #define pdTRUE 1
 static struct { solar_os_native_foreground_pointer_v1_t events[32]; unsigned count; } pointer_queue;
 static struct { solar_os_native_foreground_axis_v1_t events[32]; unsigned count; } axis_queue;
+typedef struct { size_t length; char text[128]; } foreground_console_output_t;
+static foreground_console_output_t console_chunk;
+typedef struct { char text[128]; } solar_os_shell_io_t;
 typedef struct { void **state_slot; } solar_os_app_t;
-typedef struct { solar_os_app_t *app; void *gfx; bool streaming; } solar_os_context_t;
+typedef struct {
+    solar_os_app_t *app;
+    void *gfx, *terminal;
+    solar_os_shell_io_t *shell_io;
+    bool streaming;
+} solar_os_context_t;
+static void solar_os_shell_io_init_terminal(solar_os_shell_io_t *io, void *terminal)
+{
+    assert(terminal);
+    io->text[0] = '\0';
+}
+static esp_err_t solar_os_shell_io_write_len(solar_os_shell_io_t *io, const char *text, size_t length)
+{
+    assert(strlen(io->text) + length < sizeof(io->text));
+    strncat(io->text, text, length);
+    return ESP_OK;
+}
 typedef struct { int unused; } solar_os_app_registry_entry_t;
 typedef struct { solar_os_native_app_manifest_v2_t manifest; atomic_bool active;
     solar_os_app_registry_entry_t registry; char owner[32]; bool command; } foreground_slot_t;
@@ -135,6 +155,13 @@ static int xQueueSend(void *queue, const void *event, unsigned timeout) {
     return pdTRUE;
 }
 static int xQueueReceive(void *queue, void *event, unsigned timeout) {
+    if (queue == &console_chunk) {
+        assert(!timeout);
+        if (!console_chunk.length) return 0;
+        *(foreground_console_output_t *)event = console_chunk;
+        console_chunk.length = 0;
+        return pdTRUE;
+    }
     if (queue == &axis_queue) {
         assert(!timeout);
         if (!axis_queue.count) return 0;
@@ -194,6 +221,17 @@ static void setup(void) {
 }
 int main(void) {
     setup(); char busy[32];
+    slots[0].command = true;
+    solar_os_shell_io_t io = {0};
+    contexts[0].shell_io = &io;
+    console_chunk = (foreground_console_output_t){.length = 12U, .text = "last message"};
+    first.console = &console_chunk;
+    mode = 3;
+    foreground_stop(&contexts[0]);
+    assert(!first.console && !console_chunk.length && deletions == 2);
+    assert(strcmp(io.text, "last message") == 0);
+
+    setup();
     assert(!foreground_get_service("storage", 1, sizeof(int), &first));
     slots[0].command = true;
     assert(foreground_get_service("storage", 1, sizeof(int), &first) == &first.command_storage);

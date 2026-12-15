@@ -11033,6 +11033,7 @@ static bool shell_launch_playground_script(
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
         else {
             (void)solar_os_shell_run_livescript(ctx, path);
+            return !shell_session(ctx)->builtin_suppressed_prompt;
         }
 #endif
         return true;
