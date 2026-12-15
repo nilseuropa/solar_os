@@ -81,6 +81,29 @@ static bool stc8h_shortcut(uint8_t key, uint8_t *composed)
     }
 }
 
+/* Composed up and down page through the scrollback, composed right sends
+ * tab, which the keypad cannot send any other way, and composed backspace
+ * sends delete, since a held backspace only repeats. */
+static bool stc8h_repeatable(uint8_t key, uint8_t *composed)
+{
+    switch (key) {
+    case SOLAR_OS_KEY_UP:
+        *composed = SOLAR_OS_KEY_PAGE_UP;
+        return true;
+    case SOLAR_OS_KEY_DOWN:
+        *composed = SOLAR_OS_KEY_PAGE_DOWN;
+        return true;
+    case SOLAR_OS_KEY_RIGHT:
+        *composed = (uint8_t)'\t';
+        return true;
+    case (uint8_t)'\b':
+        *composed = SOLAR_OS_KEY_DELETE;
+        return true;
+    default:
+        return false;
+    }
+}
+
 void solar_os_stc8h_compose_message(solar_os_stc8h_compose_t *compose,
                                     int64_t now_us)
 {
@@ -91,6 +114,7 @@ void solar_os_stc8h_compose_message(solar_os_stc8h_compose_t *compose,
      * layer counts as disarmed, so the press re-arms it. */
     compose->armed = !compose->armed || now_us >= compose->deadline_us;
     compose->deadline_us = now_us + SOLAR_OS_STC8H_COMPOSE_TIMEOUT_US;
+    compose->repeat_key = 0U;
 }
 
 uint8_t solar_os_stc8h_compose_key(solar_os_stc8h_compose_t *compose,
@@ -102,28 +126,17 @@ uint8_t solar_os_stc8h_compose_key(solar_os_stc8h_compose_t *compose,
     }
 
     uint8_t composed = 0U;
-    if (now_us >= compose->deadline_us) {
+    if (now_us >= compose->deadline_us ||
+        (compose->repeat_key != 0U && key != compose->repeat_key)) {
+        /* A repeat only continues with the key that started it; any other
+         * key ends the layer and is sent as itself. */
         compose->armed = false;
-    } else if (key == SOLAR_OS_KEY_UP || key == SOLAR_OS_KEY_DOWN ||
-               key == SOLAR_OS_KEY_RIGHT || key == (uint8_t)'\b') {
-        /* Composed up and down page through the scrollback, composed
-         * right sends tab, and composed backspace sends delete. The
-         * layer stays armed so repeated presses, and a held backspace,
-         * keep working. */
-        switch (key) {
-        case SOLAR_OS_KEY_UP:
-            key = SOLAR_OS_KEY_PAGE_UP;
-            break;
-        case SOLAR_OS_KEY_DOWN:
-            key = SOLAR_OS_KEY_PAGE_DOWN;
-            break;
-        case '\b':
-            key = SOLAR_OS_KEY_DELETE;
-            break;
-        default:
-            key = (uint8_t)'\t';
-            break;
-        }
+        compose->repeat_key = 0U;
+    } else if (stc8h_repeatable(key, &composed)) {
+        /* The layer stays armed for the same key only, so repeated
+         * presses, and a held backspace, keep working. */
+        compose->repeat_key = key;
+        key = composed;
         compose->deadline_us = now_us + SOLAR_OS_STC8H_COMPOSE_TIMEOUT_US;
     } else {
         /* Symbols and control shortcuts are one-shot. */

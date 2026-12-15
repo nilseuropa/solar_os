@@ -10,6 +10,8 @@
  * current time so the layer has no clock or I/O of its own. */
 typedef struct {
     bool armed;
+    /* The navigation or backspace key that started a repeat, or 0. */
+    uint8_t repeat_key;
     int64_t deadline_us;
 } solar_os_stc8h_compose_t;
 
