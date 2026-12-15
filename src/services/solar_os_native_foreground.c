@@ -1,5 +1,6 @@
 #include "solar_os_native_foreground.h"
 #include "solar_os_app_registry.h"
+#include "solar_os.h"
 
 #include <limits.h>
 #include <stdatomic.h>
@@ -59,6 +60,7 @@ typedef struct foreground_slot foreground_slot_t;
 
 typedef struct {
     const foreground_slot_t *slot;
+    solar_os_context_t *ctx;
     _Atomic(TaskHandle_t) worker;
     solar_os_gfx_t *gfx;
     bool keyboard_captured;
@@ -239,10 +241,20 @@ static int foreground_video_open_ex(uint16_t width, uint16_t height,
     const uint16_t *palette, uint16_t fps, uint8_t background_index)
 {
     foreground_state_t *state = foreground_current();
-    if (!foreground_caller()) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    if (!foreground_caller()) {
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open: no foreground caller");
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
     if (!width || !height || width > 1024U || height > 1024U ||
-        !palette || fps > 60U) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    if (state->presenter) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+        !palette || fps > 60U) {
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open rejected %ux%u fps=%u",
+            width, height, fps);
+        return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    }
+    if (state->presenter) {
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open while presenter alive");
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
     memcpy(state->palette, palette, sizeof(state->palette));
     const solar_os_frame_presenter_options_v1_t config = {
         .format = SOLAR_OS_DISPLAY_FORMAT_INDEX8,
@@ -254,6 +266,9 @@ static int foreground_video_open_ex(uint16_t width, uint16_t height,
         .literal_direct_palette = true, .background_index = background_index,
     };
     esp_err_t err = solar_os_frame_presenter_init(&state->presenter, state->gfx, &config);
+    if (err != ESP_OK)
+        SOLAR_OS_LOGW("solar_os_foreground", "video_open %ux%u init failed: %s",
+            width, height, esp_err_to_name(err));
     if (err == ESP_OK) state->frame_size = (size_t)width * height;
     return foreground_result(err);
 }
@@ -546,8 +561,15 @@ static int foreground_synth_open(solar_os_native_foreground_audio_render_v1_t re
 static int foreground_present(const uint8_t *pixels, size_t length)
 {
     foreground_state_t *state = foreground_current();
-    if (!foreground_caller() || !state->presenter) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
-    if (!pixels || length != state->frame_size) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+    if (!foreground_caller() || !state->presenter) {
+        SOLAR_OS_LOGW("solar_os_foreground", "present: no caller or presenter");
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
+    if (!pixels || length != state->frame_size) {
+        SOLAR_OS_LOGW("solar_os_foreground", "present: size %u != %u",
+            (unsigned)length, (unsigned)state->frame_size);
+        return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+    }
     return solar_os_frame_presenter_submit(state->presenter, pixels, length) ?
         SOLAR_OS_NATIVE_OK : SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
 }
@@ -955,6 +977,7 @@ static esp_err_t foreground_write(const char *text, size_t length, void *user)
     foreground_state_t *state = user;
     if (!text) return ESP_ERR_INVALID_ARG;
     if (state->console) {
+        unsigned stalls = 0;
         while (length) {
             if (atomic_load(&state->stop_requested) || atomic_load(&state->suspend_requested))
                 return ESP_ERR_INVALID_STATE;
@@ -964,6 +987,13 @@ static esp_err_t foreground_write(const char *text, size_t length, void *user)
             if (xQueueSend(state->console, &chunk, 1) == pdTRUE) {
                 text += chunk.length;
                 length -= chunk.length;
+                stalls = 0;
+            } else if (++stalls > 100U) {
+                /* The sink stopped draining: the tick pump writes through a
+                 * UART that takes real time. Drop the remainder instead of
+                 * hanging the worker — output truncates, the guest keeps
+                 * running, and the next full repaint restores the screen. */
+                break;
             }
         }
         return ESP_OK;
@@ -1042,8 +1072,14 @@ static void foreground_worker(void *arg)
         }
     } else {
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
+        /* Lifecycle-2 ELF modules run as the session's foreground app so the
+         * Application service reports the descriptor, argv and launch cwd. */
+        solar_os_application_scope_t app_scope = {0};
+        solar_os_application_scope_enter(&app_scope, &((foreground_slot_t *)state->slot)->app,
+                                         state->ctx);
         state->result = solar_os_native_run(state->slot->path, state->argc, argv,
             &options, NULL, detail, sizeof(detail));
+        solar_os_application_scope_leave(&app_scope);
 #else
         state->result = ESP_ERR_NOT_SUPPORTED;
         foreground_worker_cleanup(state);
@@ -1104,6 +1140,7 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
         return ESP_ERR_NOT_SUPPORTED;
     }
     state->gfx = ctx->gfx;
+    state->ctx = ctx;
     state->argc = ctx->argc;
     memcpy(state->args, ctx->argv, sizeof(state->args));
     strlcpy(state->args[0], state->slot->path, sizeof(state->args[0]));
@@ -1193,6 +1230,11 @@ static void foreground_stop(solar_os_context_t *ctx)
     solar_os_input_release_keyboard(state);
     state->keyboard_captured = false;
     solar_os_context_set_streaming_graphics_active(ctx, false);
+    /* Clear the session entry too: the worker set it asynchronously at the
+     * first present, and the per-event context restore would otherwise
+     * resurrect it and keep the terminal from repainting after exit. Scoped
+     * to the stopped app's session, never whatever is foreground now. */
+    solar_os_sessions_set_app_graphics(&state->slot->app, false);
     if (state->keys) vQueueDelete(state->keys);
     state->keys = NULL;
     if (state->pointers) vQueueDelete(state->pointers);

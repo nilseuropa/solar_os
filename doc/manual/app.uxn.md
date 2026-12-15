@@ -1,0 +1,58 @@
++++
+id = "app.uxn"
+title = "Uxn application"
+section = "app"
+summary = "Run Varvara ROMs with the external uxn and uxncli foreground modules"
+aliases = ["uxn", "uxncli", "varvara"]
+keywords = "uxn varvara emulator rom stack vm console screen controller mouse file device uxncli"
+packages_any = ["service_native_modules"]
+agent_reference_sections = true
++++
+# Uxn
+
+Uxn is an external foreground app for ESP32-S3 devices with PSRAM. It runs [Varvara](https://wiki.xxiivv.com/site/varvara.html) 79K ROMs through the vendored upstream Uxn core. Two runners share one core: `uxn` attaches a Screen, Controller and Mouse for graphical ROMs on devices with a display, and `uxncli` runs the same ROMs against the shell's console with no Screen device. No ROM images are bundled.
+
+## Quick reference
+
+```text
+pkg install uxn
+uxn /sdcard/roms/nx.uxn
+uxncli /sdcard/roms/nx.uxn
+session create uxn display0 /sdcard/roms/nx.uxn
+```
+
+## Installation and launch
+
+Install from a compatible module catalog with `pkg install uxn` (graphical runner) or `pkg install uxncli` (console runner), or copy the built ELFs to `modules/apps/uxn.elf` and `modules/apps/uxncli.elf` in the preferred storage volume. Files opens `.rom` files with the graphical runner. ROM paths can be relative to the launching shell's current directory.
+
+You can also launch an ELF directly:
+
+```text
+load /sdcard/uxn.app.elf /sdcard/roms/nx.uxn
+```
+
+## Screen
+
+At boot the graphical runner reports the host display size to the ROM before the first vector evaluation, so ROMs that query the screen start with the real dimensions, for example 480x320 on the color QEMU target. A ROM's requested screen size is presented centered and unscaled within the display, so smaller frames such as 200x256 are letterboxed. Screen sizes are clamped to 1024 pixels. The Screen device follows the upstream `uxn2` implementation with layered 2bpp output, blend modes, and auto advance.
+
+## Controls
+
+Keyboard text is delivered to the Varvara Controller device, matching upstream `uxn2`: printable characters go to `Controller/key`, and Enter is delivered as carriage return (`\r`). Modifier chords are reported through the Controller button byte: Ctrl is bit 0 (`0x01`), Alt is bit 1 (`0x02`), Shift is bit 2 (`0x04`), and Home is bit 3 (`0x08`); a bare modifier press or release is also delivered. Note that the OS session switcher consumes Alt chords, so ROMs that offer both should be driven through Ctrl chords.
+
+On displays with pointer support the ROM receives absolute pointer moves and button presses through the Mouse device, enabling tap targets and menus in ROMs such as the graphical editor.
+
+A ROM exits by setting `System/state`; the session then returns to the terminal. Closing the session releases the display for the next foreground app.
+
+## Files
+
+Both runners implement the Varvara File device for device ports 0xa0 and 0xb0, with independent open states per device. Paths given through `.File/name` resolve against the launching shell's current directory; writes honor the `.File/append` flag for append or replace semantics, and directory listings return the upstream 79K byte layout.
+
+## Console runner
+
+`uxncli` requires only PSRAM and runs from any shell, including UART, USB CDC, and Telnet. With no Screen device attached, ROMs that support both front-ends select their console interface, and Console output writes to the shell's byte stream. This is the runner for command-line style ROMs and for driving ROMs from scripts.
+
+## Sessions and state
+
+Session switching retains the guest's Uxn RAM, device state, and stacks while another foreground app uses the display. Display and input are released while suspended and reclaimed on resume. The core state lives in PSRAM and survives as long as the module stays loaded.
+
+See the [foreground app contract](native-app.md) and the [module build instructions](https://github.com/nilseuropa/solar_os/blob/main/modules/uxn/README.md).
