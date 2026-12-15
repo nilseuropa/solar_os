@@ -633,14 +633,18 @@ static void screen_deo_addr(void) { rA = peek2(&dev[0x2c]); }
 #define CONTROLLER_RIGHT 0x80
 
 static void
-uxn_cli_button(Uint8 mask, unsigned int down)
+uxn_cli_buttons(Uint8 buttons)
 {
-	if(down)
-		dev[0x82] |= mask;
-	else
-		dev[0x82] &= (Uint8)~mask;
+	if(dev[0x82] == buttons) return;
+	dev[0x82] = buttons;
 	if(controller_vector && !dev[0x0f])
 		uxn_eval(controller_vector);
+}
+
+static void
+uxn_cli_button(Uint8 mask, unsigned int down)
+{
+	uxn_cli_buttons(down ? dev[0x82] | mask : dev[0x82] & (Uint8)~mask);
 }
 
 /* A character key with modifier bits (Ctrl 0x01, Alt 0x02, Shift 0x04,

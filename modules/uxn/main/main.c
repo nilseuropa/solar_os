@@ -483,48 +483,51 @@ static void
 handle_key(const solar_os_native_foreground_key_v1_t *key)
 {
 	const Uint8 mods = key_modifiers(key);
-	const bool down = key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_PRESS;
-	/* Bare modifier presses and releases map into the 79K Controller
-	 * button byte (Ctrl 0x01, Alt 0x02, Shift 0x04, Home 0x08), where
-	 * they chord with the key byte that follows: Alt+E arrives as
-	 * button 0x02 with key 0x65, which is how menubar softkeys and the
-	 * manifest vocabulary read the chord. */
-	if(key->key == 0U && mods) {
-		uxn_cli_button(mods, down);
-		return;
-	}
+	const bool released = key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE;
+	const bool repeated = key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_REPEAT;
+	Uint8 direction = 0;
 	if(key->reset) {
-		dev[0x82] = 0;
+		uxn_cli_buttons(0);
 		return;
 	}
-	if(key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE) return;
+	/* A physical modifier release can have a zero modifier mask. The
+	 * event's HID usage still identifies it as a modifier transition. */
+	if(key->key == 0 && (mods || (key->usage >= 0xe0 && key->usage <= 0xe7))) {
+		uxn_cli_buttons((dev[0x82] & 0xf0) | mods);
+		return;
+	}
 	switch(key->key) {
 	case SOLAR_OS_KEY_UP:
 	case SOLAR_OS_KEY_CTRL_UP:
 	case SOLAR_OS_KEY_SHIFT_UP:
 	case SOLAR_OS_KEY_CTRL_SHIFT_UP:
-		uxn_cli_button(CONTROLLER_UP, down);
-		return;
+		direction = CONTROLLER_UP;
+		break;
 	case SOLAR_OS_KEY_DOWN:
 	case SOLAR_OS_KEY_CTRL_DOWN:
 	case SOLAR_OS_KEY_SHIFT_DOWN:
 	case SOLAR_OS_KEY_CTRL_SHIFT_DOWN:
-		uxn_cli_button(CONTROLLER_DOWN, down);
-		return;
+		direction = CONTROLLER_DOWN;
+		break;
 	case SOLAR_OS_KEY_LEFT:
 	case SOLAR_OS_KEY_CTRL_LEFT:
 	case SOLAR_OS_KEY_SHIFT_LEFT:
 	case SOLAR_OS_KEY_CTRL_SHIFT_LEFT:
-		uxn_cli_button(CONTROLLER_LEFT, down);
-		return;
+		direction = CONTROLLER_LEFT;
+		break;
 	case SOLAR_OS_KEY_RIGHT:
 	case SOLAR_OS_KEY_CTRL_RIGHT:
 	case SOLAR_OS_KEY_SHIFT_RIGHT:
 	case SOLAR_OS_KEY_CTRL_SHIFT_RIGHT:
-		uxn_cli_button(CONTROLLER_RIGHT, down);
-		return;
+		direction = CONTROLLER_RIGHT;
+		break;
 	default: break;
 	}
+	if(direction) {
+		if(!repeated) uxn_cli_button(direction, !released);
+		return;
+	}
+	if(released) return;
 	if(key->key == SOLAR_OS_KEY_APP_EXIT) {
 		dev[0x0f] |= 0x80U;
 		return;

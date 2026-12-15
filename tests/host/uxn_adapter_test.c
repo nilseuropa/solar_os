@@ -113,6 +113,23 @@ int main(void)
     file_open_result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
     assert(uxn_platform_file_open_write(0, "save", false) == UXN_FILE_FILE && !file_state(0)->offset);
     assert(uxn_platform_file_open_write(0, "save", true) == UXN_FILE_FILE && !file_state(0)->offset);
+
+    solar_os_native_foreground_key_v1_t key = {.key = SOLAR_OS_KEY_UP, .usage = 0x52};
+    handle_key(&key);
+    assert(dev[0x82] == CONTROLLER_UP);
+    key.action = SOLAR_OS_NATIVE_FOREGROUND_KEY_REPEAT;
+    handle_key(&key);
+    assert(dev[0x82] == CONTROLLER_UP);
+    key.action = SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE;
+    handle_key(&key);
+    assert(dev[0x82] == 0);
+    key = (solar_os_native_foreground_key_v1_t){.usage = 0xe0, .modifiers = SOLAR_OS_INPUT_MOD_LEFT_CTRL};
+    handle_key(&key);
+    assert(dev[0x82] == VARVARA_MOD_CTRL);
+    key.action = SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE;
+    key.modifiers = 0;
+    handle_key(&key);
+    assert(dev[0x82] == 0);
     puts("uxn_adapter_test: ok");
     return 0;
 }
