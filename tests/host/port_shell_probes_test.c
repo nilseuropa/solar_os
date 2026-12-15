@@ -258,13 +258,33 @@ static void test_identity_permanent_flush_failure(void)
     assert(flush_calls == 1 && read_calls == 0);
 }
 
-static void test_identity_write_reduces_flush_budget(void)
+static void test_identity_write_does_not_reduce_flush_budget(void)
 {
     reset_fixture();
     set_response("\x1b[?1;2c");
     write_delay_ms = 50;
     assert(port_shell_probe_terminal_identity(&state));
-    assert(flush_calls == 1 && last_flush_timeout == 150);
+    assert(flush_calls == 1 && last_flush_timeout == 200);
+}
+
+static void test_identity_slow_write_200ms(void)
+{
+    reset_fixture();
+    set_response("\x1b[?1;2c");
+    write_delay_ms = 200;
+    assert(port_shell_probe_terminal_identity(&state));
+    assert(flush_calls == 1 && read_calls > 0);
+    assert(last_flush_timeout == 200 && last_read_timeout > 0);
+}
+
+static void test_identity_write_longer_than_budget(void)
+{
+    reset_fixture();
+    set_response("\x1b[?1;2c");
+    write_delay_ms = 500;
+    assert(port_shell_probe_terminal_identity(&state));
+    assert(flush_calls == 1 && read_calls > 0);
+    assert(last_flush_timeout == 200);
 }
 
 static void test_identity_shared_deadline(void)
@@ -287,6 +307,28 @@ static void test_size_fragmented_sets_dimensions(void)
     assert(dimensions_calls == 1);
     assert(dimensions_cols == 80 && dimensions_rows == 24);
     assert(flush_calls == 1 && !read_before_flush);
+}
+
+static void test_size_slow_write_200ms(void)
+{
+    reset_fixture();
+    set_response("\x1b[24;80R");
+    write_delay_ms = 200;
+    port_shell_probe_terminal_size(&state);
+    assert(dimensions_calls == 1);
+    assert(dimensions_cols == 80 && dimensions_rows == 24);
+    assert(flush_calls == 1 && last_flush_timeout == 200);
+}
+
+static void test_size_write_longer_than_budget(void)
+{
+    reset_fixture();
+    set_response("\x1b[24;80R");
+    write_delay_ms = 500;
+    port_shell_probe_terminal_size(&state);
+    assert(dimensions_calls == 1);
+    assert(dimensions_cols == 80 && dimensions_rows == 24);
+    assert(flush_calls == 1 && last_flush_timeout == 200);
 }
 
 static void test_size_write_failure_keeps_fallback(void)
@@ -335,9 +377,13 @@ int main(void)
     test_identity_flush_timeout_then_response();
     test_identity_flush_timeout_consumes_deadline();
     test_identity_permanent_flush_failure();
-    test_identity_write_reduces_flush_budget();
+    test_identity_write_does_not_reduce_flush_budget();
+    test_identity_slow_write_200ms();
+    test_identity_write_longer_than_budget();
     test_identity_shared_deadline();
     test_size_fragmented_sets_dimensions();
+    test_size_slow_write_200ms();
+    test_size_write_longer_than_budget();
     test_size_write_failure_keeps_fallback();
     test_size_flush_failure_keeps_fallback();
     test_unflushed_driver_is_still_supported();

@@ -349,26 +349,24 @@ static bool port_shell_probe_exchange(port_shell_state_t *state,
         return false;
     }
 
-    const uint32_t start_ms = port_shell_now_ms();
     const esp_err_t write_err =
         solar_os_shell_io_write_raw(io, request, request_len);
     if (write_err != ESP_OK) {
         return false;
     }
 
-    uint32_t elapsed = port_shell_now_ms() - start_ms;
-    if (elapsed >= budget_ms) {
-        return false;
-    }
+    /* Preserve the original post-write response window. Flush and reads
+     * share this post-write budget; write duration is not deducted. */
+    const uint32_t start_ms = port_shell_now_ms();
     const esp_err_t flush_err =
-        solar_os_port_flush(&state->port, budget_ms - elapsed);
+        solar_os_port_flush(&state->port, budget_ms);
     if (flush_err != ESP_OK && flush_err != ESP_ERR_TIMEOUT) {
         return false;
     }
 
     size_t response_len = 0;
     while (response_len < response_capacity) {
-        elapsed = port_shell_now_ms() - start_ms;
+        const uint32_t elapsed = port_shell_now_ms() - start_ms;
         if (elapsed >= budget_ms) {
             return false;
         }
