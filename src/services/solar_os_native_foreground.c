@@ -193,7 +193,7 @@ static bool foreground_stop_requested(void)
     foreground_state_t *state = foreground_current();
     if (!foreground_caller() || atomic_load(&state->stop_requested)) return true;
     /* The guest task owns presenter lifetime, including cleanup on return. */
-    if (atomic_exchange(&state->redraw_requested, false) && state->presenter)
+    if (state->presenter && atomic_exchange(&state->redraw_requested, false))
         (void)solar_os_frame_presenter_redraw(state->presenter);
     return false;
 }
@@ -927,6 +927,13 @@ static int foreground_console_gfx_release(void)
     return foreground_console_gfx(false);
 }
 
+static bool foreground_console_gfx_take_redraw(void)
+{
+    foreground_state_t *state = foreground_current();
+    return foreground_caller() && atomic_load(&state->console_gfx_applied) &&
+        atomic_exchange(&state->redraw_requested, false);
+}
+
 static const solar_os_native_foreground_api_v1_t foreground_api = {
     .abi_version = 1U, .struct_size = sizeof(foreground_api),
     .time_us = foreground_time_us, .sleep_ms = foreground_sleep_ms, .restart = foreground_restart,
@@ -956,6 +963,7 @@ static const solar_os_native_foreground_api_v1_t foreground_api = {
     .video_open_mono1 = foreground_video_open_mono1,
     .console_gfx_acquire = foreground_console_gfx_acquire,
     .console_gfx_release = foreground_console_gfx_release,
+    .console_gfx_take_redraw = foreground_console_gfx_take_redraw,
 };
 
 

@@ -19,6 +19,7 @@ static unsigned screen_allocations;
 static unsigned screen_fail_after;
 static unsigned allocated_banks;
 static bool fail_bank_allocation;
+static bool redraw_requested;
 static solar_os_display_raster_t drawn_frame;
 static uint16_t drawn_color;
 static solar_os_native_foreground_pointer_v1_t pointer_event;
@@ -54,6 +55,18 @@ static int display_acquire(solar_os_gfx_t **gfx)
 static int display_release(void)
 {
     return SOLAR_OS_NATIVE_OK;
+}
+
+static bool session_request_absent(void)
+{
+    return false;
+}
+
+static bool display_take_redraw(void)
+{
+    const bool redraw = redraw_requested;
+    redraw_requested = false;
+    return redraw;
 }
 
 static bool display_supports(const solar_os_gfx_t *gfx, solar_os_display_format_t format)
@@ -155,8 +168,11 @@ int main(void)
         .read_at = read_rom, .truncate = file_truncate, .stat = file_metadata,
     };
     static const solar_os_native_foreground_api_v1_t worker = {
+        .abi_version = 1, .struct_size = sizeof(worker),
         .resolve_path = resolve_launch, .video_dimensions = display_size,
         .console_gfx_acquire = display_acquire, .console_gfx_release = display_release, .read_pointer = pointer_read,
+        .stop_requested = session_request_absent, .suspend_requested = session_request_absent,
+        .console_gfx_take_redraw = display_take_redraw,
     };
     static const solar_os_native_memory_api_v1_t memory = {
         .calloc_class = allocate_bank, .realloc_class = resize_screen_buffer, .free = free_bank,
@@ -248,6 +264,12 @@ int main(void)
     screen_resize(160, 120);
     screen_redraw();
     assert(drawn_frame.width == 160 && drawn_frame.height == 120 && drawn_frame.x == 80 && drawn_frame.y == 60);
+    assert(!screen_reqdraw);
+    redraw_requested = true;
+    assert(check_session() && screen_reqdraw);
+    screen_redraw();
+    assert(drawn_frame.clear_background && !screen_reqdraw);
+    assert(check_session() && !screen_reqdraw);
     screen_release();
     key = (solar_os_native_foreground_key_v1_t){.usage = 0xe0, .modifiers = SOLAR_OS_INPUT_MOD_LEFT_CTRL};
     handle_key(&key);

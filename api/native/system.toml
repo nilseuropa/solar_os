@@ -3410,27 +3410,27 @@ review = "94ffdc296d61b85e936a26a6b356f897ca82017a28a61cf6c40eebe0d83077e2"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
-review = "9979cede8fa7a5e72c24b00685c3a21c211335310691f5b41d8b25be7279bb17"
+review = "9c053b0f08092d8f439f2007ae9be9891ec191c1f8030a7d4b924c6c109f8014"
 
 [internal.solar_os_module_source_get]
 reason = "The package shell reports the repository trust configuration."
-review = "4857db6f615d86b114c0174add99f253b6ab0479604a6e09be5f79d03e947940"
+review = "185203498afdb9b89a9e2f07d133b4b666fe1a390dc6bfc42c269b5086d88959"
 
 [internal.solar_os_module_source_set]
 reason = "The package shell explicitly selects a repository and authorizes its public key."
-review = "689bafbc9bacc027b0b1fb33233fe6cb7afdb8c876a7e9312cd5b63ea0efb98d"
+review = "90365896de198c13b1d2dd8b3b20937609000763254c7a91346275481f31cc14"
 
 [internal.solar_os_module_source_reset]
 reason = "The package shell restores the firmware's built-in repository trust configuration."
-review = "c948a454171194d4def5631cb73f08277a5c81f813678b72db8a0fb8ba59dd33"
+review = "a0d9d250aaf4604fc1ed2f514cdd75513e876d7daa9bc4b082fed3490e664765"
 
 [internal.solar_os_module_catalog_is_current]
 reason = "The package browser discards a catalog snapshot after the operator switches repository trust."
-review = "0097f04378b209bf64eccf0bce17f84b68740a380a9279625627f75a665e9a05"
+review = "3a1ade611bb395091c4fbb017559dfbc6e276b5ccee3f1e3ea797c9324b1fc0f"
 
 [internal.solar_os_module_package_install_from_catalog]
 reason = "The package browser binds confirmation to the repository used to display the module. Native callers install by ID from the active repository."
-review = "15cd32a941e6b710f320120b0a00ecb48f0d7eb7a5f8cb91d32faeb00036cdc6"
+review = "efe432196ad7431053134f149deaed15bafd038db6a7fb5a4c8dde66867abe39"
 
 [internal.solar_os_onewire_init]
 reason = "Boot and the bus service initialize the private OneWire registry and driver dependencies before transfers."

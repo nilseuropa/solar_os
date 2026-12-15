@@ -369,8 +369,17 @@ int main(void) {
     mode = 6;
     assert(foreground_console_gfx_acquire(&surface) == SOLAR_OS_NATIVE_OK);
     assert(surface == first.gfx && atomic_load(&first.console_gfx_applied));
+    assert(!foreground_console_gfx_take_redraw());
+    atomic_store(&first.redraw_requested, true);
+    current = &token[1];
+    assert(!foreground_console_gfx_take_redraw());
+    current = &token[0];
+    assert(foreground_console_gfx_take_redraw());
+    assert(!foreground_console_gfx_take_redraw());
     assert(foreground_console_gfx_release() == SOLAR_OS_NATIVE_OK);
     assert(!atomic_load(&first.console_gfx_applied));
+    atomic_store(&first.redraw_requested, true);
+    assert(!foreground_console_gfx_take_redraw());
     first.gfx = NULL;
     assert(foreground_console_gfx_acquire(&surface) == SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED);
     assert(!surface);

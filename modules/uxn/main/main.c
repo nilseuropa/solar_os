@@ -625,6 +625,11 @@ check_session(void)
 		screen_reqdraw = 1;
 		if(foreground->stop_requested()) return 0;
 	}
+	if(screen_gfx && solar_os_native_foreground_has_console_gfx_take_redraw(foreground) &&
+		foreground->console_gfx_take_redraw()) {
+		screen_presented_once = false;
+		screen_reqdraw = 1;
+	}
 	return 1;
 }
 

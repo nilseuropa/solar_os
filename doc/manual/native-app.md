@@ -53,8 +53,11 @@ Tab completion for their arguments.
 `SOLAR_OS_NATIVE_APP_CONSOLE` lets a TUI worker use the display or port shell.
 Text written through the native host appears in the session. A console worker
 can acquire its display surface through `foreground.console_gfx_acquire` and
-use the `gfx` table on the worker task. Release the surface before switching
-back to text. A port session has no foreground graphics surface.
+use the `gfx` table on the worker task. When available, poll
+`foreground.console_gfx_take_redraw` and repaint the full surface when it
+returns true. The display can request a repaint when an overlay closes.
+Release the surface before switching back to text. A port session has no
+foreground graphics surface.
 
 Discovery reads ELF headers, dynamic symbols and the foreground manifest without
 loading the whole app into memory. Launch validates the complete ELF and checks
