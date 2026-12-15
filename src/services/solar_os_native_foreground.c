@@ -977,6 +977,7 @@ static esp_err_t foreground_write(const char *text, size_t length, void *user)
     foreground_state_t *state = user;
     if (!text) return ESP_ERR_INVALID_ARG;
     if (state->console) {
+        unsigned stalls = 0;
         while (length) {
             if (atomic_load(&state->stop_requested) || atomic_load(&state->suspend_requested))
                 return ESP_ERR_INVALID_STATE;
@@ -986,6 +987,13 @@ static esp_err_t foreground_write(const char *text, size_t length, void *user)
             if (xQueueSend(state->console, &chunk, 1) == pdTRUE) {
                 text += chunk.length;
                 length -= chunk.length;
+                stalls = 0;
+            } else if (++stalls > 100U) {
+                /* The sink stopped draining: the tick pump writes through a
+                 * UART that takes real time. Drop the remainder instead of
+                 * hanging the worker — output truncates, the guest keeps
+                 * running, and the next full repaint restores the screen. */
+                break;
             }
         }
         return ESP_OK;
