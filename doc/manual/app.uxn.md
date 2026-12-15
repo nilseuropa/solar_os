@@ -41,6 +41,8 @@ Keyboard text is delivered to the Varvara Controller device, matching upstream `
 
 On displays with pointer support the ROM receives absolute pointer moves and button presses through the Mouse device, enabling tap targets and menus in ROMs such as the graphical editor.
 
+Launch `uxn --gamepad file.rom` to use Z and X as held Varvara A and B buttons. Use the arrow keys for the D-pad. This lets you use chords like X+Right in Potato while keeping SolarOS session switching shortcuts available.
+
 A ROM exits by setting `System/state`; the session then returns to the terminal. Closing the session releases the display for the next foreground app.
 
 ## Files

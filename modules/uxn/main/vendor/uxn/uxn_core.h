@@ -246,6 +246,7 @@ typedef struct {
 	char *filepath;
 	enum { IDLE,
 		FILE_READ,
+		READ_END,
 		FILE_WRITE,
 		DIR_READ,
 		DIR_WRITE } state;
@@ -356,12 +357,14 @@ file_open(unsigned int id, unsigned int want_write, Uint8 flags)
 	} else {
 		if(u->state == FILE_READ || u->state == DIR_READ)
 			return 1;
+		if(u->state == READ_END)
+			return 0;
 		file_reset(id);
-		if(uxn_platform_file_stat(u->filepath, &size, &dir) && dir) {
-			if(uxn_platform_file_open_read(id, u->filepath) == UXN_FILE_DIR)
-				u->state = DIR_READ;
-		} else if(uxn_platform_file_open_read(id, u->filepath) == UXN_FILE_FILE)
-			u->state = FILE_READ;
+		switch(uxn_platform_file_open_read(id, u->filepath)) {
+		case UXN_FILE_DIR: u->state = DIR_READ; return 1;
+		case UXN_FILE_FILE: u->state = FILE_READ; return 1;
+		default: u->state = READ_END; return 0;
+		}
 	}
 	return u->state != IDLE;
 }
@@ -383,7 +386,7 @@ file_read(unsigned int id, Uint16 addr, unsigned int len)
 		return 0;
 	if(addr + len > 0x10000)
 		length = 0x10000 - addr;
-	if(!file_open(id, 0, 0))
+	if(!length || !file_open(id, 0, 0))
 		return 0;
 	if(ufs[id].state == FILE_READ)
 		n = ufs[id].filepath ? uxn_platform_file_read(id, dest, length) : 0;
@@ -396,7 +399,10 @@ file_read(unsigned int id, Uint16 addr, unsigned int len)
 		*p = 0;
 		n = p - dest;
 	}
-	if(len > 0 && n == 0) file_reset(id);
+	if(n == 0) {
+		uxn_platform_file_close(id);
+		ufs[id].state = READ_END;
+	}
 	return n;
 }
 

@@ -30,7 +30,8 @@ upstream `uxncli.c` and `uxn2.c`. The local changes are:
   buffers on a failed resize and requests redraws for changed pixels and
   palettes. Screen sizes are clamped to 1024.
 - File reads without a prior name write report zero instead of dereferencing
-  a NULL path.
+  a NULL path. A missing file or exhausted stream continues to return zero
+  until the guest sets its name again or starts writing.
 - The upstream per-Console-event Datetime cache is elided; each DEI takes a
   fresh platform snapshot.
 - `uxn_cli_args` exposes upstream's Console ARG/EOA/END argv framing, and

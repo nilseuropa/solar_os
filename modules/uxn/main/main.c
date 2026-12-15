@@ -162,6 +162,9 @@ typedef struct {
 	bool stream_open, dir_open;
 	uint64_t offset;
 	char path[SOLAR_OS_NATIVE_FS_PATH_MAX + 1];
+	Uint8 read_buffer[1024];
+	size_t read_index, read_count;
+	uint32_t read_revision;
 	uint64_t cursor;
 	solar_os_native_fs_entry_v1_t entries[16];
 	uint32_t count, index;
@@ -198,6 +201,7 @@ uxn_platform_file_open_read(unsigned id, const char *path)
 	if(!resolved) return UXN_FILE_NONE;
 	file->stream_open = false, file->dir_open = false;
 	file->offset = 0, file->index = 0, file->count = 0, file->more = false;
+	file->read_index = 0, file->read_count = 0;
 	if(fs_service->stat(resolved, &metadata) != SOLAR_OS_NATIVE_OK) return UXN_FILE_NONE;
 	if(metadata.type == SOLAR_OS_NATIVE_FS_DIRECTORY) {
 		memcpy(file->path, resolved, sizeof(file->path));
@@ -219,6 +223,7 @@ uxn_platform_file_open_write(unsigned id, const char *path, unsigned append)
 	file->stream_open = false, file->dir_open = false;
 	if(!resolved) return UXN_FILE_NONE;
 	file->offset = 0;
+	file->read_index = 0, file->read_count = 0;
 	if(append) {
 		solar_os_native_fs_metadata_v1_t metadata;
 		int result = fs_service->stat(resolved, &metadata);
@@ -242,10 +247,30 @@ uxn_platform_file_read(unsigned id, Uint8 *dest, unsigned len)
 {
 	platform_file_t *file = file_state(id);
 	size_t read_length = 0;
-	if(!file->stream_open) return 0;
-	if(fs_service->read_at(file->path, file->offset, dest, len, &read_length) !=
-		SOLAR_OS_NATIVE_OK)
-		read_length = 0;
+	if(!file->stream_open || !len) return 0;
+	if(len < sizeof(file->read_buffer) && solar_os_native_fs_has_revision(fs_service)) {
+		const uint32_t revision = fs_service->revision();
+		if(file->read_revision != revision || file->read_count - file->read_index < len) {
+			/* read_at opens and seeks for each call. Batch small guest reads
+			 * but discard prefetched bytes after a storage mutation. */
+			file->read_revision = revision;
+			file->read_index = 0, file->read_count = 0;
+			if(fs_service->read_at(file->path, file->offset, file->read_buffer,
+				sizeof(file->read_buffer), &file->read_count) != SOLAR_OS_NATIVE_OK) {
+				file->read_count = 0;
+				return 0;
+			}
+		}
+		read_length = file->read_count - file->read_index;
+		if(read_length > len) read_length = len;
+		memcpy(dest, file->read_buffer + file->read_index, read_length);
+		file->read_index += read_length;
+	} else {
+		file->read_index = 0, file->read_count = 0;
+		if(fs_service->read_at(file->path, file->offset, dest, len, &read_length) !=
+			SOLAR_OS_NATIVE_OK)
+			return 0;
+	}
 	file->offset += read_length;
 	return (unsigned)read_length;
 }
@@ -293,6 +318,7 @@ uxn_platform_file_close(unsigned id)
 {
 	platform_file_t *file = file_state(id);
 	file->stream_open = false, file->dir_open = false;
+	file->read_index = 0, file->read_count = 0;
 }
 
 unsigned
@@ -507,6 +533,9 @@ uxn_platform_read_pointer(int *x, int *y, unsigned *buttons)
 #define VARVARA_MOD_SHIFT 0x04U
 #define VARVARA_MOD_HOME 0x08U
 
+static bool gamepad_keys;
+static Uint8 gamepad_buttons;
+
 static Uint8
 key_modifiers(const solar_os_native_foreground_key_v1_t *key)
 {
@@ -530,13 +559,23 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 	const bool repeated = key->action == SOLAR_OS_NATIVE_FOREGROUND_KEY_REPEAT;
 	Uint8 direction = 0;
 	if(key->reset) {
+		gamepad_buttons = 0;
 		uxn_cli_buttons(0);
+		return;
+	}
+	if(gamepad_keys && (key->key == 'z' || key->key == 'Z' ||
+		key->key == 'x' || key->key == 'X')) {
+		const Uint8 button = key->key == 'z' || key->key == 'Z' ? VARVARA_MOD_CTRL : VARVARA_MOD_ALT;
+		if(!repeated) {
+			gamepad_buttons = released ? gamepad_buttons & (Uint8)~button : gamepad_buttons | button;
+			uxn_cli_buttons((dev[0x82] & 0xf0) | mods | gamepad_buttons);
+		}
 		return;
 	}
 	/* A physical modifier release can have a zero modifier mask. The
 	 * event's HID usage still identifies it as a modifier transition. */
 	if(key->key == 0 && (mods || (key->usage >= 0xe0 && key->usage <= 0xe7))) {
-		uxn_cli_buttons((dev[0x82] & 0xf0) | mods);
+		uxn_cli_buttons((dev[0x82] & 0xf0) | mods | gamepad_buttons);
 		return;
 	}
 	switch(key->key) {
@@ -593,7 +632,7 @@ handle_key(const solar_os_native_foreground_key_v1_t *key)
 #ifdef UXN_CLI_MODE
 			console_input(ch, CONSOLE_STD);
 #else
-			uxn_cli_key(ch, mods);
+			uxn_cli_key(ch, mods | gamepad_buttons);
 #endif
 		}
 	}
@@ -614,6 +653,7 @@ check_session(void)
 {
 	if(foreground->stop_requested()) return 0;
 	if(foreground->suspend_requested()) {
+		gamepad_buttons = 0;
 		dev[0x82] = 0;
 		dev[0x96] = 0;
 		if(foreground->suspend() != SOLAR_OS_NATIVE_OK) {
@@ -658,12 +698,20 @@ main(int argc, char **argv)
 		host->write_utf8(message, sizeof(message) - 1U);
 		return 1;
 	}
-	if(argc < 2) {
-		static const char usage[] = "usage: uxn file.rom [args..]\n";
+	int rom_index = 1;
+#ifndef UXN_CLI_MODE
+	gamepad_keys = argc > 1 &&
+		uxn_workspace_prefix_cmp(argv[1], "--gamepad", sizeof("--gamepad")) == 0;
+	if(gamepad_keys) ++rom_index;
+	static const char usage[] = "usage: uxn [--gamepad] file.rom [args..]\n";
+#else
+	static const char usage[] = "usage: uxncli file.rom [args..]\n";
+#endif
+	if(argc <= rom_index) {
 		host->write_utf8(usage, sizeof(usage) - 1U);
 		return 1;
 	}
-	if(!system_boot(argv[1], argc > 2)) {
+	if(!system_boot(argv[rom_index], argc > rom_index + 1)) {
 		static const char message[] = "Could not load ROM.\n";
 		out_flush();
 		host->write_utf8(message, sizeof(message) - 1U);
@@ -689,7 +737,7 @@ main(int argc, char **argv)
 	}
 #endif
 	const bool booted = uxn_eval(0x100);
-	if(booted && !dev[0x0f]) uxn_cli_args(argc - 2, argv + 2);
+	if(booted && !dev[0x0f]) uxn_cli_args(argc - rom_index - 1, argv + rom_index + 1);
 	if(booted && screen_reqdraw && !dev[0x0f] && check_session()) screen_redraw();
 	if(booted && (screen_gfx || console_vector || screen_vector || controller_vector || mouse_vector)) {
 		uint64_t next_frame_us = foreground->time_us();

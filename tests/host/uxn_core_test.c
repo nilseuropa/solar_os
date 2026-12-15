@@ -397,6 +397,20 @@ main(void)
 		/* Two-device independence: reopening FileB must not disturb FileA. */
 		assert(uxn_file[0] == NULL && uxn_file[1] == NULL);
 	}
+	/* Repeated reads must not reopen an absent file or restart at byte zero. */
+	memcpy(&ram[0x8000], "after-open.txt", sizeof("after-open.txt"));
+	file_init(0, 0x8000);
+	assert(file_read(0, 0x8100, 0) == 0 && ufs[0].state == IDLE);
+	assert(file_read(0, 0x8100, 8) == 0);
+	boot_dir("after-open.txt", (const Uint8 *)"TEST", 4);
+	assert(file_read(0, 0x8100, 8) == 0);
+	file_init(0, 0x8000);
+	assert(file_read(0, 0x8100, 8) == 4 && !memcmp(&ram[0x8100], "TEST", 4));
+	assert(file_read(0, 0x8104, 8) == 0);
+	assert(file_read(0, 0x8104, 8) == 0);
+	assert(file_write(0, 0x8100, 4, 1) == 4);
+	file_reset(0);
+	assert(unlink("after-open.txt") == 0);
 	reset_output();
 
 	boot_dir("../screen.rom", screen_rom, sizeof(screen_rom));

@@ -15,6 +15,8 @@ static const char *launch_directory;
 static size_t rom_size;
 static size_t rom_read_limit;
 static int file_open_result;
+static unsigned file_reads;
+static uint32_t file_revision;
 static unsigned screen_allocations;
 static unsigned screen_fail_after;
 static unsigned allocated_banks;
@@ -125,12 +127,25 @@ static int file_metadata(const char *path, solar_os_native_fs_metadata_v1_t *met
 
 static int read_rom(const char *path, uint64_t offset, void *out, size_t capacity, size_t *length)
 {
+    if (!strcmp(path, "/save")) {
+        const size_t available = offset < 2050 ? 2050 - offset : 0;
+        *length = available < capacity ? available : capacity;
+        for (size_t i = 0; i < *length; ++i)
+            ((Uint8 *)out)[i] = (Uint8)(offset + i + file_revision);
+        ++file_reads;
+        return SOLAR_OS_NATIVE_OK;
+    }
     assert(!strcmp(path, "/app.rom"));
     if (offset >= rom_read_limit) return SOLAR_OS_NATIVE_ERROR_IO;
     size_t available = offset < rom_size ? rom_size - offset : 0;
     *length = available < capacity ? available : capacity;
     memset(out, 0x5a, *length);
     return SOLAR_OS_NATIVE_OK;
+}
+
+static uint32_t storage_revision(void)
+{
+    return file_revision;
 }
 
 static int normalize(const char *path, char *out, size_t capacity)
@@ -164,8 +179,9 @@ static int mount_point(const char *path, char *out, size_t capacity)
 int main(void)
 {
     static const solar_os_native_fs_api_v1_t fs = {
+        .abi_version = 1, .struct_size = sizeof(fs),
         .resolve = resolve, .normalize = normalize, .mount_point = mount_point,
-        .read_at = read_rom, .truncate = file_truncate, .stat = file_metadata,
+        .read_at = read_rom, .truncate = file_truncate, .stat = file_metadata, .revision = storage_revision,
     };
     static const solar_os_native_foreground_api_v1_t worker = {
         .abi_version = 1, .struct_size = sizeof(worker),
@@ -220,6 +236,24 @@ int main(void)
     rom_read_limit = 0xff00;
     assert(!system_boot("/app.rom", 0) && !rom_stream);
 
+    assert(uxn_platform_file_open_read(0, "save") == UXN_FILE_FILE);
+    Uint8 sample[8];
+    for (unsigned offset = 0; offset < 1024; offset += sizeof(sample)) {
+        assert(uxn_platform_file_read(0, sample, sizeof(sample)) == sizeof(sample));
+        assert(sample[0] == (Uint8)offset);
+    }
+    assert(file_reads == 1);
+    assert(uxn_platform_file_read(0, sample, sizeof(sample)) == sizeof(sample));
+    assert(file_reads == 2 && sample[0] == 0);
+    ++file_revision;
+    assert(uxn_platform_file_read(0, sample, sizeof(sample)) == sizeof(sample));
+    assert(file_reads == 3 && sample[0] == 9);
+    uxn_platform_file_close(0);
+    assert(uxn_platform_file_open_read(0, "save") == UXN_FILE_FILE);
+    assert(uxn_platform_file_read(0, sample, sizeof(sample)) == sizeof(sample));
+    assert(file_reads == 4 && sample[0] == 1);
+    uxn_platform_file_close(0);
+
     assert(uxn_platform_file_open_write(0, "save", false) == UXN_FILE_FILE && !file_state(0)->offset);
     assert(uxn_platform_file_open_write(0, "save", true) == UXN_FILE_FILE && file_state(0)->offset == 10);
     file_open_result = SOLAR_OS_NATIVE_ERROR_IO;
@@ -238,6 +272,17 @@ int main(void)
     key.action = SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE;
     handle_key(&key);
     assert(dev[0x82] == 0);
+
+    gamepad_keys = true;
+    handle_key(&(solar_os_native_foreground_key_v1_t){.key = 'x'});
+    assert(dev[0x82] == VARVARA_MOD_ALT);
+    handle_key(&(solar_os_native_foreground_key_v1_t){.key = SOLAR_OS_KEY_RIGHT});
+    assert(dev[0x82] == (VARVARA_MOD_ALT | CONTROLLER_RIGHT));
+    handle_key(&(solar_os_native_foreground_key_v1_t){.key = 'x', .action = SOLAR_OS_NATIVE_FOREGROUND_KEY_RELEASE});
+    assert(dev[0x82] == CONTROLLER_RIGHT);
+    handle_key(&(solar_os_native_foreground_key_v1_t){.reset = true});
+    assert(dev[0x82] == 0 && !gamepad_buttons);
+    gamepad_keys = false;
 
     screen_resize(32, 24);
     assert(screen_allocations == 2 && screen_width == 32 && screen_height == 24);
