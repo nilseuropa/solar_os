@@ -1,0 +1,20 @@
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|a0 @File &vector $2 &success $2 &stat $2 &delete $1 &append $1 &name $2 &length $2 &read $2 &write $2
+
+|0100 @on-reset ( -> )
+	;dict/name .File/name DEO2
+	#0005 .File/length DEO2
+	;dict/data .File/write DEO2
+	.File/success DEI2 #0005 EQU2 ?&ok
+	LIT "L .Console/write DEO
+	#01 .System/state DEO
+	BRK
+	&ok
+	LIT "W .Console/write DEO
+	#0a .Console/write DEO
+	#00 .System/state DEO
+	BRK
+
+@dict/name "uxn-writetest.txt 00
+@dict/data "HELLO 00

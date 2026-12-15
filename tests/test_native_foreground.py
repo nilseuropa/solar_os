@@ -79,6 +79,7 @@ class NativeForegroundTest(unittest.TestCase):
                  "foreground_cache_reclaim", "foreground_cache_close", "foreground_set_memory_reclaimer",
                  "foreground_guest_suspend", "foreground_console_gfx",
                  "foreground_console_gfx_acquire", "foreground_console_gfx_release",
+                 "foreground_console_gfx_take_redraw",
                  "foreground_get_service", "foreground_worker_cleanup",
                  "solar_os_native_foreground_entry", "solar_os_native_foreground_owner",
                  "solar_os_native_foreground_claim", "solar_os_native_foreground_release",
