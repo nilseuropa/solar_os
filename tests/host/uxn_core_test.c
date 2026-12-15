@@ -4,6 +4,7 @@
  * test ROMs (assembled from uxn_test_console.tal and uxn_test_file.tal) and
  * compares their output against the upstream uxncli oracle.
  */
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <dirent.h>
 #include <stdio.h>
@@ -325,6 +326,16 @@ out_text(void)
 	return buffer;
 }
 
+static void
+reset_output(void)
+{
+	if(uxn_out) assert(fclose(uxn_out) == 0);
+	if(uxn_err) assert(fclose(uxn_err) == 0);
+	uxn_out = tmpfile();
+	uxn_err = tmpfile();
+	assert(uxn_out && uxn_err);
+}
+
 int
 main(void)
 {
@@ -332,9 +343,7 @@ main(void)
 	char *dir = mkdtemp(dirbuf);
 	assert(dir);
 	assert(chdir(dir) == 0);
-	uxn_out = fopen("../out.tmp", "w+");
-	uxn_err = fopen("../err.tmp", "w+");
-	assert(uxn_out && uxn_err);
+	reset_output();
 	assert(mkdir("work", 0777) == 0);
 	assert(chdir("work") == 0);
 
@@ -348,10 +357,9 @@ main(void)
 		assert((dev[0x0f] & 0x7f) == 3);
 		assert(ptr[0] == 0 && ptr[1] == 0);
 	}
-	freopen("../out.tmp", "w+", uxn_out);
-	freopen("../err.tmp", "w+", uxn_err);
+	reset_output();
 
-	setenv("UXN_TEST_DATETIME", "2026-12-13 07:36:32", 1);
+	assert(setenv("UXN_TEST_DATETIME", "2026-12-13 07:36:32", 1) == 0);
 	boot_dir("../file.rom", file_rom, sizeof(file_rom));
 	{
 		char *argv[] = {NULL};
@@ -368,8 +376,7 @@ main(void)
 		/* Two-device independence: reopening FileB must not disturb FileA. */
 		assert(uxn_file[0] == NULL && uxn_file[1] == NULL);
 	}
-	freopen("../out.tmp", "w+", uxn_out);
-	freopen("../err.tmp", "w+", uxn_err);
+	reset_output();
 
 	boot_dir("../screen.rom", screen_rom, sizeof(screen_rom));
 	{
@@ -403,9 +410,6 @@ main(void)
 		assert(px[28 * 32 + 2] == 2 && px[28 * 32 + 10] == 2 && px[28 * 32 + 18] == 2);
 		assert(px[29 * 32 + 10] == 0);
 	}
-	freopen("../out.tmp", "w+", uxn_out);
-	freopen("../err.tmp", "w+", uxn_err);
-
 	/* Expansion device: fill, copy. */
 	{
 		boot_dir("../console.rom", console_rom, sizeof(console_rom));
@@ -432,6 +436,15 @@ main(void)
 		assert(ram[0x300] == 0xab && ram[0x301] == 0xab && ram[0x302] == 0x00);
 	}
 
+	assert(fclose(uxn_out) == 0);
+	assert(fclose(uxn_err) == 0);
+	assert(chdir("..") == 0);
+	assert(unlink("console.rom") == 0);
+	assert(unlink("file.rom") == 0);
+	assert(unlink("screen.rom") == 0);
+	assert(rmdir("work") == 0);
+	assert(chdir("..") == 0);
+	assert(rmdir(dir) == 0);
 	printf("uxn_core_test: ok\n");
 	return 0;
 }

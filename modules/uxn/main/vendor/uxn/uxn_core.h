@@ -357,12 +357,12 @@ file_write(unsigned int id, Uint16 addr, unsigned int len, Uint8 flags)
 static unsigned int
 file_stat(unsigned int id, Uint16 addr, unsigned int len)
 {
-	unsigned int err, dir, size;
-	unsigned int length = len;
+	unsigned int err, dir = 0, size = 0, length;
 	if(ufs[id].filepath == 0)
 		return 0;
 	if(addr + len > 0x10000)
 		len = 0x10000 - addr;
+	length = len;
 	err = !uxn_platform_file_stat(ufs[id].filepath, &size, &dir);
 	return put_stat(&ram[addr], &length, len, err ? 0 : size, err, dir);
 }
