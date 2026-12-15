@@ -26,7 +26,11 @@ SOLAR_OS_NATIVE_APP_MANIFEST = {
         SOLAR_OS_NATIVE_APP_RESUMABLE,
     .worker_stack_bytes = 12288,
     .worker_priority = 2,
-    .minimum_psram_bytes = 1536U * 1024U,
+#ifdef UXN_CLI_MODE
+    .minimum_psram_bytes = 128U * 1024U,
+#else
+    .minimum_psram_bytes = 384U * 1024U,
+#endif
     .tick_interval_ms = 20,
 #ifdef UXN_CLI_MODE
     /* The console runner never reports a Screen device: ROMs probing
@@ -349,6 +353,18 @@ uxn_platform_realloc(void *ptr, unsigned size)
 {
 	return memory_service->realloc_class(ptr, size,
 		SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "uxn-screen");
+}
+
+void *
+uxn_platform_bank_alloc(unsigned size)
+{
+	return memory_service->calloc_class(1, size, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "uxn-bank");
+}
+
+void
+uxn_platform_bank_free(void *bank)
+{
+	memory_service->free(bank);
 }
 
 /*
@@ -693,6 +709,7 @@ main(int argc, char **argv)
 	}
 	out_flush();
 	screen_release();
+	system_release_banks();
 	{
 		const unsigned int status = dev[0x0f] & 0x7f;
 		foreground->set_exit_code((int)status);

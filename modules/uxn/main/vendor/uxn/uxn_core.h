@@ -30,10 +30,12 @@ typedef unsigned short Uint16;
 typedef void (*deo_handler)(void);
 typedef Uint8 (*dei_handler)(void);
 
-#define BANKS 0x10
-#define BANKS_CAP (BANKS * 0x10000)
+#define BANKS 0x10U
+#define BANK_SIZE 0x10000U
+#define BANKS_CAP (BANKS * BANK_SIZE)
 
-static Uint8 ram[BANKS_CAP], dev[0x100], ptr[2], stk[2][0x100];
+static Uint8 ram[BANK_SIZE], dev[0x100], ptr[2], stk[2][0x100];
+static Uint8 *extra_banks[BANKS - 1U];
 static unsigned int uxn_eval(Uint16 pc);
 static int rL1, rL2;
 static unsigned int console_vector;
@@ -96,29 +98,48 @@ system_load_region(Uint8 *dest, unsigned int capacity)
 	return (int)total;
 }
 
-static unsigned int
-system_load(const char *rom_path)
+static Uint8 *
+expansion_bank(unsigned int bank, unsigned int allocate)
 {
-	if(!uxn_platform_rom_open(rom_path)) return 0;
-	unsigned int offset = 0x100;
-	int length;
-	do {
-		length = system_load_region(ram + offset, 0x10000 - (offset & 0xffff));
-		if(length <= 0) break;
-		offset += (unsigned int)length;
-		if(offset & 0xffff) break;
-	} while(offset < BANKS_CAP);
-	if(offset == BANKS_CAP) {
-		Uint8 extra;
-		if(uxn_platform_rom_read(&extra, 1) != 0) length = -1;
+	if(!bank) return ram;
+	if(bank >= BANKS) return NULL;
+	Uint8 **slot = &extra_banks[bank - 1U];
+	if(!*slot && allocate) *slot = uxn_platform_bank_alloc(BANK_SIZE);
+	return *slot;
+}
+
+static void
+system_release_banks(void)
+{
+	for(unsigned int i = 0; i < BANKS - 1U; i++) {
+		if(extra_banks[i]) uxn_platform_bank_free(extra_banks[i]);
+		extra_banks[i] = NULL;
 	}
-	uxn_platform_rom_close();
-	return length >= 0 && offset > 0x100;
+}
+
+static unsigned int
+system_load_rom(void)
+{
+	int length = system_load_region(ram + 0x100, BANK_SIZE - 0x100);
+	if(length <= 0) return 0;
+	if(length < (int)(BANK_SIZE - 0x100)) return 1;
+	Uint8 first;
+	for(unsigned int i = 1; i < BANKS; i++) {
+		length = uxn_platform_rom_read(&first, 1);
+		if(length != 1) return length == 0;
+		Uint8 *bank = expansion_bank(i, 1);
+		if(!bank) return 0;
+		bank[0] = first;
+		length = system_load_region(bank + 1, BANK_SIZE - 1);
+		if(length < (int)(BANK_SIZE - 1)) return length >= 0;
+	}
+	return uxn_platform_rom_read(&first, 1) == 0;
 }
 
 static unsigned int
 system_boot(const char *rom_path, const unsigned int has_args)
 {
+	system_release_banks();
 	memset(ram, 0, sizeof(ram));
 	memset(dev, 0, sizeof(dev));
 	memset(ptr, 0, sizeof(ptr));
@@ -126,30 +147,53 @@ system_boot(const char *rom_path, const unsigned int has_args)
 	controller_vector = 0, mouse_vector = 0;
 	screen_reqdraw = 0;
 	dev[0x17] = has_args;
-	return system_load(rom_path);
+	if(!uxn_platform_rom_open(rom_path)) return 0;
+	unsigned int loaded = system_load_rom();
+	uxn_platform_rom_close();
+	if(!loaded) system_release_banks();
+	return loaded;
+}
+
+static Uint16
+ram_peek2(Uint16 addr)
+{
+	return (Uint16)((ram[addr] << 8) | ram[(Uint16)(addr + 1)]);
+}
+
+static Uint8 *
+expansion_write_bank(unsigned int bank, unsigned int allocate)
+{
+	Uint8 *dest = expansion_bank(bank, allocate);
+	if(!dest && allocate) {
+		err_text("Out of Uxn expansion memory\n");
+		dev[0x0f] = 0x81;
+	}
+	return dest;
 }
 
 static void
 system_deo_expansion(void)
 {
 	const Uint16 exp = peek2(dev + 2);
-	Uint8 *aptr = ram + exp;
 	unsigned int cmd = ram[exp];
-	unsigned int length = peek2(aptr + 1);
-	unsigned int bank = peek2(aptr + 3) * 0x10000;
-	unsigned int addr = peek2(aptr + 5);
-	if(length > 0x10000 - addr)
-		length = 0x10000 - addr;
+	unsigned int length = ram_peek2((Uint16)(exp + 1));
+	unsigned int bank = ram_peek2((Uint16)(exp + 3));
+	unsigned int addr = ram_peek2((Uint16)(exp + 5));
+	if(!length || bank >= BANKS) return;
+	if(length > BANK_SIZE - addr) length = BANK_SIZE - addr;
 	if(cmd == 0x0) {
-		if(bank < BANKS_CAP)
-			memset(ram + bank + addr, ram[exp + 7], length);
+		Uint8 value = ram[(Uint16)(exp + 7)];
+		Uint8 *dest = expansion_write_bank(bank, value != 0);
+		if(dest) memset(dest + addr, value, length);
 	} else if(cmd == 1 || cmd == 2) {
-		unsigned int dst_bank = peek2(aptr + 7) * 0x10000;
-		unsigned int dst_addr = peek2(aptr + 9);
-		if(length > 0x10000 - dst_addr)
-			length = 0x10000 - dst_addr;
-		if(bank < BANKS_CAP && dst_bank < BANKS_CAP)
-			memmove(ram + dst_bank + dst_addr, ram + bank + addr, length);
+		unsigned int dst_bank = ram_peek2((Uint16)(exp + 7));
+		unsigned int dst_addr = ram_peek2((Uint16)(exp + 9));
+		if(dst_bank >= BANKS) return;
+		if(length > BANK_SIZE - dst_addr) length = BANK_SIZE - dst_addr;
+		const Uint8 *src = expansion_bank(bank, 0);
+		Uint8 *dest = expansion_write_bank(dst_bank, src != NULL);
+		if(dest && src) memmove(dest + dst_addr, src + addr, length);
+		if(dest && !src) memset(dest + dst_addr, 0, length);
 	} else {
 		err_text("Unknown expansion command ");
 		err_hex(cmd);

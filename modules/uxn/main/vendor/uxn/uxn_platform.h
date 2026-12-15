@@ -17,6 +17,9 @@ int uxn_platform_rom_open(const char *path);
 /* Positive byte count, zero at EOF, or a negative I/O error. */
 int uxn_platform_rom_read(Uint8 *dest, unsigned len);
 void uxn_platform_rom_close(void);
+/* Expansion banks hold zero bytes on first use. */
+void *uxn_platform_bank_alloc(unsigned size);
+void uxn_platform_bank_free(void *bank);
 
 /* File device states, mirroring upstream FILE/DIR handling. The id selects
  * between the two Varvara File devices (0 and 1), which hold independent

@@ -35,6 +35,18 @@ uxn_platform_eval_continue(void)
 	return !eval_check_limit || --eval_check_limit > 0;
 }
 
+void *
+uxn_platform_bank_alloc(unsigned size)
+{
+	return calloc(1, size);
+}
+
+void
+uxn_platform_bank_free(void *bank)
+{
+	free(bank);
+}
+
 void
 uxn_platform_write_out(Uint8 c)
 {
@@ -456,6 +468,28 @@ main(void)
 		dev[0x02] = 0x00, dev[0x03] = 0x50;
 		system_deo_expansion();
 		assert(ram[0x300] == 0xab && ram[0x301] == 0xab && ram[0x302] == 0x00);
+
+		/* Read an untouched bank into bank zero without allocating it. */
+		poke2(&ram[0x53], 5);
+		system_deo_expansion();
+		assert(ram[0x300] == 0 && !extra_banks[4]);
+
+		/* The first nonzero fill allocates the bank and leaves other bytes zero. */
+		poke2(&dev[0x02], 0x40);
+		poke2(&ram[0x43], 15);
+		system_deo_expansion();
+		Uint8 *bank = extra_banks[14];
+		assert(bank && bank[0x200] == 0xab && bank[0x203] == 0xab && !bank[0x204]);
+
+		/* Copy back across banks, then clear the expansion bank in place. */
+		poke2(&dev[0x02], 0x50);
+		poke2(&ram[0x53], 15);
+		system_deo_expansion();
+		assert(ram[0x300] == 0xab && ram[0x301] == 0xab);
+		poke2(&dev[0x02], 0x40);
+		ram[0x47] = 0;
+		system_deo_expansion();
+		assert(!bank[0x200] && !bank[0x203]);
 	}
 
 	/* A stop during a long vector must return without running its tail. */
@@ -466,6 +500,7 @@ main(void)
 	assert(eval_check_limit == 0);
 
 	screen_release();
+	system_release_banks();
 	free(screen_capture);
 	assert(fclose(uxn_out) == 0);
 	assert(fclose(uxn_err) == 0);

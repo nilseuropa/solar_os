@@ -17,9 +17,26 @@ static size_t rom_read_limit;
 static int file_open_result;
 static unsigned screen_allocations;
 static unsigned screen_fail_after;
+static unsigned allocated_banks;
+static bool fail_bank_allocation;
 static solar_os_display_raster_t drawn_frame;
 static uint16_t drawn_color;
 static solar_os_native_foreground_pointer_v1_t pointer_event;
+
+static void *allocate_bank(size_t count, size_t size, uint32_t memory_class, const char *tag)
+{
+    assert(count == 1 && size == BANK_SIZE && memory_class == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED && tag);
+    if (fail_bank_allocation) return NULL;
+    ++allocated_banks;
+    return calloc(count, size);
+}
+
+static void free_bank(void *bank)
+{
+    assert(bank && allocated_banks);
+    --allocated_banks;
+    free(bank);
+}
 
 static int display_size(uint16_t *width, uint16_t *height)
 {
@@ -141,7 +158,9 @@ int main(void)
         .resolve_path = resolve_launch, .video_dimensions = display_size,
         .console_gfx_acquire = display_acquire, .console_gfx_release = display_release, .read_pointer = pointer_read,
     };
-    static const solar_os_native_memory_api_v1_t memory = {.realloc_class = resize_screen_buffer};
+    static const solar_os_native_memory_api_v1_t memory = {
+        .calloc_class = allocate_bank, .realloc_class = resize_screen_buffer, .free = free_bank,
+    };
     static const solar_os_native_gfx_api_v1_t gfx = {
         .rgb = rgb, .supports_frame_format = display_supports, .present_frame = draw_frame,
     };
@@ -172,10 +191,16 @@ int main(void)
     assert(!system_boot("/app.rom", 0) && !rom_stream);
     rom_read_limit = SIZE_MAX;
     assert(!system_boot("/app.rom", 0) && !rom_stream);
+    rom_size = 512;
+    assert(system_boot("/app.rom", 0) && allocated_banks == 0);
     rom_size = BANKS_CAP - 0x100;
-    assert(system_boot("/app.rom", 0) && !rom_stream && ram[BANKS_CAP - 1] == 0x5a);
+    fail_bank_allocation = true;
+    assert(!system_boot("/app.rom", 0) && !rom_stream && allocated_banks == 0);
+    fail_bank_allocation = false;
+    assert(system_boot("/app.rom", 0) && !rom_stream && allocated_banks == BANKS - 1);
+    assert(extra_banks[BANKS - 2][BANK_SIZE - 1] == 0x5a);
     ++rom_size;
-    assert(!system_boot("/app.rom", 0) && !rom_stream);
+    assert(!system_boot("/app.rom", 0) && !rom_stream && allocated_banks == 0);
     rom_read_limit = 0xff00;
     assert(!system_boot("/app.rom", 0) && !rom_stream);
 

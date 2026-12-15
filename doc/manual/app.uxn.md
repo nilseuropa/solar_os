@@ -53,6 +53,6 @@ Both runners implement independent Varvara File devices at ports 0xa0 and 0xb0. 
 
 ## Sessions and state
 
-Session switching retains the guest's Uxn RAM, device state, and stacks while another foreground app uses the display. Display and input are released while suspended and reclaimed on resume. The core state lives in PSRAM and survives as long as the module stays loaded.
+Session switching retains the guest's Uxn RAM, devices, and stacks. Display and input are released while suspended and reclaimed on resume. The VM uses one 64 KiB base bank. Extra banks live in PSRAM and are allocated as the ROM loads or writes to them, up to 16 banks total.
 
 See the [foreground app contract](native-app.md) and the [module build instructions](https://github.com/nilseuropa/solar_os/blob/main/modules/uxn/README.md).
