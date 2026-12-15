@@ -989,11 +989,9 @@ static esp_err_t foreground_write(const char *text, size_t length, void *user)
                 length -= chunk.length;
                 stalls = 0;
             } else if (++stalls > 100U) {
-                /* The sink stopped draining: the tick pump writes through a
-                 * UART that takes real time. Drop the remainder instead of
-                 * hanging the worker — output truncates, the guest keeps
-                 * running, and the next full repaint restores the screen. */
-                break;
+                /* The sink may stop draining partway through a write. Keep
+                 * the worker interruptible and report the incomplete output. */
+                return ESP_ERR_TIMEOUT;
             }
         }
         return ESP_OK;
