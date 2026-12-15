@@ -2141,9 +2141,11 @@ The app uses the same eight-voice fixed-point engine exposed to Python and Lua,
 but keyboard and MIDI events reach it directly. On a display, the default
 graphical interface provides the complete editor described below. `--headless`
 suppresses graphical rendering while keeping the same note keys, editing keys,
-published parameters, control bindings, and MIDI input active. This permits use
-from a port shell on a headless board after a playback device such as the LEDC
-PWM audio expansion has been attached. Its Play tab contains the waveform,
+published parameters, control bindings, and MIDI input active. Port shells
+require `synth --headless` for a direct launch. Use `session create synth display0`
+from a port shell to open the editor on `display0`. A headless board can use
+Synth once a playback device such as the LEDC PWM audio expansion is attached.
+The editor's Play tab contains the waveform,
 envelope, volume, ADSR, and piano controls. The Wave tab is a graphical
 wavetable editor with selectable 16, 32, or 64-point resolution;
 edits reshape held notes immediately while the piano remains playable, and
@@ -2162,7 +2164,8 @@ volume button changes the shared SolarOS speaker volume.
 
 `synth --tabs` starts with tab-selection buttons in place of the on-screen
 piano. The Oscilloscope tab displays the live output PCM trace, peak and RMS
-levels, sample rate, and the time span of the captured samples.
+levels, sample rate, and the time span of the captured samples. The trace
+updates as new PCM samples arrive.
 
 On display targets smaller than 240 pixels wide or 200 pixels high, Synth
 automatically replaces the full editor with a parameter HUD. The selected
@@ -2173,8 +2176,8 @@ remain active. External parameter/control changes focus the changed parameter
 until the next local navigation action, which makes a 128-by-64 SH1106 or
 SSD1306 useful as a synthesizer appliance display. After attaching it as
 `oled0`, open Synth on that target with `session create synth oled0`.
-During active playing, compact displays defer visualization until note input is
-quiet so synchronous display transfers cannot take priority over new notes.
+During active playing, compact displays defer parameter redraws until note
+input is quiet. The live PCM trace follows incoming audio samples.
 MIDI notes highlight the matching pitch class on the on-screen piano just like
 physical note keys.
 
