@@ -11,6 +11,18 @@ const solar_os_native_host_api_v1_t *solar_os_native_host_v1(void)
 }
 
 static const char *launch_directory;
+static size_t rom_size;
+static size_t rom_read_limit;
+
+static int read_rom(const char *path, uint64_t offset, void *out, size_t capacity, size_t *length)
+{
+    assert(!strcmp(path, "/app.rom"));
+    if (offset >= rom_read_limit) return SOLAR_OS_NATIVE_ERROR_IO;
+    size_t available = offset < rom_size ? rom_size - offset : 0;
+    *length = available < capacity ? available : capacity;
+    memset(out, 0x5a, *length);
+    return SOLAR_OS_NATIVE_OK;
+}
 
 static int normalize(const char *path, char *out, size_t capacity)
 {
@@ -44,6 +56,7 @@ int main(void)
 {
     static const solar_os_native_fs_api_v1_t fs = {
         .resolve = resolve, .normalize = normalize, .mount_point = mount_point,
+        .read_at = read_rom,
     };
     static const solar_os_native_foreground_api_v1_t worker = {.resolve_path = resolve_launch};
     fs_service = &fs;
@@ -66,6 +79,17 @@ int main(void)
     assert(uxn_platform_rom_open("/sdcard/roms/app.rom"));
     assert(!strcmp(guest_resolve("save"), "/sdcard/roms/save"));
     assert(!guest_resolve("/sdcard/save"));
+
+    launch_directory = "/";
+    assert(!system_boot("/app.rom", 0) && !rom_stream);
+    rom_read_limit = SIZE_MAX;
+    assert(!system_boot("/app.rom", 0) && !rom_stream);
+    rom_size = BANKS_CAP - 0x100;
+    assert(system_boot("/app.rom", 0) && !rom_stream && ram[BANKS_CAP - 1] == 0x5a);
+    ++rom_size;
+    assert(!system_boot("/app.rom", 0) && !rom_stream);
+    rom_read_limit = 0xff00;
+    assert(!system_boot("/app.rom", 0) && !rom_stream);
     puts("uxn_adapter_test: ok");
     return 0;
 }

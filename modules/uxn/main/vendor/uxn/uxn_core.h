@@ -83,20 +83,37 @@ system_print(char *name, int r)
 	err_text("<"), err_hex(ptr[r]), err_byte('\n');
 }
 
+static int
+system_load_region(Uint8 *dest, unsigned int capacity)
+{
+	unsigned int total = 0;
+	while(total < capacity) {
+		int length = uxn_platform_rom_read(dest + total, capacity - total);
+		if(length < 0 || (unsigned int)length > capacity - total) return -1;
+		if(!length) break;
+		total += (unsigned int)length;
+	}
+	return (int)total;
+}
+
 static unsigned int
 system_load(const char *rom_path)
 {
-	unsigned int i = 0, l;
-	if(!uxn_platform_rom_open(rom_path))
-		return 0;
-	l = uxn_platform_rom_read(ram + 0x100, 0x10000 - 0x100);
-	while(l && ++i < BANKS) {
-		l = 0;
-		if(i + 1 < BANKS)
-			l = uxn_platform_rom_read(ram + i * 0x10000, 0x10000);
+	if(!uxn_platform_rom_open(rom_path)) return 0;
+	unsigned int offset = 0x100;
+	int length;
+	do {
+		length = system_load_region(ram + offset, 0x10000 - (offset & 0xffff));
+		if(length <= 0) break;
+		offset += (unsigned int)length;
+		if(offset & 0xffff) break;
+	} while(offset < BANKS_CAP);
+	if(offset == BANKS_CAP) {
+		Uint8 extra;
+		if(uxn_platform_rom_read(&extra, 1) != 0) length = -1;
 	}
 	uxn_platform_rom_close();
-	return 1;
+	return length >= 0 && offset > 0x100;
 }
 
 static unsigned int

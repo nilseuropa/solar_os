@@ -132,16 +132,16 @@ uxn_platform_rom_open(const char *path)
 	return 1;
 }
 
-unsigned
+int
 uxn_platform_rom_read(Uint8 *dest, unsigned len)
 {
 	size_t read_length = 0;
-	if(!rom_stream) return 0;
+	if(!rom_stream) return -1;
 	if(fs_service->read_at(rom_path, rom_offset, dest, len, &read_length) !=
 		SOLAR_OS_NATIVE_OK)
-		read_length = 0;
+		return -1;
 	rom_offset += read_length;
-	return (unsigned)read_length;
+	return (int)read_length;
 }
 
 void

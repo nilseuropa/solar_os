@@ -12,7 +12,8 @@ void uxn_platform_write_err(Uint8 c);
 
 /* ROM image loading for system_boot. */
 int uxn_platform_rom_open(const char *path);
-unsigned uxn_platform_rom_read(Uint8 *dest, unsigned len);
+/* Positive byte count, zero at EOF, or a negative I/O error. */
+int uxn_platform_rom_read(Uint8 *dest, unsigned len);
 void uxn_platform_rom_close(void);
 
 /* File device states, mirroring upstream FILE/DIR handling. The id selects

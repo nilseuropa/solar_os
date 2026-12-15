@@ -46,10 +46,11 @@ uxn_platform_rom_open(const char *path)
 	return (uxn_rom = fopen(path, "rb")) != NULL;
 }
 
-unsigned
+int
 uxn_platform_rom_read(Uint8 *dest, unsigned len)
 {
-	return (unsigned)fread(dest, 1, len, uxn_rom);
+	int length = (int)fread(dest, 1, len, uxn_rom);
+	return ferror(uxn_rom) ? -1 : length;
 }
 
 void
