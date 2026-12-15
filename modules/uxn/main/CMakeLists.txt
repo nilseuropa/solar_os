@@ -1,4 +1,4 @@
 idf_component_register(
     SRCS "main.c"
-    INCLUDE_DIRS "../../../../include" "vendor/uxn"
+    INCLUDE_DIRS "../../../include" "vendor/uxn"
 )
