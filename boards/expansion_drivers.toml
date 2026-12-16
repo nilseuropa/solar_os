@@ -3109,6 +3109,30 @@ key = "invert_y"
 kind = "parameter"
 hint = "0|1"
 allowed = [0, 1]
+[[drivers.xpt2046.bindings]]
+key = "min_x"
+kind = "parameter"
+hint = "0..4095"
+min = 0
+max = 4095
+[[drivers.xpt2046.bindings]]
+key = "max_x"
+kind = "parameter"
+hint = "0..4095"
+min = 0
+max = 4095
+[[drivers.xpt2046.bindings]]
+key = "min_y"
+kind = "parameter"
+hint = "0..4095"
+min = 0
+max = 4095
+[[drivers.xpt2046.bindings]]
+key = "max_y"
+kind = "parameter"
+hint = "0..4095"
+min = 0
+max = 4095
 
 [drivers.ft6336]
 summary = "capacitive touch"
