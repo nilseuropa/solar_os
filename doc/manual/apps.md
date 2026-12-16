@@ -1333,6 +1333,10 @@ the selected endpoint addresses, capabilities, last-seen times, and bounded
 provider metadata summary, and `Esc` or `q` to leave. The footer shows
 `a Actions` and `? Help`, including on compact screens.
 
+Search (`/`) and rename (`r`) accept UTF-8 from the keyboard and port shell.
+Search ignores case, so `żaneta` matches `Żaneta`. Names and searches can each
+use up to 32 bytes. A character that would exceed the limit is skipped.
+
 When Chat is included, select a contact and press `c` to open their direct
 conversation. Closing Chat returns to Contacts. Chat uses the contact's
 preferred direct endpoint, favoring trusted endpoints; sending to a discovered
