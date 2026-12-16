@@ -3833,7 +3833,11 @@ required = true
 key = "pa"
 kind = "gpio"
 hint = "gpio"
-required = true
+
+[[drivers.es8311-es7210.bindings]]
+key = "pa_line"
+kind = "gpio_line"
+hint = "gpio|controller:line"
 
 [drivers.es8311-duplex]
 summary = "ES8311 duplex audio"
@@ -3882,7 +3886,11 @@ required = true
 key = "pa"
 kind = "gpio"
 hint = "gpio"
-required = false
+
+[[drivers.es8311-duplex.bindings]]
+key = "pa_line"
+kind = "gpio_line"
+hint = "gpio|controller:line"
 
 [drivers.himax-hx6538]
 summary = "Himax HX6538 SSCMA JPEG camera"
