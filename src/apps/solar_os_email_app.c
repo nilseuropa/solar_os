@@ -786,9 +786,18 @@ static bool email_app_event(solar_os_context_t *ctx, const solar_os_event_t *eve
         if (redraw) email_app_render();
         return true;
     }
+    /* Local keyboards deliver printable shortcuts and send confirmations as text. */
+    solar_os_event_t shortcut;
+    if (event->type == SOLAR_OS_EVENT_TEXT &&
+        (email_app.view != EMAIL_APP_COMPOSE || email_app.confirm_send)) {
+        const uint8_t ch = (uint8_t)event->data.text[0];
+        if (ch < 0x20U || ch >= 0x7fU || event->data.text[1] != '\0') return false;
+        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)ch};
+        event = &shortcut;
+    }
     if (email_app.view == EMAIL_APP_COMPOSE &&
         (event->type == SOLAR_OS_EVENT_TEXT ||
-         (event->type == SOLAR_OS_EVENT_CHAR && event->data.ch != SOLAR_OS_KEY_APP_EXIT))) {
+         (event->type == SOLAR_OS_EVENT_CHAR && (uint8_t)event->data.ch != SOLAR_OS_KEY_APP_EXIT))) {
         email_app_compose_event(event);
         email_app_render();
         return true;
@@ -922,7 +931,7 @@ const solar_os_app_t solar_os_email_app = {
     .name = "email",
     .summary = "IMAP and SMTP email client",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = email_app_start,
     .resume = email_app_resume,
     .stop = email_app_stop,

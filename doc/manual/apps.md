@@ -1443,7 +1443,8 @@ overrides the SMTP username as the sender address.
   `Left`, `Backspace`, or `Esc` returns to the list.
 - `u` filters unread mail, `m` toggles its local read state, and `r`
   synchronizes the mailbox or reloads the open message.
-- `c` composes a plain-text message. Use `Tab` to switch fields and
+- `c` composes a plain-text message. The subject and body accept UTF-8
+  from local keyboards and port terminals. Use `Tab` to switch fields and
   `Ctrl+S` or `F2` to review the send prompt. Press `y` to submit.
   Separate up to eight addresses with commas. `Esc` returns to the list
   and keeps the draft until the app closes.

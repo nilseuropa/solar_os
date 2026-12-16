@@ -415,6 +415,110 @@ int main(void)
 '''
         run_c(source, "shell_utf8_edit_test")
 
+    def test_email_utf8_draft_and_shortcuts(self):
+        app = (ROOT / "src/apps/solar_os_email_app.c").read_text()
+        descriptor = app.split("const solar_os_app_t solar_os_email_app =")[1]
+        self.assertIn("SOLAR_OS_APP_FLAG_TEXT_EVENTS", descriptor)
+        source = r'''
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include "solar_os.h"
+#include "solar_os_email.h"
+#include "solar_os_native_client_ui.h"
+typedef int solar_os_tui_t;
+'''
+        source += app[app.index("#define EMAIL_APP_LINE_MAX"):app.index("static void email_app_request_release")]
+        source += r'''
+#define solar_os_tui_input_text solar_os_ui_input_text
+#define solar_os_tui_input_key solar_os_ui_input_key
+static size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return 12; }
+static unsigned queued;
+static bool exited;
+static bool email_app_queue(uint32_t id, const email_app_draft_t *draft)
+{ assert(id == 0 && draft == email_app.draft); queued++; return true; }
+static void email_app_compose(void) { email_app.view = EMAIL_APP_COMPOSE; }
+static void email_app_render(void) {}
+static bool email_app_complete(void) { return false; }
+static void email_app_cancel(void) {}
+static void email_app_reset_detail(void) {}
+static void email_app_refresh(void) {}
+static void email_app_page(bool down) { (void)down; }
+static void email_app_open(void) {}
+static void email_app_toggle_read(void) {}
+static size_t email_app_detail_lines(size_t cols) { (void)cols; return 2; }
+static size_t email_app_content_rows(void) { return 1; }
+esp_err_t solar_os_email_get_status(solar_os_email_status_t *status)
+{ (void)status; return ESP_FAIL; }
+void solar_os_context_finish(solar_os_context_t *ctx, int code, const char *message)
+{ (void)ctx; (void)message; assert(code == 0); exited = true; }
+size_t strlcpy(char *dst, const char *src, size_t capacity)
+{ return (size_t)snprintf(dst, capacity, "%s", src); }
+'''
+        source += production_functions(app, (
+            "email_app_char_len", "email_app_columns", "email_app_body_line",
+            "email_app_body_cursor", "email_app_edit_body", "email_app_compose_event",
+            "email_app_event",
+        ))
+        source += r'''
+static void key(uint8_t ch)
+{
+    const solar_os_event_t event = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)ch};
+    assert(email_app_event(NULL, &event));
+}
+static void text(const char *s)
+{
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
+    assert(strlen(s) < sizeof(event.data.text));
+    strcpy(event.data.text, s);
+    (void)email_app_event(NULL, &event);
+}
+int main(void)
+{
+    static email_app_draft_t draft;
+    static email_app_state_t state;
+    email_app_state = &state;
+    email_app.draft = &draft;
+    email_app.count = 2;
+    text("j"); assert(email_app.cursor == 1);
+    text("c"); assert(email_app.view == EMAIL_APP_COMPOSE);
+    key('\t'); text("Ł"); text("ó"); key('d'); text("ź");
+    key(SOLAR_OS_KEY_LEFT); key(SOLAR_OS_KEY_LEFT); key('\b'); text("ó");
+    assert(!strcmp(draft.subject, "Łódź"));
+    key('\r'); text("q"); text("y"); text("ї"); text("中"); text("😀");
+    key(SOLAR_OS_KEY_LEFT); key(SOLAR_OS_KEY_DELETE);
+    key('\r'); text("ż"); key(SOLAR_OS_KEY_UP);
+    assert(email_app.edits[2].cursor == 1);
+    key(SOLAR_OS_KEY_DOWN); key('\b'); text("ą");
+    assert(!strcmp(draft.text, "qyї中\ną") && !exited && !queued);
+    key(0x13); text("ź"); text("yes");
+    assert(email_app.confirm_send && !queued);
+    text("n"); assert(!email_app.confirm_send && !queued);
+    key(SOLAR_OS_KEY_F2); text("Y");
+    assert(queued == 1 && !email_app.confirm_send);
+    assert(!strcmp(draft.text, "qyї中\ną"));
+    key(SOLAR_OS_KEY_ESCAPE); text("c");
+    /* A 12-column row wraps after 12 code points, even when each takes two bytes. */
+    for (int i = 0; i < 12; i++) text("ł");
+    key(SOLAR_OS_KEY_UP);
+    assert(email_app.edits[2].cursor == strlen("qyї中\ną"));
+    key(SOLAR_OS_KEY_DOWN);
+    assert(email_app.edits[2].cursor == strlen(draft.text));
+    key('\t'); key('\t');
+    memset(draft.subject, 'a', sizeof(draft.subject) - 2);
+    draft.subject[sizeof(draft.subject) - 2] = '\0';
+    key(SOLAR_OS_KEY_END); text("ż"); key('b');
+    assert(draft.subject[sizeof(draft.subject) - 2] == 'b');
+    key(0x13); key('n'); assert(!email_app.confirm_send && queued == 1);
+    key(SOLAR_OS_KEY_APP_EXIT); assert(exited);
+    exited = false;
+    key(SOLAR_OS_KEY_ESCAPE); text("q"); assert(exited);
+    return 0;
+}
+'''
+        run_c(source, "email_text_test")
+
     def test_writer_routes_utf8_to_document_and_text_dialogs(self):
         source = r'''
 #include <assert.h>
