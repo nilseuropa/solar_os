@@ -4,6 +4,7 @@
 
 #include "driver/ledc.h"
 #include "esp_camera.h"
+#include "img_converters.h"
 #include "sdkconfig.h"
 #if CONFIG_IDF_TARGET_ESP32S3
 #include "driver/gpio.h"
@@ -36,6 +37,8 @@ typedef struct {
     bool started;
     bool clock_cleanup_pending;
     bool sensor_identified;
+    bool software_jpeg;
+    uint8_t software_quality;
     framesize_t max_frame_size;
     char name[SOLAR_OS_EXPANSION_DEVICE_NAME_MAX];
     char i2c_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
@@ -234,7 +237,7 @@ static esp_err_t camera_start(void *ctx,
         .xclk_freq_hz = CAMERA_XCLK_HZ,
         .ledc_timer = CAMERA_LEDC_TIMER,
         .ledc_channel = CAMERA_LEDC_CHANNEL,
-        .pixel_format = PIXFORMAT_JPEG,
+        .pixel_format = state->software_jpeg ? PIXFORMAT_RGB565 : PIXFORMAT_JPEG,
         .frame_size = selected_size,
         .jpeg_quality = config->jpeg_quality,
         .fb_count = 1U,
@@ -258,7 +261,13 @@ static esp_err_t camera_start(void *ctx,
     }
 #endif
     state->clock_cleanup_pending = true;
-    const esp_err_t error = esp_camera_init(&native_config);
+    esp_err_t error = esp_camera_init(&native_config);
+    /* The vendor driver rejects JPEG on sensors such as GC2145 and GC0308. */
+    if (error == ESP_ERR_NOT_SUPPORTED && !state->sensor_identified &&
+        selected_size <= FRAMESIZE_VGA) {
+        native_config.pixel_format = PIXFORMAT_RGB565;
+        error = esp_camera_init(&native_config);
+    }
     if (error != ESP_OK) {
         /* The vendor's failed-init cleanup can also leave XCLK routed. */
         (void)camera_stop_clock(state);
@@ -290,7 +299,8 @@ static esp_err_t camera_start(void *ctx,
             return mode_error == ESP_OK ? ESP_ERR_INVALID_RESPONSE : mode_error;
         }
     }
-    if (sensor->id.PID == OV5640_PID) {
+    const bool software_jpeg = native_config.pixel_format == PIXFORMAT_RGB565;
+    if (sensor->id.PID == OV5640_PID && !software_jpeg) {
         /* Two buffers keep capture running while the consumer holds a JPEG.
          * Latest mode bounds the ready queue to one frame. */
         native_config.fb_count = 2U;
@@ -305,8 +315,10 @@ static esp_err_t camera_start(void *ctx,
     }
     for (size_t i = 0; i < CAMERA_MODEL_MAX; i++) {
         if ((uint16_t)camera_sensor[i].pid == sensor->id.PID) {
-            state->max_frame_size = camera_sensor[i].max_size;
+            state->max_frame_size = software_jpeg && camera_sensor[i].max_size > FRAMESIZE_VGA
+                ? FRAMESIZE_VGA : camera_sensor[i].max_size;
             state->sensor_identified = true;
+            state->software_jpeg = software_jpeg;
             break;
         }
     }
@@ -329,6 +341,8 @@ static esp_err_t camera_start(void *ctx,
     if (shared_sccb) camera_sccb_unlock();
 
     state->started = true;
+    /* Sensor quality decreases from 0 to 63. Software quality increases to 100. */
+    state->software_quality = 100U - (config->jpeg_quality * 99U / 63U);
     sensor_info->product_id = sensor->id.PID;
     sensor_info->frame_buffer_count = native_config.fb_count;
     strlcpy(sensor_info->name, sensor_name(sensor->id.PID),
@@ -349,6 +363,50 @@ static esp_err_t camera_stop(void *ctx)
     return error;
 }
 
+typedef struct {
+    uint8_t *data;
+    size_t capacity;
+    size_t length;
+    size_t limit;
+    esp_err_t error;
+} camera_jpeg_output_t;
+
+static size_t append_jpeg(void *ctx, size_t index, const void *data, size_t len)
+{
+    camera_jpeg_output_t *output = ctx;
+    if (output->error != ESP_OK || len == 0U) {
+        return 0U;
+    }
+    if (index != output->length || len > output->limit - index) {
+        output->error = ESP_ERR_INVALID_SIZE;
+        return 0U;
+    }
+    const size_t needed = index + len;
+    if (needed > output->capacity) {
+        size_t capacity = output->capacity ? output->capacity * 2U : 4096U;
+        if (capacity > output->limit) capacity = output->limit;
+        if (capacity < needed) capacity = needed;
+        uint8_t *buffer = solar_os_memory_realloc(output->data, capacity,
+            SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "camera.jpeg");
+        if (buffer == NULL) {
+            output->error = ESP_ERR_NO_MEM;
+            return 0U;
+        }
+        output->data = buffer;
+        output->capacity = capacity;
+    }
+    memcpy(output->data + index, data, len);
+    output->length = needed;
+    return len;
+}
+
+static bool valid_jpeg(const uint8_t *data, size_t length)
+{
+    return data != NULL && length >= 4U &&
+        data[0] == 0xffU && data[1] == 0xd8U &&
+        data[length - 2U] == 0xffU && data[length - 1U] == 0xd9U;
+}
+
 static esp_err_t camera_capture(void *ctx,
                                 solar_os_camera_backend_frame_t *frame)
 {
@@ -360,30 +418,47 @@ static esp_err_t camera_capture(void *ctx,
     if (native_frame == NULL) {
         return ESP_ERR_TIMEOUT;
     }
-    if (native_frame->format != PIXFORMAT_JPEG || native_frame->buf == NULL ||
-        native_frame->len < 4U || native_frame->buf[0] != 0xffU ||
-        native_frame->buf[1] != 0xd8U ||
-        native_frame->buf[native_frame->len - 2U] != 0xffU ||
-        native_frame->buf[native_frame->len - 1U] != 0xd9U) {
-        esp_camera_fb_return(native_frame);
-        return ESP_ERR_INVALID_RESPONSE;
-    }
     *frame = (solar_os_camera_backend_frame_t) {
-        .data = native_frame->buf,
-        .length = native_frame->len,
         .width = native_frame->width,
         .height = native_frame->height,
         .timestamp_us = (uint64_t)native_frame->timestamp.tv_sec * 1000000ULL +
             (uint64_t)native_frame->timestamp.tv_usec,
-        .release_token = native_frame,
     };
+    if (state->software_jpeg) {
+        const size_t bytes = native_frame->width * native_frame->height * 2U;
+        camera_jpeg_output_t output = {.limit = bytes * 2U};
+        const bool encoded = native_frame->buf != NULL &&
+            native_frame->format == PIXFORMAT_RGB565 && native_frame->len == bytes &&
+            frame2jpg_cb(native_frame, state->software_quality, append_jpeg, &output);
+        esp_camera_fb_return(native_frame);
+        if (!encoded || output.error != ESP_OK || !valid_jpeg(output.data, output.length)) {
+            if (output.data != NULL) solar_os_memory_free(output.data);
+            return output.error != ESP_OK ? output.error : ESP_ERR_INVALID_RESPONSE;
+        }
+        frame->data = output.data;
+        frame->length = output.length;
+        frame->release_token = output.data;
+        return ESP_OK;
+    }
+    if (native_frame->format != PIXFORMAT_JPEG ||
+        !valid_jpeg(native_frame->buf, native_frame->len)) {
+        esp_camera_fb_return(native_frame);
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    frame->data = native_frame->buf;
+    frame->length = native_frame->len;
+    frame->release_token = native_frame;
     return ESP_OK;
 }
 
 static void camera_release(void *ctx, void *release_token)
 {
-    (void)ctx;
-    esp_camera_fb_return(release_token);
+    camera_esp32_state_t *state = ctx;
+    if (state->software_jpeg) {
+        solar_os_memory_free(release_token);
+    } else {
+        esp_camera_fb_return(release_token);
+    }
 }
 
 static esp_err_t camera_publish(void *ctx)

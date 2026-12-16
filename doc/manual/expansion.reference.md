@@ -384,6 +384,9 @@ On Pi0cket CL-32, the expansion connector's camera control signals use the board
 attachment, `camera status` initializes and probes the camera, and
 `camera capture <path>` captures a JPEG. The direct-pin mode retains
 `siod=<pin> sioc=<pin>` and reserves the SCCB controller selected by the firmware.
+OV-series sensors with native JPEG output retain their hardware encoding.
+Raw-only sensors such as GC2145 and GC0308 use RGB565 capture and software JPEG
+encoding up to VGA. JPEG streams and snapshots use the same commands for both.
 
 Binding names may be explicit (`spi=spi0`, `i2c=i2c0`) or, where unambiguous,
 supplied as positional bus names. `ce=` aliases `cs=` and `rst=` aliases
