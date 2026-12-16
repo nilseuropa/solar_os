@@ -2476,6 +2476,124 @@ kind = "parameter"
 hint = "0|1"
 allowed = [0, 1]
 
+[drivers.st7789-i80]
+summary = "ST7789 8-bit Intel 8080 color TFT"
+package = "driver_display_st7789_i80"
+targets = ["esp32s3"]
+capabilities = ["gfx", "expansion_gpio"]
+board_capabilities = ["display", "gfx"]
+board_driver = "display_st7789_i80"
+board_defines = { SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"ST7789"' }
+early = true
+default_name = "display0"
+
+[[drivers.st7789-i80.display_profiles]]
+name = "st7789"
+label = "240x320 ST7789"
+width = 240
+height = 320
+rotation = 1
+default = true
+
+[[drivers.st7789-i80.bindings]]
+key = "cs"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "dc"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "wr"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d0"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d1"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d2"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d3"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d4"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d5"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d6"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "d7"
+kind = "gpio"
+hint = "gpio"
+required = true
+[[drivers.st7789-i80.bindings]]
+key = "reset"
+kind = "gpio"
+hint = "gpio"
+[[drivers.st7789-i80.bindings]]
+key = "bl"
+kind = "gpio"
+hint = "gpio"
+[[drivers.st7789-i80.bindings]]
+key = "power"
+kind = "gpio"
+hint = "gpio"
+[[drivers.st7789-i80.bindings]]
+key = "active"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+[[drivers.st7789-i80.bindings]]
+key = "pwm"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+[[drivers.st7789-i80.bindings]]
+key = "bgr"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+[[drivers.st7789-i80.bindings]]
+key = "invert"
+kind = "parameter"
+hint = "0|1"
+allowed = [0, 1]
+[[drivers.st7789-i80.bindings]]
+key = "rotation"
+kind = "parameter"
+hint = "0|1|2|3"
+allowed = [0, 1, 2, 3]
+[[drivers.st7789-i80.bindings]]
+key = "clock"
+kind = "parameter"
+hint = "1000..20000 kHz"
+min = 1000
+max = 20000
+
 [drivers.gc9a01]
 summary = "240x240 round color TFT"
 package = "driver_display_gc9a01"

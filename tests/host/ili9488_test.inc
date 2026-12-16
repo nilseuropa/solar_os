@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include "tft_ili9341.h"
-#define portMAX_DELAY 0xffffffffU
 static tft_ili9341_t *active_display;
 static spi_transaction_t *queued[2];
 static unsigned queue_count, submitted, fail_at;
@@ -25,6 +24,22 @@ static esp_err_t spi_device_get_trans_result(spi_device_handle_t device, spi_tra
     memcpy(sent + sent_bytes, (*out)->tx_buffer, bytes); sent_bytes += bytes;
     queued[0] = queued[1]; --queue_count; return ESP_OK;
 }
+static esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int command,
+                                          const void *data, size_t length)
+{
+    assert(io != NULL && command == -1 && queue_count < 2);
+    static spi_transaction_t transfers[2];
+    spi_transaction_t *transfer = &transfers[submitted % 2];
+    *transfer = (spi_transaction_t){.length = length * 8, .tx_buffer = data};
+    return spi_device_queue_trans(NULL, transfer, portMAX_DELAY);
+}
+static void wait_i80(SemaphoreHandle_t ready, unsigned wait)
+{
+    assert(ready != NULL);
+    spi_transaction_t *completed = NULL;
+    assert(spi_device_get_trans_result(NULL, &completed, wait) == ESP_OK);
+}
+#define xSemaphoreTake wait_i80
 /* FUNCTIONS */
 static uint16_t color(unsigned row, unsigned col) { return (uint16_t)(0x1234U + row * 921U + col * 227U); }
 static void render(tft_ili9341_t *display, const void *ctx, uint16_t row, uint16_t width, uint8_t *out)
@@ -50,9 +65,15 @@ int main(void)
     for (unsigned p = 0; p < 65536; ++p) { uint8_t want[3]; expected(p, want); assert(!memcmp(all + p*3, want, 3)); }
     for (unsigned p = 0; p < 8; ++p) assert(all[65536*3+p] == 0xa5);
     ili9488_expand_rgb565(all, 0); free(all);
-    for (unsigned rgb666 = 0; rgb666 <= 1; ++rgb666) {
+    for (unsigned transport = 0; transport < 3; ++transport) {
+        const bool rgb666 = transport == 1;
         for (unsigned width = 1; width <= 17; width += 2) {
             tft_ili9341_t d = {.config = {.ili9488 = rgb666}};
+            StaticSemaphore_t semaphore = 0;
+            if (transport == 2) {
+                d.i80_io = &d;
+                d.i80_transfers_done = &semaphore;
+            }
             d.line_buffer_size = width * (rgb666 ? 3 : 2) * 4;
             d.line_buffer = malloc(d.line_buffer_size + 4);
             d.line_buffer_alt = malloc(d.line_buffer_size + 4);
@@ -87,5 +108,5 @@ int main(void)
     assert(ili9341_from_u8x8(&first.u8g2.u8x8) == &first);
     assert(ili9341_from_u8x8(&second.u8g2.u8x8) == &second);
     assert(first.u8g2.u8x8.user_ptr == (void *)1);
-    puts("ILI9488: RGB666 conversion, odd-width DMA bands, RGB565 regression, failure draining and independent panel contexts passed");
+    puts("TFT: RGB666 conversion, RGB565 on SPI and i80, odd-width DMA bands, failure draining and independent panel contexts passed");
 }
