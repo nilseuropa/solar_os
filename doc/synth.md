@@ -60,6 +60,8 @@ rather than inferring them from the selected waveform.
 `solar_os_synth_voice_note_on()` lazily claims output for its owner. Matching
 `note_off()` calls enter the release stage, `all_notes_off()` releases every
 voice, and `stop()` immediately stops the worker and gives up audio ownership.
+Playing the same note again while its tail is active restarts the envelopes
+from their current levels and preserves oscillator phase and filter state.
 The global audio service remains responsible for speaker volume.
 Mono mode uses last-note priority: a new held note takes over the single voice,
 and releasing it returns to the most recently held note. Configurable
