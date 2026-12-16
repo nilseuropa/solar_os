@@ -39,8 +39,8 @@ command reference](commands.md) for shell conventions and other commands.
 | `say` | `say [-v <0..100>] [--volume <0..100>] [--pitch <50..200>] [--speed <20..500>] [--drop-if-busy] (--file <path> \| [--] <text...>)` | Queue text for offline speech, or stream a plain UTF-8 text file aloud with live progress. Pitch and speed default to 100. File mode submits bounded chunks through one continuous PicoTTS/audio session, completes paths with Tab, and remains responsive; press Esc or Ctrl+C to stop. Start `speechd` with a PicoTTS voice directory first. |
 | `led` | `led [status\|on\|off\|toggle]` | Inspect or control the built-in status LED when available. |
 | `camera` | `camera [status]` | Initialize on first use; show sensor, settings, owner, leases, captures, and last error. |
-| `camera` | `camera resolutions` | Probe the camera and list its supported image dimensions. |
-| `camera` | `camera capture <path> [<width>x<height>\|qvga\|vga]` | Save a JPEG, replacing the file. Driver defaults apply; aliases mean 320x240 and 640x480. Unsupported sizes fail. |
+| `camera` | `camera resolutions` | Probe the camera and list supported dimensions with their capture formats. |
+| `camera` | `camera capture <path> [<width>x<height>\|qvga\|vga] [--format jpeg\|rgb565]` | Replace the file with a JPEG (default) or uncompressed RGB565. The size aliases mean 320x240 and 640x480. Unsupported format and size combinations fail. |
 | `camera` | `camera orientation [normal\|mirror\|flip\|180]` | Show or set normal, horizontal mirror, vertical flip, or both. Applies to future frames until reboot or detach; never saved. Support depends on the driver; 90°/270° is unavailable. |
 | `camera` | `camera off` | Stop an idle camera and free its image buffers. The native ESP32 driver also stops the sensor clock. |
 | `expansion` | `expansion` | Open the expansion device manager. Browse attached devices and driver categories, inspect details, attach supported drivers, save runtime attachments to the selected startup script, and detach runtime devices. Bus lifecycle remains in the `io` app. |

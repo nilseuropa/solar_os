@@ -3000,6 +3000,22 @@ review = "62f187504e069377d57b0ee12a94b250177293ede9c22058a6e6787c06d2b363"
 reason = "The Core input loop samples and debounces the board buttons."
 review = "fc46f7ae7f035afbb2ae47184a884d151912a49b993c5a031de80a8c71d914fa"
 
+[internal.solar_os_camera_capture_format]
+reason = "Format-aware shell capture leases an internal frame. The camera v1 ABI leases JPEG frames."
+review = "041c9fc0e1ba8a304370eb018e549be06c58dbebf84be12a548b10ab9058af4b"
+
+[internal.solar_os_camera_get_format_resolutions]
+reason = "The shell queries resolutions for different pixel formats. The camera v1 resolution list describes JPEG."
+review = "5a1d12ecf65a8a4bc69540d1508515687335a3ce65db345cc87729823e88c716"
+
+[internal.solar_os_camera_get_status_with_format]
+reason = "The shell reports the active pixel format alongside the existing camera status record."
+review = "ff0b798b68a50355bfd42163abbdc85956a77242929538eafeac67013b5b0cf5"
+
+[internal.solar_os_camera_start_format]
+reason = "The shell selects the capture format independently of the JPEG configuration used by camera v1."
+review = "8ccb6d509430df3a7c19c211281b77da64694b4c602d81676b2fc20b604ef8c5"
+
 [internal.solar_os_cdc_init]
 reason = "The USB coordinator starts its CDC backend as part of board boot or USB mode reconfiguration."
 review = "75785888a17e2c314899258b59a36d05de24201a337ff7f9502bb7330000c8fc"

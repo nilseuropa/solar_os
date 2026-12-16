@@ -594,6 +594,31 @@ class BoardManifestTest(unittest.TestCase):
         self.assertIn('.driver = "esp32-camera", .name = "camera0"',
                       generate_header(board, self.drivers))
 
+    def test_waveshare_s3_cam_revision_11_pin_contract(self) -> None:
+        board = load_board_manifest(self.manifest_dir / "waveshare_esp32_s3_cam.toml",
+                                    self.manifest_dir)
+        validate_board(board, self.drivers)
+        self.assertIn("cdc", board["build"]["capabilities"])
+        self.assertNotIn("uart", board["build"]["capabilities"])
+        self.assertNotIn("display", board["build"]["capabilities"])
+        self.assertEqual(board["build"]["psram_bytes"], 8 * 1024 * 1024)
+        self.assertEqual((board["buses"][0]["scl"], board["buses"][0]["sda"]), (7, 8))
+        devices = {device["name"]: device for device in board["devices"]}
+        self.assertEqual(devices["gpiox0"]["bindings"],
+                         {"i2c": "i2c0", "addr": 0x24, "output": 0x67, "direction": 0x77})
+        self.assertEqual(devices["storage0"]["bindings"], {"clk": 16, "cmd": 43, "d0": 44})
+        self.assertEqual(devices["camera0"]["bindings"], {
+            "i2c": "i2c0", "d0": 45, "d1": 47, "d2": 48, "d3": 46, "d4": 42,
+            "d5": 40, "d6": 39, "d7": 21, "vsync": 17, "href": 18, "pclk": 41, "xclk": 38,
+        })
+        self.assertEqual(devices["audio0"]["bindings"], {
+            "i2c": "i2c0", "i2s": 0, "mclk": 10, "bck": 11, "ws": 12,
+            "din": 13, "dout": 14, "pa_line": "gpiox0:4",
+        })
+        self.assertLessEqual({"expansion_ch32v003", "expansion_sdmmc", "driver_camera_esp32",
+                              "driver_audio_es8311_codecs"},
+                             set(required_packages(board, self.drivers)))
+
     def test_camera_accepts_named_board_bus_and_rejects_mixed_control_bindings(self) -> None:
         board = load_board_manifest(self.manifest_dir / "goouuu_esp32_s3cam.toml",
                                     self.manifest_dir)
