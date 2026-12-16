@@ -202,6 +202,11 @@ esp_err_t solar_os_module_upgrade_plan(const char *id,
         module_set_detail(detail, detail_len, "no usable saved catalog; run pkg update first");
         goto done;
     }
+    if (strcmp(plan->catalog->host_version, SOLAR_OS_VERSION) != 0) {
+        module_set_detail(detail, detail_len, "run pkg update to get the catalog for this SolarOS version");
+        err = ESP_ERR_NOT_SUPPORTED;
+        goto done;
+    }
     if (plan->catalog->count) {
         plan->entries = solar_os_memory_calloc(plan->catalog->count, sizeof(*plan->entries),
             SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "modules.upgrade.entries");

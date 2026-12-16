@@ -374,7 +374,9 @@ static void test_consumers_and_legacy(void)
     assert(solar_os_module_upgrade_apply(plan, NULL, &done, detail, sizeof(detail)) == ESP_OK && done == 1);
     solar_os_module_upgrade_plan_free(plan); assert(access("modules/legacy.app.elf", F_OK));
     solar_os_module_installed_info_t info;
+    strcpy(published.host_version, "4.18.3");
     assert(solar_os_module_package_inspect(&published, p->type, p->id, NULL, &info) == ESP_OK && info.compatibility == SOLAR_OS_MODULE_COMPATIBILITY_VERIFIED);
+    strcpy(published.host_version, SOLAR_OS_VERSION);
     assert(solar_os_storage_write_file("modules/apps/legacy.elf", "changed", 7, false) == ESP_OK);
     assert(solar_os_module_package_inspect(&published, p->type, p->id, NULL, &info) == ESP_OK && !info.version[0] && info.compatibility == SOLAR_OS_MODULE_COMPATIBILITY_UNKNOWN);
     plan = plan_for(NULL); assert(plan->count == 1 && !plan->entries[0].previous_version[0]);
@@ -384,6 +386,10 @@ static void test_consumers_and_legacy(void)
     reset(); catalog_error = ESP_ERR_NOT_SUPPORTED; plan = NULL;
     assert(solar_os_module_upgrade_plan(NULL, NULL, &plan, detail, sizeof(detail)) == ESP_ERR_NOT_SUPPORTED && !plan);
     assert(strstr(detail, "pkg update") && !atomic_load(&module_operation_running) && !allocations);
+    reset();
+    strcpy(published.host_version, "4.18.3");
+    assert(solar_os_module_upgrade_plan(NULL, NULL, &plan, detail, sizeof(detail)) == ESP_ERR_NOT_SUPPORTED && !plan);
+    assert(strstr(detail, "pkg update") && !fetches && !atomic_load(&module_operation_running) && !allocations);
 }
 
 static void test_missing_dependencies_and_full_catalog(void)

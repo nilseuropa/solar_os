@@ -18,7 +18,7 @@
 #define SOLAR_OS_NATIVE_ELF_MAX_BYTES (2U * 1024U * 1024U)
 #define MODULE_CATALOG_SCHEMA_VERSION 3U
 #define SOLAR_OS_OTA_PUBLIC_KEY_PEM "built-in"
-typedef struct { char key[384]; } module_source_t;
+typedef struct { char url[SOLAR_OS_MODULE_PACKAGE_URL_MAX]; char key[384]; } module_source_t;
 static atomic_uint module_source_generation;
 static unsigned allocations;
 static size_t entries_bytes;
@@ -64,26 +64,35 @@ esp_err_t solar_os_storage_exists(const char *path, bool *exists)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 4);
+    assert(argc == 5);
     FILE *file = fopen(argv[1], "rb"); assert(file);
     assert(!fseek(file, 0, SEEK_END)); long size = ftell(file); assert(size > 0);
     rewind(file);
     char *body = malloc(size); assert(body && fread(body, 1, size, file) == (size_t)size && !fclose(file));
     solar_os_module_catalog_t *catalog = (void *)1;
-    const module_source_t source = {0};
+    const module_source_t source = {.url = "https://example.invalid"};
     const esp_err_t expected = atoi(argv[2]);
-    assert(module_catalog_decode(body, size, "verified", "https://example.invalid/test", &source, &catalog, NULL, 0) == expected);
+    const bool require_running_version = atoi(argv[4]) != 0;
+    assert(module_catalog_decode(body, size, "verified", &source, require_running_version,
+        &catalog, NULL, 0) == expected);
     if (expected == ESP_OK) {
         const size_t count = strtoul(argv[3], NULL, 10);
         assert(catalog && catalog->count == count && module_catalog_id_cache.count == count);
         assert(allocations == (count ? 2U : 1U));
         assert(entries_bytes == count * sizeof(*catalog->packages));
-        if (count) assert(!strcmp(catalog->packages[count - 1].version, "1.0.0"));
+        if (count) {
+            const solar_os_module_package_t *package = &catalog->packages[count - 1];
+            char release[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
+            assert(module_join_url(source.url, catalog->host_version, release, sizeof(release)) == ESP_OK);
+            assert(!strncmp(package->artifact_url, release, strlen(release)));
+            assert(!strcmp(package->version, "1.0.0"));
+        }
         solar_os_module_catalog_free(catalog);
         assert(!allocations);
         for (unsigned index = 0; index < (count ? 2U : 1U); ++index) {
             fail_tag = index ? "modules.entries" : "modules.catalog";
-            assert(module_catalog_decode(body, size, "verified", "https://example.invalid/test", &source, &catalog, NULL, 0) == ESP_ERR_NO_MEM);
+            assert(module_catalog_decode(body, size, "verified", &source, require_running_version,
+                &catalog, NULL, 0) == ESP_ERR_NO_MEM);
             assert(!catalog && !allocations && module_catalog_id_cache.count == count);
         }
     } else assert(!catalog && !allocations && !module_catalog_id_cache.count);

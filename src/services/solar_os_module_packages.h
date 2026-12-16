@@ -72,8 +72,8 @@ esp_err_t solar_os_module_source_set(const char *url, const char *key_path,
                                     char *detail, size_t detail_len);
 esp_err_t solar_os_module_source_reset(void);
 
-/* Read the saved signed catalog without network access. Verification and host
- * compatibility checks run again, and installed flags reflect local files. */
+/* Verify a saved catalog offline, including one from a different release.
+ * Package requirements are evaluated against the running firmware. */
 esp_err_t solar_os_module_catalog_load(solar_os_module_catalog_t **out_catalog,
                                        char *detail, size_t detail_len);
 esp_err_t solar_os_module_catalog_fetch(solar_os_module_catalog_t **out_catalog,
@@ -117,7 +117,7 @@ esp_err_t solar_os_module_package_foreach_installed(
 esp_err_t solar_os_module_package_receipt(solar_os_module_type_t type,
                                          const char *id,
                                          solar_os_module_receipt_t *receipt);
-/* Verify installed bytes against a catalog already verified for this OS.
+/* Verify installed bytes against a signed catalog checked on this OS.
  * A differing or absent catalog entry leaves compatibility unknown. */
 esp_err_t solar_os_module_package_inspect(const solar_os_module_catalog_t *catalog,
     solar_os_module_type_t type, const char *id,
