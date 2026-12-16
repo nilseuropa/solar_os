@@ -597,6 +597,41 @@ hint = "0..65535"
 min = 0
 max = 65535
 
+[drivers.ch32v003]
+summary = "Waveshare CH32V003 eight-line I2C GPIO controller"
+package = "expansion_ch32v003"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+early = true
+default_name = "gpiox0"
+
+[[drivers.ch32v003.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.ch32v003.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x24"
+required = true
+allowed = [0x24]
+
+[[drivers.ch32v003.bindings]]
+key = "output"
+kind = "parameter"
+hint = "0..255"
+min = 0
+max = 255
+
+[[drivers.ch32v003.bindings]]
+key = "direction"
+kind = "parameter"
+hint = "0..255"
+min = 0
+max = 255
+
 [drivers.pca9535]
 summary = "PCA9535 16-line I2C GPIO controller"
 package = "pca9535"

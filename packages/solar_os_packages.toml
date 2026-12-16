@@ -755,6 +755,11 @@ label = "XL9555 GPIO controller"
 category = "Expansion hardware"
 members = ["xl9555"]
 
+[groups.ch32v003]
+label = "Waveshare CH32V003 GPIO controller"
+category = "Expansion hardware"
+members = ["expansion_ch32v003"]
+
 [groups.pca9535]
 label = "PCA9535 GPIO controller"
 category = "Expansion hardware"
@@ -2569,6 +2574,13 @@ sources = [
 ]
 requires = ["esp_driver_i2c"]
 capabilities = ["i2c"]
+
+[packages.expansion_ch32v003]
+label = "expansion.ch32v003"
+depends = ["service_expansion", "service_i2c"]
+expansion_drivers = ["solar_os_ch32v003_expansion_driver"]
+sources = ["drivers/solar_os_ch32v003_gpio.c"]
+capabilities = ["expansion_i2c"]
 
 [packages.pca9535]
 label = "expansion.pca9535"
