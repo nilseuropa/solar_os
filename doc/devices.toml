@@ -290,6 +290,14 @@ sensors = "Factory L76K or MIA-M10Q GNSS receiver over NMEA UART; no onboard NFC
 expansion = "Grove connector; its GPIO43/GPIO44 UART signals are shared with onboard GNSS."
 notes = "The GNSS receiver has no independent power control. Releasing its software UART claim does not electrically disconnect the receiver."
 
+[devices.lilygo_t_hmi]
+display = "320×240 ST7789 LCD over 8-bit Intel 8080 with PWM brightness."
+keyboard = "XPT2046 resistive touch and on-screen keyboard."
+storage = "16 MB flash, 8 MB PSRAM, and microSD over one-bit SDMMC."
+connectivity = "Wi-Fi, BLE, USB Serial/JTAG, and UART0 on Grove3."
+power = "Battery voltage through ADC. Short press of ON/OFF requests shutdown."
+expansion = "Grove1 exposes GPIO15 and GPIO16. Grove2 exposes GPIO17 and GPIO18."
+
 [devices.waveshare_esp32_s3_sim7670g_4g]
 display = "Headless; no primary display."
 keyboard = "BOOT/KEY button; no built-in keyboard."
