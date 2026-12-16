@@ -231,6 +231,15 @@ connectivity = "Wi-Fi, BLE, native USB CDC, and CH340 USB-to-UART console."
 sensors = "Fixed DVP/SCCB camera wiring; OV2640 probing and QVGA/VGA JPEG capture. `cam-webd` provides single-client MJPEG streaming and JPEG snapshots with optional authentication."
 expansion = "One onboard WS2812 RGB LED; board-owned camera pins remain reserved."
 
+[devices.waveshare_esp32_s3_cam]
+display = "Headless firmware for revision 1.1. The optional SPI/QSPI LCD connector requires a panel profile."
+keyboard = "GPIO0 BOOT/KEY button and USB Serial/JTAG console."
+sound = "ES7210 dual-microphone capture and ES8311 output to a speaker connected to the onboard amplifier."
+storage = "16 MB flash, 8 MB PSRAM, and microSD over one-bit SDMMC."
+connectivity = "Wi-Fi, BLE, native USB serial, and shared I2C on J6. J11 signals are reserved for SDMMC."
+sensors = "DVP camera with OV5640 and OV3660 hardware JPEG, or GC2145 and GC0308 software JPEG up to VGA."
+notes = "Build with `pio run -e waveshare_esp32_s3_cam`. The board expander initializes SD DAT3, battery enable, and the USER LED. Battery voltage and charge telemetry are unavailable."
+
 [devices.esp32_devkitc_v4_wrover]
 display = "Headless; graphics are available through attachable display targets."
 keyboard = "GPIO0 BOOT/KEY button; no built-in keyboard."
