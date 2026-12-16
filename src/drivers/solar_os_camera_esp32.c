@@ -36,10 +36,10 @@
 typedef struct {
     bool started;
     bool clock_cleanup_pending;
-    bool sensor_identified;
+    const camera_sensor_info_t *model;
+    bool rgb565_capture;
     bool software_jpeg;
     uint8_t software_quality;
-    framesize_t max_frame_size;
     char name[SOLAR_OS_EXPANSION_DEVICE_NAME_MAX];
     char i2c_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     int pins[16];
@@ -138,26 +138,59 @@ static framesize_t native_frame_size(uint16_t width, uint16_t height)
     return FRAMESIZE_INVALID;
 }
 
-static esp_err_t camera_resolutions(void *ctx, solar_os_camera_resolution_t *out,
-                                     size_t capacity, size_t *count)
+static bool supports_rgb565(const camera_sensor_info_t *model)
 {
-    const camera_esp32_state_t *state = ctx;
-    if (!state->sensor_identified) return ESP_ERR_INVALID_STATE;
-    *count = (size_t)state->max_frame_size + 1U;
+    switch (model->pid) {
+    case OV2640_PID:
+    case OV3660_PID:
+    case OV5640_PID:
+    case GC0308_PID:
+    case GC2145_PID:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static framesize_t camera_size_limit(const camera_sensor_info_t *model, bool raw)
+{
+    if (model == NULL) return raw ? FRAMESIZE_VGA : FRAMESIZE_INVALID;
+    return (raw || !model->support_jpeg) && model->max_size > FRAMESIZE_VGA
+        ? FRAMESIZE_VGA : model->max_size;
+}
+
+static esp_err_t list_resolutions(const camera_esp32_state_t *state, bool raw,
+    solar_os_camera_resolution_t *out, size_t capacity, size_t *count)
+{
+    if (state->model == NULL) return ESP_ERR_INVALID_STATE;
+    if (raw && !supports_rgb565(state->model)) return ESP_ERR_NOT_SUPPORTED;
+    *count = (size_t)camera_size_limit(state->model, raw) + 1U;
     for (size_t i = 0; i < *count && i < capacity; i++) {
         out[i] = (solar_os_camera_resolution_t){resolution[i].width, resolution[i].height};
     }
     return ESP_OK;
 }
 
-static const char *sensor_name(uint16_t product_id)
+static esp_err_t camera_resolutions(void *ctx, solar_os_camera_resolution_t *out,
+                                     size_t capacity, size_t *count)
+{
+    return list_resolutions(ctx, false, out, capacity, count);
+}
+
+static esp_err_t rgb565_resolutions(void *ctx, solar_os_camera_resolution_t *out,
+                                    size_t capacity, size_t *count)
+{
+    return list_resolutions(ctx, true, out, capacity, count);
+}
+
+static const camera_sensor_info_t *find_sensor(uint16_t product_id)
 {
     for (size_t index = 0U; index < CAMERA_MODEL_MAX; index++) {
         if ((uint16_t)camera_sensor[index].pid == product_id) {
-            return camera_sensor[index].name;
+            return &camera_sensor[index];
         }
     }
-    return "unknown";
+    return NULL;
 }
 
 static esp_err_t apply_orientation(sensor_t *sensor,
@@ -198,18 +231,15 @@ static esp_err_t camera_set_orientation(void *ctx,
     return error;
 }
 
-static esp_err_t camera_start(void *ctx,
-                              const solar_os_camera_config_t *config,
-                              solar_os_camera_orientation_t orientation,
-                              solar_os_camera_sensor_info_t *sensor_info)
+static esp_err_t start_capture(camera_esp32_state_t *state, const solar_os_camera_config_t *config,
+    bool raw, solar_os_camera_orientation_t orientation, solar_os_camera_sensor_info_t *sensor_info)
 {
-    camera_esp32_state_t *state = ctx;
     if (state->started) {
         return ESP_ERR_INVALID_STATE;
     }
     const framesize_t selected_size = native_frame_size(config->width, config->height);
-    if (selected_size == FRAMESIZE_INVALID ||
-        (state->sensor_identified && selected_size > state->max_frame_size))
+    if (selected_size == FRAMESIZE_INVALID || selected_size > camera_size_limit(state->model, raw) ||
+        (raw && state->model != NULL && !supports_rgb565(state->model)))
         return ESP_ERR_NOT_SUPPORTED;
 
     int sccb_port = -1;
@@ -237,7 +267,8 @@ static esp_err_t camera_start(void *ctx,
         .xclk_freq_hz = CAMERA_XCLK_HZ,
         .ledc_timer = CAMERA_LEDC_TIMER,
         .ledc_channel = CAMERA_LEDC_CHANNEL,
-        .pixel_format = state->software_jpeg ? PIXFORMAT_RGB565 : PIXFORMAT_JPEG,
+        .pixel_format = raw || (state->model != NULL && !state->model->support_jpeg)
+            ? PIXFORMAT_RGB565 : PIXFORMAT_JPEG,
         .frame_size = selected_size,
         .jpeg_quality = config->jpeg_quality,
         .fb_count = 1U,
@@ -263,7 +294,7 @@ static esp_err_t camera_start(void *ctx,
     state->clock_cleanup_pending = true;
     esp_err_t error = esp_camera_init(&native_config);
     /* The vendor driver rejects JPEG on sensors such as GC2145 and GC0308. */
-    if (error == ESP_ERR_NOT_SUPPORTED && !state->sensor_identified &&
+    if (error == ESP_ERR_NOT_SUPPORTED && !raw && state->model == NULL &&
         selected_size <= FRAMESIZE_VGA) {
         native_config.pixel_format = PIXFORMAT_RGB565;
         error = esp_camera_init(&native_config);
@@ -285,7 +316,7 @@ static esp_err_t camera_start(void *ctx,
      * Stage DMA internally while keeping JPEG framebuffers in PSRAM.
      * Restore the configured default if a different sensor is later attached. */
 #if CONFIG_CAMERA_PSRAM_DMA
-    const bool psram_dma = sensor->id.PID != OV5640_PID;
+    const bool psram_dma = sensor->id.PID != OV5640_PID || native_config.pixel_format != PIXFORMAT_JPEG;
 #else
     const bool psram_dma = false;
 #endif
@@ -299,8 +330,8 @@ static esp_err_t camera_start(void *ctx,
             return mode_error == ESP_OK ? ESP_ERR_INVALID_RESPONSE : mode_error;
         }
     }
-    const bool software_jpeg = native_config.pixel_format == PIXFORMAT_RGB565;
-    if (sensor->id.PID == OV5640_PID && !software_jpeg) {
+    const bool rgb565_capture = native_config.pixel_format == PIXFORMAT_RGB565;
+    if (sensor->id.PID == OV5640_PID && !rgb565_capture) {
         /* Two buffers keep capture running while the consumer holds a JPEG.
          * Latest mode bounds the ready queue to one frame. */
         native_config.fb_count = 2U;
@@ -313,16 +344,9 @@ static esp_err_t camera_start(void *ctx,
             return configure_error == ESP_OK ? ESP_ERR_INVALID_RESPONSE : configure_error;
         }
     }
-    for (size_t i = 0; i < CAMERA_MODEL_MAX; i++) {
-        if ((uint16_t)camera_sensor[i].pid == sensor->id.PID) {
-            state->max_frame_size = software_jpeg && camera_sensor[i].max_size > FRAMESIZE_VGA
-                ? FRAMESIZE_VGA : camera_sensor[i].max_size;
-            state->sensor_identified = true;
-            state->software_jpeg = software_jpeg;
-            break;
-        }
-    }
-    if (sensor->status.framesize != selected_size) {
+    state->model = find_sensor(sensor->id.PID);
+    if (sensor->status.framesize != selected_size ||
+        (raw && (state->model == NULL || !supports_rgb565(state->model)))) {
         (void)camera_deinit(state);
         if (shared_sccb) camera_sccb_unlock();
         return ESP_ERR_NOT_SUPPORTED;
@@ -334,20 +358,34 @@ static esp_err_t camera_start(void *ctx,
         if (shared_sccb) camera_sccb_unlock();
         return orientation_error;
     }
+    const char *name = state->model != NULL ? state->model->name : "unknown";
     SOLAR_OS_LOGI("camera", "%s: %s DMA; buffers=%u storage=psram",
-                  sensor_name(sensor->id.PID),
+                  name,
                   psram_dma ? "direct PSRAM" : "internal staging",
                   (unsigned)native_config.fb_count);
     if (shared_sccb) camera_sccb_unlock();
 
     state->started = true;
+    state->rgb565_capture = rgb565_capture;
+    state->software_jpeg = rgb565_capture && !raw;
     /* Sensor quality decreases from 0 to 63. Software quality increases to 100. */
     state->software_quality = 100U - (config->jpeg_quality * 99U / 63U);
     sensor_info->product_id = sensor->id.PID;
     sensor_info->frame_buffer_count = native_config.fb_count;
-    strlcpy(sensor_info->name, sensor_name(sensor->id.PID),
-            sizeof(sensor_info->name));
+    strlcpy(sensor_info->name, name, sizeof(sensor_info->name));
     return ESP_OK;
+}
+
+static esp_err_t camera_start(void *ctx, const solar_os_camera_config_t *config,
+    solar_os_camera_orientation_t orientation, solar_os_camera_sensor_info_t *sensor_info)
+{
+    return start_capture(ctx, config, false, orientation, sensor_info);
+}
+
+static esp_err_t camera_start_rgb565(void *ctx, const solar_os_camera_config_t *config,
+    solar_os_camera_orientation_t orientation, solar_os_camera_sensor_info_t *sensor_info)
+{
+    return start_capture(ctx, config, true, orientation, sensor_info);
 }
 
 static esp_err_t camera_stop(void *ctx)
@@ -424,24 +462,38 @@ static esp_err_t camera_capture(void *ctx,
         .timestamp_us = (uint64_t)native_frame->timestamp.tv_sec * 1000000ULL +
             (uint64_t)native_frame->timestamp.tv_usec,
     };
-    if (state->software_jpeg) {
+    if (state->rgb565_capture) {
         const size_t bytes = native_frame->width * native_frame->height * 2U;
-        camera_jpeg_output_t output = {.limit = bytes * 2U};
-        const bool encoded = native_frame->buf != NULL &&
-            native_frame->format == PIXFORMAT_RGB565 && native_frame->len == bytes &&
-            frame2jpg_cb(native_frame, state->software_quality, append_jpeg, &output);
-        esp_camera_fb_return(native_frame);
-        if (!encoded || output.error != ESP_OK || !valid_jpeg(output.data, output.length)) {
-            if (output.data != NULL) solar_os_memory_free(output.data);
-            return output.error != ESP_OK ? output.error : ESP_ERR_INVALID_RESPONSE;
+        if (native_frame->buf == NULL || native_frame->format != PIXFORMAT_RGB565 ||
+            native_frame->len != bytes) {
+            esp_camera_fb_return(native_frame);
+            return ESP_ERR_INVALID_RESPONSE;
         }
-        frame->data = output.data;
-        frame->length = output.length;
-        frame->release_token = output.data;
-        return ESP_OK;
-    }
-    if (native_frame->format != PIXFORMAT_JPEG ||
-        !valid_jpeg(native_frame->buf, native_frame->len)) {
+        if (state->software_jpeg) {
+            camera_jpeg_output_t output = {.limit = bytes * 2U};
+            const bool encoded = frame2jpg_cb(native_frame, state->software_quality,
+                                               append_jpeg, &output);
+            esp_camera_fb_return(native_frame);
+            if (!encoded || output.error != ESP_OK || !valid_jpeg(output.data, output.length)) {
+                if (output.data != NULL) solar_os_memory_free(output.data);
+                return output.error != ESP_OK ? output.error : ESP_ERR_INVALID_RESPONSE;
+            }
+            frame->data = output.data;
+            frame->length = output.length;
+            frame->release_token = output.data;
+            return ESP_OK;
+        }
+        /* These sensors output the low byte first with the vendor's DVP
+         * settings. Normalize the leased buffer in place to the RGB565 format. */
+        if (state->model->pid == OV3660_PID || state->model->pid == OV5640_PID) {
+            for (size_t i = 0; i < bytes; i += 2U) {
+                uint8_t low = native_frame->buf[i];
+                native_frame->buf[i] = native_frame->buf[i + 1U];
+                native_frame->buf[i + 1U] = low;
+            }
+        }
+    } else if (native_frame->format != PIXFORMAT_JPEG ||
+               !valid_jpeg(native_frame->buf, native_frame->len)) {
         esp_camera_fb_return(native_frame);
         return ESP_ERR_INVALID_RESPONSE;
     }
@@ -515,6 +567,8 @@ static esp_err_t camera_attach(const char *name,
         .publish = camera_publish,
         .unpublish = camera_unpublish,
         .get_resolutions = camera_resolutions,
+        .start_rgb565 = camera_start_rgb565,
+        .get_rgb565_resolutions = rgb565_resolutions,
     };
     const solar_os_camera_backend_t backend = {
         .driver = "esp32-camera",

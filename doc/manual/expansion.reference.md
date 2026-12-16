@@ -390,6 +390,14 @@ OV-series sensors with native JPEG output retain their hardware encoding.
 Raw-only sensors such as GC2145 and GC0308 use RGB565 capture and software JPEG
 encoding up to VGA. JPEG streams and snapshots use the same commands for both.
 
+`camera resolutions` shows the supported sizes for each format. The OV2640,
+OV3660, OV5640, GC0308, and GC2145 also support direct RGB565 file capture up to
+VGA. For example, `camera capture /frame.rgb565 qvga --format rgb565` saves
+153,600 bytes. The file contains packed pixels in row order, high byte first,
+with two bytes per pixel and no header or row padding. Keep the dimensions
+for loading the file. RGB565 capture bypasses JPEG encoding and writes the
+leased camera buffer directly.
+
 Binding names may be explicit (`spi=spi0`, `i2c=i2c0`) or, where unambiguous,
 supplied as positional bus names. `ce=` aliases `cs=` and `rst=` aliases
 `reset=` for common module labels.

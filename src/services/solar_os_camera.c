@@ -21,6 +21,7 @@ typedef struct {
     solar_os_camera_sensor_info_t sensor;
     solar_os_camera_config_t config;
     solar_os_camera_config_t default_config;
+    solar_os_camera_format_t format;
     solar_os_camera_orientation_t orientation;
     solar_os_camera_backend_frame_t backend_frame;
     solar_os_camera_frame_t frame;
@@ -51,6 +52,11 @@ static bool config_equal(const solar_os_camera_config_t *left,
 {
     return left->width == right->width && left->height == right->height &&
         left->jpeg_quality == right->jpeg_quality;
+}
+
+static bool format_valid(solar_os_camera_format_t format)
+{
+    return format == SOLAR_OS_CAMERA_FORMAT_JPEG || format == SOLAR_OS_CAMERA_FORMAT_RGB565;
 }
 
 static bool owner_valid(const solar_os_camera_owner_t *token)
@@ -102,14 +108,30 @@ solar_os_camera_config_t solar_os_camera_default_config(void)
 esp_err_t solar_os_camera_get_resolutions(solar_os_camera_resolution_t *out,
                                           size_t capacity, size_t *count)
 {
-    if (count == NULL || (capacity && out == NULL)) return ESP_ERR_INVALID_ARG;
+    return solar_os_camera_get_format_resolutions(SOLAR_OS_CAMERA_FORMAT_JPEG,
+                                                   out, capacity, count);
+}
+
+esp_err_t solar_os_camera_get_format_resolutions(solar_os_camera_format_t format,
+    solar_os_camera_resolution_t *out, size_t capacity, size_t *count)
+{
+    if (!format_valid(format) || count == NULL || (capacity && out == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *count = 0;
     esp_err_t error = ensure_mutex();
     if (error != ESP_OK) return error;
     xSemaphoreTake(camera_mutex, portMAX_DELAY);
-    error = camera_state.backend_registered && camera_state.backend.ops->get_resolutions ?
-        camera_state.backend.ops->get_resolutions(camera_state.backend.ctx, out, capacity, count) :
-        ESP_ERR_NOT_SUPPORTED;
+    error = ESP_ERR_NOT_SUPPORTED;
+    if (camera_state.backend_registered) {
+        const solar_os_camera_backend_ops_t *ops = camera_state.backend.ops;
+        const bool raw = format == SOLAR_OS_CAMERA_FORMAT_RGB565;
+        if (raw && ops->start_rgb565 && ops->get_rgb565_resolutions) {
+            error = ops->get_rgb565_resolutions(camera_state.backend.ctx, out, capacity, count);
+        } else if (!raw && ops->get_resolutions) {
+            error = ops->get_resolutions(camera_state.backend.ctx, out, capacity, count);
+        }
+    }
     xSemaphoreGive(camera_mutex);
     return error;
 }
@@ -277,7 +299,13 @@ esp_err_t solar_os_camera_release_owner(solar_os_camera_owner_t *token)
 esp_err_t solar_os_camera_start(const solar_os_camera_owner_t *token,
                                 const solar_os_camera_config_t *config)
 {
-    if (!config_valid(config)) {
+    return solar_os_camera_start_format(token, config, SOLAR_OS_CAMERA_FORMAT_JPEG);
+}
+
+esp_err_t solar_os_camera_start_format(const solar_os_camera_owner_t *token,
+    const solar_os_camera_config_t *config, solar_os_camera_format_t format)
+{
+    if (!config_valid(config) || !format_valid(format)) {
         return ESP_ERR_INVALID_ARG;
     }
     const esp_err_t mutex_error = ensure_mutex();
@@ -294,14 +322,23 @@ esp_err_t solar_os_camera_start(const solar_os_camera_owner_t *token,
         xSemaphoreGive(camera_mutex);
         return ESP_ERR_INVALID_STATE;
     }
-    if (camera_state.initialized && config_equal(&camera_state.config, config)) {
+    const solar_os_camera_backend_ops_t *ops = camera_state.backend.ops;
+    esp_err_t (*start)(void *, const solar_os_camera_config_t *,
+                       solar_os_camera_orientation_t, solar_os_camera_sensor_info_t *) =
+        format == SOLAR_OS_CAMERA_FORMAT_RGB565 ? ops->start_rgb565 : ops->start;
+    if (start == NULL) {
+        xSemaphoreGive(camera_mutex);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (camera_state.initialized && camera_state.format == format &&
+        config_equal(&camera_state.config, config)) {
         xSemaphoreGive(camera_mutex);
         return ESP_OK;
     }
 
     if (camera_state.initialized) {
         const esp_err_t stop_error =
-            camera_state.backend.ops->stop(camera_state.backend.ctx);
+            ops->stop(camera_state.backend.ctx);
         if (stop_error != ESP_OK) {
             camera_state.last_error = stop_error;
             xSemaphoreGive(camera_mutex);
@@ -312,11 +349,12 @@ esp_err_t solar_os_camera_start(const solar_os_camera_owner_t *token,
     }
 
     solar_os_camera_sensor_info_t sensor = {0};
-    const esp_err_t start_error = camera_state.backend.ops->start(
+    const esp_err_t start_error = start(
         camera_state.backend.ctx, config, camera_state.orientation, &sensor);
     camera_state.last_error = start_error;
     if (start_error == ESP_OK) {
         camera_state.config = *config;
+        camera_state.format = format;
         camera_state.sensor = sensor;
         camera_state.initialized = true;
     }
@@ -357,7 +395,13 @@ esp_err_t solar_os_camera_stop(const solar_os_camera_owner_t *token)
 esp_err_t solar_os_camera_capture(const solar_os_camera_owner_t *token,
                                   const solar_os_camera_frame_t **frame)
 {
-    if (frame == NULL) {
+    return solar_os_camera_capture_format(token, SOLAR_OS_CAMERA_FORMAT_JPEG, frame);
+}
+
+esp_err_t solar_os_camera_capture_format(const solar_os_camera_owner_t *token,
+    solar_os_camera_format_t format, const solar_os_camera_frame_t **frame)
+{
+    if (frame == NULL || !format_valid(format)) {
         return ESP_ERR_INVALID_ARG;
     }
     *frame = NULL;
@@ -366,7 +410,7 @@ esp_err_t solar_os_camera_capture(const solar_os_camera_owner_t *token,
         return mutex_error;
     }
     xSemaphoreTake(camera_mutex, portMAX_DELAY);
-    if (!owner_valid(token) || !camera_state.initialized ||
+    if (!owner_valid(token) || !camera_state.initialized || camera_state.format != format ||
         camera_state.frame_leased) {
         xSemaphoreGive(camera_mutex);
         return ESP_ERR_INVALID_STATE;
@@ -441,6 +485,12 @@ esp_err_t solar_os_camera_release_frame(
 
 esp_err_t solar_os_camera_get_status(solar_os_camera_status_t *status)
 {
+    return solar_os_camera_get_status_with_format(status, NULL);
+}
+
+esp_err_t solar_os_camera_get_status_with_format(solar_os_camera_status_t *status,
+                                                  solar_os_camera_format_t *format)
+{
     if (status == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -464,6 +514,9 @@ esp_err_t solar_os_camera_get_status(solar_os_camera_status_t *status)
     strlcpy(status->processor, camera_state.processor, sizeof(status->processor));
     strlcpy(status->processor_source, camera_state.processor_source, sizeof(status->processor_source));
     strlcpy(status->owner, camera_state.owner, sizeof(status->owner));
+    if (format != NULL) {
+        *format = camera_state.format;
+    }
     xSemaphoreGive(camera_mutex);
     return ESP_OK;
 }

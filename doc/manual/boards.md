@@ -58,7 +58,9 @@ The J11 UART header shares GPIO43 and GPIO44 with the microSD slot, so keep
 that header disconnected during storage use. J6 exposes shared `i2c0`.
 Use `camera status` to identify the installed sensor and `camera capture FILE`
 for a JPEG. OV5640 and OV3660 encode JPEG in hardware. GC2145 and GC0308
-use software JPEG encoding up to VGA. The full flavor includes `cam-webd`
+use software JPEG encoding up to VGA. To save an uncompressed frame, use
+`camera capture /frame.rgb565 qvga --format rgb565`. Run `camera resolutions`
+to check the sizes available for each format. The full flavor includes `cam-webd`
 for HTTP snapshots and MJPEG streaming. The optional LCD/touch panel and
 battery telemetry are outside this profile.
 
