@@ -1780,6 +1780,16 @@ Markdown-backed checklist and category manager. It stores unchecked and checked
 items and supports one level of category folding. A persistent bottom help bar
 shows the available controls, with status or text input directly above it.
 
+Items and category names accept UTF-8 from the local keyboard and port shells.
+Left, Right, Backspace and Delete operate on one Unicode code point at a time.
+Load the appropriate font pack with `setterm font load` for letters missing
+from the built-in font.
+
+Notes allows up to 127 bytes of text per item, heading or preamble line.
+The Markdown heading and checkbox prefixes do not count toward this limit.
+If a file exceeds the text, line or entry limits, Notes refuses to open it
+to protect the original file. Use Edit or Writer to shorten long entries.
+
 Usage:
 
 ```text
