@@ -12,8 +12,10 @@
 #include "solar_os_email.h"
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_terminal.h"
 #include "solar_os_tui.h"
+#include "solar_os_tui_width.h"
 #include "solar_os_tui_widgets.h"
 
 #define EMAIL_APP_LINE_MAX (SOLAR_OS_TERMINAL_MAX_COLS * 4U + 1U)
@@ -459,26 +461,45 @@ static size_t email_app_compose_rows(void)
     return rows > 5U ? rows - 5U : 0U;
 }
 
+static size_t email_app_body_width(uint32_t cp)
+{
+    /* Local terminal glyphs and ASCII fallback occupy one cell. */
+    return solar_os_tui_is_wide(cp) &&
+           solar_os_shell_io_kind(email_app.tui.io) == SOLAR_OS_SHELL_IO_KIND_PORT &&
+           solar_os_shell_io_charset(email_app.tui.io) == SOLAR_OS_SHELL_CHARSET_UTF8 ? 2U : 1U;
+}
+
 static size_t email_app_columns(const char *text, size_t begin, size_t end)
 {
     size_t columns = 0;
-    for (size_t offset = begin; offset < end; columns++)
-        offset += email_app_char_len(text + offset);
+    while (begin < end && text[begin]) {
+        uint32_t cp;
+        begin += solar_os_ui_utf8_decode(text + begin, &cp);
+        columns += email_app_body_width(cp);
+    }
     return columns;
 }
 
-/* Rendering and cursor movement share the same breaks. Wide port terminals
- * can exhaust the row buffer before reaching the screen edge. */
+/* Rendering and cursor movement share both the byte limit and the cell limit. */
 static size_t email_app_body_line(const char *text, size_t start, size_t cols, size_t *end)
 {
     size_t limit = start;
-    for (size_t column = 0; column < cols && text[limit] && text[limit] != '\n'; column++) {
-        const size_t bytes = email_app_char_len(text + limit);
-        if (limit - start + bytes >= EMAIL_APP_LINE_MAX) break;
+    while (cols && text[limit] && text[limit] != '\n') {
+        uint32_t cp;
+        const size_t bytes = solar_os_ui_utf8_decode(text + limit, &cp);
+        const size_t width = email_app_body_width(cp);
+        if (width > cols || limit - start + bytes >= EMAIL_APP_LINE_MAX) break;
+        cols -= width;
         limit += bytes;
     }
     *end = limit;
     return limit + (text[limit] == '\n');
+}
+
+/* A soft wrap belongs to the following row. A newline or EOF belongs to this one. */
+static size_t email_app_body_last(const char *text, size_t end)
+{
+    return text[end] && text[end] != '\n' ? solar_os_ui_utf8_previous(text, end) : end;
 }
 
 static size_t email_app_body_cursor(size_t cols, size_t *start, size_t *end, size_t *previous)
@@ -513,7 +534,10 @@ static void email_app_render_compose(void)
     const char *text = draft->text;
     size_t start, end, previous;
     const size_t cursor_row = email_app_body_cursor(cols, &start, &end, &previous);
-    const size_t cursor_col = email_app_columns(text, start, email_app.edits[2].cursor);
+    size_t cursor_col = email_app_columns(text, start, email_app.edits[2].cursor);
+    /* A full final row has no spare cursor cell. Stay on the last glyph. */
+    if (cursor_col >= cols)
+        cursor_col = email_app_columns(text, start, solar_os_ui_utf8_previous(text, end));
     if (cursor_row < email_app.compose_top) email_app.compose_top = cursor_row;
     if (cursor_row >= email_app.compose_top + visible) email_app.compose_top = cursor_row + 1U - visible;
     size_t offset = 0;
@@ -521,11 +545,16 @@ static void email_app_render_compose(void)
         size_t limit;
         const size_t next = email_app_body_line(text, offset, cols, &limit);
         if (row >= email_app.compose_top) {
-            char line[EMAIL_APP_LINE_MAX];
-            memcpy(line, text + offset, limit - offset);
-            line[limit - offset] = '\0';
-            solar_os_tui_write_cell(&email_app.tui, 3U + row - email_app.compose_top, 0, cols,
-                                    line, SOLAR_OS_TUI_ATTR_NORMAL);
+            const size_t y = 3U + row - email_app.compose_top;
+            size_t col = 0;
+            while (offset < limit) {
+                uint32_t cp;
+                offset += solar_os_ui_utf8_decode(text + offset, &cp);
+                solar_os_tui_putch(&email_app.tui, y, col++, cp, SOLAR_OS_TUI_ATTR_NORMAL);
+                if (email_app_body_width(cp) == 2U)
+                    solar_os_tui_putch(&email_app.tui, y, col++, SOLAR_OS_TUI_WIDE_TRAIL,
+                                       SOLAR_OS_TUI_ATTR_NORMAL);
+            }
         }
         if (next == limit && !text[next]) break;
         offset = next;
@@ -543,8 +572,7 @@ static void email_app_render_compose(void)
             &email_app.edits[field], SOLAR_OS_TUI_ATTR_NORMAL);
     }
     if (edit && email_app.compose_field == 2U) {
-        solar_os_tui_move(&email_app.tui, 3U + cursor_row - email_app.compose_top,
-                         cursor_col < cols ? cursor_col : cols - 1U);
+        solar_os_tui_move(&email_app.tui, 3U + cursor_row - email_app.compose_top, cursor_col);
         solar_os_tui_set_cursor_visible(&email_app.tui, true);
     }
 }
@@ -623,10 +651,10 @@ static void email_app_edit_body(uint8_t key, size_t cols)
         size_t start, end, previous;
         const size_t row = email_app_body_cursor(cols, &start, &end, &previous);
         if (key == SOLAR_OS_KEY_HOME || key == SOLAR_OS_KEY_END) {
-            input->cursor = key == SOLAR_OS_KEY_HOME ? start : end;
+            input->cursor = key == SOLAR_OS_KEY_HOME ? start : email_app_body_last(text, end);
             return;
         }
-        const size_t column = email_app_columns(text, start, input->cursor);
+        size_t column = email_app_columns(text, start, input->cursor);
         size_t target = email_app_body_line(text, start, cols, &end);
         if (key == SOLAR_OS_KEY_UP) {
             if (!row) return;
@@ -634,12 +662,15 @@ static void email_app_edit_body(uint8_t key, size_t cols)
         } else if (!text[target] && target == end) {
             return;
         }
-        const size_t next = email_app_body_line(text, target, cols, &end);
-        for (size_t i = 0; i < column && target < end; i++) {
-            const size_t after = target + email_app_char_len(text + target);
-            /* At a soft wrap the boundary belongs to the following row. */
-            if (after == next && text[next]) break;
-            target = after;
+        email_app_body_line(text, target, cols, &end);
+        const size_t last = email_app_body_last(text, end);
+        while (column && target < last) {
+            uint32_t cp;
+            const size_t bytes = solar_os_ui_utf8_decode(text + target, &cp);
+            const size_t width = email_app_body_width(cp);
+            if (width > column) break;
+            column -= width;
+            target += bytes;
         }
         input->cursor = target;
     } else {

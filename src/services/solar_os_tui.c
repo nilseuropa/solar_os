@@ -1,4 +1,5 @@
 #include "solar_os_tui.h"
+#include "solar_os_tui_width.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -686,6 +687,10 @@ static esp_err_t tui_emit_attr(solar_os_tui_t *tui, uint8_t attr)
 
 static esp_err_t tui_emit_codepoint(solar_os_tui_t *tui, uint32_t codepoint)
 {
+    if (codepoint == SOLAR_OS_TUI_WIDE_TRAIL) {
+        tui_track_cell(tui);
+        return ESP_OK;
+    }
     codepoint = tui_output_codepoint(tui, codepoint);
     char bytes[4];
     const size_t len = tui_encode_utf8(codepoint, bytes);

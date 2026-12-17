@@ -428,14 +428,19 @@ int main(void)
 #include "solar_os_email.h"
 #include "solar_os_native_client_ui.h"
 #include "solar_os_terminal_types_v1.h"
-typedef int solar_os_tui_t;
+#include "solar_os_shell_io_types_v1.h"
+#include "solar_os_tui_width.h"
+typedef struct { solar_os_shell_io_kind_t io; } solar_os_tui_t;
+static solar_os_shell_charset_t charset = SOLAR_OS_SHELL_CHARSET_UTF8;
+#define solar_os_shell_io_kind(io) (io)
+#define solar_os_shell_io_charset(io) charset
 '''
         source += app[app.index("#define EMAIL_APP_LINE_MAX"):app.index("static void email_app_request_release")]
         source += r'''
 #define solar_os_tui_input_text solar_os_ui_input_text
 #define solar_os_tui_input_key solar_os_ui_input_key
 static size_t width = 12, cursor_row, cursor_col;
-static char body[3][EMAIL_APP_LINE_MAX];
+static uint32_t body[3][300];
 static size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return width; }
 #define solar_os_tui_rows(tui) 8U
 #define solar_os_tui_draw_too_small(...) ((void)0)
@@ -445,13 +450,13 @@ static size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return w
 #define solar_os_tui_set_cursor_visible(...) ((void)0)
 static void solar_os_tui_move(solar_os_tui_t *tui, size_t row, size_t col)
 { (void)tui; cursor_row = row; cursor_col = col; }
-static void solar_os_tui_write_cell(solar_os_tui_t *tui, size_t row, size_t col,
-                                    size_t cols, const char *line, uint8_t attr)
+#define solar_os_tui_write_cell(tui, row, ...) ((void)(row))
+static void solar_os_tui_putch(solar_os_tui_t *tui, size_t row, size_t col,
+                               uint32_t cp, uint8_t attr)
 {
-    (void)tui; (void)col; (void)attr;
-    if (row < 3 || row >= 6) return;
-    assert(strlen(line) < sizeof(body[0]) && solar_os_ui_utf8_width(line) <= cols);
-    strcpy(body[row - 3], line);
+    (void)tui; (void)attr;
+    assert(row >= 3 && row < 6 && col < width);
+    body[row - 3][col] = cp;
 }
 static unsigned queued;
 static bool exited;
@@ -476,7 +481,7 @@ size_t strlcpy(char *dst, const char *src, size_t capacity)
 { return (size_t)snprintf(dst, capacity, "%s", src); }
 '''
         source += production_functions(app, (
-            "email_app_char_len", "email_app_columns", "email_app_body_line",
+            "email_app_body_width", "email_app_columns", "email_app_body_line", "email_app_body_last",
             "email_app_body_cursor", "email_app_compose_rows", "email_app_render_compose",
             "email_app_edit_body", "email_app_compose_event",
             "email_app_event",
@@ -525,34 +530,85 @@ int main(void)
     assert(email_app.edits[2].cursor == strlen("qyї中\ną"));
     key(SOLAR_OS_KEY_DOWN);
     assert(email_app.edits[2].cursor == strlen(draft.text));
-    /* A wide port terminal can fit more columns than the row buffer can hold. */
+    /* Local glyphs and ASCII fallback use one cell, UTF-8 ports use two for 中. */
+    draft.text[0] = '\0';
+    email_app.edits[2].cursor = 0;
+    email_app.tui.io = SOLAR_OS_SHELL_IO_KIND_TERMINAL;
+    text("中"); text("A");
+    email_app_render_compose();
+    assert(cursor_col == 2 && body[0][1] == 'A');
+    email_app.tui.io = SOLAR_OS_SHELL_IO_KIND_PORT;
+    charset = SOLAR_OS_SHELL_CHARSET_ASCII;
+    email_app_render_compose();
+    assert(cursor_col == 2 && body[0][1] == 'A');
+    charset = SOLAR_OS_SHELL_CHARSET_UTF8;
+    email_app_render_compose();
+    assert(cursor_col == 3 && body[0][0] == 0x4e2d && body[0][1] == SOLAR_OS_TUI_WIDE_TRAIL);
+    assert(body[0][2] == 'A');
+    key('\r'); text("2"); text("1"); text("4"); text(" "); text("€");
+    email_app_render_compose();
+    assert(cursor_row == 4 && cursor_col == 5);
+    key(SOLAR_OS_KEY_UP); key(SOLAR_OS_KEY_END);
+    email_app_render_compose();
+    assert(cursor_row == 3 && cursor_col == 3 && email_app.edits[2].cursor == strlen("中A"));
+    key(SOLAR_OS_KEY_DOWN);
+    assert(email_app.edits[2].cursor == strlen("中A\n214"));
+    key(SOLAR_OS_KEY_END);
+    assert(email_app.edits[2].cursor == strlen("中A\n214 €"));
+    key(SOLAR_OS_KEY_HOME); key(SOLAR_OS_KEY_RIGHT); key(SOLAR_OS_KEY_UP);
+    assert(email_app.edits[2].cursor == 0); /* Column two is the second half of 中. */
+    draft.text[0] = '\0';
+    email_app.edits[2].cursor = 0;
+    text("2"); text("1"); text("4"); text(" "); text("€");
+    key(SOLAR_OS_KEY_UP); key(SOLAR_OS_KEY_END);
+    email_app_render_compose();
+    assert(!strcmp(draft.text, "214 €") && email_app.edits[2].cursor == strlen("214 €"));
+    assert(cursor_row == 3 && cursor_col == 5);
+    /* A soft wrap after a two-cell glyph must keep End on its leading cell. */
+    strcpy(draft.text, "1234567890中214 €");
+    email_app.edits[2].cursor = strlen(draft.text);
+    key(SOLAR_OS_KEY_UP); key(SOLAR_OS_KEY_END);
+    email_app_render_compose();
+    assert(cursor_row == 3 && cursor_col == 10 && email_app.edits[2].cursor == 10);
+    key(SOLAR_OS_KEY_RIGHT);
+    email_app_render_compose();
+    assert(cursor_row == 4 && cursor_col == 0 && email_app.edits[2].cursor == strlen("1234567890中"));
+    /* With one cell remaining, wrap before the wide character. */
+    strcpy(draft.text, "1234567890€中A");
+    email_app.edits[2].cursor = strlen(draft.text);
+    email_app_render_compose();
+    assert(cursor_row == 4 && cursor_col == 3 && body[1][0] == 0x4e2d && body[1][2] == 'A');
+    key(SOLAR_OS_KEY_UP); key(SOLAR_OS_KEY_END);
+    email_app_render_compose();
+    assert(cursor_row == 3 && cursor_col == 10 && email_app.edits[2].cursor == 10);
+    /* Four-byte, single-cell characters reach the byte limit before column 300. */
     width = 300;
     draft.text[0] = '\0';
     email_app.edits[2].cursor = 0;
-    for (size_t i = 0; i < SOLAR_OS_TERMINAL_MAX_COLS; i++) text("😀");
+    for (size_t i = 0; i < SOLAR_OS_TERMINAL_MAX_COLS; i++) text("𐍈");
     text("ż");
     email_app_render_compose();
-    assert(strlen(body[0]) == EMAIL_APP_LINE_MAX - 1U && !strcmp(body[1], "ż"));
+    assert(body[0][SOLAR_OS_TERMINAL_MAX_COLS - 1U] == 0x10348 && body[1][0] == 0x17c);
     assert(cursor_row == 4 && cursor_col == 1);
     key(SOLAR_OS_KEY_UP);
     assert(email_app.edits[2].cursor == 4);
     key(SOLAR_OS_KEY_DOWN);
     assert(email_app.edits[2].cursor == strlen(draft.text));
     /* One byte left cannot fit a two-byte character. Preserve the hard break too. */
-    key('\b'); key('\b'); text("中"); text("ż"); key('\r'); text("x");
+    key('\b'); key('\b'); text("€"); text("ż"); key('\r'); text("x");
     email_app_render_compose();
-    assert(strlen(body[0]) == EMAIL_APP_LINE_MAX - 2U);
-    assert(!strcmp(body[1], "ż") && !strcmp(body[2], "x"));
+    assert(body[0][SOLAR_OS_TERMINAL_MAX_COLS - 1U] == 0x20ac);
+    assert(body[1][0] == 0x17c && body[2][0] == 'x');
     assert(cursor_row == 5 && cursor_col == 1);
     /* Moving up past a byte-wrapped row's last column must still change rows. */
     draft.text[0] = '\0';
     email_app.edits[2].cursor = 0;
-    for (size_t i = 0; i < SOLAR_OS_TERMINAL_MAX_COLS; i++) text("😀");
+    for (size_t i = 0; i < SOLAR_OS_TERMINAL_MAX_COLS; i++) text("𐍈");
     for (size_t i = 0; i < 200; i++) key('a');
     key(SOLAR_OS_KEY_UP);
     email_app_render_compose();
     assert(cursor_row == 3 && cursor_col == SOLAR_OS_TERMINAL_MAX_COLS - 1U);
-    assert(strlen(body[1]) == 200);
+    assert(body[1][199] == 'a');
     key(SOLAR_OS_KEY_HOME); assert(email_app.edits[2].cursor == 0);
     key(SOLAR_OS_KEY_DOWN); assert(email_app.edits[2].cursor == EMAIL_APP_LINE_MAX - 1U);
     key(SOLAR_OS_KEY_END); assert(email_app.edits[2].cursor == strlen(draft.text));
