@@ -44,6 +44,8 @@ typedef struct {
     const u8g2_cb_t *rotation;
 } tft_ili9341_config_t;
 
+struct ili9488_color_cache;
+
 typedef struct {
     spi_device_handle_t spi;
     u8g2_t u8g2;
@@ -52,6 +54,7 @@ typedef struct {
     uint8_t *line_buffer;
     uint8_t *line_buffer_alt;
     uint8_t *frame_scratch;
+    struct ili9488_color_cache *color_cache;
     size_t buffer_size;
     size_t shadow_size;
     size_t line_buffer_size;

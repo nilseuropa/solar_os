@@ -60,6 +60,7 @@ static esp_err_t ili9341_fill_screen(tft_ili9341_t *display, uint16_t color)
 static void ili9341_set_backlight_power(tft_ili9341_t *display, bool enabled)
 { (void)display; if (enabled) enables++; }
 static void ili9341_invalidate_shadow(tft_ili9341_t *display) { (void)display; }
+static void ili9341_invalidate_color(tft_ili9341_t *display) { (void)display; }
 static void u8x8_d_helper_display_setup_memory(u8x8_t *display, const int *info)
 { (void)display; (void)info; }
 static esp_err_t ili9341_cmd(tft_ili9341_t *display, uint8_t command)

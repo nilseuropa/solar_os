@@ -19,6 +19,12 @@
 #define ILI9341_RGB565_BLACK 0x0000
 #define ILI9341_RGB565_WHITE 0xffff
 #define ILI9341_DMA_LINES 4U
+#define ILI9488_COMPARE_LINES 8
+
+struct ili9488_color_cache {
+  solar_os_display_rect_t bounds;
+  uint8_t pixels[];
+};
 
 static const char *TAG = "tft_ili9341";
 static tft_ili9341_t *active_display;
@@ -365,6 +371,11 @@ static void ili9341_invalidate_shadow(tft_ili9341_t *display) {
   }
 }
 
+static void ili9341_invalidate_color(tft_ili9341_t *display) {
+  display->indexed_surface_valid = false;
+  if (display->color_cache != NULL) display->color_cache->bounds.width = 0;
+}
+
 static bool ili9341_shadow_matches(tft_ili9341_t *display,
                                    const uint8_t *tile_data, uint8_t x_pos,
                                    uint8_t y_pos, uint8_t count) {
@@ -476,6 +487,147 @@ static esp_err_t ili9341_transmit_rendered_lines(
   return transmit_err;
 }
 
+static esp_err_t ili9341_present_window(
+    tft_ili9341_t *display, solar_os_display_rect_t area,
+    ili9341_line_renderer_t render, const void *context) {
+  ESP_RETURN_ON_ERROR(
+      ili9341_set_window(display, area.x, area.y, area.x + area.width - 1,
+                         area.y + area.height - 1), TAG, "window failed");
+  ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG, "ram write failed");
+  ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
+                      "dc data failed");
+  return ili9341_transmit_rendered_lines(display, area.width, area.height,
+                                         render, context);
+}
+
+typedef struct {
+  uint8_t *pixels;
+  size_t stride;
+} ili9488_rgb565_lines_t;
+
+static void ili9488_copy_line(tft_ili9341_t *display, const void *context,
+                              uint16_t row, uint16_t width, uint8_t *output) {
+  (void)display;
+  const ili9488_rgb565_lines_t *lines = context;
+  memcpy(output, lines->pixels + row * lines->stride, (size_t)width * 2U);
+}
+
+typedef struct {
+  ili9488_rgb565_lines_t shadow;
+  ili9341_line_renderer_t render;
+  const void *context;
+} ili9488_cached_lines_t;
+
+static void ili9488_render_and_cache(tft_ili9341_t *display,
+                                    const void *context, uint16_t row,
+                                    uint16_t width, uint8_t *output) {
+  const ili9488_cached_lines_t *lines = context;
+  lines->render(display, lines->context, row, width, output);
+  memcpy(lines->shadow.pixels + row * lines->shadow.stride, output,
+         (size_t)width * 2U);
+}
+
+static bool ili9488_cache_contains(const struct ili9488_color_cache *cache,
+                                   solar_os_display_rect_t area) {
+  const solar_os_display_rect_t bounds = cache->bounds;
+  return area.x >= bounds.x && area.y >= bounds.y &&
+         area.x + area.width <= bounds.x + bounds.width &&
+         area.y + area.height <= bounds.y + bounds.height;
+}
+
+static solar_os_display_rect_t ili9488_changed_pixels(
+    const uint8_t *band, size_t stride, const ili9488_rgb565_lines_t *shadow,
+    int x, int width, int height) {
+  int left = x + width;
+  int right = x;
+  int top = height;
+  int bottom = 0;
+  for (int row = 0; row < height; row++) {
+    const uint8_t *current = band + row * stride;
+    const uint8_t *previous = shadow->pixels + row * shadow->stride;
+    if (memcmp(current + 2 * x, previous + 2 * x, 2 * width) == 0) continue;
+
+    int start = x;
+    int end = x + width;
+    while (memcmp(current + 2 * start, previous + 2 * start, 2) == 0) start++;
+    while (memcmp(current + 2 * (end - 1), previous + 2 * (end - 1), 2) == 0) end--;
+    if (start < left) left = start;
+    if (end > right) right = end;
+    if (row < top) top = row;
+    bottom = row + 1;
+  }
+  if (bottom == 0) return (solar_os_display_rect_t){0};
+  return (solar_os_display_rect_t){left, top, right - left, bottom - top};
+}
+
+static esp_err_t ili9488_present_color_region(
+    tft_ili9341_t *display, solar_os_display_rect_t area, bool compare,
+    ili9341_line_renderer_t render, const void *context) {
+  struct ili9488_color_cache *cache = display->color_cache;
+  const size_t shadow_stride = (size_t)display->config.width * 2U;
+  ili9488_rgb565_lines_t shadow = {
+      .pixels = cache->pixels + (size_t)area.y * shadow_stride + 2 * area.x,
+      .stride = shadow_stride,
+  };
+  if (!compare) {
+    const ili9488_cached_lines_t lines = {shadow, render, context};
+    return ili9341_present_window(display, area, ili9488_render_and_cache, &lines);
+  }
+
+  uint8_t *band = cache->pixels + shadow_stride * display->config.height;
+  const size_t stride = (size_t)area.width * 2U;
+  for (int y = 0; y < area.height;) {
+    int height = area.height - y;
+    if (height > ILI9488_COMPARE_LINES) height = ILI9488_COMPARE_LINES;
+    for (int row = 0; row < height; row++) {
+      render(display, context, y + row, area.width, band + row * stride);
+    }
+
+    /* Join adjacent changed groups while keeping gaps between separate updates. */
+    solar_os_display_rect_t run = {0};
+    for (int x = 0; x < area.width;) {
+      int width = area.width - x;
+      if (width > 8) width = 8;
+      const solar_os_display_rect_t changed =
+          ili9488_changed_pixels(band, stride, &shadow, x, width, height);
+      x += width;
+      if (changed.width > 0) {
+        if (run.width == 0) {
+          run = changed;
+        } else {
+          const int bottom = run.y + run.height;
+          const int changed_bottom = changed.y + changed.height;
+          if (changed.y < run.y) run.y = changed.y;
+          run.height = (bottom > changed_bottom ? bottom : changed_bottom) - run.y;
+          run.width = changed.x + changed.width - run.x;
+        }
+        if (x < area.width) continue;
+      }
+      if (run.width > 0) {
+        const ili9488_rgb565_lines_t lines = {
+            .pixels = band + run.y * stride + 2 * run.x,
+            .stride = stride,
+        };
+        const solar_os_display_rect_t window = {
+            area.x + run.x, area.y + y + run.y, run.width, run.height,
+        };
+        ESP_RETURN_ON_ERROR(
+            ili9341_present_window(display, window, ili9488_copy_line, &lines),
+            TAG, "changed pixels transmit failed");
+        uint8_t *previous = shadow.pixels + run.y * shadow.stride + 2 * run.x;
+        for (int row = 0; row < run.height; row++) {
+          memcpy(previous + row * shadow.stride, lines.pixels + row * stride,
+                 (size_t)run.width * 2U);
+        }
+        run.width = 0;
+      }
+    }
+    shadow.pixels += height * shadow.stride;
+    y += height;
+  }
+  return ESP_OK;
+}
+
 typedef struct {
   const uint8_t *data;
 } ili9341_tile_lines_t;
@@ -519,18 +671,15 @@ static esp_err_t ili9341_draw_tile_run(tft_ili9341_t *display,
     return ESP_OK;
   }
 
-  ESP_RETURN_ON_ERROR(
-      ili9341_set_window(display, x, y, x + width - 1, y + height - 1), TAG,
-      "tile window failed");
-  ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG, "tile ram write failed");
-  ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
-                      "dc data failed");
-
+  ili9341_invalidate_color(display);
   const ili9341_tile_lines_t lines = {.data = tile_data};
-  ESP_RETURN_ON_ERROR(
-      ili9341_transmit_rendered_lines(
-          display, width, height, ili9341_render_tile_line, &lines),
-      TAG, "tile transmit failed");
+  const solar_os_display_rect_t area = {x, y, width, height};
+  const esp_err_t err = ili9341_present_window(display, area,
+      ili9341_render_tile_line, &lines);
+  if (err != ESP_OK) {
+    display->shadow_valid_rows &= ~(UINT64_C(1) << y_pos);
+    return err;
+  }
 
   ili9341_shadow_update(display, tile_data, x_pos, y_pos, count);
   return ESP_OK;
@@ -542,7 +691,6 @@ static esp_err_t ili9341_draw_tile(tft_ili9341_t *display,
       tile->cnt == 0) {
     return ESP_OK;
   }
-  display->indexed_surface_valid = false;
   if (tile->x_pos >= display->tile_width ||
       tile->y_pos >= display->tile_height) {
     return ESP_OK;
@@ -696,6 +844,55 @@ static uint32_t ili9341_surface_tile_hash(
   return hash != 0U ? hash : 1U;
 }
 
+static esp_err_t ili9488_present_index8(
+    tft_ili9341_t *display, const solar_os_display_surface_t *surface,
+    uint16_t tile_columns, uint16_t tile_rows) {
+  const solar_os_display_rect_t full = {0, 0, surface->native_width,
+                                      surface->native_height};
+  struct ili9488_color_cache *cache = display->color_cache;
+  const bool compare = ili9488_cache_contains(cache, full);
+  const bool use_dirty_tiles = compare && display->indexed_surface_valid &&
+      display->indexed_surface_data == surface->data;
+  cache->bounds.width = 0;
+  display->indexed_surface_valid = false;
+  ili9341_invalidate_shadow(display);
+
+  if (!use_dirty_tiles) {
+    const ili9341_index8_lines_t lines = {.surface = surface};
+    ESP_RETURN_ON_ERROR(
+        ili9488_present_color_region(display, full, compare,
+                                     ili9341_render_index8_line, &lines),
+        TAG, "indexed surface transmit failed");
+  } else {
+    for (uint16_t tile_y = 0; tile_y < tile_rows; tile_y++) {
+      uint16_t tile_x = 0;
+      while (tile_x < tile_columns) {
+        while (tile_x < tile_columns &&
+               !ili9341_surface_tile_dirty(surface, tile_x, tile_y)) tile_x++;
+        if (tile_x == tile_columns) break;
+        const uint16_t first = tile_x;
+        while (tile_x < tile_columns &&
+               ili9341_surface_tile_dirty(surface, tile_x, tile_y)) tile_x++;
+        const int x = first * 8;
+        const int y = tile_y * 8;
+        const int right = tile_x * 8 < full.width ? tile_x * 8 : full.width;
+        const int bottom = y + 8 < full.height ? y + 8 : full.height;
+        const solar_os_display_rect_t area = {x, y, right - x, bottom - y};
+        const ili9341_index8_lines_t lines = {.surface = surface, .x = x, .y = y};
+        ESP_RETURN_ON_ERROR(
+            ili9488_present_color_region(display, area, true,
+                                         ili9341_render_index8_line, &lines),
+            TAG, "indexed region transmit failed");
+      }
+    }
+  }
+
+  cache->bounds = full;
+  display->indexed_surface_data = surface->data;
+  display->indexed_surface_valid = true;
+  return ESP_OK;
+}
+
 esp_err_t tft_ili9341_present_surface(
     tft_ili9341_t *display, const solar_os_display_surface_t *surface) {
   if (display == NULL || display->spi == NULL || surface == NULL ||
@@ -730,6 +927,9 @@ esp_err_t tft_ili9341_present_surface(
       surface->presented_hash_count <
           (size_t)surface->hash_stride * tile_rows) {
     return ESP_ERR_INVALID_SIZE;
+  }
+  if (display->color_cache != NULL) {
+    return ili9488_present_index8(display, surface, tile_columns, tile_rows);
   }
   if (!display->indexed_surface_valid ||
       display->indexed_surface_data != surface->data) {
@@ -780,22 +980,16 @@ esp_err_t tft_ili9341_present_surface(
       if (y_end >= surface->native_height) y_end = surface->native_height - 1U;
       const uint16_t width = (uint16_t)(x_end - x_start + 1U);
 
-      ESP_RETURN_ON_ERROR(
-          ili9341_set_window(display, x_start, y_start, x_end, y_end), TAG,
-          "indexed window failed");
-      ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG,
-                          "indexed ram write failed");
-      ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
-                          "indexed dc data failed");
+      const solar_os_display_rect_t area = {
+          x_start, y_start, width, y_end - y_start + 1U,
+      };
       const ili9341_index8_lines_t lines = {
           .surface = surface,
           .x = x_start,
           .y = y_start,
       };
       ESP_RETURN_ON_ERROR(
-          ili9341_transmit_rendered_lines(
-              display, width, (uint16_t)(y_end - y_start + 1U),
-              ili9341_render_index8_line, &lines),
+          ili9341_present_window(display, area, ili9341_render_index8_line, &lines),
           TAG, "indexed transmit failed");
       for (uint16_t updated = first_tile; updated < tile_x; updated++) {
         const size_t hash_index =
@@ -1026,23 +1220,23 @@ esp_err_t tft_ili9341_present_frame(
       (uint16_t)(present_x1 - present_x0 + 1U);
   const uint16_t present_height =
       (uint16_t)(present_y1 - present_y0 + 1U);
-  ESP_RETURN_ON_ERROR(
-      ili9341_set_window(display, present_x0, present_y0,
-                         present_x1, present_y1),
-      TAG, "frame window failed");
-  ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG,
-                      "frame ram write failed");
-  ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
-                      "frame dc data failed");
-  ESP_RETURN_ON_ERROR(
-      ili9341_transmit_rendered_lines(
-          display, present_width,
-          present_height,
-          ili9341_render_frame_line, &lines),
-      TAG, "frame transmit failed");
-
+  const solar_os_display_rect_t area = {
+      present_x0, present_y0, present_width, present_height,
+  };
   ili9341_invalidate_shadow(display);
   display->indexed_surface_valid = false;
+  struct ili9488_color_cache *cache = display->color_cache;
+  if (cache == NULL) {
+    return ili9341_present_window(display, area, ili9341_render_frame_line, &lines);
+  }
+  const bool compare = ili9488_cache_contains(cache, area);
+  const solar_os_display_rect_t bounds = compare ? cache->bounds : area;
+  cache->bounds.width = 0;
+  ESP_RETURN_ON_ERROR(
+      ili9488_present_color_region(display, area, compare,
+                                   ili9341_render_frame_line, &lines),
+      TAG, "frame transmit failed");
+  cache->bounds = bounds;
   return ESP_OK;
 }
 
@@ -1147,6 +1341,8 @@ static esp_err_t solar_os_ili9488_init_registers(tft_ili9341_t *display) {
 }
 
 static esp_err_t ili9341_full_init(tft_ili9341_t *display) {
+  ili9341_invalidate_shadow(display);
+  ili9341_invalidate_color(display);
   ili9341_hardware_reset(display);
 
   if (!ili9341_checked_cmd(display, 0x01)) {
@@ -1362,6 +1558,7 @@ static uint8_t ili9341_u8x8_display_cb(u8x8_t *u8x8, uint8_t message,
 
     case U8X8_MSG_DISPLAY_SET_POWER_SAVE:
       ili9341_invalidate_shadow(display);
+      ili9341_invalidate_color(display);
       if (arg_int == 0) {
         ili9341_set_backlight_power(display, true);
         return ili9341_cmd(display, 0x29) == ESP_OK ? 1 : 0;
@@ -1470,6 +1667,17 @@ esp_err_t tft_ili9341_init(tft_ili9341_t *display,
     ili9341_invalidate_shadow(display);
   }
 
+  if (display->config.ili9488) {
+    const size_t bytes = sizeof(*display->color_cache) +
+        (size_t)display->config.width *
+        (display->config.height + ILI9488_COMPARE_LINES) * 2U;
+    display->color_cache = solar_os_memory_alloc(
+        bytes, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "display.ili9488");
+    if (display->color_cache != NULL) {
+      display->color_cache->bounds = (solar_os_display_rect_t){0};
+    }
+  }
+
   active_display = display;
   u8g2_SetupDisplay(&display->u8g2, ili9341_u8x8_display_cb, u8x8_dummy_cb,
                     ili9341_u8x8_byte_cb, u8x8_dummy_cb);
@@ -1571,6 +1779,8 @@ void tft_ili9341_deinit(tft_ili9341_t *display) {
     display->frame_scratch = NULL;
     display->frame_scratch_size = 0U;
   }
+  solar_os_memory_free(display->color_cache);
+  display->color_cache = NULL;
 
   if (active_display == display) {
     active_display = NULL;
