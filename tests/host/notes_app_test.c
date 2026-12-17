@@ -76,13 +76,17 @@ int main(int argc, char **argv)
     strcpy(notes.path, "note.md");
     const esp_err_t result = notes_load();
     if (result != ESP_OK) {
-        assert(result == ESP_ERR_INVALID_SIZE);
+        assert(result == ESP_ERR_INVALID_SIZE || result == ESP_ERR_INVALID_ARG);
         assert(notes.message[0]);
+        fprintf(stderr, "%s\n", notes.message);
         return 1;
     }
     if (argc > 1 && !strcmp(argv[1], "edit")) {
         edit_notes();
     } else if (notes.item_count == 1) {
+        if (notes_current_row()->type == NOTES_VIEW_CATEGORY) {
+            notes_move_down();
+        }
         notes_toggle_selected();
     }
     return 0;

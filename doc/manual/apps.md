@@ -1787,8 +1787,8 @@ from the built-in font.
 
 Notes allows up to 127 bytes of text per item, heading or preamble line.
 The Markdown heading and checkbox prefixes do not count toward this limit.
-If a file exceeds the text, line or entry limits, Notes refuses to open it
-to protect the original file. Use Edit or Writer to shorten long entries.
+Notes refuses to open a file that contains NUL bytes or exceeds the text, line
+or entry limits. Use Edit or Writer to shorten long entries.
 
 Usage:
 

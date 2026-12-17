@@ -51,3 +51,25 @@ class NotesTest(unittest.TestCase):
                 self.path.write_bytes((line * limit).encode())
                 subprocess.run([self.binary], cwd=self.directory, check=True)
                 reject(line * (limit + 1))
+
+    def test_preamble_separator_round_trip(self):
+        for line_count in (63, 64):
+            preamble = b"intro\n\n" + b"detail\n" * (line_count - 2)
+            for heading in (b"", b"## Heading\n"):
+                for separator in (b"", b"\n"):
+                    with self.subTest(line_count=line_count, heading=heading, separator=separator):
+                        self.path.write_bytes(preamble + separator + heading + b"- [ ] keep me\n")
+                        for mark in (b"x", b" ", b"x"):
+                            subprocess.run([self.binary], cwd=self.directory, check=True)
+                            self.assertEqual(self.path.read_bytes(),
+                                             preamble + b"\n" + heading + b"- [" + mark + b"] keep me\n")
+
+    def test_embedded_nul_preserves_original(self):
+        for ending in (b"", b"\n", b"\r\n"):
+            with self.subTest(ending=ending):
+                original = b"- [ ] keep me\x00and this text" + ending
+                self.path.write_bytes(original)
+                result = subprocess.run([self.binary], cwd=self.directory, capture_output=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(result.stderr, b"NUL byte in file\n")
+                self.assertEqual(self.path.read_bytes(), original)

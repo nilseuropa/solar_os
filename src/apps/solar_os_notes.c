@@ -159,17 +159,6 @@ static bool notes_alloc_buffers(void)
     return true;
 }
 
-static void notes_trim_line(char *line)
-{
-    if (line == NULL) {
-        return;
-    }
-    size_t len = strlen(line);
-    while (len > 0 && (line[len - 1U] == '\n' || line[len - 1U] == '\r')) {
-        line[--len] = '\0';
-    }
-}
-
 static const char *notes_skip_space(const char *text)
 {
     while (text != NULL && (*text == ' ' || *text == '\t')) {
@@ -761,9 +750,51 @@ static esp_err_t notes_save(void)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
+static esp_err_t notes_read_line(FILE *file, char line[NOTES_LINE_MAX])
+{
+    size_t len = 0;
+    int byte;
+    while ((byte = fgetc(file)) != EOF && byte != '\n') {
+        if (byte == '\0') {
+            notes_set_message("NUL byte in file");
+            return ESP_ERR_INVALID_ARG;
+        }
+        /* Reserve space for the newline and terminator in the line limit. */
+        if (len >= NOTES_LINE_MAX - 2U) {
+            notes_set_message("line too long");
+            return ESP_ERR_INVALID_SIZE;
+        }
+        line[len++] = (char)byte;
+    }
+    if (byte == EOF) {
+        if (ferror(file)) {
+            notes_set_message("read failed");
+            return ESP_FAIL;
+        }
+        if (len == 0) {
+            return ESP_ERR_NOT_FOUND;
+        }
+    }
+    while (len > 0 && line[len - 1U] == '\r') {
+        len--;
+    }
+    line[len] = '\0';
+    return ESP_OK;
+}
+
+static bool notes_add_preamble(const char *line)
+{
+    if (notes.preamble_count >= NOTES_MAX_PREAMBLE_LINES) {
+        notes_set_message("preamble limit reached");
+        return false;
+    }
+    strlcpy(notes.preamble[notes.preamble_count++], line, NOTES_TEXT_MAX);
+    return true;
+}
+
 static esp_err_t notes_load(void)
 {
-    FILE *file = fopen(notes.path, "r");
+    FILE *file = fopen(notes.path, "rb");
     if (file == NULL) {
         if (errno == ENOENT) {
             notes_set_message("new note");
@@ -774,14 +805,10 @@ static esp_err_t notes_load(void)
     }
 
     uint32_t current_category = 0;
+    bool pending_separator = false;
     char line[NOTES_LINE_MAX];
-    while (fgets(line, sizeof(line), file) != NULL) {
-        /* Every edit rewrites the file. Never start with a partial import. */
-        if (strchr(line, '\n') == NULL && !feof(file)) {
-            notes_set_message("line too long");
-            goto too_large;
-        }
-        notes_trim_line(line);
+    esp_err_t read_err;
+    while ((read_err = notes_read_line(file, line)) == ESP_OK) {
         if (current_category != 0 && notes_blank(line)) {
             continue;
         }
@@ -789,6 +816,14 @@ static esp_err_t notes_load(void)
         bool checked = false;
         const bool heading = notes_parse_heading(line, &text);
         const bool item = !heading && notes_parse_check_item(line, &checked, &text);
+        /* A blank directly between the preamble and checklist is added by notes_save(). */
+        if (pending_separator && !heading && !item && !notes_add_preamble("")) {
+            goto too_large;
+        }
+        pending_separator = current_category == 0 && notes.preamble_count > 0 && line[0] == '\0';
+        if (pending_separator) {
+            continue;
+        }
         if (strlen(text) >= NOTES_TEXT_MAX) {
             snprintf(notes.message, sizeof(notes.message), "text exceeds %u bytes", NOTES_TEXT_MAX - 1U);
             goto too_large;
@@ -804,19 +839,16 @@ static esp_err_t notes_load(void)
             if (!notes_add_item_at(notes.item_count, current_category, checked, text, NULL)) {
                 goto too_large;
             }
-        } else {
-            if (notes.preamble_count >= NOTES_MAX_PREAMBLE_LINES) {
-                notes_set_message("preamble limit reached");
-                goto too_large;
-            }
-            strlcpy(notes.preamble[notes.preamble_count++], line, NOTES_TEXT_MAX);
+        } else if (!notes_add_preamble(line)) {
+            goto too_large;
         }
     }
-    const bool read_ok = !ferror(file);
     fclose(file);
-    if (!read_ok) {
-        notes_set_message("read failed");
-        return ESP_FAIL;
+    if (read_err != ESP_ERR_NOT_FOUND) {
+        return read_err;
+    }
+    if (pending_separator && !notes_add_preamble("")) {
+        return ESP_ERR_INVALID_SIZE;
     }
     notes_reorder_items(NOTES_SELECT_NONE, 0);
     return ESP_OK;
