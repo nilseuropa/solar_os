@@ -1,0 +1,34 @@
+schema = 1
+
+[board]
+id = "seeed_101"
+name = "Seeed Studio ePaper 101 Dev Kit"
+vendor = "Seeed Studio"
+module = "ESP32-S31NRV32 (32 MB flash / 32 MB PSRAM)"
+
+[target]
+mcu = "esp32s31"
+
+[build]
+drivers = ["cdc_usb_serial_jtag"]
+capabilities = ["cdc", "psram"]
+required_packages = []
+psram_bytes = 33554432
+
+[defines]
+SOLAR_OS_BOARD_HEADLESS_PREFER_CDC = "1"
+
+[[pins]]
+gpio = 33
+policy = "fixed"
+role = "USB Serial/JTAG D-"
+
+[[pins]]
+gpio = 34
+policy = "fixed"
+role = "USB Serial/JTAG D+"
+
+[[pins]]
+gpio = 61
+policy = "fixed"
+role = "BOOT/download"

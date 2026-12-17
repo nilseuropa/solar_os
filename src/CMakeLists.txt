@@ -615,6 +615,15 @@ if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SOLAR_OS_SDK_PSA_CRYPTO=1)
 endif()
 
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND IDF_TARGET STREQUAL "esp32s31")
+    # Optional completion tables and bounded formatting in the shell trigger
+    # additional GCC diagnostics when building a small firmware flavor.
+    set_property(SOURCE apps/solar_os_shell.c shell/solar_os_shell_hardware.c
+        APPEND PROPERTY COMPILE_OPTIONS -Wno-error=unused-const-variable)
+    set_property(SOURCE apps/solar_os_shell.c APPEND PROPERTY COMPILE_OPTIONS
+        -Wno-error=format-truncation)
+endif()
+
 if(SOLAR_OS_PACKAGE_APP_CC)
     include("${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_cc_builtin.cmake")
     solar_os_link_builtin_cc(${COMPONENT_LIB})

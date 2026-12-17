@@ -1136,6 +1136,10 @@ sources = [
 ]
 requires = [
   "esp_driver_gpio",
+  "esp_driver_i2c",
+  "esp_driver_i2s",
+  "esp_driver_spi",
+  "esp_driver_uart",
   "esp_driver_usb_serial_jtag",
   "esp_event",
   "esp_pm",
@@ -1144,6 +1148,7 @@ requires = [
   "fatfs",
   "heap",
   "nvs_flash",
+  "spi_flash",
   "u8g2",
   "wear_levelling",
 ]

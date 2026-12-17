@@ -17,8 +17,9 @@ For attaching hardware to an existing board, start with [Expansion](expansion.md
 
 The current tree includes these board targets:
 
-| Target | PlatformIO env | Hardware | Highlights |
+| Target | Build environment | Hardware | Highlights |
 | --- | --- | --- | --- |
+| `seeed_101` | ESP-IDF 6.1.1 | Seeed Studio ePaper 101 Dev Kit prototype | ESP32-S31 with 32 MB flash, 32 MB PSRAM, and a headless USB Serial/JTAG shell. |
 | `seeed_sensecap_watcher` | `seeed_sensecap_watcher` | [Seeed Studio SenseCAP Watcher](https://wiki.seeedstudio.com/watcher_hardware_overview/) | 412x412 SPD2010 QSPI display and touch, Himax HX6538 JPEG camera sampling, ES8311/ES7243E audio, microSD, battery ADC, PCF8563 RTC, wheel with push switch, one RGB LED, Wi-Fi, BLE keyboard input, and an optional USB-to-UART console. J2 exposes GPIO19/20 and shared I2C; Grove carries the same I2C bus. See [Watcher](watcher.md). |
 | `solar_term` | `solar_term` | [SolarTerm](https://github.com/nilseuropa/solar_term), built from the Waveshare ESP32-S3-RLCD-4.2 | Primary ST7305 reflective display target with SDMMC, CDC, UART, RTC, SHTC3, battery ADC, ES8311/ES7210 audio, expansion I2C/SPI/UART/GPIO/ADC/PWM, and runtime-routable SPI3 on GPIO1/GPIO2/GPIO3/GPIO17. SolarOS refers to this hardware configuration as SolarTerm. |
 | `solar_writer` | `solar_writer` | SolarWriter, built from the Elecrow CrowPanel 5.79-inch | 792x272 dual-SSD1683 display, ICS-43432 microphone, shared PCM5102A line output and MAX98357A speaker output, DAC/amp power enabled by default on GPIO21, MAX17048G fuel gauge, DS3231MZ RTC, microSD, and CH340/UART console. GPIO18/19/20/38 belong to the I/O board's USB host wiring. |
@@ -52,6 +53,22 @@ The current tree includes these board targets:
 | `t_deck_plus` | `t_deck_plus` | LilyGO T-Deck Plus | ESP32-S3FN16R8 target with a 320x240 ST7789 display, GT911 touch, I2C keyboard, five-way trackball, separate I2S speaker output and ES7210 microphone capture, SX1262 LoRa radio, microSD over SDSPI, battery ADC, internal GPS UART, native USB CDC, Wi-Fi, and BLE. |
 | `waveshare_esp32_s3_sim7670g_4g` | `waveshare_esp32_s3_sim7670g_4g` | [Waveshare ESP32-S3-SIM7670G-4G V2.0](https://www.waveshare.com/esp32-s3-sim7670g-4g.htm) | Headless ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, CH343/UART console, SIM7670G AT, GNSS, and IPv4 PPP access over UART1, MAX17048 battery gauge, one-bit SDMMC, one WS2812B, Wi-Fi, BLE, and expansion GPIO/ADC/PWM/SPI/I2S. Set the DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. With CAM off, the unused camera signal pins are available as expansion GPIOs and can form runtime SPI or I2S buses; GPIO15/GPIO16 remain the shared MAX17048 I2C bus and GPIO46 remains blocked as an input-only strapping pin. SolarOS drives GPIO21 active-high to control the modem VBAT rail; leave the 4G switch OFF to avoid contention and permit software power-off/reset. The modem UART belongs exclusively to PPP while connected; disconnect it before AT or GNSS use. Camera support is not included. |
 | `waveshare_esp32_s3_sim7670g_4g_epaper` | `solar_term_lte` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2, M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14, and a quadrature encoder on GPIO41 and GPIO40 with its KEY switch on GPIO39. |
+
+### Seeed ePaper 101 prototype
+
+The `seeed_101` core image starts a headless shell on `cdc0` over USB
+Serial/JTAG. Build it from the SolarOS directory with ESP-IDF 6.1.1 active.
+
+```sh
+export SOLAR_OS_BOARD=seeed_101 SOLAR_OS_FLAVOR=core SOLAR_OS_LAYOUT=single
+idf.py --preview -B build/seeed_101 -DIDF_TARGET=esp32s31 \
+  -DEXTRA_COMPONENT_DIRS="$PWD/src" -DCOMPONENTS=src \
+  -DSDKCONFIG=sdkconfig.seeed_101 -DSDKCONFIG_DEFAULTS=sdkconfig.defaults.seeed_101 build
+```
+
+Use the connected prototype's USB serial port with ESP-IDF's `flash` and
+`monitor` actions for the same build. Run `board` and `mem` at the shell
+to verify the target and PSRAM.
 
 The Waveshare ESP32-S3-CAM V1.1 shell runs on USB-C through `cdc0`.
 The J11 UART header shares GPIO43 and GPIO44 with the microSD slot, so keep

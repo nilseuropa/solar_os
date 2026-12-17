@@ -9,6 +9,8 @@ dependencies:
       - if: "target == esp32s3"
   espressif/keyboard_button:
     version: "==1.0.2"
+    rules:
+      - if: "target != esp32s31"
   idf:
     version: ">=5.5.0"
   espressif/cjson:
@@ -22,17 +24,21 @@ dependencies:
   skuodi/libssh2_esp:
     version: "~1.1.0"
     rules:
-      - if: "idf_version <6.0"
+      - if: "idf_version <6.0 && target != esp32s31"
   espressif/esp_codec_dev:
     version: "~1.4.0"
     matches:
-      - if: "idf_version <6.0"
-      - if: "idf_version >=6.0"
+      - if: "idf_version <6.0 && target != esp32s31"
+      - if: "idf_version >=6.0 && target != esp32s31"
         version: "==1.6.2"
   espressif/onewire_bus:
     version: "~1.1.1"
+    rules:
+      - if: "target != esp32s31"
   espressif/esp-dsp:
     version: "~1.8.0"
+    rules:
+      - if: "target != esp32s31"
   espressif/esp32-camera:
     version: "==2.1.7"
     rules:
@@ -43,6 +49,8 @@ dependencies:
       - if: "target == esp32s3"
   espressif/esp-serial-flasher:
     version: "~2.0.0"
+    rules:
+      - if: "target != esp32s31"
   espressif/usb_host_cdc_acm:
     version: "==2.4.1"
     rules:

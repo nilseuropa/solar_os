@@ -4,8 +4,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "sdkconfig.h"
 #include "driver/usb_serial_jtag.h"
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
 #include "hal/usb_serial_jtag_ll.h"
+#endif
 #include "usb_phy_port.h"
 #include "esp_ipc.h"
 #include "freertos/FreeRTOS.h"
@@ -21,6 +24,7 @@ esp_err_t cdc_port_init(const cdc_port_config_t *config)
     }
 
     if (!usb_serial_jtag_is_driver_installed()) {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
         esp_err_t pins_ret = usb_phy_port_release_pins();
         if (pins_ret != ESP_OK) return pins_ret;
         /* GPIO20 pull-up disable also clears the USB D+ pull-up value.
@@ -29,6 +33,7 @@ esp_err_t cdc_port_init(const cdc_port_config_t *config)
         const usb_serial_jtag_pull_override_vals_t pulls = {.dp_pu = true};
         usb_serial_jtag_ll_phy_enable_pull_override(&pulls);
         usb_serial_jtag_ll_phy_disable_pull_override();
+#endif
         usb_serial_jtag_driver_config_t driver_config = {
             .tx_buffer_size = (uint32_t)config->tx_buffer_size,
             .rx_buffer_size = (uint32_t)config->rx_buffer_size,
