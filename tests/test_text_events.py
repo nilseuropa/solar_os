@@ -427,13 +427,32 @@ int main(void)
 #include "solar_os.h"
 #include "solar_os_email.h"
 #include "solar_os_native_client_ui.h"
+#include "solar_os_terminal_types_v1.h"
 typedef int solar_os_tui_t;
 '''
         source += app[app.index("#define EMAIL_APP_LINE_MAX"):app.index("static void email_app_request_release")]
         source += r'''
 #define solar_os_tui_input_text solar_os_ui_input_text
 #define solar_os_tui_input_key solar_os_ui_input_key
-static size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return 12; }
+static size_t width = 12, cursor_row, cursor_col;
+static char body[3][EMAIL_APP_LINE_MAX];
+static size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return width; }
+#define solar_os_tui_rows(tui) 8U
+#define solar_os_tui_draw_too_small(...) ((void)0)
+#define solar_os_tui_draw_title(tui, title, detail) ((void)(title))
+#define solar_os_tui_draw_help(...) ((void)0)
+#define solar_os_tui_draw_input(tui, row, ...) ((void)(row))
+#define solar_os_tui_set_cursor_visible(...) ((void)0)
+static void solar_os_tui_move(solar_os_tui_t *tui, size_t row, size_t col)
+{ (void)tui; cursor_row = row; cursor_col = col; }
+static void solar_os_tui_write_cell(solar_os_tui_t *tui, size_t row, size_t col,
+                                    size_t cols, const char *line, uint8_t attr)
+{
+    (void)tui; (void)col; (void)attr;
+    if (row < 3 || row >= 6) return;
+    assert(strlen(line) < sizeof(body[0]) && solar_os_ui_utf8_width(line) <= cols);
+    strcpy(body[row - 3], line);
+}
 static unsigned queued;
 static bool exited;
 static bool email_app_queue(uint32_t id, const email_app_draft_t *draft)
@@ -458,7 +477,8 @@ size_t strlcpy(char *dst, const char *src, size_t capacity)
 '''
         source += production_functions(app, (
             "email_app_char_len", "email_app_columns", "email_app_body_line",
-            "email_app_body_cursor", "email_app_edit_body", "email_app_compose_event",
+            "email_app_body_cursor", "email_app_compose_rows", "email_app_render_compose",
+            "email_app_edit_body", "email_app_compose_event",
             "email_app_event",
         ))
         source += r'''
@@ -505,6 +525,37 @@ int main(void)
     assert(email_app.edits[2].cursor == strlen("qyї中\ną"));
     key(SOLAR_OS_KEY_DOWN);
     assert(email_app.edits[2].cursor == strlen(draft.text));
+    /* A wide port terminal can fit more columns than the row buffer can hold. */
+    width = 300;
+    draft.text[0] = '\0';
+    email_app.edits[2].cursor = 0;
+    for (size_t i = 0; i < SOLAR_OS_TERMINAL_MAX_COLS; i++) text("😀");
+    text("ż");
+    email_app_render_compose();
+    assert(strlen(body[0]) == EMAIL_APP_LINE_MAX - 1U && !strcmp(body[1], "ż"));
+    assert(cursor_row == 4 && cursor_col == 1);
+    key(SOLAR_OS_KEY_UP);
+    assert(email_app.edits[2].cursor == 4);
+    key(SOLAR_OS_KEY_DOWN);
+    assert(email_app.edits[2].cursor == strlen(draft.text));
+    /* One byte left cannot fit a two-byte character. Preserve the hard break too. */
+    key('\b'); key('\b'); text("中"); text("ż"); key('\r'); text("x");
+    email_app_render_compose();
+    assert(strlen(body[0]) == EMAIL_APP_LINE_MAX - 2U);
+    assert(!strcmp(body[1], "ż") && !strcmp(body[2], "x"));
+    assert(cursor_row == 5 && cursor_col == 1);
+    /* Moving up past a byte-wrapped row's last column must still change rows. */
+    draft.text[0] = '\0';
+    email_app.edits[2].cursor = 0;
+    for (size_t i = 0; i < SOLAR_OS_TERMINAL_MAX_COLS; i++) text("😀");
+    for (size_t i = 0; i < 200; i++) key('a');
+    key(SOLAR_OS_KEY_UP);
+    email_app_render_compose();
+    assert(cursor_row == 3 && cursor_col == SOLAR_OS_TERMINAL_MAX_COLS - 1U);
+    assert(strlen(body[1]) == 200);
+    key(SOLAR_OS_KEY_HOME); assert(email_app.edits[2].cursor == 0);
+    key(SOLAR_OS_KEY_DOWN); assert(email_app.edits[2].cursor == EMAIL_APP_LINE_MAX - 1U);
+    key(SOLAR_OS_KEY_END); assert(email_app.edits[2].cursor == strlen(draft.text));
     key('\t'); key('\t');
     memset(draft.subject, 'a', sizeof(draft.subject) - 2);
     draft.subject[sizeof(draft.subject) - 2] = '\0';

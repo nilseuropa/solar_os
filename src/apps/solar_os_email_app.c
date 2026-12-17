@@ -467,13 +467,16 @@ static size_t email_app_columns(const char *text, size_t begin, size_t end)
     return columns;
 }
 
-/* Compose uses hard line breaks and wraps at the screen edge. The cursor is
- * always a byte offset on a UTF-8 boundary. */
+/* Rendering and cursor movement share the same breaks. Wide port terminals
+ * can exhaust the row buffer before reaching the screen edge. */
 static size_t email_app_body_line(const char *text, size_t start, size_t cols, size_t *end)
 {
     size_t limit = start;
-    for (size_t column = 0; column < cols && text[limit] && text[limit] != '\n'; column++)
-        limit += email_app_char_len(text + limit);
+    for (size_t column = 0; column < cols && text[limit] && text[limit] != '\n'; column++) {
+        const size_t bytes = email_app_char_len(text + limit);
+        if (limit - start + bytes >= EMAIL_APP_LINE_MAX) break;
+        limit += bytes;
+    }
     *end = limit;
     return limit + (text[limit] == '\n');
 }
@@ -631,9 +634,13 @@ static void email_app_edit_body(uint8_t key, size_t cols)
         } else if (!text[target] && target == end) {
             return;
         }
-        email_app_body_line(text, target, cols, &end);
-        size_t remaining = column;
-        while (target < end && remaining--) target += email_app_char_len(text + target);
+        const size_t next = email_app_body_line(text, target, cols, &end);
+        for (size_t i = 0; i < column && target < end; i++) {
+            const size_t after = target + email_app_char_len(text + target);
+            /* At a soft wrap the boundary belongs to the following row. */
+            if (after == next && text[next]) break;
+            target = after;
+        }
         input->cursor = target;
     } else {
         (void)solar_os_tui_input_key(text, SOLAR_OS_EMAIL_DRAFT_MAX, input, key, SOLAR_OS_EMAIL_DRAFT_MAX);
