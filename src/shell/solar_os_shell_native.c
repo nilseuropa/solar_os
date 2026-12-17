@@ -14,6 +14,7 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_storage.h"
+#include "solar_os_terminal.h"
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
 #include "solar_os_playground_build.h"
 #endif
@@ -65,6 +66,9 @@ static bool native_shell_cancelled(void *user)
     solar_os_context_t *ctx = user;
     if (ctx->exit_requested || ctx->sleep_requested || ctx->deep_sleep_requested) return true;
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
+    /* The command holds up the task that draws this screen. Show what it wrote while it waits. */
+    if (solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
+        solar_os_terminal_needs_draw(io->terminal)) (void)solar_os_shell_io_flush(io);
     char keys[16]; size_t count = 0;
     const esp_err_t code = solar_os_shell_io_poll_input(io, (uint8_t *)keys, sizeof(keys), &count);
     if (code != ESP_OK && code != ESP_ERR_TIMEOUT) return true;
