@@ -98,6 +98,11 @@ static esp_err_t native_shell_run(solar_os_shell_io_t *io,
     };
     char detail[128];
     esp_err_t err;
+    /* Port-shell dispatch has no application callback scope. Bind native
+     * commands to the launching shell so its terminal services are usable. */
+    solar_os_application_scope_t scope;
+    const solar_os_app_t *owner = solar_os_application_descriptor();
+    solar_os_application_scope_enter(&scope, owner ? owner : solar_os_shell_app(), ctx);
     if (builtin_entry) {
         int status = 0;
         err = solar_os_native_run_builtin(builtin_entry, argc, argv, &options, &status);
@@ -110,6 +115,7 @@ static esp_err_t native_shell_run(solar_os_shell_io_t *io,
                                               result,
                                               detail,
                                               sizeof(detail));
+    solar_os_application_scope_leave(&scope);
     if (err != ESP_OK) {
         solar_os_shell_diag_esp(io, command, err, detail, NULL);
     }
