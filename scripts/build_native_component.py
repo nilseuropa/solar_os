@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -136,6 +137,16 @@ def support_module(name, path):
     return module
 
 
+def dependency_names(text):
+    if os.name != 'nt':
+        return shlex.split(text.replace('\\\n', '').split(':', 1)[1])
+    # The Windows compiler writes CRLF, backslash separators, a drive colon
+    # (also in the target) and a backslash before a space inside a name.
+    text = text.replace('\r\n', '\n').replace('\\\n', '')
+    names = re.findall(r'(?:\\ |\S)+', re.split(r':\s', text, maxsplit=1)[1])
+    return [name.replace('\\ ', ' ') for name in names]
+
+
 def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
@@ -148,9 +159,11 @@ def symbols(nm, path, defined=False):
 
 def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
     cc = Path(shutil.which(str(cc)) or cc).resolve()
-    if not cc.name.endswith('gcc'):
+    # Windows file name is <prefix>gcc.exe; its sibling tools are found as <prefix>nm etc.
+    stem = str(cc)[:-4] if str(cc).lower().endswith('.exe') else str(cc)
+    if not stem.endswith('gcc'):
         raise ValueError('use the Xtensa GCC toolchain for the component target')
-    prefix = str(cc)[:-3]
+    prefix = stem[:-3]
     machine = subprocess.check_output([str(cc), '-dumpmachine'], text=True).strip()
     if not machine.startswith('xtensa-'):
         raise ValueError('component requires an Xtensa compiler')
@@ -187,8 +200,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
             run(compiler, *flags, *language, '-MD', '-MF', dependencies, '-c', source, '-o', obj)
             # Check the actual include graph, including quoted relative paths.
             # Merely omitting firmware -I flags would still permit ../../src.
-            dependency_text = dependencies.read_text().replace('\\\n', '')
-            for name in shlex.split(dependency_text.split(':', 1)[1]):
+            for name in dependency_names(dependencies.read_text()):
                 path = Path(name).resolve()
                 if not any(path.is_relative_to(root) for root in (sdk, spec.manifest.parent, cc.parent.parent)):
                     raise ValueError('component includes a non-SDK header outside its module: ' + str(path))
