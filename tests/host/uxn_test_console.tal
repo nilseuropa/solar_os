@@ -1,0 +1,38 @@
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+
+|0100 @on-reset ( -> )
+	;dict/start <print-str>
+	;on-console .Console/vector DEO2
+	BRK
+
+@on-console ( -> )
+	.Console/type DEI #04 EQU ?&end
+	.Console/read DEI .Console/write DEO
+	BRK
+	&end
+	;dict/done <print-str>
+	( arithmetic probe: print fixed results )
+	#41 #42 ADD .Console/write DEO
+	#42 #41 SUB .Console/write DEO
+	#0c #0d MUL .Console/write DEO
+	#9c #0d DIV .Console/write DEO
+	#0f #f0 AND .Console/write DEO
+	#0f #f0 ORA .Console/write DEO
+	#0f #f0 EOR .Console/write DEO
+	#34 #12 SFT .Console/write DEO
+	#12 #34 #56 ROT .Console/write DEO
+	#7f #01 INC .Console/write DEO
+	#12 #34 DUP ADD .Console/write DEO
+	POP POP POP POP
+	#03 .System/state DEO
+	BRK
+
+@<print-str> ( str* -- )
+	&while
+		LDAk .Console/write DEO
+		INC2 LDAk ?&while
+	POP2 JMP2r
+
+@dict/start "S 00
+@dict/done "E 0a 00

@@ -3074,11 +3074,11 @@ review = "4c173547f51d2a9b0031b383bb91a11e3fe692cad1bce3227df84c3a5dcf5b3d"
 
 [internal.solar_os_port_shell_init]
 reason = "Core creates the port-shell host and reserves its optional startup worker before accepting connections."
-review = "cc5388645d047158664961693e98892f08fc23b1fb8d4465ca5708db7ece944f"
+review = "051ddadbd581db19d01f24c8c5620777651a15d561b1f4aebfa21eaa72941525"
 
 [internal.solar_os_port_shell_prepare_shutdown]
 reason = "System shutdown requests cancellation of port-owned shell and application contexts."
-review = "6a339e8ac3e906be388b131bfc6ebac3ee140c8a5754125f63196b4e9b2e4960"
+review = "c9ada75efef8da24e260676606e4ae3c5d8ec5b512fe2776421516833d9597ba"
 
 [internal.solar_os_power_init]
 reason = "Startup configures the board power policy and initializes runtime power state."
@@ -3410,27 +3410,27 @@ review = "94ffdc296d61b85e936a26a6b356f897ca82017a28a61cf6c40eebe0d83077e2"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
-review = "9979cede8fa7a5e72c24b00685c3a21c211335310691f5b41d8b25be7279bb17"
+review = "9c053b0f08092d8f439f2007ae9be9891ec191c1f8030a7d4b924c6c109f8014"
 
 [internal.solar_os_module_source_get]
 reason = "The package shell reports the repository trust configuration."
-review = "4857db6f615d86b114c0174add99f253b6ab0479604a6e09be5f79d03e947940"
+review = "185203498afdb9b89a9e2f07d133b4b666fe1a390dc6bfc42c269b5086d88959"
 
 [internal.solar_os_module_source_set]
 reason = "The package shell explicitly selects a repository and authorizes its public key."
-review = "689bafbc9bacc027b0b1fb33233fe6cb7afdb8c876a7e9312cd5b63ea0efb98d"
+review = "90365896de198c13b1d2dd8b3b20937609000763254c7a91346275481f31cc14"
 
 [internal.solar_os_module_source_reset]
 reason = "The package shell restores the firmware's built-in repository trust configuration."
-review = "c948a454171194d4def5631cb73f08277a5c81f813678b72db8a0fb8ba59dd33"
+review = "a0d9d250aaf4604fc1ed2f514cdd75513e876d7daa9bc4b082fed3490e664765"
 
 [internal.solar_os_module_catalog_is_current]
 reason = "The package browser discards a catalog snapshot after the operator switches repository trust."
-review = "0097f04378b209bf64eccf0bce17f84b68740a380a9279625627f75a665e9a05"
+review = "3a1ade611bb395091c4fbb017559dfbc6e276b5ccee3f1e3ea797c9324b1fc0f"
 
 [internal.solar_os_module_package_install_from_catalog]
 reason = "The package browser binds confirmation to the repository used to display the module. Native callers install by ID from the active repository."
-review = "15cd32a941e6b710f320120b0a00ecb48f0d7eb7a5f8cb91d32faeb00036cdc6"
+review = "efe432196ad7431053134f149deaed15bafd038db6a7fb5a4c8dde66867abe39"
 
 [internal.solar_os_onewire_init]
 reason = "Boot and the bus service initialize the private OneWire registry and driver dependencies before transfers."
@@ -3722,7 +3722,7 @@ review = "330d3fb2ccf319c6a7b4adbbfdb26c6848402049262182f1bdb8faebc581e3c2"
 
 [internal.solar_os_port_shell_print_list]
 reason = "The session list formatter appends port shell rows to the current shell IO. Portable callers can query the same sessions as records."
-review = "2b71095a5f706a14c8366ac9a3b4dcaa8b517748f0a250cfe6918da1a9298c6e"
+review = "a721e5e7154b437720b69e002fc17ff0e390a1b328395312dc3d2ae8ce99a094"
 
 [internal.solar_os_gpio_isr_service_ensure]
 reason = "Drivers share the installation of the ESP-IDF GPIO interrupt dispatcher before registering their handlers."
@@ -4382,7 +4382,7 @@ review = "5a82ed36a3ac57114f196d93baf37e68f0f7e0b18c1282d0397c39e2f4dcf289"
 
 [internal.solar_os_port_shell_is_app_session_id]
 reason = "Tests the reserved numeric range used by the private port-shell dispatcher, including unallocated slots. The sessions table exposes live session records and kind instead."
-review = "a6cba5b5f0a55cfcf0350c2d156cf09a7004e2bc33b7a557a2a2947b241db015"
+review = "8fa6d9fd655abdf5220f6b2fe74d968799bcb046e64d69f7d099247451a04daf"
 
 [internal.solar_os_matrix_keyboard_default_map]
 reason = "Loads the built-in TCA8418 reference wiring table. Portable clients inspect each attached producer default through keymap.get, or initialize and provide their own matrix with keymap.init_matrix and keymap.provider_open."
@@ -4605,20 +4605,8 @@ reason = "Frees the built-in scripting adapter capture buffer. The system ABI ca
 review = "e0077992ccc8f3459989f777b82a2b55ab52f97fdb24909c5dbf9247f3b8fbb8"
 
 [internal.solar_os_agent_tools_collect]
-reason = "Selects the initial tool descriptors for the provider transport from the current request and tool policy."
-review = "c531279db855fe59a31a1881c704a687366ff6f8bddb268954b8f9a21db41325"
-
-[internal.solar_os_agent_tools_collect_discovered]
-reason = "Adds tool descriptors during the provider continuation after a discovery response. The Agent engine maintains this set."
-review = "7c68132294214afaf8397c4934540bcf0d91f1f2ebbea7f3bc5d6fb50d5ee4e3"
-
-[internal.solar_os_agent_tools_activate]
-reason = "Updates the provider's active tool set during a continuation after validating demand and policy."
-review = "1840311ded406181c9b165890c5b56934e5f7b84999ecea4a8664ee7be1c67a4"
-
-[internal.solar_os_agent_tools_is_discovery]
-reason = "Identifies the discovery command that updates provider tool descriptions during the run. Public callers can describe and invoke tools."
-review = "67ef060872eccd19dee2c87f33db2c6dbf945034ebb551573236ca41222a8eb8"
+reason = "Selects the tool descriptors for the provider transport from the current request and tool policy."
+review = "bbd78bd09fbf79cd9bac213918e32205ed7a88c7f8a89da44f65babd69b9f738"
 
 [internal.solar_os_buttons_set_long_press_handler]
 reason = "Boot binds the board-defined long-press actions for pairing, Escape, or application exit. Apps consume ordinary input events."

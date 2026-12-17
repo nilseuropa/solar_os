@@ -43,7 +43,8 @@ class NativeCompiledForegroundTest(unittest.TestCase):
         source = (ROOT / 'src/services/solar_os_native_foreground.c').read_text()
         slot = re.search(r'struct foreground_slot \{.*?\};', source, re.S).group()
         functions = production_functions(source, ('foreground_find_slot', 'foreground_prepare_slot',
-            'solar_os_native_foreground_resolve', 'solar_os_native_foreground_find', 'foreground_worker'))
+            'solar_os_native_foreground_resolve', 'solar_os_native_foreground_resolve_livescript',
+            'solar_os_native_foreground_find', 'foreground_command_cancelled', 'foreground_worker'))
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
             (stage / 'compiled_foreground.inc').write_text(slot + '\n' + functions)

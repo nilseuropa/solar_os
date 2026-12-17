@@ -1,0 +1,63 @@
+|00 @System &vector $2 &expansion $2 &wst $1 &rst $1 &metadata $2 &r $2 &g $2 &b $2 &debug $1 &state $1
+|10 @Console &vector $2 &read $5 &type $1 &write $1 &error $1
+|20 @Screen &vector $2 &width $2 &height $2 &auto $1 &pad $1 &x $2 &y $2 &addr $2 &pixel $1 &sprite $1
+|80 @Controller &vector $2 &button $1 &key $1
+
+|0100 @on-reset ( -> )
+	( palette: c0 white, c1 black, c2 grey, c3 red )
+	#f07f .System/r DEO2
+	#0000 .System/g DEO2
+	#000f .System/b DEO2
+	( 32x32 screen )
+	#0020 .Screen/width DEO2
+	#0020 .Screen/height DEO2
+	( fill everything with color 1 )
+	#0000 .Screen/x DEO2
+	#0000 .Screen/y DEO2
+	#81 .Screen/pixel DEO
+	( one color-2 pixel at 4,5 )
+	#0004 .Screen/x DEO2
+	#0005 .Screen/y DEO2
+	#02 .Screen/pixel DEO
+	( 1bpp sprite, blend 2, at 8,8 )
+	;sprite-1bpp .Screen/addr DEO2
+	#0008 .Screen/x DEO2
+	#0008 .Screen/y DEO2
+	#02 .Screen/sprite DEO
+	( 2bpp sprite, blend 5, at 8,20 )
+	;sprite-2bpp .Screen/addr DEO2
+	#0008 .Screen/x DEO2
+	#0014 .Screen/y DEO2
+	#85 .Screen/sprite DEO
+	( auto-x advance: three 1bpp sprites at y=28 )
+	#01 .Screen/auto DEO
+	;sprite-1bpp .Screen/addr DEO2
+	#0000 .Screen/x DEO2
+	#001c .Screen/y DEO2
+	#02 .Screen/sprite DEO
+	#02 .Screen/sprite DEO
+	#02 .Screen/sprite DEO
+	;on-controller .Controller/vector DEO2
+	;on-console .Console/vector DEO2
+	BRK
+
+@on-controller ( -> )
+	;counter LDA INC ;counter STA
+	BRK
+
+@on-console ( -> )
+	.Console/type DEI #04 EQU ?&end
+	BRK
+	&end
+	LIT "W .Console/write DEO
+	( low byte of the reported width )
+	.Screen/width DEI2 NIP .Console/write DEO
+	LIT "L .Console/write DEO
+	( controller events seen )
+	;counter LDA .Console/write DEO
+	#00 .System/state DEO
+	BRK
+
+@sprite-1bpp ff 00 ff 00 ff 00 ff 00
+@sprite-2bpp ff ff ff ff ff ff ff ff 0f 0f 0f 0f 0f 0f 0f 0f
+@counter $1

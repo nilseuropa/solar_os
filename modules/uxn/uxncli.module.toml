@@ -1,0 +1,22 @@
+schema_version = 2
+type = "app"
+id = "uxncli"
+name = "Uxncli"
+version = "0.1.0"
+description = "Run Varvara console ROMs (no Screen device) from the shell."
+target = "esp32s3"
+native_abi = 1
+lifecycle_abi = 2
+minimum_host_api_size = 20
+required_capabilities = ["psram"]
+artifact = "solaros_native_uxncli.app.elf"
+required_services = [
+    { name = "fs", abi = 1, minimum_struct_size = 80 },
+    { name = "memory", abi = 1, minimum_struct_size = 60 },
+]
+
+[build]
+entry = "main"
+sources = ["main/main.c"]
+include_dirs = ["main/vendor/uxn"]
+defines = { UXN_CLI_MODE = 1 }

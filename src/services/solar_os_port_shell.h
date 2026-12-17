@@ -30,7 +30,8 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
                                                  const solar_os_port_shell_options_t *options,
                                                  bool run_startup,
                                                  uint8_t *session_id);
-esp_err_t solar_os_port_shell_stop(uint8_t session_id);
+/* A stopped shell with a retained port claim can always retry the close. */
+esp_err_t solar_os_port_shell_stop(uint8_t session_id, bool allow_active_stop);
 /* Nonblocking stop request for every port-owned shell and app. */
 esp_err_t solar_os_port_shell_prepare_shutdown(void);
 esp_err_t solar_os_port_shell_set_dimensions(uint8_t session_id,

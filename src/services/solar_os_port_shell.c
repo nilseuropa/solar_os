@@ -30,6 +30,7 @@
 SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(PORT_SHELL_TASK_STACK);
 #define PORT_SHELL_READ_BUF 64
 #define PORT_SHELL_READ_TIMEOUT_MS 50U
+#define PORT_SHELL_CLOSE_RETRY_MS 25U
 #define PORT_SHELL_ESC_FLUSH_MS 40U
 #define PORT_SHELL_TICK_MS 100U
 #define PORT_SHELL_DEFAULT_COLS 80
@@ -77,6 +78,7 @@ typedef struct {
     bool used;
     bool running;
     bool stop_requested;
+    bool close_retrying;
     uint32_t generation;
     uint8_t id;
     TaskHandle_t task;
@@ -102,6 +104,7 @@ typedef struct {
     uint16_t pending_cols;
     uint16_t pending_rows;
     char port_name[SOLAR_OS_PORT_NAME_MAX];
+    esp_err_t close_error;
     esp_err_t last_error;
     const solar_os_app_t *tick_app;
     solar_os_tick_stats_t tick_stats;
@@ -1056,15 +1059,44 @@ static void port_shell_process_requests(port_shell_state_t *state)
     }
 }
 
-static void port_shell_cleanup(port_shell_state_t *state, uint32_t generation)
+/* The slot stays reserved until close succeeds. Only its current owner may
+ * release the port, and the driver callback must run outside port_shells_lock. */
+static esp_err_t port_shell_release(port_shell_state_t *state, bool retry_once)
 {
-    if (state == NULL) {
-        return;
+    esp_err_t error = ESP_OK;
+    if (solar_os_port_handle_valid(&state->port)) {
+        error = solar_os_port_release(&state->port);
+        if (error != ESP_OK && retry_once) {
+            vTaskDelay(pdMS_TO_TICKS(PORT_SHELL_CLOSE_RETRY_MS));
+            error = solar_os_port_release(&state->port);
+        }
     }
+    if (error != ESP_OK) {
+        SOLAR_OS_LOGW(TAG, "session %u port %s close failed: %s",
+                      (unsigned)state->id, state->port_name, esp_err_to_name(error));
+    }
+
     portENTER_CRITICAL(&port_shells_lock);
-    if (state->used && state->generation == generation) {
+    if (error == ESP_OK) {
+        const uint32_t generation = state->generation;
+        memset(state, 0, sizeof(*state));
+        state->generation = generation;
+        state->port = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
+    } else {
+        state->task = NULL;
+        state->running = false;
         state->stop_requested = true;
+        state->close_error = error;
+        state->close_retrying = false;
     }
+    portEXIT_CRITICAL(&port_shells_lock);
+    return error;
+}
+
+static void port_shell_cleanup(port_shell_state_t *state)
+{
+    portENTER_CRITICAL(&port_shells_lock);
+    state->stop_requested = true;
     portEXIT_CRITICAL(&port_shells_lock);
 
     if (state->session != NULL) {
@@ -1120,31 +1152,19 @@ static void port_shell_cleanup(port_shell_state_t *state, uint32_t generation)
         state->app_operations = NULL;
     }
 
-    if (solar_os_port_handle_valid(&state->port)) {
-        (void)solar_os_port_release(&state->port);
-    }
-
-    portENTER_CRITICAL(&port_shells_lock);
-    if (state->used && state->generation == generation) {
-        memset(state, 0, sizeof(*state));
-        state->generation = generation;
-        state->port = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
-    }
-    portEXIT_CRITICAL(&port_shells_lock);
+    (void)port_shell_release(state, true);
 }
 
 static void port_shell_run(port_shell_state_t *state)
 {
     uint8_t buffer[PORT_SHELL_READ_BUF];
     uint32_t last_input_ms = port_shell_now_ms();
-    uint32_t generation = 0;
 
     portENTER_CRITICAL(&port_shells_lock);
     if (!state->used) {
         portEXIT_CRITICAL(&port_shells_lock);
         return;
     }
-    generation = state->generation;
     state->task = xTaskGetCurrentTaskHandle();
     state->running = true;
     portEXIT_CRITICAL(&port_shells_lock);
@@ -1185,7 +1205,7 @@ static void port_shell_run(port_shell_state_t *state)
     if (err != ESP_OK) {
         state->last_error = err;
         SOLAR_OS_LOGW(TAG, "session start failed on %s: %s", state->port_name, esp_err_to_name(err));
-        port_shell_cleanup(state, generation);
+        port_shell_cleanup(state);
         return;
     }
 
@@ -1240,7 +1260,7 @@ static void port_shell_run(port_shell_state_t *state)
                   (unsigned)state->id,
                   state->port_name,
                   (unsigned)uxTaskGetStackHighWaterMark(NULL));
-    port_shell_cleanup(state, generation);
+    port_shell_cleanup(state);
 }
 
 static void port_shell_task(void *arg)
@@ -1605,7 +1625,7 @@ size_t solar_os_port_shell_session_count(void)
 
     portENTER_CRITICAL(&port_shells_lock);
     for (size_t i = 0; i < PORT_SHELL_MAX; i++) {
-        if (port_shells[i].used) {
+        if (port_shells[i].used && !port_shells[i].stop_requested) {
             count++;
         }
     }
@@ -1623,7 +1643,7 @@ bool solar_os_port_shell_get_session_id(size_t index, uint8_t *session_id)
 
     portENTER_CRITICAL(&port_shells_lock);
     for (size_t i = 0; i < PORT_SHELL_MAX; i++) {
-        if (!port_shells[i].used) {
+        if (!port_shells[i].used || port_shells[i].stop_requested) {
             continue;
         }
         if (current == index) {
@@ -1687,8 +1707,8 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
                                                  uint8_t *session_id)
 {
     if (solar_os_shutdown_requested()) return ESP_ERR_INVALID_STATE;
-    solar_os_port_handle_t port = SOLAR_OS_PORT_HANDLE_INIT;
     solar_os_shell_session_t *session = NULL;
+    QueueHandle_t app_operations = NULL;
     solar_os_shell_terminal_profile_t requested_profile =
         SOLAR_OS_SHELL_TERMINAL_PROFILE_AUTO;
     solar_os_shell_charset_t charset = SOLAR_OS_SHELL_CHARSET_UTF8;
@@ -1726,6 +1746,9 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
     port_shell_state_t *state = port_shell_alloc_locked();
     const uint32_t generation = state != NULL ? state->generation : 0;
     const uint8_t allocated_id = state != NULL ? state->id : 0;
+    if (state != NULL) {
+        strlcpy(state->port_name, port_name, sizeof(state->port_name));
+    }
     portEXIT_CRITICAL(&port_shells_lock);
     if (state == NULL) {
         return ESP_ERR_NO_MEM;
@@ -1733,38 +1756,21 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
 
     char owner[SOLAR_OS_PORT_OWNER_MAX];
     port_shell_owner(state, owner, sizeof(owner));
-    err = solar_os_port_claim(port_name, owner, &port);
+    err = solar_os_port_claim(port_name, owner, &state->port);
     if (err != ESP_OK) {
-        portENTER_CRITICAL(&port_shells_lock);
-        if (state->generation == generation) {
-            state->used = false;
-        }
-        portEXIT_CRITICAL(&port_shells_lock);
-        return err;
+        goto rollback;
     }
 
     session = solar_os_shell_session_create();
     if (session == NULL) {
-        (void)solar_os_port_release(&port);
-        portENTER_CRITICAL(&port_shells_lock);
-        if (state->generation == generation) {
-            state->used = false;
-        }
-        portEXIT_CRITICAL(&port_shells_lock);
-        return ESP_ERR_NO_MEM;
+        err = ESP_ERR_NO_MEM;
+        goto rollback;
     }
-    QueueHandle_t app_operations =
-        solar_os_queue_create(PORT_APP_OPERATION_QUEUE_LEN,
-                              sizeof(port_app_operation_request_t *));
+    app_operations = solar_os_queue_create(PORT_APP_OPERATION_QUEUE_LEN,
+                                          sizeof(port_app_operation_request_t *));
     if (app_operations == NULL) {
-        solar_os_shell_session_destroy(session);
-        (void)solar_os_port_release(&port);
-        portENTER_CRITICAL(&port_shells_lock);
-        if (state->generation == generation) {
-            state->used = false;
-        }
-        portEXIT_CRITICAL(&port_shells_lock);
-        return ESP_ERR_NO_MEM;
+        err = ESP_ERR_NO_MEM;
+        goto rollback;
     }
 
     memset(&state->ctx, 0, sizeof(state->ctx));
@@ -1773,7 +1779,7 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
                           solar_os_context_gfx(ctx));
     solar_os_context_copy_session_handlers(&state->ctx, ctx);
     solar_os_shell_io_init_port(solar_os_shell_session_io(session),
-                                &port,
+                                &state->port,
                                 cols,
                                 rows);
     solar_os_shell_io_set_terminal_profile(solar_os_shell_session_io(session),
@@ -1783,17 +1789,11 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
     solar_os_shell_io_set_charset(solar_os_shell_session_io(session), charset);
 
     portENTER_CRITICAL(&port_shells_lock);
-    if (state->generation != generation || !state->used || state->stop_requested) {
-        if (state->generation == generation) {
-            state->used = false;
-        }
+    if (state->stop_requested) {
         portEXIT_CRITICAL(&port_shells_lock);
-        solar_os_queue_delete(app_operations);
-        solar_os_shell_session_destroy(session);
-        (void)solar_os_port_release(&port);
-        return ESP_ERR_INVALID_STATE;
+        err = ESP_ERR_INVALID_STATE;
+        goto rollback;
     }
-    state->port = port;
     state->session = session;
     state->app_operations = app_operations;
     state->run_startup = run_startup;
@@ -1803,8 +1803,6 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
     state->configured_size = configured_size;
     state->configured_cols = cols;
     state->configured_rows = rows;
-    state->last_error = ESP_OK;
-    strlcpy(state->port_name, port_name, sizeof(state->port_name));
     portEXIT_CRITICAL(&port_shells_lock);
 
     TaskHandle_t created_task = NULL;
@@ -1827,25 +1825,16 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
                                              &created_task,
                                              tskNO_AFFINITY,
                                              SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
-        portENTER_CRITICAL(&port_shells_lock);
-        if (state->generation == generation) {
-            const uint32_t failed_generation = state->generation;
-            memset(state, 0, sizeof(*state));
-            state->generation = failed_generation;
-            state->port = (solar_os_port_handle_t)SOLAR_OS_PORT_HANDLE_INIT;
-        }
-        portEXIT_CRITICAL(&port_shells_lock);
-        solar_os_queue_delete(app_operations);
-        solar_os_shell_session_destroy(session);
-        (void)solar_os_port_release(&port);
-        return ESP_ERR_NO_MEM;
+        err = ESP_ERR_NO_MEM;
+        goto rollback;
     }
 
     if (using_reserved_task) {
         xTaskNotifyGive(created_task);
     }
     portENTER_CRITICAL(&port_shells_lock);
-    if (state->used && state->generation == generation && state->task == NULL) {
+    if (state->used && state->generation == generation && !state->stop_requested &&
+        state->task == NULL) {
         state->task = created_task;
     }
     portEXIT_CRITICAL(&port_shells_lock);
@@ -1854,6 +1843,21 @@ esp_err_t solar_os_port_shell_start_with_options(solar_os_context_t *ctx,
         *session_id = allocated_id;
     }
     return ESP_OK;
+
+rollback:
+    portENTER_CRITICAL(&port_shells_lock);
+    state->stop_requested = true;
+    state->session = NULL;
+    state->app_operations = NULL;
+    portEXIT_CRITICAL(&port_shells_lock);
+    if (app_operations != NULL) {
+        solar_os_queue_delete(app_operations);
+    }
+    if (session != NULL) {
+        solar_os_shell_session_destroy(session);
+    }
+    (void)port_shell_release(state, true);
+    return err;
 }
 
 esp_err_t solar_os_port_shell_start(solar_os_context_t *ctx,
@@ -1871,24 +1875,44 @@ esp_err_t solar_os_port_shell_start(solar_os_context_t *ctx,
 esp_err_t solar_os_port_shell_prepare_shutdown(void)
 {
     bool pending = false;
+    esp_err_t close_error = ESP_OK;
     portENTER_CRITICAL(&port_shells_lock);
     for (size_t i = 0; i < PORT_SHELL_MAX; i++) {
-        if (port_shells[i].used) {
-            port_shells[i].stop_requested = true;
+        port_shell_state_t *state = &port_shells[i];
+        if (!state->used) {
+            continue;
+        }
+        if (state->close_error == ESP_OK || state->close_retrying) {
+            state->stop_requested = true;
             pending = true;
+        } else if (close_error == ESP_OK) {
+            close_error = state->close_error;
         }
     }
     portEXIT_CRITICAL(&port_shells_lock);
-    return pending ? ESP_ERR_NOT_FINISHED : ESP_OK;
+    return pending ? ESP_ERR_NOT_FINISHED : close_error;
 }
 
-esp_err_t solar_os_port_shell_stop(uint8_t session_id)
+esp_err_t solar_os_port_shell_stop(uint8_t session_id, bool allow_active_stop)
 {
     portENTER_CRITICAL(&port_shells_lock);
     port_shell_state_t *state = port_shell_by_id_locked(session_id);
     if (state == NULL) {
         portEXIT_CRITICAL(&port_shells_lock);
         return ESP_ERR_NOT_FOUND;
+    }
+    if (state->close_error != ESP_OK) {
+        if (state->close_retrying) {
+            portEXIT_CRITICAL(&port_shells_lock);
+            return ESP_ERR_NOT_FINISHED;
+        }
+        state->close_retrying = true;
+        portEXIT_CRITICAL(&port_shells_lock);
+        return port_shell_release(state, false);
+    }
+    if (!allow_active_stop && !state->stop_requested) {
+        portEXIT_CRITICAL(&port_shells_lock);
+        return ESP_ERR_NOT_ALLOWED;
     }
     const uint32_t generation = state->generation;
     state->stop_requested = true;
@@ -1898,9 +1922,10 @@ esp_err_t solar_os_port_shell_stop(uint8_t session_id)
         for (uint32_t i = 0; i < 20; i++) {
             portENTER_CRITICAL(&port_shells_lock);
             const bool finished = !state->used || state->generation != generation;
+            const esp_err_t close_error = finished ? ESP_OK : state->close_error;
             portEXIT_CRITICAL(&port_shells_lock);
-            if (finished) {
-                break;
+            if (finished || close_error != ESP_OK) {
+                return close_error;
             }
             vTaskDelay(pdMS_TO_TICKS(25));
         }
@@ -2000,6 +2025,7 @@ void solar_os_port_shell_print_list(solar_os_shell_io_t *io)
         bool used;
         bool running;
         bool stop_requested;
+        esp_err_t close_error;
         uint8_t id;
         solar_os_shell_terminal_profile_t terminal_profile;
         solar_os_tick_stats_t tick_stats;
@@ -2013,6 +2039,7 @@ void solar_os_port_shell_print_list(solar_os_shell_io_t *io)
         entries[i].used = port_shells[i].used;
         entries[i].running = port_shells[i].running;
         entries[i].stop_requested = port_shells[i].stop_requested;
+        entries[i].close_error = port_shells[i].close_error;
         entries[i].id = port_shells[i].id;
         entries[i].terminal_profile = port_shells[i].terminal_profile;
         entries[i].tick_stats = port_shells[i].tick_stats;
@@ -2037,6 +2064,12 @@ void solar_os_port_shell_print_list(solar_os_shell_io_t *io)
     for (size_t i = 0; i < PORT_SHELL_MAX; i++) {
         const port_shell_list_entry_t *entry = &entries[i];
         if (!entry->used) {
+            continue;
+        }
+        if (entry->close_error != ESP_OK) {
+            solar_os_shell_io_table_printf(io, "%-3u %-12.12s %-8s %-9s %-8.8s %s\n",
+                (unsigned)entry->id, entry->port_name, "shell", "close err",
+                entry->port_name, esp_err_to_name(entry->close_error));
             continue;
         }
         const char *state_name = entry->stop_requested ? "stopping" :

@@ -263,7 +263,7 @@ static int session_close_display(const char *target)
 static int session_stop_port_shell(uint32_t id)
 {
     if (id > UINT8_MAX) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    return solar_os_native_result(solar_os_port_shell_stop(id));
+    return solar_os_native_result(solar_os_port_shell_stop(id, true));
 }
 
 static bool session_port_is_local(uint32_t id)

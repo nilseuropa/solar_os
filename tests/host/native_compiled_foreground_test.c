@@ -5,6 +5,7 @@
 #include <string.h>
 #include "solar_os_native.h"
 #include "solar_os_native_app_manifest.h"
+#include "solar_os_native_storage.h"
 #include "solar_os_app_registry.h"
 #include "solar_os_memory.h"
 #include "native_abi_stubs/freertos/FreeRTOS.h"
@@ -14,10 +15,12 @@ typedef struct foreground_slot foreground_slot_t;
 typedef struct {
     const foreground_slot_t *slot;
     _Atomic(TaskHandle_t) worker;
-    atomic_bool done;
+    atomic_bool done, stop_requested;
     int argc, exit_code;
     esp_err_t result;
     char args[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN], detail[160];
+    char cwd[SOLAR_OS_APP_ARG_LEN];
+    solar_os_native_storage_context_t command_storage;
 } foreground_state_t;
 static foreground_slot_t *foreground_slots;
 static portMUX_TYPE foreground_slots_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -41,6 +44,12 @@ static esp_err_t foreground_write(const char *text, size_t bytes, void *user)
 static const void *foreground_get_service(const char *name, uint32_t abi, uint32_t size, void *user)
 { (void)name; (void)abi; (void)size; assert(user); return NULL; }
 static void foreground_worker_cleanup(void *user) { assert(user); ++cleanups; }
+esp_err_t solar_os_native_storage_init(solar_os_native_storage_context_t *storage,
+    const char *cwd, solar_os_native_cancel_fn cancel, void *cancel_user)
+{
+    assert(storage && cwd && cancel && cancel_user);
+    return ESP_OK;
+}
 static int entry(int argc, char **argv) { assert(argc == 1 && !strcmp(argv[0], "compiled")); return entry_code; }
 static const solar_os_native_app_manifest_v2_t manifest = {
     .magic = SOLAR_OS_NATIVE_APP_MANIFEST_MAGIC, .lifecycle_abi = 2, .struct_size = sizeof(manifest),
@@ -78,14 +87,14 @@ int main(void)
     assert(solar_os_native_foreground_find("compiled")->app == app);
     assert(!solar_os_native_foreground_find("missing"));
     assert(solar_os_native_foreground_resolve("/missing.elf", &again, NULL, 0) == ESP_ERR_NOT_SUPPORTED && !again);
-    assert(foreground_prepare_slot("/shadow.elf", &manifest, NULL, &again) == ESP_ERR_INVALID_STATE);
+    assert(foreground_prepare_slot("/shadow.elf", &manifest, NULL, false, &again) == ESP_ERR_INVALID_STATE);
     solar_os_native_app_manifest_v2_t changed = manifest;
     ++changed.worker_stack_bytes;
-    assert(foreground_prepare_slot("compiled", &changed, &component, &again) == ESP_ERR_INVALID_STATE);
+    assert(foreground_prepare_slot("compiled", &changed, &component, false, &again) == ESP_ERR_INVALID_STATE);
     changed = manifest; changed.worker_priority = 0;
-    assert(foreground_prepare_slot("bad", &changed, NULL, &again) == ESP_ERR_INVALID_RESPONSE);
+    assert(foreground_prepare_slot("bad", &changed, NULL, false, &again) == ESP_ERR_INVALID_RESPONSE);
     changed = manifest; strcpy(changed.id, "other");
-    assert(foreground_prepare_slot("compiled", &changed, &component, &again) == ESP_ERR_INVALID_RESPONSE);
+    assert(foreground_prepare_slot("compiled", &changed, &component, false, &again) == ESP_ERR_INVALID_RESPONSE);
     foreground_state_t state = {.slot = foreground_find_slot(app), .argc = 1};
     strcpy(state.args[0], "compiled");
     foreground_worker(&state);
@@ -95,7 +104,15 @@ int main(void)
     foreground_worker(&state);
     assert(state.result == ESP_FAIL && strstr(state.detail, "entry returned an error"));
     assert(dispatches == 2 && cleanups == 2 && deletions == 2);
-    solar_os_memory_free(foreground_slots);
+    assert(app->app_class == SOLAR_OS_APP_CLASS_GUI);
+    const solar_os_app_t *livescript = NULL;
+    assert(solar_os_native_foreground_resolve_livescript("/livescript.elf", &livescript) == ESP_OK);
+    assert(livescript && livescript->app_class == SOLAR_OS_APP_CLASS_COMMAND);
+    while (foreground_slots) {
+        foreground_slot_t *slot = foreground_slots;
+        foreground_slots = slot->next;
+        solar_os_memory_free(slot);
+    }
     assert(!allocations);
     return 0;
 }

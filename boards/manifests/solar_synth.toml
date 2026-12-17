@@ -1,0 +1,172 @@
+schema = 1
+extends = "esp32_s3_devkitc1_n16r8"
+
+[board]
+id = "solar_synth"
+name = "Solar Synth"
+vendor = "SolarOS"
+
+[build]
+drivers = ["display_ili9488", "pointer_xpt2046", "audio_expansion"]
+capabilities = ["display", "display_brightness", "streaming_display", "pointer", "audio", "buttons"]
+required_packages = ["service_buttons", "job_midi"]
+
+[header]
+includes = ["solar_os_buttons.h", "solar_os_keys.h"]
+
+[defines]
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"ILI9488"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "480"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "320"
+SOLAR_OS_BOARD_BUTTONS = '''{ \
+  {.pin = GPIO_NUM_1,  .name = "UP",     .key = SOLAR_OS_KEY_UP,     .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
+  {.pin = GPIO_NUM_47, .name = "DOWN",   .key = SOLAR_OS_KEY_DOWN,   .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
+  {.pin = GPIO_NUM_39, .name = "LEFT",   .key = SOLAR_OS_KEY_LEFT,   .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
+  {.pin = GPIO_NUM_40, .name = "RIGHT",  .key = SOLAR_OS_KEY_RIGHT,  .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
+  {.pin = GPIO_NUM_41, .name = "ENTER",  .key = SOLAR_OS_KEY_ENTER,  .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
+  {.pin = GPIO_NUM_42, .name = "ESCAPE", .key = SOLAR_OS_KEY_ESCAPE, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP} \
+}'''
+
+[runtime]
+uart_ports = ["UART_NUM_2"]
+
+[[buses]]
+name = "spi0"
+cs = [10, 4]
+
+[[buses]]
+name = "midi0"
+protocol = "midi"
+sharing = "exclusive"
+port = "UART_NUM_1"
+tx = 17
+rx = 18
+
+[[devices]]
+driver = "ili9488"
+name = "display0"
+bindings = { spi = "spi0", cs = 10, dc = 14, reset = 15, bl = 16, active = 1, pwm = 1, rotation = 3 }
+
+[[devices]]
+driver = "xpt2046"
+name = "touch0"
+# In this landscape orientation, raw Y increases rightward and raw X increases upward.
+bindings = { spi = "spi0", cs = 4, irq = 5, display = "display0", swap_xy = 1, invert_y = 1 }
+
+[[devices]]
+driver = "pcm5102"
+name = "audio0"
+bindings = { i2s = 1, bck = 6, din = 7, rck = 21 }
+
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "Up button"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "XPT2046 CS"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "XPT2046 PENIRQ"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "PCM5102 BCK"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 7
+policy = "fixed"
+role = "PCM5102 DIN"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "ILI9488 CS"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "ILI9488 D/C"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 15
+policy = "fixed"
+role = "ILI9488 RESET"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 16
+policy = "fixed"
+role = "ILI9488 backlight PWM"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 17
+policy = "fixed"
+role = "MIDI OUT"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 18
+policy = "fixed"
+role = "MIDI IN"
+adc = false
+pwm = false
+
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "PCM5102 LRCK"
+pwm = false
+
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "Left button"
+pwm = false
+
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "Right button"
+pwm = false
+
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "Enter button"
+pwm = false
+
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "Escape button"
+pwm = false
+
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "Down button"
+pwm = false

@@ -28,8 +28,8 @@ reticulum announce
 reticulum announces
 ```
 
-Starting the job loads the module and restores saved LXMF instances. Stop
-the job before using `pkg unload reticulum` or `pkg remove reticulum`.
+Messages and the Reticulum job load the module and restore saved LXMF instances.
+Stop the job before using `pkg unload reticulum` or `pkg remove reticulum`.
 Unloading preserves messaging history, profiles, and identities.
 
 The clock must be set (RTC or NTP) because announces carry timestamps that
@@ -144,11 +144,15 @@ The first start also creates an instance named `lxmf`, enabled, announcing
 the device hostname, unless an LXMF instance already exists. This happens
 once per node, including the first start after upgrading from a build
 without LXMF; an instance removed later is not made again.
-After starting the job, choose **Add instance** and **LXMF (Reticulum)**
-in `messages` to add another identity. An empty display name uses the device
-hostname. From the shell, `messages add lxmf`
-creates another, with an identity generated then and kept as that
-instance's Credentials record. An instance whose identity has gone missing
+After installing the module, open `messages` and choose **Add instance** and
+**LXMF (Reticulum)** to create an identity. An empty display name uses the
+device hostname. From **Connections**, select the instance and choose
+**Start worker** to enter a TCP server address, a LoRa radio and profile, or
+both. One Reticulum worker serves every LXMF instance.
+
+After loading the provider, `messages add lxmf` also creates an instance.
+Its identity is generated at creation and kept in its Credentials record.
+An instance whose identity has gone missing
 stays offline, and `reticulum lxmf status` says so and where it was expected;
 `reticulum lxmf identity generate NAME` gives it a new one, and a new address.
 Replacing a working identity takes `messages disconnect NAME` and `--force`. Each instance announces its own

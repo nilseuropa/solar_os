@@ -19,7 +19,8 @@ before registering. Ordinary module pointers remain fixed. See
 Native foreground apps are trusted ESP32-S3 modules. They use the same sessions,
 display ownership, keyboard shortcuts and cold-state lifecycle as built-in apps.
 Emulators such as [Apple II Plus](app.apple2.md), [Commodore 64](app.c64.md),
-[Game Boy](app.gameboy.md) and [amiga](app.amiga.md) are foreground apps.
+[Game Boy](app.gameboy.md), [amiga](app.amiga.md) and [Uxn](app.uxn.md) are
+foreground apps.
 Their CPU cores and guest state belong to their modules.
 
 ## Quick reference
@@ -52,8 +53,11 @@ Tab completion for their arguments.
 `SOLAR_OS_NATIVE_APP_CONSOLE` lets a TUI worker use the display or port shell.
 Text written through the native host appears in the session. A console worker
 can acquire its display surface through `foreground.console_gfx_acquire` and
-use the `gfx` table on the worker task. Release the surface before switching
-back to text. A port session has no foreground graphics surface.
+use the `gfx` table on the worker task. When available, poll
+`foreground.console_gfx_take_redraw` and repaint the full surface when it
+returns true. The display can request a repaint when an overlay closes.
+Release the surface before switching back to text. A port session has no
+foreground graphics surface.
 
 Discovery reads ELF headers, dynamic symbols and the foreground manifest without
 loading the whole app into memory. Launch validates the complete ELF and checks

@@ -2,8 +2,10 @@
 
 The ESP32-S3 library contains microReticulum, the TCP and LoRa transports,
 and the LXMF provider. The firmware provides the `reticulum` command and a
-background job that holds a library lease until its worker returns. Start the
-job to load the provider and restore any saved LXMF instances.
+background job that holds a library lease until its worker returns. After
+installation, use **Messages → Add instance → LXMF (Reticulum)** to create an
+identity. In **Connections**, choose **Start worker** to configure the transport.
+Messages and the job both restore saved LXMF instances when loading the provider.
 
 ```text
 pkg install reticulum

@@ -738,7 +738,7 @@ static bool telnetd_cleanup_client(void)
         (void)shutdown(fd, SHUT_RDWR);
     }
     if (session_id != 0 && solar_os_port_shell_is_session_id(session_id)) {
-        (void)solar_os_port_shell_stop(session_id);
+        (void)solar_os_port_shell_stop(session_id, true);
         for (uint32_t i = 0;
              i < TELNETD_STOP_WAIT_MS / 25U &&
              solar_os_port_shell_is_session_id(session_id);
