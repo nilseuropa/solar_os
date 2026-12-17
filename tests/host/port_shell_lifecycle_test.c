@@ -16,6 +16,9 @@
 #define PORT_SHELL_DEFAULT_COLS 80
 #define PORT_SHELL_DEFAULT_ROWS 24
 #define PORT_SHELL_CLOSE_RETRY_MS 25
+#define PORT_SHELL_SHUTDOWN_CLOSE_ATTEMPTS 8U
+#define PORT_SHELL_SHUTDOWN_RETRY_MS 250U
+#define xTaskGetTickCount() ((TickType_t)0)
 #define PORT_SHELL_TASK_STACK 24576
 #define PORT_SHELL_TASK_PRIORITY 2
 #define SOLAR_OS_TASK_STOP_POLL_MS 10
@@ -196,7 +199,8 @@ static void assert_claim_pending(uint8_t id)
     assert(solar_os_port_shell_session_count() == 0);
     assert(port_shells[0].task == NULL);
     assert(solar_os_port_handle_valid(&port_shells[0].port));
-    assert(solar_os_port_shell_prepare_shutdown() == ESP_ERR_TIMEOUT);
+    /* Shutdown retries this claim; port_shell_shutdown_test.c covers it. */
+    assert(port_shells[0].close_error == ESP_ERR_TIMEOUT && !port_shells[0].close_retrying);
     solar_os_port_handle_t probe = SOLAR_OS_PORT_HANDLE_INIT;
     assert(solar_os_port_claim("probe", "other", &probe) == ESP_ERR_INVALID_STATE);
     assert(solar_os_port_unregister("probe") == ESP_ERR_INVALID_STATE);

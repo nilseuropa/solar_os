@@ -438,7 +438,9 @@ flushes and unmounts persistent storage, and shows **Powered off** before
 power-down. Save unsaved documents before shutdown; closing an app does not
 automatically save edits. RAMFS contents and running sessions are discarded.
 Cleanup failures are reported and prevent power-down. Use RESET or cycle power
-to restart after a cleanup failure.
+to restart after a cleanup failure. A port shell whose port failed to close is
+retried for about two seconds; if the port still cannot close, shutdown stops
+and reports the driver's error.
 
 Shutdown uses the board's declared hardware power-off provider when available:
 the Pi0cket CL-32 controller, AXP2101 on Waveshare ESP32-S3-ePaper-3.97, and BQ25896

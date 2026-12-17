@@ -31,6 +31,11 @@ SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(PORT_SHELL_TASK_STACK);
 #define PORT_SHELL_READ_BUF 64
 #define PORT_SHELL_READ_TIMEOUT_MS 50U
 #define PORT_SHELL_CLOSE_RETRY_MS 25U
+/* Shutdown retries a claim whose close failed at most this often, and this
+ * many times, so the driver's error stops shutdown well within its stage
+ * timeout when the port never recovers. */
+#define PORT_SHELL_SHUTDOWN_CLOSE_ATTEMPTS 8U
+#define PORT_SHELL_SHUTDOWN_RETRY_MS 250U
 #define PORT_SHELL_ESC_FLUSH_MS 40U
 #define PORT_SHELL_TICK_MS 100U
 #define PORT_SHELL_DEFAULT_COLS 80
@@ -79,6 +84,8 @@ typedef struct {
     bool running;
     bool stop_requested;
     bool close_retrying;
+    uint8_t shutdown_close_attempts;
+    TickType_t shutdown_close_tick;
     uint32_t generation;
     uint8_t id;
     TaskHandle_t task;
@@ -1872,8 +1879,32 @@ esp_err_t solar_os_port_shell_start(solar_os_context_t *ctx,
                                                   session_id);
 }
 
+/* Runs on the runtime task, which may block in a driver close. Each poll
+ * retries a due failed claim once, outside port_shells_lock; close_retrying
+ * keeps a concurrent session close from releasing the same claim. */
 esp_err_t solar_os_port_shell_prepare_shutdown(void)
 {
+    for (size_t i = 0; i < PORT_SHELL_MAX; i++) {
+        port_shell_state_t *state = &port_shells[i];
+        const TickType_t now = xTaskGetTickCount();
+        bool retry = false;
+        portENTER_CRITICAL(&port_shells_lock);
+        if (state->used && state->close_error != ESP_OK && !state->close_retrying &&
+            state->shutdown_close_attempts < PORT_SHELL_SHUTDOWN_CLOSE_ATTEMPTS &&
+            (state->shutdown_close_attempts == 0U ||
+             (TickType_t)(now - state->shutdown_close_tick) >=
+                 pdMS_TO_TICKS(PORT_SHELL_SHUTDOWN_RETRY_MS))) {
+            state->close_retrying = true;
+            state->shutdown_close_attempts++;
+            state->shutdown_close_tick = now;
+            retry = true;
+        }
+        portEXIT_CRITICAL(&port_shells_lock);
+        if (retry) {
+            (void)port_shell_release(state, false);
+        }
+    }
+
     bool pending = false;
     esp_err_t close_error = ESP_OK;
     portENTER_CRITICAL(&port_shells_lock);
@@ -1882,7 +1913,8 @@ esp_err_t solar_os_port_shell_prepare_shutdown(void)
         if (!state->used) {
             continue;
         }
-        if (state->close_error == ESP_OK || state->close_retrying) {
+        if (state->close_error == ESP_OK || state->close_retrying ||
+            state->shutdown_close_attempts < PORT_SHELL_SHUTDOWN_CLOSE_ATTEMPTS) {
             state->stop_requested = true;
             pending = true;
         } else if (close_error == ESP_OK) {

@@ -1,4 +1,5 @@
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
@@ -36,6 +37,49 @@ class PortShellLifecycleTest(unittest.TestCase):
                 str(ROOT / "src/services/solar_os_stream.c"), "-lm", "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True, timeout=20)
+
+    def test_shutdown_fixture_follows_the_production_retry_policy(self):
+        source = (ROOT / "src/services/solar_os_port_shell.c").read_text()
+        for name, value in (("PORT_SHELL_CLOSE_RETRY_MS", "25U"),
+                            ("PORT_SHELL_SHUTDOWN_CLOSE_ATTEMPTS", "8U"),
+                            ("PORT_SHELL_SHUTDOWN_RETRY_MS", "250U")):
+            self.assertTrue(re.search(rf"(?m)^#define {name} {value}$", source), name)
+        self.assertIn("#define SHUTDOWN_STAGE_TIMEOUT_MS 10000U",
+                      (ROOT / "src/services/solar_os_shutdown.c").read_text())
+
+    def test_shutdown_retries_retained_claims_within_a_bounded_policy(self):
+        source = (ROOT / "src/services/solar_os_port_shell.c").read_text()
+        functions = production_functions(source, (
+            "port_shell_owner", "port_shell_release", "port_shell_cleanup",
+            "port_shell_validate_port", "port_shell_by_id_locked", "port_shell_alloc_locked",
+            "solar_os_port_shell_is_session_id", "solar_os_port_shell_start_with_options",
+            "solar_os_port_shell_prepare_shutdown", "solar_os_port_shell_stop"))
+        types = source[source.index("typedef struct {"):source.index("/* Port-shell state")]
+        with tempfile.TemporaryDirectory() as tmp:
+            temporary = Path(tmp)
+            (temporary / "port_shell_lifecycle_types.inc").write_text(types)
+            (temporary / "port_shell_lifecycle.inc").write_text(functions)
+            binary = temporary / "port-shell-shutdown"
+            subprocess.run([
+                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                "-include", str(ROOT / "tests/host/compat.h"),
+                "-I", tmp, "-I", str(ROOT / "tests/host/native_abi_stubs"),
+                "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
+                "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
+                str(ROOT / "tests/host/port_shell_shutdown_test.c"),
+                str(ROOT / "src/services/solar_os_port.c"),
+                str(ROOT / "src/services/solar_os_stream.c"),
+                str(ROOT / "src/services/solar_os_shutdown.c"), "-lm", "-o", str(binary),
+            ], check=True)
+            scenarios = subprocess.run([str(binary), "--list"], check=True,
+                                       capture_output=True, text=True).stdout.split()
+            self.assertGreaterEqual(len(scenarios), 12)
+            for scenario in scenarios:
+                with self.subTest(scenario=scenario):
+                    result = subprocess.run([str(binary), scenario], capture_output=True,
+                                            text=True, timeout=20)
+                    self.assertEqual(result.returncode, 0, result.stderr[-2000:])
 
     def test_boot_reservation_retires_after_cleanup_and_workers_can_restart(self):
         source = (ROOT / "src/services/solar_os_port_shell.c").read_text()
