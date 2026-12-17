@@ -2393,6 +2393,7 @@ expansion_drivers = ["solar_os_stc8h_keyboard_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "driver_pwm_port"]
 sources = [
   "services/solar_os_cardkb_codec.c",
+  "services/solar_os_stc8h_compose.c",
   "services/solar_os_stc8h_keyboard.c",
   "services/solar_os_stc8h_keyboard_driver.c",
 ]
