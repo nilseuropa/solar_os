@@ -12,13 +12,15 @@
 #include "solar_os_writer_buffer.h"
 #include "solar_os_writer_files.h"
 
+#define WRITER_MAX_ZOOM 4
+
 static struct {
     solar_os_writer_buffer_t buffer;
     bool dirty, recovery_written;
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     char metadata_path[SOLAR_OS_STORAGE_PATH_MAX];
     char recovery_path[SOLAR_OS_STORAGE_PATH_MAX];
-    size_t cursor;
+    size_t cursor, saved_scroll_anchor;
     int zoom;
 } writer;
 static const char *fail_publish;
@@ -119,6 +121,25 @@ int main(void)
     expect_file(writer.recovery_path, "");
     expect_file(writer.metadata_path, "0 0 2\ndocument.md\n");
     assert(rename_conflicts == 0);
+
+    /* A saved byte offset may fall inside a character after an external edit. */
+    edit("abcd", 2);
+    writer_save_metadata();
+    edit("xż", 0);
+    writer_load_metadata();
+    assert(writer.cursor == 1 && writer.saved_scroll_anchor == 1);
+    edit("€", 0);
+    writer_load_metadata();
+    assert(writer.cursor == 0 && writer.saved_scroll_anchor == 0);
+    edit("𐍈", 0);
+    writer_load_metadata();
+    assert(writer.cursor == 0 && writer.saved_scroll_anchor == 0);
+    edit("żx", 0);
+    writer_load_metadata();
+    assert(writer.cursor == 2 && writer.saved_scroll_anchor == 2);
+    edit("x", 0);
+    writer_load_metadata();
+    assert(writer.cursor == 1 && writer.saved_scroll_anchor == 1);
 
     solar_os_writer_buffer_free(&writer.buffer);
     assert(unlink(writer.recovery_path) == 0);
