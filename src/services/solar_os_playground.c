@@ -2187,6 +2187,69 @@ static bool playground_package_cancelled(void *user)
     return playground_operation_cancelled(state->cancel, state->cancel_generation);
 }
 
+static esp_err_t playground_remove_previous_runtimes(
+    const solar_os_playground_app_info_t *app,
+    solar_os_playground_progress_fn progress_fn,
+    void *progress_user)
+{
+    const solar_os_playground_progress_t progress = {
+        .stage = SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL,
+    };
+    const size_t mount_count = solar_os_storage_mount_count();
+    for (size_t i = 0U; i < mount_count; i++) {
+        solar_os_storage_mount_info_t mount;
+        if (!solar_os_storage_get_mount(i, &mount) ||
+            (mount.type != SOLAR_OS_STORAGE_MOUNT_SD &&
+             mount.type != SOLAR_OS_STORAGE_MOUNT_FLASH)) {
+            continue;
+        }
+        for (unsigned kind = SOLAR_OS_PLAYGROUND_RUNTIME_PYTHON;
+             kind <= SOLAR_OS_PLAYGROUND_RUNTIME_C; kind++) {
+            const solar_os_playground_runtime_t runtime = (solar_os_playground_runtime_t)kind;
+            if (runtime == app->runtime) {
+                continue;
+            }
+            char root[SOLAR_OS_STORAGE_PATH_MAX];
+            char retired[SOLAR_OS_STORAGE_PATH_MAX];
+            esp_err_t err = playground_app_root_fields(
+                mount.mount_point, runtime, app->id, root, sizeof(root), false);
+            if (err == ESP_OK) {
+                err = solar_os_storage_sibling_path(root, ".retired", retired, sizeof(retired));
+            }
+            if (err != ESP_OK) {
+                playground_report(progress_fn, progress_user, &progress);
+                return err;
+            }
+            solar_os_playground_app_info_t previous;
+            err = playground_read_installed_app(root, app->id, runtime, &previous);
+            if (err == ESP_ERR_NO_MEM || err == ESP_FAIL) {
+                playground_report(progress_fn, progress_user, &progress);
+                return err;
+            }
+            const bool replace = err == ESP_OK &&
+                playground_version_at_least(app->version, previous.version);
+            struct stat st;
+            if (!replace && stat(retired, &st) != 0 && errno == ENOENT) {
+                continue;
+            }
+            playground_report(progress_fn, progress_user, &progress);
+            err = playground_remove_tree(retired);
+            if (err == ESP_OK && replace) {
+                /* Hide the old entry in one step. A retry can finish an interrupted removal. */
+                if (rename(root, retired) == 0) {
+                    err = playground_remove_tree(retired);
+                } else if (errno != ENOENT) {
+                    err = ESP_FAIL;
+                }
+            }
+            if (err != ESP_OK) {
+                return err;
+            }
+        }
+    }
+    return ESP_OK;
+}
+
 static void playground_package_progress(size_t received, size_t total, void *user)
 {
     const playground_package_progress_t *state = user;
@@ -2411,9 +2474,12 @@ static esp_err_t playground_install_package(
     }
     if (err == ESP_OK) {
         (void)playground_remove_tree(backup_path);
-        progress.stage = SOLAR_OS_PLAYGROUND_PROGRESS_DONE;
-        playground_report(progress_fn, progress_user, &progress);
+        err = playground_remove_previous_runtimes(app, progress_fn, progress_user);
         (void)playground_sync_aliases();
+        if (err == ESP_OK) {
+            progress.stage = SOLAR_OS_PLAYGROUND_PROGRESS_DONE;
+            playground_report(progress_fn, progress_user, &progress);
+        }
     } else if (stage_owned) {
         (void)playground_remove_tree(stage_path);
     }

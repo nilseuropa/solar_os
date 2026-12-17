@@ -472,10 +472,21 @@ static void playground_render_details(void)
     }
 }
 
+static solar_os_playground_progress_stage_t playground_progress_stage(void)
+{
+    portENTER_CRITICAL(&playground_app_lock);
+    const solar_os_playground_progress_stage_t stage = playground.progress.stage;
+    portEXIT_CRITICAL(&playground_app_lock);
+    return stage;
+}
+
 static bool playground_operation_cancellable(void)
 {
-    return playground.operation == PLAYGROUND_OPERATION_REFRESH ||
-        playground.operation == PLAYGROUND_OPERATION_INSTALL;
+    const solar_os_playground_progress_stage_t stage = playground_progress_stage();
+    return (playground.operation == PLAYGROUND_OPERATION_REFRESH ||
+            playground.operation == PLAYGROUND_OPERATION_INSTALL) &&
+        stage != SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL &&
+        stage != SOLAR_OS_PLAYGROUND_PROGRESS_DONE;
 }
 
 static void playground_render_progress(void)
@@ -496,6 +507,8 @@ static void playground_render_progress(void)
         label = "Loading local catalog";
     } else if (playground.operation == PLAYGROUND_OPERATION_UNINSTALL) {
         label = "Removing";
+    } else if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL) {
+        label = "Removing previous version";
     } else if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_VERIFY || package_received) {
         label = refresh ? "Checking catalog" : "Verifying";
     } else if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_INSTALL) {
@@ -525,7 +538,8 @@ static void playground_render(void)
     playground_render_header();
     if (!playground.busy ||
         (playground.operation != PLAYGROUND_OPERATION_RELOAD &&
-         playground.operation != PLAYGROUND_OPERATION_UNINSTALL)) {
+         playground.operation != PLAYGROUND_OPERATION_UNINSTALL &&
+         playground_progress_stage() != SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL)) {
         if (playground.details) {
             playground_render_details();
         } else {
@@ -681,6 +695,11 @@ static void playground_finish_operation(void)
             message = "application uninstalled";
         }
         strlcpy(playground.status, message, sizeof(playground.status));
+    } else if (completed_operation == PLAYGROUND_OPERATION_INSTALL &&
+               playground_progress_stage() == SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL) {
+        snprintf(playground.status, sizeof(playground.status),
+                 "Installed. Previous version cleanup failed (%s). Reinstall to retry.",
+                 esp_err_to_name(result));
     } else if (playground.stop_requested) {
         strlcpy(playground.status, "cancelled", sizeof(playground.status));
     } else if (playground.build_detail[0]) {
