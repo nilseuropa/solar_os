@@ -78,9 +78,10 @@ int main(void)
     def test_busy_cancellation_and_failed_publication_preserve_package(self):
         subprocess.run(["make", "-C", str(HOST), "playground_install_test"], check=True)
         with tempfile.TemporaryDirectory(prefix="playground-") as root:
-            storage, server = Path(root, "sd"), Path(root, "server")
+            storage, server, flash = Path(root, "sd"), Path(root, "server"), Path(root, "flash")
             storage.mkdir()
             server.mkdir()
+            flash.mkdir()
             fixture = server / "entries.zip"
             payload = b"stored ZIP entry"
             with ZipFile(fixture, "w") as entries:
@@ -109,4 +110,4 @@ int main(void)
                                 "name": "Lua Tool", "archive": "lua-tool.sopkg"}],
             }))
             subprocess.run([str(HOST / "playground_install_test"), str(storage), str(server),
-                            digest, str(len(data))], check=True)
+                            digest, str(len(data)), str(flash)], check=True)

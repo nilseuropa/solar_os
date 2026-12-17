@@ -4088,6 +4088,10 @@ review = "8dd33bb5b051d438ff8925d9f03e28639a9dae97330057e73430d0c55083c02e"
 reason = "The built-in audio hardware adapters retire their endpoints during hardware detachment, with its claim and rollback rules. Public consumers close stream leases and use expansion lifecycle operations."
 review = "60bff327ff6b13e9374612bf4a2c2a484766689c981ff88212d3caa333eea9c1"
 
+[internal.solar_os_synth_voice_note_on_from]
+reason = "The built-in Synth arpeggiator supplies its previous pitch to preserve mono portamento across the step gate."
+review = "90e7ce7dc4aabcf355fbe15b5564f3a8d373f15e6f2d5c07eebda7c9459b82e5"
+
 [internal.solar_os_display_link_create]
 reason = "The SPI DLP expansion driver owns GPIO reset and ready signals and the ESP-IDF SPI device. Attach that configured display driver through expansion.attach."
 review = "e8f11b9aced429d35b6cd0a4ee8ec3e0b186b3fff45497756905ee3e75ceb97c"

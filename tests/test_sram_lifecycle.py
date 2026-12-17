@@ -536,6 +536,50 @@ int main(void) {
     assert(solar_os_synth_voice_all_notes_off("test") == ESP_OK);
     assert(solar_os_synth_voice_stop("test") == ESP_OK && live == 0);
 
+    /* A gated mono step reattacks while both oscillators keep sliding. */
+    config.release_ms = 20;
+    assert(solar_os_synth_voice_configure("test", &config) == ESP_OK);
+    assert(solar_os_synth_voice_note_on("test", 440, 100) == ESP_OK);
+    render_callback(first, 256, 16000, render_user);
+    assert(solar_os_synth_voice_note_off("test", 440) == ESP_OK);
+    render_callback(first, 16, 16000, render_user);
+    const synth_voice_t *mono = &voice_state.voices[0];
+    const uint32_t tail_phase = mono->phase;
+    const uint32_t tail_step = mono->phase_step;
+    const uint32_t tail_step2 = mono->oscillator2_phase_step;
+    assert(mono->stage == VOICE_STAGE_RELEASE);
+    assert(solar_os_synth_voice_note_on_from("test", 660, 80, 440) == ESP_OK);
+    assert(mono->stage == VOICE_STAGE_REATTACK && mono->phase == tail_phase);
+    assert(mono->phase_step == tail_step && mono->oscillator2_phase_step == tail_step2);
+    assert(mono->glide_frames_remaining == 640);
+    render_callback(first, 256, 16000, render_user);
+    const uint32_t intermediate_step = mono->phase_step;
+    assert(intermediate_step > tail_step && intermediate_step < mono->phase_step_target);
+    assert(mono->oscillator2_phase_step > tail_step2 &&
+           mono->oscillator2_phase_step < mono->oscillator2_phase_step_target);
+    assert(solar_os_synth_voice_note_off("test", 660) == ESP_OK);
+    assert(solar_os_synth_voice_note_on_from("test", 660, 80, 660) == ESP_OK);
+    assert(mono->phase_step == intermediate_step && mono->glide_frames_remaining == 384);
+    render_callback(first, 256, 16000, render_user);
+    render_callback(first, 128, 16000, render_user);
+    assert(mono->phase_step == mono->phase_step_target && mono->glide_frames_remaining == 0);
+
+    /* The next step can glide even after the gate's release tail is silent. */
+    assert(solar_os_synth_voice_note_off("test", 660) == ESP_OK);
+    render_callback(first, 256, 16000, render_user);
+    render_callback(first, 256, 16000, render_user);
+    assert(!mono->active);
+    assert(solar_os_synth_voice_note_on_from("test", 440, 100, 660) == ESP_OK);
+    assert(mono->stage == VOICE_STAGE_ATTACK);
+    render_callback(first, 1, 16000, render_user);
+    assert(mono->glide_frames_remaining == 639);
+    assert(mono->phase_step > mono->phase_step_target && mono->phase_step <
+           voice_phase_step_for_frequency(660, 16000));
+    assert(solar_os_synth_voice_note_off("test", 440) == ESP_OK);
+    assert(solar_os_synth_voice_note_on("test", 660, 100) == ESP_OK);
+    assert(mono->phase_step == mono->phase_step_target && mono->glide_frames_remaining == 0);
+    assert(solar_os_synth_voice_stop("test") == ESP_OK && live == 0);
+
     size_t bell = 0;
     while (bell < sizeof(synth_factory_preset_names) / sizeof(synth_factory_preset_names[0]) &&
            strcmp(synth_factory_preset_names[bell], "DIGITAL BELL") != 0) {

@@ -25,6 +25,12 @@ esp_err_t solar_os_synth_voice_configure_performance(
 esp_err_t solar_os_synth_voice_note_on(const char *owner,
                                        uint32_t frequency_hz,
                                        uint8_t velocity);
+/* In mono, carry portamento across a gated retrigger. Use the previous pitch
+ * as the starting point once the release tail has fully faded. */
+esp_err_t solar_os_synth_voice_note_on_from(const char *owner,
+                                           uint32_t frequency_hz,
+                                           uint8_t velocity,
+                                           uint32_t previous_frequency_hz);
 esp_err_t solar_os_synth_voice_note_off(const char *owner,
                                         uint32_t frequency_hz);
 esp_err_t solar_os_synth_voice_all_notes_off(const char *owner);

@@ -112,6 +112,12 @@ catalog tree. Press `u` to uninstall an installed application after
 confirmation. The same actions are available after pressing `Enter` or `Right`
 for details; `r` runs an installed copy.
 
+When an update switches an app to a different runtime, Playground removes
+copies with the same app ID and an equal or older version from the other
+runtime directories on mounted flash and SD storage. Removal starts after
+the new installation succeeds. Settings saved inside the old app directory
+are removed with that copy.
+
 Playground shows progress in a popup during a catalog refresh or app
 installation. The popup names the current stage and shows a percentage when
 available. Press `Esc` to cancel a refresh or installation in progress.
