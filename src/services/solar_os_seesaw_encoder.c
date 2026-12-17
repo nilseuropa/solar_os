@@ -471,6 +471,16 @@ static void seesaw_worker(void *arg)
     solar_os_task_delete_internal(NULL);
 }
 
+/* Ask the worker to exit and wait for it. There is no task notification: the
+ * worker can exit and delete itself at any time after it sees the flag, so its
+ * handle may be stale. The worker wakes on its poll timer and sees the flag
+ * itself. A retry after a timeout only waits again. */
+static bool worker_stop(solar_os_seesaw_device_t *device)
+{
+    device->stop_requested = true;
+    return solar_os_task_wait_done(device->worker_task, &device->worker_done, SOLAR_OS_TASK_STOP_WAIT_MS);
+}
+
 /* Encoder service callbacks: a fresh POSITION read, clockwise positive. */
 static esp_err_t encoder_read(void *ctx, int32_t *count)
 {
@@ -569,6 +579,23 @@ esp_err_t solar_os_seesaw_encoder_attach(const char *name,
         }
     }
 
+    /* Start the worker before the encoder service can see the device. A
+     * client can claim an encoder as soon as it is registered, and a claimed
+     * encoder cannot be unregistered. Registration is the last step that can
+     * fail, so no failure path has to unregister. */
+    device->active = true;
+    if (solar_os_task_create_pinned_internal(seesaw_worker,
+                                             device->name,
+                                             SEESAW_TASK_STACK,
+                                             device,
+                                             SEESAW_TASK_PRIORITY,
+                                             &device->worker_task,
+                                             tskNO_AFFINITY,
+                                             SOLAR_OS_TASK_ROLE_BACKGROUND) != pdPASS) {
+        clear_device(device);
+        return ESP_ERR_NO_MEM;
+    }
+
     const solar_os_encoder_registration_t registration = {
         .name = device->name,
         .driver = "seesaw-encoder",
@@ -578,24 +605,15 @@ esp_err_t solar_os_seesaw_encoder_attach(const char *name,
     };
     err = solar_os_encoder_register(&registration);
     if (err != ESP_OK) {
-        clear_device(device);
+        /* A failed registration keeps no reference to the device. If the
+         * worker does not stop, the slot stays active, and a later detach
+         * retries the cleanup. */
+        if (worker_stop(device)) {
+            clear_device(device);
+        }
         return err;
     }
     device->encoder_registered = true;
-    device->active = true;
-
-    if (solar_os_task_create_pinned_internal(seesaw_worker,
-                                             device->name,
-                                             SEESAW_TASK_STACK,
-                                             device,
-                                             SEESAW_TASK_PRIORITY,
-                                             &device->worker_task,
-                                             tskNO_AFFINITY,
-                                             SOLAR_OS_TASK_ROLE_BACKGROUND) != pdPASS) {
-        (void)solar_os_encoder_unregister(device->name);
-        clear_device(device);
-        return ESP_ERR_NO_MEM;
-    }
 
     ESP_LOGI(TAG, "%s attached on %s address 0x%02x (product %u%s%s%s)", name, device->i2c_bus, device->address,
              (unsigned)product, device->keys ? ", keys" : "", device->invert ? ", inverted" : "",
@@ -614,12 +632,7 @@ esp_err_t solar_os_seesaw_encoder_detach(const char *name)
         ESP_RETURN_ON_ERROR(solar_os_encoder_unregister(device->name), TAG, "encoder still in use");
         device->encoder_registered = false;
     }
-    /* No task notification here: the worker can exit and delete itself at
-     * any time after it sees the flag, so its handle may be stale. The worker
-     * wakes on its poll timer and sees the flag itself. A
-     * retry after a timeout only waits again. */
-    device->stop_requested = true;
-    if (!solar_os_task_wait_done(device->worker_task, &device->worker_done, SOLAR_OS_TASK_STOP_WAIT_MS)) {
+    if (!worker_stop(device)) {
         return ESP_ERR_TIMEOUT;
     }
     /* Leave the LED dark. The worker has stopped, so only this task uses it. */
