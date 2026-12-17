@@ -621,6 +621,57 @@ static void test_pulse_window_clears_previous_mask(void)
     dispose_pulse(&d);
 }
 
+static void test_pulse_bands_clear_old_bits_and_keep_one_activation(void)
+{
+    epd_ssd1677_t d;
+    pulse_display(&d, true);
+    d.epd.tuning.drive_cycles = 1U;
+    frame[1] &= (uint8_t)~1U;
+    assert(ssd1677_refresh(&d) == ESP_OK);
+    assert(worker_tick(&d.scan_worker) == ESP_OK);
+    assert(d.pulse_window_count == 1U && d.pulse_upload_bytes == 2U * sizeof(frame));
+
+    command_count = 0;
+    frame[17] &= (uint8_t)~1U;
+    frame[50U * SSD1677_WIDTH + 781U] &= (uint8_t)~1U;
+    assert(ssd1677_refresh(&d) == ESP_OK);
+    assert(worker_tick(&d.scan_worker) == ESP_OK);
+    assert(d.pulse_window_count == 2U && d.pulse_upload_bytes == 8U);
+    const captured_command_t *top = find_command(0x26, 0);
+    const captured_command_t *bottom = find_command(0x26, 1);
+    assert(top && top->length == 3U);
+    assert(top->data[0] == 0U && top->data[1] == 0U && top->data[2] == 0x40U);
+    assert(bottom && bottom->length == 1U && bottom->data[0] == 0x04U);
+    unsigned writes = 0, drives = 0;
+    for (size_t i = 0; i < command_count; ++i) {
+        if (commands[i].command == 0x26) ++writes;
+        if (commands[i].command == 0x22 && (commands[i].data[0] & 0x0c) == 0x0c)
+            ++drives;
+    }
+    assert(writes == 2U && drives == 1U);
+    dispose_pulse(&d);
+}
+
+static void test_pulse_bands_bound_dense_and_fragmented_uploads(void)
+{
+    ssd1677_row_span_t current[SSD1677_HEIGHT] = {0};
+    ssd1677_row_span_t previous[SSD1677_HEIGHT] = {0};
+    ssd1677_window_t windows[SSD1677_PULSE_MAX_WINDOWS];
+
+    for (unsigned y = 0; y < SSD1677_HEIGHT; ++y)
+        current[y] = (ssd1677_row_span_t){0, SSD1677_PANEL_ROW_BYTES};
+    assert(pulse_plan_windows(current, previous, windows) == 1U);
+    assert(pulse_window_bytes(&windows[0]) == 2U * SSD1677_BUFFER_BYTES);
+
+    memset(current, 0, sizeof(current));
+    for (unsigned i = 0; i <= SSD1677_PULSE_MAX_WINDOWS; ++i) {
+        const uint8_t x = i % 2U ? SSD1677_PANEL_ROW_BYTES - 1U : 0U;
+        current[i * 50U] = (ssd1677_row_span_t){x, x + 1U};
+    }
+    assert(pulse_plan_windows(current, previous, windows) == 1U);
+    assert(pulse_window_bytes(&windows[0]) == 401U * SSD1677_PANEL_ROW_BYTES * 2U);
+}
+
 static void test_pulse_byte_diff_coordinates(void)
 {
     epd_ssd1677_t d;
@@ -864,6 +915,8 @@ int main(void)
     test_pulse_relax_and_sleep();
     test_submit_during_scan();
     test_pulse_window_clears_previous_mask();
+    test_pulse_bands_clear_old_bits_and_keep_one_activation();
+    test_pulse_bands_bound_dense_and_fragmented_uploads();
     test_pulse_byte_diff_coordinates();
     test_startup_profile();
     test_mono_raster();
