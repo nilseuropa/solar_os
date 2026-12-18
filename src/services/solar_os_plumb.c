@@ -1093,6 +1093,51 @@ solar_os_plumb_encode_status_t solar_os_plumb_build_argv(
     return SOLAR_OS_PLUMB_ENCODE_OK;
 }
 
+solar_os_plumb_position_kind_t solar_os_plumb_parse_position(const char *arg,
+    size_t *value, size_t *column)
+{
+    if (arg == NULL || value == NULL || column == NULL || arg[0] != '+') {
+        return SOLAR_OS_PLUMB_POSITION_NONE;
+    }
+    size_t i = 1;
+    size_t first = 0;
+    size_t digits = 0;
+    while (arg[i] >= '0' && arg[i] <= '9') {
+        if (digits < 9) {
+            first = first * 10 + (size_t)(arg[i] - '0');
+        }
+        digits++;
+        i++;
+    }
+    if (digits == 0 || digits > 9) {
+        return SOLAR_OS_PLUMB_POSITION_NONE;
+    }
+    if (arg[i] == '\0') {
+        *value = first;
+        *column = 0;
+        return SOLAR_OS_PLUMB_POSITION_OFFSET;
+    }
+    if (arg[i] != ':' || first == 0) {
+        return SOLAR_OS_PLUMB_POSITION_NONE;
+    }
+    i++;
+    size_t second = 0;
+    digits = 0;
+    while (arg[i] >= '0' && arg[i] <= '9') {
+        if (digits < 9) {
+            second = second * 10 + (size_t)(arg[i] - '0');
+        }
+        digits++;
+        i++;
+    }
+    if (digits == 0 || digits > 9 || arg[i] != '\0' || second == 0) {
+        return SOLAR_OS_PLUMB_POSITION_NONE;
+    }
+    *value = first;
+    *column = second;
+    return SOLAR_OS_PLUMB_POSITION_LINE_COL;
+}
+
 /* ------------------------------------------------------------------ */
 /* Consumer and delivery engine                                        */
 

@@ -740,6 +740,21 @@ static void less_plumb_poll(void)
     }
 }
 
+static size_t less_current_line(void)
+{
+    /* The top of the viewport, counted in logical lines; close enough for
+     * an editor handoff even when long lines wrap. */
+    size_t line = 1;
+    const size_t limit = less_state.top_offset < less_state.len ?
+        less_state.top_offset : less_state.len;
+    for (size_t i = 0; i < limit; i++) {
+        if (less_state.buffer[i] == '\n') {
+            line++;
+        }
+    }
+    return line;
+}
+
 static void less_edit_current(solar_os_context_t *ctx)
 {
     (void)ctx;
@@ -762,8 +777,8 @@ static void less_edit_current(solar_os_context_t *ctx)
     char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
     solar_os_plumb_nonce_new(plumb, less_plumb_nonce);
     const int written = snprintf(message, sizeof(message),
-        "to: edit\npath: %s\nfocus: yes\nid: %s\n", less_state.path,
-        less_plumb_nonce);
+        "to: edit\npath: %s\nline: %u\nfocus: yes\nid: %s\n",
+        less_state.path, (unsigned)less_current_line(), less_plumb_nonce);
     if (written <= 0 || (size_t)written >= sizeof(message) ||
         solar_os_plumb_post(plumb->io, "less", message,
             (size_t)written) != SOLAR_OS_PLUMB_OK) {
