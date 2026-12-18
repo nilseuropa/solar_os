@@ -121,6 +121,14 @@ static int plumb_fs_mkdir(void *user, const char *path)
     return plumb_result(plumb_fs->mkdir(path, true, true));
 }
 
+static const solar_os_plumb_sessions_t plumb_sessions_adapter = {
+    .user = NULL,
+    .state_of = plumb_session_state,
+    .wake = plumb_session_wake,
+    .foreground = plumb_session_foreground,
+    .create = plumb_session_create,
+};
+
 static const solar_os_plumb_io_t plumb_fs_io = {
     .user = NULL,
     .exists = plumb_fs_exists,
@@ -130,6 +138,7 @@ static const solar_os_plumb_io_t plumb_fs_io = {
     .rename = plumb_fs_rename,
     .remove = plumb_fs_remove,
     .mkdir = plumb_fs_mkdir,
+    .rom_slug = plumb_service_rom_slug,
 };
 
 /* ------------------------------------------------------------------ */
@@ -214,13 +223,36 @@ static int plumb_session_foreground(void *user, const char *target)
 }
 
 static solar_os_plumb_create_result_t plumb_session_create(void *user,
-    const char *target, const char *const *argv, size_t argc)
+    const char *target, const char *rom_path, const char *const *argv,
+    size_t argc)
 {
     (void)user;
     if (plumb_sessions_api == NULL) {
         return SOLAR_OS_PLUMB_CREATE_FAILED;
     }
-    if (solar_os_app_registry_find(target) == NULL) {
+    const char *app_name = target;
+    const char *launch_argv[SOLAR_OS_PLUMB_ARGV_MAX + 1];
+    const char *const *arguments = argv;
+    size_t count = argc;
+    if (rom_path != NULL) {
+        /* A ROM slug launches the uxn app with the ROM image prepended;
+         * the module's workspace fallback gives the ROM its own directory
+         * as working root (Volvelle SPEC §2.5, §6.4). */
+        if (solar_os_app_registry_find("uxn") == NULL) {
+            return SOLAR_OS_PLUMB_CREATE_REFUSED;
+        }
+        if (argc + 2U > sizeof(launch_argv) / sizeof(launch_argv[0])) {
+            return SOLAR_OS_PLUMB_CREATE_REFUSED;
+        }
+        launch_argv[0] = rom_path;
+        for (size_t i = 0; i < argc; i++) {
+            launch_argv[i + 1U] = argv[i];
+        }
+        launch_argv[argc + 1U] = NULL;
+        app_name = "uxn";
+        arguments = launch_argv;
+        count = argc + 1U;
+    } else if (solar_os_app_registry_find(target) == NULL) {
         return SOLAR_OS_PLUMB_CREATE_REFUSED;
     }
     /* The consumer runs outside any application scope, so the launch goes
@@ -232,16 +264,19 @@ static solar_os_plumb_create_result_t plumb_session_create(void *user,
         return SOLAR_OS_PLUMB_CREATE_FAILED;
     }
     const solar_os_native_display_app_request_v1_t request = {
-        .name = target,
+        .name = app_name,
         .display = display,
         .cwd = NULL,
-        .arguments = argv,
-        .argument_count = argc,
+        .arguments = arguments,
+        .argument_count = count,
     };
     solar_os_native_display_app_result_v1_t result = {0};
     const int err = plumb_sessions_api->open_display_app(&request, &result);
     if (err == SOLAR_OS_NATIVE_OK) {
         return SOLAR_OS_PLUMB_CREATE_OK;
+    }
+    if (err == SOLAR_OS_NATIVE_ERROR_INVALID_STATE) {
+        return SOLAR_OS_PLUMB_CREATE_BUSY;
     }
     if (err == SOLAR_OS_NATIVE_ERROR_NOT_FOUND ||
         err == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT ||
@@ -250,6 +285,47 @@ static solar_os_plumb_create_result_t plumb_session_create(void *user,
         return SOLAR_OS_PLUMB_CREATE_REFUSED;
     }
     return SOLAR_OS_PLUMB_CREATE_FAILED;
+}
+
+/* Resolve a ROM slug against the install tree on the default volume:
+ * <volume>/sys/app/<slug>/<slug>.rom (Volvelle SPEC §6.4); the workspace
+ * is the ROM's directory. */
+static int plumb_service_rom_slug(void *user, const char *slug,
+    char *rom_path, size_t rom_capacity, char *workspace,
+    size_t workspace_capacity)
+{
+    (void)user;
+    if (plumb_fs == NULL || plumb_fs->stat == NULL ||
+        plumb_fs->default_path == NULL ||
+        !solar_os_plumb_target_valid(slug, strlen(slug))) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    char relative[48];
+    if (snprintf(relative, sizeof(relative), "sys/app/%s/%s.rom", slug,
+            slug) >= (int)sizeof(relative)) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    if (solar_os_storage_default_path(relative, path, sizeof(path)) != ESP_OK) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    solar_os_native_fs_metadata_v1_t metadata;
+    if (plumb_fs->stat(path, &metadata) != SOLAR_OS_NATIVE_OK ||
+        metadata.type != SOLAR_OS_NATIVE_FS_FILE) {
+        return SOLAR_OS_PLUMB_ERR_NOT_FOUND;
+    }
+    if (strlen(path) + 1U > rom_capacity) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    strcpy(rom_path, path);
+    const char *slash = strrchr(path, '/');
+    const size_t workspace_length = slash != NULL ? (size_t)(slash - path) : 0U;
+    if (workspace_length + 1U > workspace_capacity) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    memcpy(workspace, path, workspace_length);
+    workspace[workspace_length] = '\0';
+    return SOLAR_OS_PLUMB_OK;
 }
 
 static const solar_os_plumb_sessions_t plumb_sessions_adapter = {

@@ -12,6 +12,13 @@ static solar_os_plumb_parse_status_t parse(const char *text,
     return solar_os_plumb_parse(text, strlen(text), message);
 }
 
+/* Bounded-name comparison for resolve() results. */
+static bool name_is(const char *name, size_t length, const char *literal)
+{
+    return name != NULL && strlen(literal) == length &&
+        strncmp(name, literal, length) == 0;
+}
+
 static void test_accepts_well_formed_message(void)
 {
     solar_os_plumb_message_t message;
@@ -551,58 +558,62 @@ static void test_resolver(void)
     solar_os_plumb_message_t message;
     solar_os_plumb_resolve_via_t via;
     const char *name = NULL;
+    size_t name_length = 0;
 
     /* 1. Direct target. */
     assert(parse("to: edit\npath: a.md\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
-    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && strcmp(name, "edit") == 0);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
+    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && name_is(name, name_length, "edit"));
 
     /* 2. to: scheme dispatch. */
     assert(parse("to: mailto:\nurl: mailto:x@y\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
     assert(via == SOLAR_OS_PLUMB_VIA_SCHEME &&
-        strcmp(name, "messages") == 0);
+        name_is(name, name_length, "messages"));
 
     /* 3. url-only scheme dispatch. */
     assert(parse("url: mailto:x@y\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
-    assert(via == SOLAR_OS_PLUMB_VIA_URL && strcmp(name, "messages") == 0);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
+    assert(via == SOLAR_OS_PLUMB_VIA_URL && name_is(name, name_length, "messages"));
 
     /* url beats path; an unrouted url is unresolvable even with a
      * routable path present. */
     assert(parse("url: https://x.test/\npath: a.md\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
 
     /* 4. Extension routing. */
     assert(parse("path: notes.md\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
     assert(via == SOLAR_OS_PLUMB_VIA_EXTENSION &&
-        strcmp(name, "reader") == 0);
+        name_is(name, name_length, "reader"));
 
     /* 5. Unresolvable. */
     assert(parse("path: notes.xyz\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
-    assert(parse("to: nowhere\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
-    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
     assert(parse("nothing: here\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
-    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
 
     /* to: beats url. */
     assert(parse("to: edit\nurl: mailto:x@y\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
-    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && strcmp(name, "edit") == 0);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
+    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && name_is(name, name_length, "edit"));
 
     /* to: that is neither target nor scheme does not fall through. */
     assert(parse("to: nope\npath: a.md\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
+    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && name_is(name, name_length, "nope"));
+    /* Existence is checked at dispatch; a grammar-valid name resolves. */
+    assert(parse("to: nowhere\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
+    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT);
 
     /* A routed target missing from the registry resolves by name; the
      * existence check happens at dispatch. */
@@ -610,8 +621,8 @@ static void test_resolver(void)
     assert(solar_os_plumb_parse_routes(routes2, strlen(routes2), &table));
     assert(parse("url: geo:52.5,13.4\n", &message) ==
         SOLAR_OS_PLUMB_PARSE_OK);
-    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
-    assert(strcmp(name, "maps") == 0);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name, &name_length));
+    assert(name_is(name, name_length, "maps"));
     assert(solar_os_plumb_find_target(&table, "maps") == NULL);
 }
 

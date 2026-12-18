@@ -185,6 +185,9 @@ static int test_fs_mkdir(void *user, const char *path)
     return SOLAR_OS_PLUMB_OK;
 }
 
+static int test_rom_slug(void *user, const char *slug, char *rom_path,
+    size_t rom_capacity, char *workspace, size_t workspace_capacity);
+
 static const solar_os_plumb_io_t test_io = {
     .user = NULL,
     .exists = test_fs_exists,
@@ -194,7 +197,42 @@ static const solar_os_plumb_io_t test_io = {
     .rename = test_fs_rename,
     .remove = test_fs_remove_fn,
     .mkdir = test_fs_mkdir,
+    .rom_slug = test_rom_slug,
 };
+
+/* Fake ROM install tree: each installed slug resolves to its own
+ * workspace, as the real service derives it from the .rom path. */
+static bool test_rom_installed[8];
+static char test_rom_names[8][SOLAR_OS_PLUMB_TARGET_MAX + 1];
+static size_t test_rom_count;
+
+static void test_install_rom(const char *slug)
+{
+    assert(test_rom_count < 8);
+    snprintf(test_rom_names[test_rom_count],
+        sizeof(test_rom_names[test_rom_count]), "%s", slug);
+    test_rom_installed[test_rom_count++] = true;
+}
+
+static int test_rom_slug(void *user, const char *slug, char *rom_path,
+    size_t rom_capacity, char *workspace, size_t workspace_capacity)
+{
+    (void)user;
+    for (size_t i = 0; i < test_rom_count; i++) {
+        if (test_rom_installed[i] && strcmp(test_rom_names[i], slug) == 0) {
+            if (snprintf(rom_path, rom_capacity, "/roms/%s/%s.rom", slug,
+                    slug) >= (int)rom_capacity) {
+                return SOLAR_OS_PLUMB_ERR_IO;
+            }
+            if (snprintf(workspace, workspace_capacity, "/roms/%s", slug) >=
+                (int)workspace_capacity) {
+                return SOLAR_OS_PLUMB_ERR_IO;
+            }
+            return SOLAR_OS_PLUMB_OK;
+        }
+    }
+    return SOLAR_OS_PLUMB_ERR_NOT_FOUND;
+}
 
 /* ------------------------------------------------------------------ */
 /* Fake sessions                                                       */
@@ -213,6 +251,10 @@ static size_t test_wake_count;
 static size_t test_foreground_count;
 static size_t test_create_count;
 static char test_last_argv[8][128];
+static const char *test_last_rom;
+static bool test_rom_installed[8];
+static char test_rom_names[8][SOLAR_OS_PLUMB_TARGET_MAX + 1];
+static size_t test_rom_count;
 
 static void test_sessions_reset(void)
 {
@@ -222,6 +264,7 @@ static void test_sessions_reset(void)
     test_foreground_count = 0;
     test_create_count = 0;
     memset(test_last_argv, 0, sizeof(test_last_argv));
+    test_last_rom = NULL;
 }
 
 static test_session_t *test_session_add(const char *target,
@@ -270,7 +313,8 @@ static int test_session_foreground(void *user, const char *target)
 }
 
 static solar_os_plumb_create_result_t test_session_create(void *user,
-    const char *target, const char *const *argv, size_t argc)
+    const char *target, const char *rom_path, const char *const *argv,
+    size_t argc)
 {
     (void)user;
     test_session_t *session = test_session_find(target);
@@ -278,9 +322,11 @@ static solar_os_plumb_create_result_t test_session_create(void *user,
         session = test_session_add(target, SOLAR_OS_PLUMB_SESSION_RUNNING);
     }
     test_create_count++;
+    test_last_rom = rom_path;
     for (size_t i = 0; i < argc && i < 8; i++) {
         snprintf(test_last_argv[i], sizeof(test_last_argv[i]), "%s", argv[i]);
     }
+    test_last_argv[argc < 8 ? argc : 7][0] = '\0';
     if (session->next_create == SOLAR_OS_PLUMB_CREATE_OK) {
         session->state = SOLAR_OS_PLUMB_SESSION_RUNNING;
     }
@@ -844,6 +890,72 @@ static void test_shell_command_duplicate_rejected(void)
 /* ------------------------------------------------------------------ */
 /* Producer post                                                       */
 
+/* ------------------------------------------------------------------ */
+/* ROM targets: the install tree resolves unknown slugs, and delivery is
+ * argv-only with a workspace-relative path (Volvelle SPEC §6.3 argv
+ * transport, §6.4 install convention). */
+
+static void test_rom_target_delivery(void)
+{
+    solar_os_plumb_t plumb;
+    test_setup(&plumb);
+    test_rom_count = 0;
+    memset(test_rom_installed, 0, sizeof(test_rom_installed));
+    test_install_rom("myapp");
+
+    /* Relative path resolves against the ROM's workspace and arrives as
+     * a workspace-relative argv. */
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/myapp.msg",
+        "to: myapp\npath: notes/todo.md\nline: 4\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_create_count == 1);
+    assert(test_last_rom != NULL &&
+        strcmp(test_last_rom, "/roms/myapp/myapp.rom") == 0);
+    assert(strcmp(test_last_argv[0], "notes/todo.md") == 0);
+    assert(strcmp(test_last_argv[1], "+4:1") == 0);
+    assert(strcmp(test_last_argv[2], "") == 0);
+    assert(test_log_contains(&plumb, "delivered myapp myapp"));
+
+    /* Absolute path inside the workspace is relativized. */
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/myapp.msg",
+        "to: myapp\npath: /roms/myapp/notes/todo.md\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_create_count == 2);
+    assert(strcmp(test_last_argv[0], "notes/todo.md") == 0);
+
+    /* A host path outside the workspace passes verbatim; the ROM's File
+     * device sandbox fails it like any missing path. */
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/myapp.msg",
+        "to: myapp\npath: /sdcard/elsewhere/x.md\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_create_count == 3);
+    assert(strcmp(test_last_argv[0], "/sdcard/elsewhere/x.md") == 0);
+
+    /* An unknown slug with no installed ROM is unresolvable. */
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/nowhere.msg",
+        "to: nowhere\npath: /a.md\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_create_count == 3);
+    assert(test_log_contains(&plumb,
+        "dropped-unresolvable nowhere - unknown target"));
+
+    /* A relative path with no wdir falls back to the ROM workspace and
+     * arrives workspace-relative. */
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/shell.msg",
+        "to: myapp\npath: a.md\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_create_count == 4);
+    assert(strcmp(test_last_argv[0], "a.md") == 0);
+
+    /* A wdir joins first; the result outside the ROM workspace passes
+     * verbatim. */
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/shell.msg",
+        "to: myapp\npath: a.md\nwdir: /tmp\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_create_count == 5);
+    assert(strcmp(test_last_argv[0], "/tmp/a.md") == 0);
+}
+
 static void test_post_staged_rename(void)
 {
     solar_os_plumb_t plumb;
@@ -948,6 +1060,8 @@ int main(void)
     test_shell_command_duplicate_rejected();
     test_post_staged_rename();
     test_nonce_and_outcome_correlation();
+    test_custom_root();
+    test_rom_target_delivery();
     printf("plumb service tests passed\n");
     return 0;
 }

@@ -235,10 +235,11 @@ typedef enum {
 
 /* Evaluate the resolver in order: direct target, to: scheme, url scheme,
  * path extension. Returns false when the message is unresolvable. `name`
- * points into the message or the table and stays valid while both do. */
+ * is a bounded range (use `name_length`; it is not NUL-terminated) into
+ * the message or the table and stays valid while both do. */
 bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
     const solar_os_plumb_table_t *table, solar_os_plumb_resolve_via_t *via,
-    const char **name);
+    const char **name, size_t *name_length);
 
 /* ------------------------------------------------------------------ */
 /* Log                                                                 */
@@ -276,6 +277,12 @@ typedef struct {
     int (*rename)(void *user, const char *from, const char *to);
     int (*remove)(void *user, const char *path);
     int (*mkdir)(void *user, const char *path);
+    /* Resolve a ROM slug against the install tree
+     * (<volume>/sys/app/<slug>/<slug>.rom, Volvelle SPEC §6.4): fill both
+     * buffers and return SOLAR_OS_PLUMB_OK when the slug is installed;
+     * the workspace is the ROM's directory, its plumb working root. */
+    int (*rom_slug)(void *user, const char *slug, char *rom_path,
+        size_t rom_capacity, char *workspace, size_t workspace_capacity);
 } solar_os_plumb_io_t;
 
 typedef enum {
@@ -287,11 +294,13 @@ typedef enum {
 typedef enum {
     SOLAR_OS_PLUMB_CREATE_OK = 0,
     SOLAR_OS_PLUMB_CREATE_REFUSED, /* refused or unknown: unresolvable */
+    SOLAR_OS_PLUMB_CREATE_BUSY,    /* the target app is already owned: busy */
     SOLAR_OS_PLUMB_CREATE_FAILED,  /* failed after acceptance */
 } solar_os_plumb_create_result_t;
 
 /* Session operations. `target` is the plumb target name, which the device
- * glue maps to its app launch name. */
+ * glue maps to its app launch name. For ROM targets (`rom_path` non-NULL)
+ * the glue launches the uxn app with the ROM image prepended to argv. */
 typedef struct {
     void *user;
     solar_os_plumb_session_state_t (*state_of)(void *user,
@@ -299,7 +308,7 @@ typedef struct {
     int (*wake)(void *user, const char *target);
     int (*foreground)(void *user, const char *target);
     solar_os_plumb_create_result_t (*create)(void *user, const char *target,
-        const char *const *argv, size_t argc);
+        const char *rom_path, const char *const *argv, size_t argc);
 } solar_os_plumb_sessions_t;
 
 /* Identity of the last request staged into a target directory, used for

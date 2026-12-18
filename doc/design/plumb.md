@@ -114,6 +114,8 @@ Evaluated in order, first match wins:
 4. No `to:` and no `url`, but a `path` key whose extension is found in `routes` — deliver to the routed target.
 5. Otherwise the message is `dropped-unresolvable`: unlinked, logged. The log line is the only surfacing; background senders get no error channel, by design. Interactive senders correlate via their `id` nonce (see the shell command).
 
+Existence is checked at dispatch, not at resolution: a grammar-valid `to:` target name that is absent from `targets` resolves as a direct address, and dispatch then looks it up — including against the ROM install tree, `<default-volume>/sys/app/<slug>/<slug>.rom` (the Volvelle install convention, SPEC §6.4). An installed ROM slug delivers argv-only: the ROM's directory is its plumb workspace, argv paths are workspace-relative (a host path from outside passes verbatim and the ROM's File-device sandbox fails it like any missing path), and a session the launcher already owns maps to `dropped-busy`.
+
 Precedence when keys overlap follows the order above: explicit `to:` beats `url`, and `url` beats `path`. The order has a consequence worth stating: an `url` whose scheme is not routed makes the message `dropped-unresolvable` even when a routable `path` is also present — one payload per message, by design. A `url` arriving with a `path` is a URI plus an attachment-like file; the URI wins, the file reference passes through as an app-facing key for the target to use or ignore.
 
 Two properties worth preserving from the Plan 9 original: dispatch is centralized, so every producer behaves the same and no app is in the routing business; and the resolver is data, not code — a user can add a scheme or extension mapping by editing a text file, with no reboot and no rebuild.

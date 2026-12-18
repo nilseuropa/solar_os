@@ -807,9 +807,10 @@ const char *solar_os_plumb_route_extension(
 
 bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
     const solar_os_plumb_table_t *table, solar_os_plumb_resolve_via_t *via,
-    const char **name)
+    const char **name, size_t *name_length)
 {
-    if (message == NULL || table == NULL || via == NULL || name == NULL) {
+    if (message == NULL || table == NULL || via == NULL || name == NULL ||
+        name_length == NULL) {
         return false;
     }
     if (!table->targets_valid) {
@@ -819,18 +820,15 @@ bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
     size_t length = 0;
     const char *value = solar_os_plumb_find(message, "to", &length);
     if (value != NULL && length > 0) {
-        /* 1. Direct target name. */
-        char name_buf[SOLAR_OS_PLUMB_TARGET_MAX + 1];
-        if (length <= SOLAR_OS_PLUMB_TARGET_MAX) {
-            memcpy(name_buf, value, length);
-            name_buf[length] = '\0';
-            const solar_os_plumb_target_t *target =
-                solar_os_plumb_find_target(table, name_buf);
-            if (target != NULL) {
-                *via = SOLAR_OS_PLUMB_VIA_DIRECT;
-                *name = target->name;
-                return true;
-            }
+        /* 1. Direct target name. Existence is checked at dispatch, so a
+         * grammar-valid name resolves here even when the registry does
+         * not list it — the ROM install tree may own it. */
+        if (length <= SOLAR_OS_PLUMB_TARGET_MAX &&
+            solar_os_plumb_target_valid(value, length)) {
+            *via = SOLAR_OS_PLUMB_VIA_DIRECT;
+            *name = value;
+            *name_length = length;
+            return true;
         }
         /* 2. Scheme token. */
         if (table->routes_valid) {
@@ -839,6 +837,7 @@ bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
             if (routed != NULL) {
                 *via = SOLAR_OS_PLUMB_VIA_SCHEME;
                 *name = routed;
+                *name_length = strlen(routed);
                 return true;
             }
         }
@@ -859,6 +858,7 @@ bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
             if (routed != NULL) {
                 *via = SOLAR_OS_PLUMB_VIA_URL;
                 *name = routed;
+                *name_length = strlen(routed);
                 return true;
             }
         }
@@ -876,6 +876,7 @@ bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
         if (routed != NULL) {
             *via = SOLAR_OS_PLUMB_VIA_EXTENSION;
             *name = routed;
+            *name_length = strlen(routed);
             return true;
         }
     }
@@ -1454,7 +1455,7 @@ static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
         } else {
             const solar_os_plumb_create_result_t created =
                 plumb->sessions->create(plumb->sessions->user, target_name,
-                    NULL, 0);
+                    NULL, NULL, 0);
             if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) {
                 (void)plumb->io->remove(plumb->io->user, path);
                 return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
@@ -1493,9 +1494,74 @@ static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
     }
     (void)via;
     const solar_os_plumb_create_result_t created = plumb->sessions->create(
-        plumb->sessions->user, target_name, argv, argc);
+        plumb->sessions->user, target_name, NULL, argv, argc);
     if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) {
         return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
+    }
+    if (created == SOLAR_OS_PLUMB_CREATE_FAILED) {
+        return SOLAR_OS_PLUMB_DROPPED_FAILED;
+    }
+    return SOLAR_OS_PLUMB_DELIVERED;
+}
+
+/* Deliver a resolved message to an installed ROM slug: argv-only delivery
+ * whose workspace is the ROM's directory (its plumb working root). The
+ * argv path is workspace-relative when the request stays inside the
+ * workspace; a host path from outside passes verbatim and the ROM's
+ * File-device sandbox fails it exactly like any missing path. Session
+ * single-instance ownership is delegated to the session-create path. */
+static solar_os_plumb_verdict_t plumb_deliver_rom(solar_os_plumb_t *plumb,
+    const solar_os_plumb_message_t *message, const char *sender,
+    const char *slug, const char *rom_path, const char *workspace)
+{
+    (void)sender;
+    char detail[64];
+    detail[0] = '\0';
+    plumb_finish_detail(detail, sizeof(detail), message);
+
+    if (plumb->sessions == NULL) {
+        return SOLAR_OS_PLUMB_DROPPED_FAILED;
+    }
+    char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    const solar_os_plumb_path_status_t path_status = solar_os_plumb_resolve_path(
+        message, workspace, resolved, sizeof(resolved));
+    if (path_status != SOLAR_OS_PLUMB_PATH_OK) {
+        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    }
+
+    /* Workspace-relative when the request stays inside the ROM's
+     * workspace; verbatim host path otherwise. */
+    char relative[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    const char *arg_path = resolved;
+    const size_t workspace_length = strlen(workspace);
+    if (strncmp(resolved, workspace, workspace_length) == 0 &&
+        (resolved[workspace_length] == '/' ||
+         resolved[workspace_length] == '\0')) {
+        const char *rest = resolved + workspace_length;
+        rest += (*rest == '/') ? 1 : 0;
+        if (*rest == '\0') {
+            relative[0] = '.', relative[1] = '\0';
+        } else {
+            snprintf(relative, sizeof(relative), "%s", rest);
+        }
+        arg_path = relative;
+    }
+
+    char storage[1024];
+    const char *argv[SOLAR_OS_PLUMB_ARGV_MAX + 1];
+    size_t argc = 0;
+    if (solar_os_plumb_build_argv(message, arg_path, storage, sizeof(storage),
+            argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) !=
+        SOLAR_OS_PLUMB_ENCODE_OK) {
+        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    }
+    const solar_os_plumb_create_result_t created = plumb->sessions->create(
+        plumb->sessions->user, slug, rom_path, argv, argc);
+    if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) {
+        return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
+    }
+    if (created == SOLAR_OS_PLUMB_CREATE_BUSY) {
+        return SOLAR_OS_PLUMB_DROPPED_BUSY;
     }
     if (created == SOLAR_OS_PLUMB_CREATE_FAILED) {
         return SOLAR_OS_PLUMB_DROPPED_FAILED;
@@ -1702,8 +1768,10 @@ void solar_os_plumb_tick(solar_os_plumb_t *plumb)
 
         solar_os_plumb_resolve_via_t via = SOLAR_OS_PLUMB_VIA_DIRECT;
         const char *resolved_name = NULL;
+        size_t resolved_length = 0;
+        char resolved_target[SOLAR_OS_PLUMB_TARGET_MAX + 1];
         if (!solar_os_plumb_resolve(&message, &plumb->table, &via,
-                &resolved_name)) {
+                &resolved_name, &resolved_length)) {
             char detail[64];
             snprintf(detail, sizeof(detail), "no route");
             plumb_finish_detail(detail, sizeof(detail), &message);
@@ -1712,9 +1780,52 @@ void solar_os_plumb_tick(solar_os_plumb_t *plumb)
             (void)plumb->io->remove(plumb->io->user, claim_path);
             continue;
         }
+        if (resolved_length == 0 ||
+            resolved_length > SOLAR_OS_PLUMB_TARGET_MAX) {
+            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
+                "unknown target");
+            (void)plumb->io->remove(plumb->io->user, claim_path);
+            continue;
+        }
+        memcpy(resolved_target, resolved_name, resolved_length);
+        resolved_target[resolved_length] = '\0';
         const solar_os_plumb_target_t *target =
-            solar_os_plumb_find_target(&plumb->table, resolved_name);
+            solar_os_plumb_find_target(&plumb->table, resolved_target);
         if (target == NULL) {
+            /* An unknown target name is not an error at parse time;
+             * existence is checked at dispatch — including the ROM
+             * install tree. */
+            char rom_path[SOLAR_OS_PLUMB_ROOT_MAX];
+            char rom_workspace[SOLAR_OS_PLUMB_ROOT_MAX];
+            if (plumb->io->rom_slug != NULL &&
+                plumb->io->rom_slug(plumb->io->user, resolved_target,
+                    rom_path, sizeof(rom_path), rom_workspace,
+                    sizeof(rom_workspace)) == SOLAR_OS_PLUMB_OK) {
+                char unresolvable_detail[64];
+                size_t to_len = 0;
+                const char *to_value =
+                    solar_os_plumb_find(&message, "to", &to_len);
+                if (to_value != NULL &&
+                    to_len < sizeof(unresolvable_detail) - 16) {
+                    memcpy(unresolvable_detail, to_value, to_len);
+                    unresolvable_detail[to_len] = '\0';
+                } else {
+                    strcpy(unresolvable_detail, resolved_target);
+                }
+                const solar_os_plumb_verdict_t verdict = plumb_deliver_rom(
+                    plumb, &message, sender, resolved_target, rom_path,
+                    rom_workspace);
+                char detail[96];
+                if (verdict == SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE) {
+                    snprintf(detail, sizeof(detail), "%s", unresolvable_detail);
+                } else {
+                    detail[0] = '\0';
+                }
+                plumb_finish_detail(detail, sizeof(detail), &message);
+                plumb_log(plumb, verdict, sender, resolved_target, detail);
+                (void)plumb->io->remove(plumb->io->user, claim_path);
+                continue;
+            }
             plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
                 "unknown target");
             (void)plumb->io->remove(plumb->io->user, claim_path);

@@ -19,7 +19,10 @@
   identical contract: writes to the synthesized write-only `sys/plumb`
   file are consumed between VM events and staged into the host drop
   under the ROM's slug, with workspace-rooted path translation and
-  containment enforced by the module. Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
+  containment enforced by the module; installed ROM slugs
+  (`<volume>/sys/app/<slug>/<slug>.rom`, the Volvelle install convention)
+  are plumb targets launched with workspace-relative argv deep links.
+  Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
   `.epub` to `reader`) and argv-only targets are seeded on first start
   when the operator has not created `/.plumb/routes` or
   `/.plumb/targets`. See `doc/design/plumb.md`.
