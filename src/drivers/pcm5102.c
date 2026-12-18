@@ -3,7 +3,7 @@
 #include <stdbool.h>
 
 #include "driver/i2s_std.h"
-#include "soc/soc_caps.h"
+#include "solar_os_i2s_ports.h"
 #include "solar_os_board.h"
 
 #define PCM5102_DMA_DESC_NUM 4U
@@ -32,7 +32,7 @@ static void pcm5102_delete_channel(void) {
 
 esp_err_t pcm5102_open(int i2s_port, gpio_num_t bck_pin, gpio_num_t din_pin,
                        gpio_num_t rck_pin) {
-  if (i2s_port < 0 || i2s_port >= SOC_I2S_NUM ||
+  if (i2s_port < 0 || i2s_port >= SOLAR_OS_I2S_PORT_COUNT ||
       (SOLAR_OS_BOARD_RUNTIME_I2S_PORT_MASK & (1U << i2s_port)) == 0U ||
       !GPIO_IS_VALID_OUTPUT_GPIO(bck_pin) ||
       !GPIO_IS_VALID_OUTPUT_GPIO(din_pin) ||
@@ -44,7 +44,7 @@ esp_err_t pcm5102_open(int i2s_port, gpio_num_t bck_pin, gpio_num_t din_pin,
     return ESP_ERR_INVALID_STATE;
   }
   i2s_chan_config_t channel_config =
-      I2S_CHANNEL_DEFAULT_CONFIG((i2s_port_t)i2s_port, I2S_ROLE_MASTER);
+      I2S_CHANNEL_DEFAULT_CONFIG(i2s_port, I2S_ROLE_MASTER);
   channel_config.auto_clear_after_cb = true;
   channel_config.dma_desc_num = PCM5102_DMA_DESC_NUM;
   channel_config.dma_frame_num = PCM5102_DMA_FRAME_NUM;
