@@ -16,6 +16,7 @@
 #define FT6336_POLL_MS 10U
 #define FT6336_TASK_STACK 3072U
 #define FT6336_TASK_PRIORITY (tskIDLE_PRIORITY + 1)
+#define FT6336_COORDINATE_RANGE 4096
 
 typedef struct {
     bool active;
@@ -32,8 +33,8 @@ typedef struct {
     solar_os_gpio_line_ref_t reset_line;
     solar_os_gpio_line_ref_t power_line;
     uint8_t rotation;
-    uint16_t target_width;
-    uint16_t target_height;
+    uint16_t width;
+    uint16_t height;
     uint8_t pointer_id;
     int16_t x;
     int16_t y;
@@ -109,19 +110,27 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             }
             break;
         case SOLAR_OS_EXPANSION_BINDING_PARAMETER:
-            if (strcmp(binding->role, "rotation") != 0 ||
-                have_rotation || binding->value < 0 || binding->value > 3) {
+            if (strcmp(binding->role, "rotation") == 0 && !have_rotation &&
+                binding->value >= 0 && binding->value <= 3) {
+                device->rotation = (uint8_t)binding->value;
+                have_rotation = true;
+            } else if (strcmp(binding->role, "width") == 0 && !device->width &&
+                       binding->value > 0 && binding->value <= FT6336_COORDINATE_RANGE) {
+                device->width = (uint16_t)binding->value;
+            } else if (strcmp(binding->role, "height") == 0 && !device->height &&
+                       binding->value > 0 && binding->value <= FT6336_COORDINATE_RANGE) {
+                device->height = (uint16_t)binding->value;
+            } else {
                 return ESP_ERR_INVALID_ARG;
             }
-            device->rotation = (uint8_t)binding->value;
-            have_rotation = true;
             break;
         default:
             return ESP_ERR_INVALID_ARG;
         }
     }
 
-    return have_i2c && have_address && have_reset && have_irq && have_rotation
+    return have_i2c && have_address && have_reset && have_irq && have_rotation &&
+           ((device->width == 0) == (device->height == 0))
         ? ESP_OK
         : ESP_ERR_INVALID_ARG;
 }
@@ -150,13 +159,18 @@ esp_err_t solar_os_ft6336_attach(const char *name,
     ESP_RETURN_ON_ERROR(parse_bindings(bindings, binding_count, &candidate),
                         TAG,
                         "invalid bindings");
-    solar_os_display_target_t target;
-    if (!solar_os_display_find_target(SOLAR_OS_DISPLAY_PRIMARY_TARGET, &target) ||
-        target.width == 0 || target.height == 0) {
-        return ESP_ERR_NOT_FOUND;
+    if (candidate.width == 0) {
+        solar_os_display_target_t target;
+        if (!solar_os_display_find_target(SOLAR_OS_DISPLAY_PRIMARY_TARGET, &target) ||
+            target.width == 0 || target.height == 0) {
+            return ESP_ERR_NOT_FOUND;
+        }
+        const uint16_t width = target.native_width ? target.native_width : target.width;
+        const uint16_t height = target.native_height ? target.native_height : target.height;
+        const bool axes_swapped = (candidate.rotation & 1U) != 0U;
+        candidate.width = axes_swapped ? height : width;
+        candidate.height = axes_swapped ? width : height;
     }
-    candidate.target_width = target.native_width ? target.native_width : target.width;
-    candidate.target_height = target.native_height ? target.native_height : target.height;
     if (candidate.has_power_line) {
         ESP_RETURN_ON_ERROR(solar_os_gpio_line_configure(&candidate.power_line,
             SOLAR_OS_GPIO_LINE_MODE_OUTPUT, SOLAR_OS_GPIO_LINE_PULL_NONE),
@@ -237,10 +251,8 @@ static void poll_device(solar_os_ft6336_device_t *device)
     uint16_t sample_x = 0;
     uint16_t sample_y = 0;
     if (sample.touched) {
-        const uint16_t native_width = (device->rotation & 1U) != 0U
-            ? device->target_height : device->target_width;
-        const uint16_t native_height = (device->rotation & 1U) != 0U
-            ? device->target_width : device->target_height;
+        const uint16_t native_width = device->width;
+        const uint16_t native_height = device->height;
         if (sample.x >= native_width || sample.y >= native_height) {
             return;
         }

@@ -11,10 +11,11 @@ mcu = "esp32s31"
 
 [build]
 drivers = ["cdc_usb_serial_jtag", "i2c_esp_idf", "gpio_esp_idf", "adc_esp_idf",
-    "storage_expansion", "rtc_pcf8563", "sensors_sht40", "battery_expansion", "audio_es8311_duplex"]
+    "storage_expansion", "rtc_pcf8563", "sensors_sht40", "battery_expansion", "audio_es8311_duplex",
+    "pointer_ft6336"]
 capabilities = ["cdc", "psram", "gfx", "gpio", "adc", "i2c", "expansion_gpio",
     "expansion_i2c", "buttons", "wifi", "ble", "sd", "rtc", "temperature",
-    "humidity", "battery", "expansion_i2s", "audio", "audio_input", "status_led", "key"]
+    "humidity", "battery", "expansion_i2s", "audio", "audio_input", "status_led", "key", "pointer"]
 required_packages = ["system_shell", "app_io", "service_gpio", "service_buttons", "service_wifi",
     "service_ble", "job_telnetd"]
 psram_bytes = 33554432
@@ -69,6 +70,11 @@ name = "gpiox0"
 # supplies, frontlight and border controls off.
 # Start the latch clock and data low. Leave detect, charger CE and interrupts as inputs.
 bindings = { i2c = "i2c1", addr = 0x24, output = 0x3044, direction = 0xc026 }
+
+[[devices]]
+driver = "ft6336"
+name = "touch0"
+bindings = { i2c = "i2c0", addr = 0x38, reset = 50, irq = 51, rotation = 0, width = 684, height = 1216 }
 
 [[devices]]
 driver = "pcf8563"

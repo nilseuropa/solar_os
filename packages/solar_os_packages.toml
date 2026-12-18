@@ -3270,7 +3270,7 @@ capabilities = ["qemu"]
 
 [packages.driver_ft6336]
 label = "driver.ft6336"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_ft6336_expansion_driver"]
 depends = ["service_expansion"]
 sources = [

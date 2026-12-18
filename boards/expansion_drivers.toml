@@ -3164,7 +3164,7 @@ allowed = [0, 1]
 [drivers.ft6336]
 summary = "capacitive touch"
 package = "driver_ft6336"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["expansion_i2c", "expansion_gpio", "gfx"]
 board_capabilities = ["pointer"]
 board_driver = "pointer_ft6336"
@@ -3201,6 +3201,18 @@ hint = "0..3"
 required = true
 min = 0
 max = 3
+[[drivers.ft6336.bindings]]
+key = "width"
+kind = "parameter"
+hint = "1..4096"
+min = 1
+max = 4096
+[[drivers.ft6336.bindings]]
+key = "height"
+kind = "parameter"
+hint = "1..4096"
+min = 1
+max = 4096
 
 [drivers.gt911]
 summary = "capacitive touch"

@@ -73,8 +73,11 @@ Use the connected prototype's USB serial port with ESP-IDF's `flash` and
 `monitor` actions for the same build. Run `board` and `mem` at the shell
 to verify the target and PSRAM.
 
-The headless profile keeps the EPD and frontlight power off. The Up and Down
-buttons send arrow keys and Refresh sends F5. Holding the power button
+The headless profile keeps the EPD and frontlight power off.
+`input test touch0` reports touch events in the panel's native
+684×1216 portrait coordinates over USB.
+
+The Up and Down buttons send arrow keys and Refresh sends F5. Holding the power button
 requests shutdown through the board's power latch. The green user LED
 responds to `led`. Run `io` over the USB terminal to inspect the pin layout,
 buses and resource claims. J2 exposes 5 V, 3.3 V, ground and GPIO6–8 and GPIO57–59.
