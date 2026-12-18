@@ -274,6 +274,184 @@ static void test_log_append_and_trim(void)
     assert(lines >= 2);
 }
 
+/* ------------------------------------------------------------------ */
+/* Path resolution                                                     */
+
+static void test_path_resolution(void)
+{
+    solar_os_plumb_message_t message;
+    char out[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+
+    /* Absolute path passes through normalization. */
+    assert(parse("path: /sdcard/notes/./todo.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_OK);
+    assert(strcmp(out, "/sdcard/notes/todo.md") == 0);
+
+    /* Relative path joins against wdir; .. is applied within the join. */
+    assert(parse("wdir: /sdcard/notes\npath: ../x.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_OK);
+    assert(strcmp(out, "/sdcard/x.md") == 0);
+
+    /* wdir with spaces is fine. */
+    assert(parse("wdir: /sdcard/My Notes\npath: todo.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_OK);
+    assert(strcmp(out, "/sdcard/My Notes/todo.md") == 0);
+
+    /* No wdir: relative path joins against the open-dir fallback. */
+    assert(parse("path: todo.md\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, "/sdcard/.apps/reader",
+               out, sizeof(out)) == SOLAR_OS_PLUMB_PATH_OK);
+    assert(strcmp(out, "/sdcard/.apps/reader/todo.md") == 0);
+
+    /* ... and an argv-only target has no base: dropped-malformed. */
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_NO_BASE);
+
+    /* Non-absolute wdir is rejected. */
+    assert(parse("wdir: notes\npath: todo.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_WDIR_REL);
+
+    /* Resolved path above the cap is dropped-malformed: the value cap
+     * passes each piece, the join exceeds the cap. */
+    char text[540];
+    snprintf(text, sizeof(text), "wdir: /%0130x\npath: %0130x\n", 0u, 0u);
+    assert(parse(text, &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_TOO_LONG);
+
+    /* Missing path key reports absence rather than an error. */
+    assert(parse("to: edit\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve_path(&message, NULL, out, sizeof(out)) ==
+        SOLAR_OS_PLUMB_PATH_ABSENT);
+}
+
+/* ------------------------------------------------------------------ */
+/* Open request serialization                                          */
+
+static void test_serialize_open(void)
+{
+    solar_os_plumb_message_t message;
+    char out[SOLAR_OS_PLUMB_OPEN_MAX + 1];
+    size_t length = 0;
+
+    /* Reserved keys first in canonical order, then first-appearance order;
+     * transport keys stripped; body verbatim. */
+    assert(parse("to: edit\nid: k3f9\npage: 3\nsrc: shell\npath: /a.md\n"
+                 "url: mailto:x@y\nwdir: /notes\nfocus: yes\n\nbody\n",
+                 &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_serialize_open(&message, "/resolved/a.md", out,
+               sizeof(out), &length) == SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(strcmp(out, "path:/resolved/a.md\npage:3\nurl:mailto:x@y\n"
+                       "\nbody\n") == 0);
+
+    /* Path key passes through unresolved when no resolution is given. */
+    assert(solar_os_plumb_serialize_open(&message, NULL, out, sizeof(out),
+               &length) == SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(strncmp(out, "path:/a.md\n", 11) == 0);
+
+    /* No body: no trailing blank line. */
+    assert(parse("to: edit\npath: a.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_serialize_open(&message, NULL, out, sizeof(out),
+               &length) == SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(strcmp(out, "path:a.md\n") == 0);
+
+    /* Cap: a request that would exceed the re-serialization cap is
+     * rejected; a large body is valid input. */
+    char text[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
+    int used = snprintf(text, sizeof(text), "to: edit\n\n");
+    while (used < (int)sizeof(text) - 1) {
+        text[used++] = 'b';
+    }
+    text[used] = '\0';
+    assert(parse(text, &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_serialize_open(&message, NULL, out, 512,
+               &length) == SOLAR_OS_PLUMB_ENCODE_TOO_LONG);
+    /* The same body fits when the buffer is large enough; the transport
+     * key is stripped so only the blank line and body remain. */
+    char big[SOLAR_OS_PLUMB_OPEN_MAX + 1];
+    assert(solar_os_plumb_serialize_open(&message, NULL, big, sizeof(big),
+               &length) == SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(length == strlen(big) && big[0] == '\n' &&
+           length == 1 + (size_t)used - 10);
+}
+
+/* ------------------------------------------------------------------ */
+/* Argv encoding                                                       */
+
+static void test_build_argv(void)
+{
+    solar_os_plumb_message_t message;
+    char storage[1024];
+    const char *argv[SOLAR_OS_PLUMB_ARGV_MAX + 1];
+    size_t argc = 0;
+
+    assert(parse("to: edit\nsrc: shell\nid: k3f9\npage: 3\n"
+                 "wdir: /notes\npath: /a.md\nline: 12\ncol: 5\n"
+                 "mode: view\nurl: mailto:x@y\n\nbody\n",
+                 &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, NULL, storage, sizeof(storage),
+               argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
+        SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(argc == 5);
+    assert(strcmp(argv[0], "/a.md") == 0);
+    assert(strcmp(argv[1], "+12:5") == 0);
+    assert(strcmp(argv[2], "p3") == 0);
+    assert(strcmp(argv[3], "mode=view") == 0);
+    assert(strcmp(argv[4], "url=mailto:x@y") == 0);
+    assert(argv[5] == NULL);
+
+    /* A line without col encodes as +L:1. */
+    assert(parse("path: /a.md\nline: 12\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, NULL, storage, sizeof(storage),
+               argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
+        SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(strcmp(argv[1], "+12:1") == 0);
+
+    /* Cursor encodes as +N. */
+    assert(parse("path: /a.md\ncursor: 42\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, NULL, storage, sizeof(storage),
+               argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
+        SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(strcmp(argv[1], "+42") == 0);
+
+    /* No path: not encodable. */
+    assert(parse("to: edit\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, NULL, storage, sizeof(storage),
+               argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
+        SOLAR_OS_PLUMB_ENCODE_NO_PATH);
+
+    /* Leading-dash path: argument injection denied. */
+    assert(parse("path: -evil\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, NULL, storage, sizeof(storage),
+               argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
+        SOLAR_OS_PLUMB_ENCODE_BAD_VALUE);
+
+    /* Whitespace in an app-facing value cannot be encoded. */
+    assert(parse("path: /a.md\nmode: big view\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, NULL, storage, sizeof(storage),
+               argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
+        SOLAR_OS_PLUMB_ENCODE_BAD_VALUE);
+
+    /* A resolved path replaces the message path. */
+    assert(parse("path: relative.md\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_build_argv(&message, "/notes/relative.md", storage,
+               sizeof(storage), argv, SOLAR_OS_PLUMB_ARGV_MAX + 1,
+               &argc) == SOLAR_OS_PLUMB_ENCODE_OK);
+    assert(strcmp(argv[0], "/notes/relative.md") == 0);
+}
+
 int main(void)
 {
     test_accepts_well_formed_message();
@@ -293,6 +471,11 @@ int main(void)
     test_identifier_grammars();
     test_key_classes();
     test_log_append_and_trim();
+    test_path_resolution();
+    test_serialize_open();
+    test_build_argv();
     printf("plumb parser tests passed\n");
     return 0;
 }
+/* ------------------------------------------------------------------ */
+/* Path resolution, open requests and argv (appended; see git history) */
