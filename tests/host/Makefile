@@ -228,7 +228,7 @@ TARGETS += inmp441_test
 TARGETS += epd_pixel_budget_test
 TARGETS += epd_service_test
 TARGETS += epd_scan_worker_test
-TARGETS += epd_ssd1683_test epd_ssd1683_waveform_test
+TARGETS += epd_ssd1683_test epd_ssd1683_waveform_test epd_parallel_waveform_test
 TARGETS += shell_table_test
 TARGETS += font_packs_test keyboard_layout_switch_test
 TARGETS += io_layout_test
@@ -271,6 +271,9 @@ power_key_test power_key_wired_test power_key_input_test power_key_custom_test: 
 
 epd_ssd1683_waveform_test: epd_ssd1683_waveform_test.c $(ROOT)/src/drivers/epd_ssd1683_waveform.c $(ROOT)/src/drivers/epd_ssd1683_waveform.h
 	$(CC) $(CFLAGS) -I$(ROOT)/src/drivers epd_ssd1683_waveform_test.c $(ROOT)/src/drivers/epd_ssd1683_waveform.c -o $@
+
+epd_parallel_waveform_test: epd_parallel_waveform_test.c $(ROOT)/src/drivers/epd_parallel_waveform.c $(ROOT)/src/drivers/epd_parallel_waveform.h
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/drivers -I$(CJSON_DIR) $(filter %.c,$^) $(CJSON_DIR)/cJSON.c -lm -o $@
 
 epd_ssd1683_test: epd_ssd1683_test.c $(ROOT)/src/drivers/epd_ssd1683.c $(ROOT)/src/drivers/epd_ssd1683.h $(ROOT)/src/drivers/epd_ssd1683_waveform.c $(ROOT)/src/drivers/epd_ssd1683_waveform.h $(ROOT)/src/drivers/epd_pixel_budget.c $(ROOT)/src/drivers/epd_pixel_budget.h $(wildcard epd_stubs/*.h epd_stubs/driver/*.h)
 	$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -Iepd_stubs -I. -I$(ROOT)/components/u8g2/src/clib -I$(ROOT)/src/drivers -I$(ROOT)/src/services epd_ssd1683_test.c $(ROOT)/src/drivers/epd_pixel_budget.c $(ROOT)/src/drivers/epd_ssd1683_waveform.c $(ROOT)/src/services/solar_os_epd.c -Wl,--gc-sections -o $@
@@ -1706,6 +1709,7 @@ test: $(TARGETS)
 	./epd_scan_worker_test
 	./epd_ssd1683_test
 	./epd_ssd1683_waveform_test
+	./epd_parallel_waveform_test
 	./lc709203f_test
 	./battery_service_default_test
 	./apple2_app_test

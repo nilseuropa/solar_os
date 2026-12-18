@@ -635,6 +635,11 @@ label = "IT8951 ED103TC2 e-paper display"
 category = "Expansion hardware"
 members = ["expansion_it8951"]
 
+[groups.epd_parallel]
+label = "Raw parallel e-paper display"
+category = "Expansion hardware"
+members = ["expansion_epd_parallel"]
+
 [groups.ssd1677]
 label = "SSD1677 e-paper display"
 category = "Expansion hardware"
@@ -1998,7 +2003,7 @@ capabilities = ["spi"]
 
 [packages.service_expansion]
 label = "service.expansion"
-depends = ["service_resources"]
+depends = ["service_resources", "driver_gpio_port"]
 sources = [
   "services/solar_os_expansion.c",
   "services/solar_os_gpio_controller.c",
@@ -2262,6 +2267,19 @@ sources = [
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
 capabilities = ["gfx", "psram"]
+
+[packages.expansion_epd_parallel]
+label = "expansion.epd-parallel"
+targets = ["esp32s31"]
+expansion_drivers = ["solar_os_epd_parallel_expansion_driver"]
+depends = ["service_expansion"]
+sources = [
+  "drivers/epd_parallel.c",
+  "drivers/epd_parallel_waveform.c",
+  "services/solar_os_epd_parallel.c",
+]
+requires = ["esp_driver_gpio", "esp_driver_parlio", "esp_timer", "json", "u8g2"]
+capabilities = ["gfx", "psram", "expansion_gpio"]
 
 [packages.expansion_ssd1677]
 label = "expansion.ssd1677"
@@ -3421,11 +3439,17 @@ depends = ["service_pwm", "service_gpio", "service_resources", "driver_pwm_port"
 sources = ["services/solar_os_pwm_native.c"]
 capabilities = ["pwm", "gpio"]
 
+[packages.driver_gpio_port]
+label = "driver.gpio-port"
+sources = ["drivers/gpio_port.c"]
+requires = ["esp_driver_gpio"]
+
 # Backlights use chip PWM even when the board exposes no native PWM provider.
 [packages.driver_pwm_port]
 label = "driver.pwm-port"
 targets = ["esp32", "esp32s3"]
-sources = ["drivers/pwm_port.c", "drivers/gpio_port.c"]
+depends = ["driver_gpio_port"]
+sources = ["drivers/pwm_port.c"]
 requires = ["esp_driver_gpio", "esp_driver_ledc"]
 
 [packages.expansion_pwm_backlight]

@@ -40,6 +40,12 @@
       },
       "reason": "Driver-owned frame, DMA or timing-worker storage: retain the capabilities and fixed lifetime selected at each call."
     },
+    "src/drivers/epd_parallel.c": {
+      "calls": {
+        "heap_caps_aligned_alloc": 1
+      },
+      "reason": "ESP32-S31 PARLIO GDMA reads the pinned sample buffer from aligned PSRAM. The SDK DMA capability selects internal SRAM on this target."
+    },
     "src/drivers/epd_relax.h": {
       "calls": {
         "heap_caps_malloc": 2

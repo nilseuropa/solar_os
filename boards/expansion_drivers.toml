@@ -1615,6 +1615,147 @@ role = "rotation"
 min = 0
 max = 3
 
+[drivers.epd-parallel]
+summary = "8-bit raw parallel monochrome e-paper"
+package = "expansion_epd_parallel"
+targets = ["esp32s31"]
+capabilities = ["gfx", "psram", "expansion_gpio"]
+default_name = "epd0"
+
+[[drivers.epd-parallel.bindings]]
+key = "d0"
+kind = "gpio"
+hint = "gpio"
+role = "d0"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d1"
+kind = "gpio"
+hint = "gpio"
+role = "d1"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d2"
+kind = "gpio"
+hint = "gpio"
+role = "d2"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d3"
+kind = "gpio"
+hint = "gpio"
+role = "d3"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d4"
+kind = "gpio"
+hint = "gpio"
+role = "d4"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d5"
+kind = "gpio"
+hint = "gpio"
+role = "d5"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d6"
+kind = "gpio"
+hint = "gpio"
+role = "d6"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "d7"
+kind = "gpio"
+hint = "gpio"
+role = "d7"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "xcl"
+kind = "gpio"
+hint = "gpio"
+role = "xcl"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "xle"
+kind = "gpio"
+hint = "gpio"
+role = "xle"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "xoe"
+kind = "gpio"
+hint = "gpio"
+role = "xoe"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "xstl"
+kind = "gpio"
+hint = "gpio"
+role = "xstl"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "ckv"
+kind = "gpio"
+hint = "gpio"
+role = "ckv"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "spv"
+kind = "gpio"
+hint = "gpio"
+role = "spv"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "mode"
+kind = "gpio"
+hint = "gpio"
+role = "mode"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "pgood"
+kind = "gpio"
+hint = "gpio"
+role = "pgood"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "power"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+role = "power"
+required = true
+
+[[drivers.epd-parallel.bindings]]
+key = "vcom"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+role = "vcom"
+
+[[drivers.epd-parallel.bindings]]
+key = "profile"
+kind = "parameter"
+hint = "1..9999"
+role = "profile"
+required = true
+min = 1
+max = 9999
+
 [drivers.ssd1677]
 summary = "SSD1677 800x480 e-paper"
 package = "expansion_ssd1677"

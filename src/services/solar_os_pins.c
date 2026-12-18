@@ -19,10 +19,12 @@ _Static_assert(sizeof(connector_pins) / sizeof(connector_pins[0]) ==
                "connector pin count does not match board layout");
 #endif
 
+#if SOLAR_OS_BOARD_HAS_GPIO
 static bool mask_contains(uint64_t mask, int pin)
 {
     return pin >= 0 && pin < 64 && (mask & (1ULL << (uint32_t)pin)) != 0;
 }
+#endif
 
 size_t solar_os_pin_count(void)
 {
@@ -62,7 +64,7 @@ bool solar_os_pin_get_info(size_t index, solar_os_pin_info_t *info)
 bool solar_os_pin_get_info_by_pin(int pin, solar_os_pin_info_t *info)
 {
     for (size_t i = 0; i < solar_os_pin_count(); i++) {
-        solar_os_pin_info_t candidate;
+        solar_os_pin_info_t candidate = {0};
         if (solar_os_pin_get_info(i, &candidate) && candidate.pin == pin) {
             if (info != NULL) {
                 *info = candidate;
@@ -149,7 +151,7 @@ bool solar_os_connector_pin_find(size_t row,
                                  size_t *index)
 {
     for (size_t i = 0; i < solar_os_connector_pin_count(); i++) {
-        solar_os_connector_pin_info_t candidate;
+        solar_os_connector_pin_info_t candidate = {0};
         if (solar_os_connector_pin_get_info(i, &candidate) &&
             candidate.row == row && candidate.column == column) {
             if (info != NULL) {
@@ -170,7 +172,7 @@ bool solar_os_connector_exists(const char *name)
         return false;
     }
     for (size_t i = 0; i < solar_os_connector_pin_count(); i++) {
-        solar_os_connector_pin_info_t pin;
+        solar_os_connector_pin_info_t pin = {0};
         if (solar_os_connector_pin_get_info(i, &pin) &&
             pin.connector != NULL && strcmp(pin.connector, name) == 0) {
             return true;
