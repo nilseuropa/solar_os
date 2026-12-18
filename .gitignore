@@ -143,3 +143,5 @@ tests/host/uxn_workspace_test
 tests/host/uxn_adapter_test
 
 usb_hal_isr.lf
+tests/host/plumb_test
+tests/host/plumb_service_test
