@@ -2102,3 +2102,41 @@ const char *solar_os_plumb_log_buffer(const solar_os_plumb_t *plumb)
 {
     return plumb != NULL ? plumb->log : NULL;
 }
+
+/* ------------------------------------------------------------------ */
+/* Producer post                                                       */
+
+int solar_os_plumb_post(const solar_os_plumb_io_t *io, const char *sender,
+    const char *message, size_t length)
+{
+    if (io == NULL || sender == NULL || message == NULL ||
+        !solar_os_plumb_sender_valid(sender)) {
+        return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    }
+    solar_os_plumb_message_t check;
+    if (solar_os_plumb_parse(message, length, &check) !=
+        SOLAR_OS_PLUMB_PARSE_OK) {
+        return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    }
+
+    char staged[SOLAR_OS_PLUMB_DROP_NAME_MAX + 32];
+    char final_path[sizeof(staged)];
+    if ((size_t)snprintf(staged, sizeof(staged), "%s/%s.tmp",
+            SOLAR_OS_PLUMB_DROP_DIR, sender) >= sizeof(staged) ||
+        (size_t)snprintf(final_path, sizeof(final_path), "%s/%s.msg",
+            SOLAR_OS_PLUMB_DROP_DIR, sender) >= sizeof(final_path)) {
+        return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    }
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (io->write(io->user, staged, message, length) != SOLAR_OS_PLUMB_OK) {
+            return SOLAR_OS_PLUMB_ERR_IO;
+        }
+        if (io->rename(io->user, staged, final_path) == SOLAR_OS_PLUMB_OK) {
+            return SOLAR_OS_PLUMB_OK;
+        }
+        /* The rename can race the startup sweep deleting the .tmp; rewrite
+         * and retry once. */
+    }
+    (void)io->remove(io->user, staged);
+    return SOLAR_OS_PLUMB_ERR_IO;
+}

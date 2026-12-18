@@ -246,6 +246,7 @@ void solar_os_plumb_log_append(char *log, size_t *length,
 #define SOLAR_OS_PLUMB_ERR_NO_MEMORY -3
 #define SOLAR_OS_PLUMB_ERR_REFUSED -4   /* refused or unknown (unresolvable) */
 #define SOLAR_OS_PLUMB_ERR_FAILED -5    /* failed after acceptance */
+#define SOLAR_OS_PLUMB_ERR_MALFORMED -6 /* rejected before staging */
 
 /* Filesystem operations the consumer and the shell command need. The
  * device glue binds these to the fs service; host tests bind an in-memory
@@ -346,6 +347,14 @@ typedef void (*solar_os_plumb_print_fn)(void *user, const char *line);
 int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
     char **argv, const char *cwd, solar_os_plumb_yield_fn yield,
     void *yield_user, solar_os_plumb_print_fn print, void *print_user);
+
+/* Producer side: write one complete message as drop/<sender>.msg using the
+ * staged-rename protocol (write .tmp in full, rename into place; a rename
+ * that races the startup sweep is retried once after rewriting the .tmp).
+ * The message is validated before it is staged: a rejected message never
+ * enters the drop. The sender replaces any src header for logging. */
+int solar_os_plumb_post(const solar_os_plumb_io_t *io, const char *sender,
+    const char *message, size_t length);
 
 #ifdef __cplusplus
 }

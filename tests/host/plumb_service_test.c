@@ -841,6 +841,43 @@ static void test_shell_command_duplicate_rejected(void)
     assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg"));
 }
 
+/* ------------------------------------------------------------------ */
+/* Producer post                                                       */
+
+static void test_post_staged_rename(void)
+{
+    solar_os_plumb_t plumb;
+    test_setup(&plumb);
+
+    const char *message = "to: edit\npath: /a.md\nfocus: yes\n";
+    assert(solar_os_plumb_post(&test_io, "web", message,
+               strlen(message)) == SOLAR_OS_PLUMB_OK);
+    assert(test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.tmp"));
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"),
+               message) == 0);
+
+    /* A second post replaces the pending message (later write wins). */
+    const char *second = "to: edit\npath: /b.md\n";
+    assert(solar_os_plumb_post(&test_io, "web", second,
+               strlen(second)) == SOLAR_OS_PLUMB_OK);
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"),
+               second) == 0);
+
+    /* Malformed messages never enter the drop. */
+    assert(solar_os_plumb_post(&test_io, "web", "to: x\nto: y\n", 10) ==
+        SOLAR_OS_PLUMB_ERR_MALFORMED);
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"),
+               second) == 0);
+    assert(solar_os_plumb_post(&test_io, "Bad Sender", message, 10) ==
+        SOLAR_OS_PLUMB_ERR_MALFORMED);
+
+    /* The consumer delivers a posted message. */
+    solar_os_plumb_tick(&plumb);
+    assert(test_fs_has("/sdcard/.apps/edit/open"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"));
+}
+
 int main(void)
 {
     test_bootstrap_creates_layout();
@@ -865,6 +902,7 @@ int main(void)
     test_shell_command_not_available();
     test_shell_command_timeout();
     test_shell_command_duplicate_rejected();
+    test_post_staged_rename();
     printf("plumb service tests passed\n");
     return 0;
 }
