@@ -305,10 +305,101 @@ static bool port_shell_parse_size_report(const uint8_t *data,
     return false;
 }
 
+typedef bool (*port_shell_probe_match_fn)(const uint8_t *data,
+                                            size_t len,
+                                            void *user);
+
+static bool port_shell_probe_da_match(const uint8_t *data,
+                                      size_t len,
+                                      void *user)
+{
+    (void)user;
+    return port_shell_parse_da_report(data, len);
+}
+
+typedef struct {
+    uint16_t rows;
+    uint16_t cols;
+} port_shell_size_match_t;
+
+static bool port_shell_probe_size_match(const uint8_t *data,
+                                        size_t len,
+                                        void *user)
+{
+    port_shell_size_match_t *match = (port_shell_size_match_t *)user;
+    return port_shell_parse_size_report(data, len, &match->rows, &match->cols);
+}
+
+/* Probe request/response exchange.  The request and its flush share the same
+ * deadline as the response reads; fragmented reports stay in the buffer until
+ * the parser accepts them. */
+static bool port_shell_probe_exchange(port_shell_state_t *state,
+                                      solar_os_shell_io_t *io,
+                                      const char *request,
+                                      size_t request_len,
+                                      uint8_t *response,
+                                      size_t response_capacity,
+                                      uint32_t budget_ms,
+                                      uint32_t read_slice_ms,
+                                      port_shell_probe_match_fn match,
+                                      void *match_user)
+{
+    if (state == NULL || io == NULL || request == NULL || response == NULL ||
+        response_capacity == 0 || match == NULL || read_slice_ms == 0) {
+        return false;
+    }
+
+    const esp_err_t write_err =
+        solar_os_shell_io_write_raw(io, request, request_len);
+    if (write_err != ESP_OK) {
+        return false;
+    }
+
+    /* Preserve the original post-write response window. Flush and reads
+     * share this post-write budget; write duration is not deducted. */
+    const uint32_t start_ms = port_shell_now_ms();
+    const esp_err_t flush_err =
+        solar_os_port_flush(&state->port, budget_ms);
+    if (flush_err != ESP_OK && flush_err != ESP_ERR_TIMEOUT) {
+        return false;
+    }
+
+    size_t response_len = 0;
+    while (response_len < response_capacity) {
+        const uint32_t elapsed = port_shell_now_ms() - start_ms;
+        if (elapsed >= budget_ms) {
+            return false;
+        }
+        const uint32_t remaining = budget_ms - elapsed;
+        const uint32_t read_timeout =
+            remaining < read_slice_ms ? remaining : read_slice_ms;
+        size_t read_len = 0;
+        const esp_err_t read_err =
+            solar_os_port_read(&state->port,
+                               response + response_len,
+                               response_capacity - response_len,
+                               read_timeout,
+                               &read_len);
+        if (read_err == ESP_OK && read_len > 0) {
+            if (read_len > response_capacity - response_len) {
+                return false;
+            }
+            response_len += read_len;
+            if (match(response, response_len, match_user)) {
+                return true;
+            }
+            continue;
+        }
+        if (read_err != ESP_OK && read_err != ESP_ERR_TIMEOUT) {
+            return false;
+        }
+    }
+    return false;
+}
+
 static bool port_shell_probe_terminal_identity(port_shell_state_t *state)
 {
     uint8_t response[64];
-    size_t response_len = 0;
 
     if (state == NULL || state->session == NULL ||
         !solar_os_port_handle_valid(&state->port)) {
@@ -321,38 +412,22 @@ static bool port_shell_probe_terminal_identity(port_shell_state_t *state)
     }
 
     const char probe[] = "\x1b[c";
-    (void)solar_os_shell_io_write_raw(io, probe, sizeof(probe) - 1U);
-
-    const uint32_t start_ms = port_shell_now_ms();
-    while ((uint32_t)(port_shell_now_ms() - start_ms) < PORT_SHELL_IDENTITY_PROBE_TIMEOUT_MS &&
-           response_len < sizeof(response)) {
-        size_t read_len = 0;
-        const esp_err_t err = solar_os_port_read(&state->port,
-                                                 response + response_len,
-                                                 sizeof(response) - response_len,
-                                                 PORT_SHELL_IDENTITY_PROBE_READ_MS,
-                                                 &read_len);
-        if (err == ESP_OK && read_len > 0) {
-            response_len += read_len;
-            if (port_shell_parse_da_report(response, response_len)) {
-                return true;
-            }
-            continue;
-        }
-        if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
-            return false;
-        }
-    }
-
-    return false;
+    return port_shell_probe_exchange(state,
+                                     io,
+                                     probe,
+                                     sizeof(probe) - 1U,
+                                     response,
+                                     sizeof(response),
+                                     PORT_SHELL_IDENTITY_PROBE_TIMEOUT_MS,
+                                     PORT_SHELL_IDENTITY_PROBE_READ_MS,
+                                     port_shell_probe_da_match,
+                                     NULL);
 }
 
 static void port_shell_probe_terminal_size(port_shell_state_t *state)
 {
     uint8_t response[48];
-    size_t response_len = 0;
-    uint16_t rows = 0;
-    uint16_t cols = 0;
+    port_shell_size_match_t match = {0};
 
     if (state == NULL || state->session == NULL ||
         !solar_os_port_handle_valid(&state->port)) {
@@ -365,33 +440,22 @@ static void port_shell_probe_terminal_size(port_shell_state_t *state)
     }
 
     const char probe[] = "\x1b[?25h" "\x1b" "7" "\x1b[999;999H" "\x1b[6n" "\x1b" "8";
-    (void)solar_os_shell_io_write_raw(io, probe, sizeof(probe) - 1U);
-
-    const uint32_t start_ms = port_shell_now_ms();
-    while ((uint32_t)(port_shell_now_ms() - start_ms) < PORT_SHELL_SIZE_PROBE_TIMEOUT_MS &&
-           response_len < sizeof(response)) {
-        size_t read_len = 0;
-        const esp_err_t err = solar_os_port_read(&state->port,
-                                                 response + response_len,
-                                                 sizeof(response) - response_len,
-                                                 PORT_SHELL_SIZE_PROBE_READ_MS,
-                                                 &read_len);
-        if (err == ESP_OK && read_len > 0) {
-            response_len += read_len;
-            if (port_shell_parse_size_report(response, response_len, &rows, &cols)) {
-                solar_os_shell_io_set_dimensions(io, cols, rows);
-                SOLAR_OS_LOGI(TAG,
-                              "terminal size on %s: %ux%u",
-                              state->port_name,
-                              (unsigned)cols,
-                              (unsigned)rows);
-                return;
-            }
-            continue;
-        }
-        if (err != ESP_OK && err != ESP_ERR_TIMEOUT) {
-            return;
-        }
+    if (port_shell_probe_exchange(state,
+                                  io,
+                                  probe,
+                                  sizeof(probe) - 1U,
+                                  response,
+                                  sizeof(response),
+                                  PORT_SHELL_SIZE_PROBE_TIMEOUT_MS,
+                                  PORT_SHELL_SIZE_PROBE_READ_MS,
+                                  port_shell_probe_size_match,
+                                  &match)) {
+        solar_os_shell_io_set_dimensions(io, match.cols, match.rows);
+        SOLAR_OS_LOGI(TAG,
+                      "terminal size on %s: %ux%u",
+                      state->port_name,
+                      (unsigned)match.cols,
+                      (unsigned)match.rows);
     }
 }
 
@@ -923,10 +987,10 @@ static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
     return port_shell_emit_event(state, &event);
 }
 
-static void port_shell_send_tick(port_shell_state_t *state, uint32_t now_ms)
+static bool port_shell_send_tick(port_shell_state_t *state, uint32_t now_ms)
 {
     if (state == NULL || state->session == NULL) {
-        return;
+        return false;
     }
 
     const solar_os_app_t *foreground_app = port_shell_foreground_app(state);
@@ -944,7 +1008,7 @@ static void port_shell_send_tick(port_shell_state_t *state, uint32_t now_ms)
                            PORT_SHELL_TICK_MS,
                            SOLAR_OS_TICK_DEADLINE_DEFAULT_MS,
                            now_ms)) {
-        return;
+        return false;
     }
 
     const solar_os_event_t event = {
@@ -952,10 +1016,11 @@ static void port_shell_send_tick(port_shell_state_t *state, uint32_t now_ms)
         .data.tick_ms = now_ms,
     };
     const int64_t started_us = solar_os_tick_begin();
+    bool handled = false;
     if (foreground_app != NULL && foreground_app->event != NULL) {
-        (void)solar_os_app_event(foreground_app, &state->ctx, &event);
+        handled = solar_os_app_event(foreground_app, &state->ctx, &event);
     } else {
-        (void)solar_os_shell_session_event(&state->ctx, state->session, &event);
+        handled = solar_os_shell_session_event(&state->ctx, state->session, &event);
     }
     const bool missed = solar_os_tick_end(&state->tick_stats, started_us);
     if (state->active_app_session != NULL) {
@@ -973,6 +1038,9 @@ static void port_shell_send_tick(port_shell_state_t *state, uint32_t now_ms)
                       state->tick_stats.deadline_ms,
                       state->tick_stats.deadline_miss_count);
     }
+    /* App ticks own their frame/output boundaries. Only a shell tick that
+     * actually handled asynchronous work is a checkpoint candidate. */
+    return foreground_app == NULL && handled;
 }
 
 static uint32_t port_shell_read_timeout_ms(port_shell_state_t *state)
@@ -1225,6 +1293,7 @@ static void port_shell_run(port_shell_state_t *state)
                                                  port_shell_read_timeout_ms(state),
                                                  &read_len);
         const uint32_t now_ms = port_shell_now_ms();
+        bool input_activity = read_len > 0;
         if (err == ESP_OK && read_len > 0) {
             for (size_t i = 0; i < read_len; i++) {
                 if (!port_shell_feed_byte(state, buffer[i])) {
@@ -1236,16 +1305,31 @@ static void port_shell_run(port_shell_state_t *state)
             state->last_error = err;
         }
 
+        bool escape_activity = false;
         if (solar_os_vt100_input_pending(&state->input) &&
             (uint32_t)(now_ms - last_input_ms) >= PORT_SHELL_ESC_FLUSH_MS) {
+            /* The decoder may emit ESC and the shell may clear/redraw input.
+             * Its return value means "continue processing", not "wrote". */
             (void)solar_os_vt100_input_flush(&state->input, port_shell_emit_char, state);
+            escape_activity = true;
         }
         port_shell_process_requests(state);
         port_shell_process_app_operations(state);
 
-        port_shell_send_tick(state, now_ms);
+        const bool tick_activity = port_shell_send_tick(state, now_ms);
         port_shell_process_requests(state);
         port_shell_process_app_operations(state);
+
+        /* Ownership is decided by the final owner of the batch. If an app
+         * closes mid-batch and the shell handles the following characters,
+         * the shell owns the output and must flush it. Apps that remain in
+         * foreground keep their frame/start contracts. */
+        const bool shell_owns_output =
+            port_shell_foreground_app(state) == NULL;
+        if (shell_owns_output &&
+            (input_activity || escape_activity || tick_activity)) {
+            (void)solar_os_shell_io_flush(io);
+        }
 
         /* Stream ports may return immediately even with a read timeout, and
          * disconnected ports can keep returning an error. Give the idle task

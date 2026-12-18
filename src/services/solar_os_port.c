@@ -22,11 +22,13 @@ typedef struct {
     uint32_t capabilities;
     solar_os_port_read_fn read;
     solar_os_port_write_fn write;
+    solar_os_port_flush_fn flush;
     solar_os_port_open_fn open;
     solar_os_port_close_fn close;
     solar_os_port_control_fn control;
     void *user;
     unsigned inflight;
+    unsigned flush_inflight;
     bool claimed;
     char owner[SOLAR_OS_PORT_OWNER_MAX];
     uint32_t token;
@@ -200,6 +202,7 @@ static void port_reserve(solar_os_port_entry_t *slot, const solar_os_port_driver
     slot->capabilities = driver->capabilities;
     slot->read = driver->read;
     slot->write = driver->write;
+    slot->flush = driver->flush;
     slot->open = driver->open;
     slot->close = driver->close;
     slot->user = driver->user;
@@ -413,6 +416,14 @@ static void port_io_done(int index)
     port_unlock();
 }
 
+static void port_flush_done(int index)
+{
+    port_lock();
+    ports[index].flush_inflight--;
+    ports[index].inflight--;
+    port_unlock();
+}
+
 esp_err_t solar_os_port_claim(const char *name,
                               const char *owner,
                               solar_os_port_handle_t *handle)
@@ -486,6 +497,11 @@ esp_err_t solar_os_port_release(solar_os_port_handle_t *handle)
 
     solar_os_port_entry_t *entry = &ports[handle->index];
     if (entry->retiring) {
+        port_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (entry->flush_inflight != 0) {
+        /* A flush callback is still using the driver's connection state. */
         port_unlock();
         return ESP_ERR_INVALID_STATE;
     }
@@ -618,6 +634,42 @@ esp_err_t solar_os_port_write(const solar_os_port_handle_t *handle,
 
     ret = write_fn(user, data, len, written);
     port_io_done(index);
+    return ret;
+}
+
+esp_err_t solar_os_port_flush(const solar_os_port_handle_t *handle,
+                              uint32_t timeout_ms)
+{
+    esp_err_t ret = port_ensure_init();
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
+    solar_os_port_flush_fn flush_fn = NULL;
+    void *user = NULL;
+    port_lock();
+    if (!port_handle_valid_locked(handle)) {
+        port_unlock();
+        return ESP_ERR_INVALID_ARG;
+    }
+    solar_os_port_entry_t *entry = &ports[handle->index];
+    if (entry->retiring) {
+        port_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
+    flush_fn = entry->flush;
+    user = entry->user;
+    if (flush_fn == NULL) {
+        port_unlock();
+        return ESP_OK;
+    }
+    const int index = handle->index;
+    entry->flush_inflight++;
+    entry->inflight++;
+    port_unlock();
+
+    ret = flush_fn(user, timeout_ms);
+    port_flush_done(index);
     return ret;
 }
 
