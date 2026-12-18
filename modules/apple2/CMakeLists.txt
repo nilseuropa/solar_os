@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.16)
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(solaros_native_apple2)
 
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    include(../../cmake/solar_os_module_elf.cmake)
+    solar_os_link_module_elf(TYPED_APP)
+    return()
+endif()
+
 # Xtensa ld can abort when asked to strip this shared ELF during linking.
 # Keep the native app link flags and strip the linked image in a separate step.
 idf_build_set_property(COMPILE_OPTIONS
