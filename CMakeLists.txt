@@ -47,13 +47,17 @@ solar_os_apply_sdkconfig_minimums()
 include(scripts/classic_psram_sdkconfig.cmake)
 solar_os_enable_classic_psram_workaround()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-idf_build_set_property(
-    COMPILE_DEFINITIONS
-    "ESP_IDF_LWIP_HOOK_FILENAME=\"${CMAKE_CURRENT_LIST_DIR}/src/services/solar_os_lwip_hooks.h\""
-    APPEND
-)
 idf_build_set_property(COMPILE_DEFINITIONS "MEMP_NUM_PPP_PCB=2" APPEND)
 project(solar_os)
+get_property(solar_os_lwip_routing GLOBAL PROPERTY SOLAR_OS_LWIP_ROUTING)
+if(solar_os_lwip_routing)
+    idf_component_get_property(solar_os_lwip lwip COMPONENT_LIB)
+    target_compile_definitions(${solar_os_lwip} PRIVATE
+        "ESP_IDF_LWIP_HOOK_FILENAME=\"${CMAKE_CURRENT_LIST_DIR}/src/services/solar_os_lwip_hooks.h\"")
+    # lwIP calls the hook from outside the application component's link order.
+    idf_build_get_property(solar_os_elf EXECUTABLE)
+    target_link_options(${solar_os_elf} PRIVATE "-Wl,--undefined=solar_os_lwip_ip4_route_src_hook")
+endif()
 include(cmake/solar_os_native_api.cmake)
 solar_os_check_classic_psram_workaround()
 idf_build_get_property(solar_os_elf EXECUTABLE)
