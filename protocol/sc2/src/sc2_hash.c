@@ -6,7 +6,7 @@
 
 #include <string.h>
 
-#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#if defined(SC2_USE_PSA) && SC2_USE_PSA
 
 const char *sc2_hash_backend(void)
 {
