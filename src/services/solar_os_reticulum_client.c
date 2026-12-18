@@ -46,7 +46,32 @@ static int reticulum_md_setup(mbedtls_md_context_t *ctx,
     const int result = mbedtls_md_setup(ctx, info, 0);
     return result == 0 && hmac ? mbedtls_md_hmac_setup(ctx, info) : result;
 }
+
+static int reticulum_sha256(const unsigned char *data, size_t size,
+                             unsigned char out[32], int is224)
+{
+    size_t written;
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        return -1;
+    }
+    return psa_hash_compute(is224 ? PSA_ALG_SHA_224 : PSA_ALG_SHA_256,
+                            data, size, out, 32, &written);
+}
+
+static int reticulum_sha512(const unsigned char *data, size_t size,
+                             unsigned char out[64], int is384)
+{
+    size_t written;
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        return -1;
+    }
+    return psa_hash_compute(is384 ? PSA_ALG_SHA_384 : PSA_ALG_SHA_512,
+                            data, size, out, 64, &written);
+}
+
 #define mbedtls_md_setup reticulum_md_setup
+#define mbedtls_sha256 reticulum_sha256
+#define mbedtls_sha512 reticulum_sha512
 #endif
 
 static const solar_os_reticulum_port_v1_t port = {
@@ -64,6 +89,8 @@ static const solar_os_reticulum_port_v1_t port = {
 };
 #if defined(SOLAR_OS_SDK_PSA_CRYPTO)
 #undef mbedtls_md_setup
+#undef mbedtls_sha256
+#undef mbedtls_sha512
 #endif
 
 typedef struct {
