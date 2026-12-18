@@ -20,6 +20,22 @@
 #define PLUMB_POLL_INTERVAL_MS 250
 #define PLUMB_SNAPSHOT_MAX 24
 
+/* Default routing shipped when the operator has not created the tables.
+ * All targets are argv-only until they adopt the open-file convention
+ * (phase 2). Written only when the file is missing; never overwritten. */
+static const char plumb_default_routes[] =
+    "# kind   token      target\n"
+    "ext      .md        edit\n"
+    "ext      .txt       edit\n"
+    "ext      .log       less\n"
+    "ext      .epub      reader\n";
+
+static const char plumb_default_targets[] =
+    "# name     open-dir ('-' = argv-only)\n"
+    "edit       -\n"
+    "less       -\n"
+    "reader     -\n";
+
 static const solar_os_native_fs_api_v1_t *plumb_fs;
 static const solar_os_native_sessions_api_v1_t *plumb_sessions_api;
 static solar_os_plumb_t plumb_service_instance;
@@ -263,6 +279,18 @@ static uint32_t plumb_entropy(void)
 /* ------------------------------------------------------------------ */
 /* Service                                                             */
 
+static void plumb_seed_default_table(const char *path, const char *content)
+{
+    if (plumb_fs == NULL) {
+        return;
+    }
+    bool exists = false;
+    if (plumb_fs->exists(path, &exists) != SOLAR_OS_NATIVE_OK || exists) {
+        return; /* never overwrite operator edits */
+    }
+    (void)plumb_fs->write(path, content, strlen(content));
+}
+
 solar_os_plumb_t *solar_os_plumb_service(void)
 {
     if (plumb_service_instance.io != NULL) {
@@ -292,6 +320,10 @@ void solar_os_plumb_service_poll(uint32_t now_ms)
     plumb_last_poll_ms = now_ms;
     solar_os_plumb_t *plumb = solar_os_plumb_service();
     if (plumb != NULL) {
+        plumb_seed_default_table(SOLAR_OS_PLUMB_ROUTES_FILE,
+            plumb_default_routes);
+        plumb_seed_default_table(SOLAR_OS_PLUMB_TARGETS_FILE,
+            plumb_default_targets);
         solar_os_plumb_tick(plumb);
     }
 }
