@@ -15,6 +15,8 @@
 #include "solar_os_sessions.h"
 #include "solar_os_time.h"
 
+/* The app registry is only used to reject unknown targets before dispatch. */
+
 #define PLUMB_POLL_INTERVAL_MS 250
 #define PLUMB_SNAPSHOT_MAX 24
 
@@ -199,16 +201,30 @@ static solar_os_plumb_create_result_t plumb_session_create(void *user,
     const char *target, const char *const *argv, size_t argc)
 {
     (void)user;
+    if (plumb_sessions_api == NULL) {
+        return SOLAR_OS_PLUMB_CREATE_FAILED;
+    }
     if (solar_os_app_registry_find(target) == NULL) {
         return SOLAR_OS_PLUMB_CREATE_REFUSED;
     }
-    const esp_err_t err = solar_os_app_registry_request_launch(
-        solar_os_application_context(), target, argc, argv);
-    if (err == ESP_OK) {
+    /* The consumer runs outside any application scope, so the launch goes
+     * through the session-create path, not the caller-context shortcut. */
+    const solar_os_native_display_app_request_v1_t request = {
+        .name = target,
+        .display = NULL,
+        .cwd = NULL,
+        .arguments = argv,
+        .argument_count = argc,
+    };
+    solar_os_native_display_app_result_v1_t result = {0};
+    const int err = plumb_sessions_api->open_display_app(&request, &result);
+    if (err == SOLAR_OS_NATIVE_OK) {
         return SOLAR_OS_PLUMB_CREATE_OK;
     }
-    if (err == ESP_ERR_NOT_FOUND || err == ESP_ERR_INVALID_ARG ||
-        err == ESP_ERR_INVALID_STATE) {
+    if (err == SOLAR_OS_NATIVE_ERROR_NOT_FOUND ||
+        err == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT ||
+        err == SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED ||
+        err == SOLAR_OS_NATIVE_ERROR_INVALID_SIZE) {
         return SOLAR_OS_PLUMB_CREATE_REFUSED;
     }
     return SOLAR_OS_PLUMB_CREATE_FAILED;
