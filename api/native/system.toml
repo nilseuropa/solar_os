@@ -4882,11 +4882,11 @@ review = "560fb8526cca57abc589b696294fd32b9d5f62df2eb8a75be057c3299a8c5460"
 
 [internal.solar_os_crypto_sha256_clone]
 reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
-review = "cafe3f64eb373c2f5b1760288556f1c9db7ae9cd83cd776e90b798cd1e216a10"
+review = "0bcdd621e58275ac6b7679998085d2d4a832ef6a26ee6d0505a7ec94c378538d"
 
 [internal.solar_os_crypto_ecdsa_p256_public_key_validate]
 reason = "The package service checks the supported key type before saving a repository trust anchor. Modules use the existing crypto verification operation."
-review = "3c58308d6c619152aa55b3256ddb95bafb78c1b87eeb89cf4145af4c5239d945"
+review = "af2ab2c4fd6c252b08b8d3d11351d35821b1462352a037d7b4da01ac6b2a6ca3"
 
 [internal.solar_os_lxmf_sync]
 reason = "The built-in reticulum command collects messages from the propagation node."

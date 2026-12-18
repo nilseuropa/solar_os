@@ -98,9 +98,14 @@ static int random_read(solar_os_native_handle_t id, uint8_t *bytes, size_t size)
     if (!bytes && size) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     solar_os_crypto_rng_t *state=solar_os_native_handle_acquire(id,SOLAR_OS_NATIVE_HANDLE_RANDOM);
     if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    const size_t max_request = 1024;
+#else
+    const size_t max_request = MBEDTLS_CTR_DRBG_MAX_REQUEST;
+#endif
     int result=SOLAR_OS_NATIVE_OK;
     while (size && !result) {
-        size_t chunk=size>MBEDTLS_CTR_DRBG_MAX_REQUEST?MBEDTLS_CTR_DRBG_MAX_REQUEST:size;
+        size_t chunk = size > max_request ? max_request : size;
         if (solar_os_crypto_rng_mbedtls(state,bytes,chunk)) result=SOLAR_OS_NATIVE_ERROR_FAILED;
         else { bytes+=chunk;size-=chunk; }
     }

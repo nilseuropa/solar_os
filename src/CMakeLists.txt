@@ -610,6 +610,10 @@ idf_component_register(
     LDFRAGMENTS ${SOLAR_OS_LINKER_FRAGMENTS}
 )
 
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SOLAR_OS_SDK_PSA_CRYPTO=1)
+endif()
+
 if(SOLAR_OS_PACKAGE_APP_CC)
     include("${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_cc_builtin.cmake")
     solar_os_link_builtin_cc(${COMPONENT_LIB})
