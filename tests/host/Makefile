@@ -1495,6 +1495,7 @@ expansion_registry_test: expansion_registry_test.c bound_driver_test.inc \
 		$(ROOT)/src/services/solar_os_expansion.c \
 		$(ROOT)/src/services/solar_os_native_expansion.c \
 		$(ROOT)/src/services/solar_os_expansion.h \
+		$(ROOT)/src/drivers/solar_os_i2s_ports.h \
 		$(ROOT)/include/solar_os_native_expansion_abi.h \
 		$(ROOT)/include/solar_os_expansion_types_v1.h \
 		$(ROOT)/src/services/solar_os_memory.h \
@@ -1504,7 +1505,7 @@ expansion_registry_test: expansion_registry_test.c bound_driver_test.inc \
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 -DSOLAR_OS_PACKAGE_SERVICE_SENSORS=1 \
 		-DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES=1 -DSOLAR_OS_TEST_BOUND_DRIVER -ffunction-sections -fdata-sections \
 		-include compat.h -Iexpansion_stubs -I. -I$(ROOT)/include \
-		-I$(ROOT)/src -I$(ROOT)/src/services \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
 		$(filter-out %/sht40_driver.c,$(filter %.c,$^)) -Wl,--gc-sections -o $@
 
 expansion_command_test: expansion_command_test.c \
