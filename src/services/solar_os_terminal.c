@@ -2713,7 +2713,7 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
     u8g2_SetFontPosBaseline(u8g2);
 
     char time_text[6];
-    if (status->time_valid) {
+    if (status->time_valid && status->hour < 24 && status->minute < 60) {
         snprintf(time_text,
                  sizeof(time_text),
                  "%02u:%02u",
