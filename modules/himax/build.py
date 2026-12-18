@@ -3,7 +3,6 @@
 import argparse
 import hashlib
 import json
-import os
 from pathlib import Path
 import shlex
 import subprocess
@@ -78,8 +77,8 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=ROOT / ".pio/modules/himax")
     args = parser.parse_args()
     root = args.firmware_project.resolve()
-    sdk = (args.sdk_build_dir or root / ".pio/build" / args.environment).resolve()
-    if not (sdk / "compile_commands.json").is_file():
-        pio = os.environ.get("SOLAROS_PIO", str(Path.home() / ".platformio/penv/bin/pio"))
-        subprocess.run([pio, "run", "--project-dir", str(root), "-e", args.environment, "-t", "envdump"], check=True)
+    sys.path.insert(0, str(root / "scripts"))
+    from build_sdk import prepare
+
+    sdk = args.sdk_build_dir.resolve() if args.sdk_build_dir else prepare(root, args.environment, "himax")
     build(root, sdk, args.output.resolve())
