@@ -38,6 +38,17 @@ static esp_bt_controller_status_t absent_bluetooth(void) { return ESP_BT_CONTROL
 #define esp_bt_controller_get_status absent_bluetooth
 #endif
 
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+static int reticulum_md_setup(mbedtls_md_context_t *ctx,
+                              const mbedtls_md_info_t *info,
+                              int hmac)
+{
+    const int result = mbedtls_md_setup(ctx, info, 0);
+    return result == 0 && hmac ? mbedtls_md_hmac_setup(ctx, info) : result;
+}
+#define mbedtls_md_setup reticulum_md_setup
+#endif
+
 static const solar_os_reticulum_port_v1_t port = {
     .abi_version = SOLAR_OS_RETICULUM_PORT_ABI,
     .struct_size = sizeof(port),
@@ -51,6 +62,9 @@ static const solar_os_reticulum_port_v1_t port = {
 #undef RETICULUM_VOID
 #undef RETICULUM_CALL
 };
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#undef mbedtls_md_setup
+#endif
 
 typedef struct {
     uint32_t lease;

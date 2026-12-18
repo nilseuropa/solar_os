@@ -1,5 +1,7 @@
 #pragma once
 
+#include "crypto_compat.h"
+
 /* The module and its firmware adapter are built against the same ESP-IDF
  * SDK. The native library exposes only versioned C entry points. */
 #include <dirent.h>
@@ -17,8 +19,6 @@
 #include "freertos/queue.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
-#include "mbedtls/ctr_drbg.h"
-#include "mbedtls/sha512.h"
 #include "nvs.h"
 #include "solar_os_contacts.h"
 #include "solar_os_credentials.h"

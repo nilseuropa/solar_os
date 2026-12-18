@@ -2,7 +2,11 @@
 
 #include "../Bytes.h"
 
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "crypto_compat.h"
+#else
 #include <mbedtls/md.h>
+#endif
 
 #include <memory>
 #include <stdexcept>

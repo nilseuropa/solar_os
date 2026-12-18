@@ -7,7 +7,7 @@
 #include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "mbedtls/ctr_drbg.h"
+#include "../crypto_compat.h"
 #include "solar_os_log.h"
 #include "solar_os_wifi.h"
 

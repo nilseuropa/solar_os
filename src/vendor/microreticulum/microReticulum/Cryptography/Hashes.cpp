@@ -1,7 +1,11 @@
 #include "Hashes.h"
 
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "crypto_compat.h"
+#else
 #include <mbedtls/sha256.h>
 #include <mbedtls/sha512.h>
+#endif
 
 #include <stdexcept>
 
