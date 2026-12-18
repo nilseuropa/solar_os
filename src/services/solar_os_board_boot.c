@@ -1,5 +1,6 @@
 #include "solar_os_board_boot.h"
 #include "solar_os_board.h"
+#include "solar_os_board_power_latch.h"
 #include "solar_os_config.h"
 #include "solar_os_jobs.h"
 
@@ -30,6 +31,48 @@ static esp_err_t board_power_off(void *user)
     }
     gpio_deep_sleep_hold_en();
     return ESP_OK;
+}
+#endif
+
+#ifdef SOLAR_OS_BOARD_POWER_LATCH_CLOCK_LINE
+#include "esp_check.h"
+#include "solar_os_gpio_controller.h"
+#include "solar_os_power.h"
+
+typedef struct {
+    solar_os_gpio_line_ref_t data;
+    solar_os_gpio_line_ref_t clock;
+} board_clocked_power_latch_t;
+
+static board_clocked_power_latch_t power_latch;
+
+static esp_err_t set_clocked_power_latch(board_clocked_power_latch_t *latch, bool hold)
+{
+    const char *tag = "power_latch";
+    ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&latch->clock, false), tag, "clock low");
+    ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&latch->data, hold), tag, "set hold");
+    ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&latch->clock, true), tag, "clock edge");
+    /* After latching off, power can disappear before the clock returns low.
+     * The next boot initializes both output latches low. */
+    const esp_err_t err = solar_os_gpio_line_write(&latch->clock, false);
+    return hold ? err : ESP_OK;
+}
+
+static esp_err_t clocked_power_off(void *user)
+{
+    return set_clocked_power_latch(user, false);
+}
+
+esp_err_t solar_os_board_boot_init_clocked_power_latch(void)
+{
+    const char *tag = "power_latch";
+    if (!solar_os_gpio_line_parse(SOLAR_OS_BOARD_POWER_LATCH_HOLD_LINE, &power_latch.data) ||
+        !solar_os_gpio_line_parse(SOLAR_OS_BOARD_POWER_LATCH_CLOCK_LINE, &power_latch.clock)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(set_clocked_power_latch(&power_latch, true), tag, "latch on");
+    return solar_os_power_register_off_provider(SOLAR_OS_BOARD_POWEROFF_PROVIDER,
+                                               clocked_power_off, &power_latch);
 }
 #endif
 

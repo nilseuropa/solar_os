@@ -19,7 +19,7 @@ The current tree includes these board targets:
 
 | Target | Build environment | Hardware | Highlights |
 | --- | --- | --- | --- |
-| `seeed_101` | ESP-IDF 6.1.1 | Seeed Studio ePaper 101 Dev Kit prototype | ESP32-S31 with 32 MB flash, 32 MB PSRAM, and a headless USB Serial/JTAG shell. |
+| `seeed_101` | ESP-IDF 6.1.1 | Seeed Studio ePaper 101 Dev Kit prototype | ESP32-S31 with 32 MB flash and 32 MB PSRAM, USB Serial/JTAG shell, four-bit microSD, ES8311 audio, Wi-Fi, BLE, RTC, environmental and motion sensors, and battery telemetry. |
 | `seeed_sensecap_watcher` | `seeed_sensecap_watcher` | [Seeed Studio SenseCAP Watcher](https://wiki.seeedstudio.com/watcher_hardware_overview/) | 412x412 SPD2010 QSPI display and touch, Himax HX6538 JPEG camera sampling, ES8311/ES7243E audio, microSD, battery ADC, PCF8563 RTC, wheel with push switch, one RGB LED, Wi-Fi, BLE keyboard input, and an optional USB-to-UART console. J2 exposes GPIO19/20 and shared I2C; Grove carries the same I2C bus. See [Watcher](watcher.md). |
 | `solar_term` | `solar_term` | [SolarTerm](https://github.com/nilseuropa/solar_term), built from the Waveshare ESP32-S3-RLCD-4.2 | Primary ST7305 reflective display target with SDMMC, CDC, UART, RTC, SHTC3, battery ADC, ES8311/ES7210 audio, expansion I2C/SPI/UART/GPIO/ADC/PWM, and runtime-routable SPI3 on GPIO1/GPIO2/GPIO3/GPIO17. SolarOS refers to this hardware configuration as SolarTerm. |
 | `solar_writer` | `solar_writer` | SolarWriter, built from the Elecrow CrowPanel 5.79-inch | 792x272 dual-SSD1683 display, ICS-43432 microphone, shared PCM5102A line output and MAX98357A speaker output, DAC/amp power enabled by default on GPIO21, MAX17048G fuel gauge, DS3231MZ RTC, microSD, and CH340/UART console. GPIO18/19/20/38 belong to the I/O board's USB host wiring. |
@@ -58,6 +58,9 @@ The current tree includes these board targets:
 
 The `seeed_101` core image starts a headless shell on `cdc0` over USB
 Serial/JTAG. Build it from the SolarOS directory with ESP-IDF 6.1.1 active.
+Generate a fresh `sdkconfig.seeed_101` when upgrading from the initial
+USB-only prototype image so the build picks up the board's Bluetooth
+and flash-driver defaults.
 
 ```sh
 export SOLAR_OS_BOARD=seeed_101 SOLAR_OS_FLAVOR=core SOLAR_OS_LAYOUT=single
@@ -69,6 +72,18 @@ idf.py --preview -B build/seeed_101 -DIDF_TARGET=esp32s31 \
 Use the connected prototype's USB serial port with ESP-IDF's `flash` and
 `monitor` actions for the same build. Run `board` and `mem` at the shell
 to verify the target and PSRAM.
+
+The headless profile keeps the EPD and frontlight power off. The Up and Down
+buttons send arrow keys and Refresh sends F5. Holding the power button
+requests shutdown through the board's power latch. The green user LED
+responds to `led`. Run `io` over the USB terminal to inspect the pin layout,
+buses and resource claims. J2 exposes 5 V, 3.3 V, ground and GPIO6–8 and GPIO57–59.
+
+`expansion devices` lists the onboard XL9535 GPIO expander, PCF8563 RTC,
+SHT40 temperature and humidity sensor, BQ27220 fuel gauge, SY6974B charger,
+LSM6DSO IMU, four-bit microSD and ES8311 speaker and microphone. Read the
+microSD card-detect signal with `gpio read gpiox0:1`. A low level indicates
+an inserted card.
 
 The Waveshare ESP32-S3-CAM V1.1 shell runs on USB-C through `cdc0`.
 The J11 UART header shares GPIO43 and GPIO44 with the microSD slot, so keep

@@ -283,10 +283,11 @@ static void clear_device(lsm6ds3trc_device_t *device)
     memset(device, 0, sizeof(*device));
 }
 
-esp_err_t solar_os_lsm6ds3trc_attach(
+static esp_err_t attach(
     const char *name,
     const solar_os_expansion_binding_t *bindings,
-    size_t binding_count)
+    size_t binding_count,
+    bool lsm6dso)
 {
     if (name == NULL || name[0] == '\0') return ESP_ERR_INVALID_ARG;
     lsm6ds3trc_device_t *device = NULL;
@@ -309,6 +310,7 @@ esp_err_t solar_os_lsm6ds3trc_attach(
                                        &address, &irq_pin, &rotation),
                         TAG,
                         "invalid bindings");
+    if (lsm6dso && irq_pin >= 0) return ESP_ERR_NOT_SUPPORTED;
 
     memset(device, 0, sizeof(*device));
     device->active = true;
@@ -329,7 +331,8 @@ esp_err_t solar_os_lsm6ds3trc_attach(
         .ctx = device,
         .delay_ms = chip_delay,
     };
-    esp_err_t ret = lsm6ds3trc_init(&device->chip, &io);
+    esp_err_t ret = lsm6dso ? lsm6dso_init(&device->chip, &io) :
+        lsm6ds3trc_init(&device->chip, &io);
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "%s chip initialization on %s addr=0x%02x failed: %s",
                  name, i2c_bus, address, esp_err_to_name(ret));
@@ -366,7 +369,7 @@ esp_err_t solar_os_lsm6ds3trc_attach(
 
     const solar_os_imu_registration_t registration = {
         .name = name,
-        .driver = "lsm6ds3tr-c",
+        .driver = lsm6dso ? "lsm6dso" : "lsm6ds3tr-c",
         .capabilities = LSM6DS3TRC_SAMPLE_CAPABILITIES,
         .ops = &imu_ops,
         .ctx = device,
@@ -388,6 +391,18 @@ esp_err_t solar_os_lsm6ds3trc_attach(
              address,
              device->chip.identity);
     return ESP_OK;
+}
+
+esp_err_t solar_os_lsm6ds3trc_attach(
+    const char *name, const solar_os_expansion_binding_t *bindings, size_t binding_count)
+{
+    return attach(name, bindings, binding_count, false);
+}
+
+esp_err_t solar_os_lsm6dso_attach(
+    const char *name, const solar_os_expansion_binding_t *bindings, size_t binding_count)
+{
+    return attach(name, bindings, binding_count, true);
 }
 
 esp_err_t solar_os_lsm6ds3trc_detach(const char *name)

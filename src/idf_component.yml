@@ -28,8 +28,8 @@ dependencies:
   espressif/esp_codec_dev:
     version: "~1.4.0"
     matches:
-      - if: "idf_version <6.0 && target != esp32s31"
-      - if: "idf_version >=6.0 && target != esp32s31"
+      - if: "idf_version <6.0"
+      - if: "idf_version >=6.0"
         version: "==1.6.2"
   espressif/onewire_bus:
     version: "~1.1.1"

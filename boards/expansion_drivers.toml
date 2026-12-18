@@ -635,7 +635,7 @@ max = 255
 [drivers.pca9535]
 summary = "PCA9535 16-line I2C GPIO controller"
 package = "pca9535"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["expansion_i2c"]
 early = true
 default_name = "gpiox0"
@@ -1052,7 +1052,7 @@ allowed = [0x6a, 0x6b]
 [drivers.lsm6ds3tr-c]
 summary = "LSM6DS3TR-C six-axis IMU"
 package = "lsm6ds3trc"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["i2c"]
 default_name = "imu0"
 
@@ -1076,6 +1076,34 @@ hint = "gpio"
 role = "irq"
 
 [[drivers.lsm6ds3tr-c.bindings]]
+key = "rotation"
+kind = "parameter"
+hint = "0..3"
+role = "rotation"
+min = 0
+max = 3
+
+[drivers.lsm6dso]
+summary = "LSM6DSO six-axis IMU"
+package = "lsm6ds3trc"
+targets = ["esp32", "esp32s3", "esp32s31"]
+capabilities = ["i2c"]
+default_name = "imu0"
+
+[[drivers.lsm6dso.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.lsm6dso.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x6a|0x6b"
+required = true
+allowed = [0x6a, 0x6b]
+
+[[drivers.lsm6dso.bindings]]
 key = "rotation"
 kind = "parameter"
 hint = "0..3"
@@ -1275,7 +1303,7 @@ max = 5060
 [drivers.sy6974]
 summary = "Silergy SY6974B battery charger"
 package = "sy6974"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["expansion_i2c"]
 default_name = "charger0"
 [[drivers.sy6974.bindings]]
@@ -2058,7 +2086,7 @@ hint = "gpio|controller:line"
 [drivers.sdmmc]
 summary = "SDMMC card"
 package = "expansion_sdmmc"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["expansion_gpio"]
 board_capabilities = ["sd"]
 board_driver = "storage_expansion"
@@ -3268,7 +3296,7 @@ hint = "gpio"
 [drivers.pcf8563]
 summary = "PCF8563 / BM8563 real-time clock"
 package = "driver_pcf8563"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["i2c"]
 board_capabilities = ["rtc"]
 board_driver = "rtc_pcf8563"
@@ -3336,7 +3364,7 @@ allowed = [0x70]
 [drivers.sht40]
 summary = "SHT40 temperature/humidity"
 package = "driver_sht40"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 capabilities = ["i2c"]
 board_capabilities = ["temperature", "humidity"]
 board_driver = "sensors_sht40"
@@ -3983,7 +4011,7 @@ hint = "gpio|controller:line"
 [drivers.es8311-duplex]
 summary = "ES8311 duplex audio"
 package = "driver_audio_es8311_codecs"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32s31"]
 capabilities = ["i2c", "expansion_i2s"]
 board_capabilities = ["audio", "audio_input"]
 board_driver = "audio_es8311_duplex"
@@ -4524,7 +4552,7 @@ max = 1
 [drivers.bq27220]
 summary = "BQ27220 fuel gauge"
 package = "bq27220"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32s31"]
 capabilities = ["i2c"]
 board_capabilities = ["battery"]
 default_name = "battery0"

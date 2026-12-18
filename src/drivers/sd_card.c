@@ -411,6 +411,12 @@ esp_err_t sd_card_configure_sdmmc(int clk_pin,
         (four_bit && (d1_pin != 4 || d2_pin != 12 || d3_pin != 13))) {
         return ESP_ERR_NOT_SUPPORTED;
     }
+#elif CONFIG_IDF_TARGET_ESP32S31
+    const sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
+    if (clk_pin != slot.clk || cmd_pin != slot.cmd || d0_pin != slot.d0 ||
+        (four_bit && (d1_pin != slot.d1 || d2_pin != slot.d2 || d3_pin != slot.d3))) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
 #elif !defined(CONFIG_SOC_SDMMC_USE_GPIO_MATRIX)
     return ESP_ERR_NOT_SUPPORTED;
 #endif

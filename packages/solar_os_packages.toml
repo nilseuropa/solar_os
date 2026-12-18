@@ -2502,8 +2502,8 @@ capabilities = ["i2c"]
 
 [packages.lsm6ds3trc]
 label = "expansion.lsm6ds3trc"
-targets = ["esp32", "esp32s3"]
-expansion_drivers = ["solar_os_lsm6ds3trc_expansion_driver"]
+targets = ["esp32", "esp32s3", "esp32s31"]
+expansion_drivers = ["solar_os_lsm6ds3trc_expansion_driver", "solar_os_lsm6dso_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_imu"]
 sources = [
   "drivers/lsm6ds3trc.c",
@@ -2554,7 +2554,7 @@ capabilities = ["expansion_i2c"]
 
 [packages.sy6974]
 label = "expansion.sy6974"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_sy6974_expansion_driver"]
 depends = ["service_charger", "service_expansion", "service_i2c", "service_adc", "service_battery"]
 sources = ["drivers/sy6974.c", "services/solar_os_sy6974.c", "services/solar_os_sy6974_driver.c"]
@@ -2766,7 +2766,7 @@ capabilities = ["gpio"]
 
 [packages.bq27220]
 label = "expansion.bq27220"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_bq27220_expansion_driver"]
 depends = ["service_battery", "service_expansion", "service_i2c"]
 sources = [
@@ -2926,7 +2926,7 @@ capabilities = ["expansion_spi"]
 
 [packages.expansion_sdmmc]
 label = "expansion.sdmmc"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_sdmmc_expansion_driver"]
 depends = ["service_expansion"]
 sources = [
@@ -3043,7 +3043,7 @@ capabilities = ["i2c", "expansion_i2s"]
 
 [packages.driver_audio_es8311_codecs]
 label = "driver.audio-es8311"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32s31"]
 expansion_drivers = [
   "solar_os_es8311_es7210_expansion_driver",
   "solar_os_es8311_duplex_expansion_driver",
@@ -3321,7 +3321,7 @@ capabilities = ["i2c"]
 
 [packages.driver_pcf8563]
 label = "driver.pcf8563"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_pcf8563_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_rtc"]
 sources = [
@@ -3357,7 +3357,7 @@ capabilities = ["i2c"]
 
 [packages.driver_sht40]
 label = "driver.sht40"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_sht40_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_sensors"]
 sources = [
