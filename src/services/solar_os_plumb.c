@@ -1812,6 +1812,14 @@ static void plumb_shell_nonce(solar_os_plumb_t *plumb, char *out)
     out[8] = '\0';
 }
 
+void solar_os_plumb_nonce_new(solar_os_plumb_t *plumb, char *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    plumb_shell_nonce(plumb, out);
+}
+
 static bool plumb_shell_line_fields(const char *line, size_t length,
     const char *fields[], size_t lengths[], size_t *field_count,
     size_t field_capacity)
@@ -1838,17 +1846,19 @@ static bool plumb_shell_line_fields(const char *line, size_t length,
 }
 
 static bool plumb_shell_log_match(const char *line, size_t length,
-    const char *nonce)
+    const char *sender, const char *nonce)
 {
-    /* Fields: ts verdict sender target detail...; match sender=="shell"
-     * and the final token id=<nonce>. */
+    /* Fields: ts verdict sender target detail...; match the sender and
+     * the final token id=<nonce>. */
     const char *fields[8];
     size_t lengths[8];
     size_t count = 0;
     if (!plumb_shell_line_fields(line, length, fields, lengths, &count, 8)) {
         return false;
     }
-    if (!(lengths[2] == 5 && memcmp(fields[2], "shell", 5) == 0)) {
+    const size_t sender_length = strlen(sender);
+    if (!(lengths[2] == sender_length &&
+          memcmp(fields[2], sender, sender_length) == 0)) {
         return false;
     }
     const size_t nonce_length = strlen(nonce);
@@ -1857,48 +1867,66 @@ static bool plumb_shell_log_match(const char *line, size_t length,
         memcmp(fields[count - 1] + 3, nonce, nonce_length) == 0;
 }
 
+bool solar_os_plumb_check_outcome(const solar_os_plumb_t *plumb,
+    const char *sender, const char *nonce, char *verdict,
+    size_t verdict_size, char *target, size_t target_size)
+{
+    if (plumb == NULL || plumb->io == NULL || sender == NULL || nonce == NULL ||
+        verdict == NULL || target == NULL || verdict_size == 0 ||
+        target_size == 0) {
+        return false;
+    }
+    static char data[SOLAR_OS_PLUMB_LOG_MAX + 1];
+    size_t length = 0;
+    if (plumb->io->read(plumb->io->user, SOLAR_OS_PLUMB_LOG_FILE, data,
+            sizeof(data), &length) != SOLAR_OS_PLUMB_OK) {
+        return false;
+    }
+    if (length > SOLAR_OS_PLUMB_LOG_MAX) {
+        length = SOLAR_OS_PLUMB_LOG_MAX;
+    }
+    bool found = false;
+    /* Lines are appended in order, so the last match is the newest. */
+    const char *cursor = data;
+    const char *end = data + length;
+    while (cursor < end) {
+        const char *newline = memchr(cursor, '\n', (size_t)(end - cursor));
+        const char *line_end = newline != NULL ? newline : end;
+        const size_t line_length = (size_t)(line_end - cursor);
+        if (plumb_shell_log_match(cursor, line_length, sender, nonce)) {
+            const char *fields[8];
+            size_t lengths[8];
+            size_t count = 0;
+            if (plumb_shell_line_fields(cursor, line_length, fields, lengths,
+                    &count, 8)) {
+                size_t copy = lengths[1] < verdict_size - 1 ?
+                    lengths[1] : verdict_size - 1;
+                memcpy(verdict, fields[1], copy);
+                verdict[copy] = '\0';
+                copy = lengths[3] < target_size - 1 ?
+                    lengths[3] : target_size - 1;
+                memcpy(target, fields[3], copy);
+                target[copy] = '\0';
+                found = true;
+            }
+        }
+        if (newline == NULL) {
+            break;
+        }
+        cursor = line_end + 1;
+    }
+    return found;
+}
+
 static int plumb_shell_poll(solar_os_plumb_t *plumb, const char *nonce,
     char *verdict_out, size_t verdict_capacity, char *target_out,
     size_t target_capacity, solar_os_plumb_yield_fn yield, void *yield_user)
 {
-    static char data[SOLAR_OS_PLUMB_LOG_MAX + 1];
     for (size_t poll = 0; poll < PLUMB_POLL_LIMIT; poll++) {
-        size_t length = 0;
-        if (plumb->io->read(plumb->io->user, SOLAR_OS_PLUMB_LOG_FILE, data,
-                sizeof(data), &length) == SOLAR_OS_PLUMB_OK) {
-            if (length > SOLAR_OS_PLUMB_LOG_MAX) {
-                length = SOLAR_OS_PLUMB_LOG_MAX;
-            }
-            /* Lines are appended in order, so the last match is the
-             * newest: keep scanning to the end. */
-            const char *cursor = data;
-            const char *end = data + length;
-            while (cursor < end) {
-                const char *newline = memchr(cursor, '\n', (size_t)(end - cursor));
-                const char *line_end = newline != NULL ? newline : end;
-                const size_t line_length = (size_t)(line_end - cursor);
-                if (plumb_shell_log_match(cursor, line_length, nonce)) {
-                    const char *fields[8];
-                    size_t lengths[8];
-                    size_t count = 0;
-                    if (plumb_shell_line_fields(cursor, line_length, fields,
-                            lengths, &count, 8)) {
-                        size_t copy = lengths[1] < verdict_capacity - 1 ?
-                            lengths[1] : verdict_capacity - 1;
-                        memcpy(verdict_out, fields[1], copy);
-                        verdict_out[copy] = '\0';
-                        copy = lengths[3] < target_capacity - 1 ?
-                            lengths[3] : target_capacity - 1;
-                        memcpy(target_out, fields[3], copy);
-                        target_out[copy] = '\0';
-                        return (int)poll;
-                    }
-                }
-                if (newline == NULL) {
-                    break;
-                }
-                cursor = line_end + 1;
-            }
+        if (solar_os_plumb_check_outcome(plumb, SOLAR_OS_PLUMB_SHELL_SENDER,
+                nonce, verdict_out, verdict_capacity, target_out,
+                target_capacity)) {
+            return (int)poll;
         }
         if (yield != NULL) {
             yield(yield_user);

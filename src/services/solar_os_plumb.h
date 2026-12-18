@@ -356,6 +356,16 @@ int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
 int solar_os_plumb_post(const solar_os_plumb_io_t *io, const char *sender,
     const char *message, size_t length);
 
+/* Generate an id nonce for a producer message (9 bytes: 8 hex chars + NUL). */
+void solar_os_plumb_nonce_new(solar_os_plumb_t *plumb, char *out);
+
+/* One-shot outcome check for interactive producers: scan the log for a
+ * line from `sender` whose final token is id=<nonce>. Returns true and
+ * fills `verdict` and `target` ("-" when unresolvable) when found. */
+bool solar_os_plumb_check_outcome(const solar_os_plumb_t *plumb,
+    const char *sender, const char *nonce, char *verdict,
+    size_t verdict_size, char *target, size_t target_size);
+
 #ifdef __cplusplus
 }
 #endif

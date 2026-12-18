@@ -878,6 +878,50 @@ static void test_post_staged_rename(void)
     assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"));
 }
 
+static void test_nonce_and_outcome_correlation(void)
+{
+    solar_os_plumb_t plumb;
+    test_setup(&plumb);
+
+    char nonce[9];
+    solar_os_plumb_nonce_new(&plumb, nonce);
+    assert(strlen(nonce) == 8);
+    char other[9];
+    solar_os_plumb_nonce_new(&plumb, other);
+    assert(strcmp(nonce, other) != 0);
+
+    /* No matching line yet. */
+    char verdict[32];
+    char target[32];
+    assert(!solar_os_plumb_check_outcome(&plumb, "web", nonce, verdict,
+               sizeof(verdict), target, sizeof(target)));
+
+    /* A line from another sender with the same nonce does not match. */
+    test_fs_put(SOLAR_OS_PLUMB_LOG_FILE,
+        "2025-01-01T00:00:00Z delivered shell edit id=k3f9\n");
+    assert(!solar_os_plumb_check_outcome(&plumb, "web", nonce, verdict,
+               sizeof(verdict), target, sizeof(target)));
+
+    /* The matching line yields verdict and target. */
+    char lines[128];
+    snprintf(lines, sizeof(lines),
+        "2025-01-01T00:00:00Z delivered shell edit id=k3f9\n"
+        "2025-01-01T00:00:01Z dropped-busy web uxn id=%s\n", nonce);
+    test_fs_put(SOLAR_OS_PLUMB_LOG_FILE, lines);
+    assert(solar_os_plumb_check_outcome(&plumb, "web", nonce, verdict,
+               sizeof(verdict), target, sizeof(target)));
+    assert(strcmp(verdict, "dropped-busy") == 0);
+    assert(strcmp(target, "uxn") == 0);
+
+    /* The last matching line wins. */
+    test_fs_put(SOLAR_OS_PLUMB_LOG_FILE,
+        "2025-01-01T00:00:00Z delivered web edit id=aaaa\n"
+        "2025-01-01T00:00:01Z delivered web less id=aaaa\n");
+    assert(solar_os_plumb_check_outcome(&plumb, "web", "aaaa", verdict,
+               sizeof(verdict), target, sizeof(target)));
+    assert(strcmp(target, "less") == 0);
+}
+
 int main(void)
 {
     test_bootstrap_creates_layout();
@@ -903,6 +947,7 @@ int main(void)
     test_shell_command_timeout();
     test_shell_command_duplicate_rejected();
     test_post_staged_rename();
+    test_nonce_and_outcome_correlation();
     printf("plumb service tests passed\n");
     return 0;
 }
