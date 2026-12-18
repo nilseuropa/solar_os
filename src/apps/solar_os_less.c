@@ -643,6 +643,38 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+static char less_plumb_nonce[9];
+static int less_plumb_pending;
+
+static void less_plumb_poll(void)
+{
+    if (less_plumb_pending == 0) {
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    char verdict[32];
+    char target[32];
+    if (plumb != NULL &&
+        solar_os_plumb_check_outcome(plumb, "less", less_plumb_nonce,
+            verdict, sizeof(verdict), target, sizeof(target))) {
+        less_plumb_pending = 0;
+        if (strcmp(verdict, "delivered") == 0) {
+            less_set_message("opened in editor");
+        } else if (strcmp(verdict, "dropped-busy") == 0) {
+            less_set_message("editor is already open");
+        } else if (strcmp(verdict, "dropped-unresolvable") == 0) {
+            less_set_message("no editor for file");
+        } else {
+            less_set_message("plumb failed");
+        }
+        return;
+    }
+    if (++less_plumb_pending > 24) {
+        less_plumb_pending = 0;
+        less_set_message("plumb: no response");
+    }
+}
+
 static void less_edit_current(solar_os_context_t *ctx)
 {
     (void)ctx;
@@ -663,20 +695,27 @@ static void less_edit_current(solar_os_context_t *ctx)
         return;
     }
     char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
+    solar_os_plumb_nonce_new(plumb, less_plumb_nonce);
     const int written = snprintf(message, sizeof(message),
-        "to: edit\npath: %s\nfocus: yes\n", less_state.path);
+        "to: edit\npath: %s\nfocus: yes\nid: %s\n", less_state.path,
+        less_plumb_nonce);
     if (written <= 0 || (size_t)written >= sizeof(message) ||
         solar_os_plumb_post(plumb->io, "less", message,
             (size_t)written) != SOLAR_OS_PLUMB_OK) {
         less_set_message("plumb rejected");
         return;
     }
+    less_plumb_pending = 1;
     less_set_message("handed to editor");
 }
 
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
     if (event == NULL) return false;
+    if (event->type == SOLAR_OS_EVENT_TICK) {
+        less_plumb_poll();
+        return true;
+    }
     uint8_t ch;
     const bool key = solar_os_tui_event_key(event, &ch);
     if (!key && (event->type != SOLAR_OS_EVENT_TEXT || !less_state.search.input_active)) return false;
