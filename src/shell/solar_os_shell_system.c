@@ -400,7 +400,9 @@ static esp_err_t pkg_read_input(solar_os_shell_io_t *term, uint8_t *chars,
         *count = 0;
         return ESP_ERR_INVALID_STATE;
     }
-    return solar_os_shell_io_poll_input(term, chars, capacity, count);
+    const esp_err_t err = solar_os_shell_io_poll_input(term, chars, capacity, count);
+    /* A nonblocking read can time out while the port is still connected. */
+    return err == ESP_ERR_TIMEOUT ? ESP_OK : err;
 }
 
 static bool pkg_install_cancelled(void *user)
