@@ -11,7 +11,9 @@
 
 #include "sc2_common.h"
 
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "psa/crypto.h"
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
 #endif
@@ -25,7 +27,9 @@ extern "C" {
 #define SC2_HKDF_MAX_OUT (255u * SC2_SHA256_LEN)
 
 typedef struct {
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    psa_hash_operation_t ctx;
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
     mbedtls_sha256_context ctx;
 #else
     uint32_t state[8];
@@ -36,7 +40,10 @@ typedef struct {
 } sc2_sha256_ctx;
 
 typedef struct {
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    psa_mac_operation_t mac;
+    mbedtls_svc_key_id_t key;
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
     mbedtls_md_context_t md;
 #else
     sc2_sha256_ctx inner;
