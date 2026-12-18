@@ -461,7 +461,7 @@ static size_t email_app_compose_rows(void)
     return rows > 5U ? rows - 5U : 0U;
 }
 
-static size_t email_app_body_width(uint32_t cp)
+static size_t email_app_cell_width(uint32_t cp)
 {
     /* Local terminal glyphs and ASCII fallback occupy one cell. */
     return solar_os_tui_is_wide(cp) &&
@@ -475,7 +475,7 @@ static size_t email_app_columns(const char *text, size_t begin, size_t end)
     while (begin < end && text[begin]) {
         uint32_t cp;
         begin += solar_os_ui_utf8_decode(text + begin, &cp);
-        columns += email_app_body_width(cp);
+        columns += email_app_cell_width(cp);
     }
     return columns;
 }
@@ -487,7 +487,7 @@ static size_t email_app_body_line(const char *text, size_t start, size_t cols, s
     while (cols && text[limit] && text[limit] != '\n') {
         uint32_t cp;
         const size_t bytes = solar_os_ui_utf8_decode(text + limit, &cp);
-        const size_t width = email_app_body_width(cp);
+        const size_t width = email_app_cell_width(cp);
         if (width > cols || limit - start + bytes >= EMAIL_APP_LINE_MAX) break;
         cols -= width;
         limit += bytes;
@@ -513,6 +513,25 @@ static size_t email_app_body_cursor(size_t cols, size_t *start, size_t *end, siz
         if (cursor < next || (!text[next] && next == *end)) return row;
         *previous = *start;
         *start = next;
+    }
+}
+
+/* The screen was cleared before drawing. Never clip a wide character in half. */
+static void email_app_draw_span(size_t row, size_t col, size_t cols,
+                                const char *text, size_t length)
+{
+    while (length && col < cols) {
+        uint32_t cp;
+        const size_t bytes = solar_os_ui_utf8_decode_n(text, length, &cp);
+        if (!bytes) break;
+        const size_t width = email_app_cell_width(cp);
+        if (width > cols - col) break;
+        solar_os_tui_putch(&email_app.tui, row, col++, cp, SOLAR_OS_TUI_ATTR_NORMAL);
+        if (width == 2U)
+            solar_os_tui_putch(&email_app.tui, row, col++, SOLAR_OS_TUI_WIDE_TRAIL,
+                               SOLAR_OS_TUI_ATTR_NORMAL);
+        text += bytes;
+        length -= bytes;
     }
 }
 
@@ -545,34 +564,41 @@ static void email_app_render_compose(void)
         size_t limit;
         const size_t next = email_app_body_line(text, offset, cols, &limit);
         if (row >= email_app.compose_top) {
-            const size_t y = 3U + row - email_app.compose_top;
-            size_t col = 0;
-            while (offset < limit) {
-                uint32_t cp;
-                offset += solar_os_ui_utf8_decode(text + offset, &cp);
-                solar_os_tui_putch(&email_app.tui, y, col++, cp, SOLAR_OS_TUI_ATTR_NORMAL);
-                if (email_app_body_width(cp) == 2U)
-                    solar_os_tui_putch(&email_app.tui, y, col++, SOLAR_OS_TUI_WIDE_TRAIL,
-                                       SOLAR_OS_TUI_ATTR_NORMAL);
-            }
+            email_app_draw_span(3U + row - email_app.compose_top, 0, cols,
+                                text + offset, limit - offset);
         }
         if (next == limit && !text[next]) break;
         offset = next;
     }
     const bool edit = !email_app.request && !email_app.confirm_send;
-    char line[EMAIL_APP_LINE_MAX];
-    snprintf(line, sizeof(line), "To: %s", draft->recipients);
-    solar_os_tui_write_cell(&email_app.tui, 1U, 0, cols, line, SOLAR_OS_TUI_ATTR_NORMAL);
-    snprintf(line, sizeof(line), "Subj: %s", draft->subject);
-    solar_os_tui_write_cell(&email_app.tui, 2U, 0, cols, line, SOLAR_OS_TUI_ATTR_NORMAL);
-    if (edit && email_app.compose_field < 2U) {
-        const size_t field = email_app.compose_field;
-        solar_os_tui_draw_input(&email_app.tui, field + 1U, 0, cols,
-            field == 0U ? "To: " : "Subj: ", field == 0U ? draft->recipients : draft->subject,
-            &email_app.edits[field], SOLAR_OS_TUI_ATTR_NORMAL);
+    const char *labels[] = {"To: ", "Subj: "};
+    const char *fields[] = {draft->recipients, draft->subject};
+    size_t cursor_y = 3U + cursor_row - email_app.compose_top;
+    for (size_t field = 0; field < 2; field++) {
+        const size_t label = strlen(labels[field]);
+        const char *value = fields[field];
+        size_t view = 0;
+        if (edit && email_app.compose_field == field) {
+            /* Keep the whole glyph under the cursor visible, or one blank cell at EOF. */
+            cursor_y = field + 1U;
+            cursor_col = label;
+            view = email_app.edits[field].cursor;
+            uint32_t cp;
+            const size_t cursor_width = solar_os_ui_utf8_decode(value + view, &cp) ?
+                email_app_cell_width(cp) : 1U;
+            while (view) {
+                const size_t prev = solar_os_ui_utf8_previous(value, view);
+                const size_t width = email_app_columns(value, prev, view);
+                if (cursor_col + width + cursor_width > cols) break;
+                cursor_col += width;
+                view = prev;
+            }
+        }
+        email_app_draw_span(field + 1U, 0, cols, labels[field], label);
+        email_app_draw_span(field + 1U, label, cols, value + view, strlen(value + view));
     }
-    if (edit && email_app.compose_field == 2U) {
-        solar_os_tui_move(&email_app.tui, 3U + cursor_row - email_app.compose_top, cursor_col);
+    if (edit) {
+        solar_os_tui_move(&email_app.tui, cursor_y, cursor_col);
         solar_os_tui_set_cursor_visible(&email_app.tui, true);
     }
 }
@@ -655,7 +681,7 @@ static void email_app_edit_body(uint8_t key, size_t cols)
             return;
         }
         size_t column = email_app_columns(text, start, input->cursor);
-        size_t target = email_app_body_line(text, start, cols, &end);
+        size_t target = end + (text[end] == '\n');
         if (key == SOLAR_OS_KEY_UP) {
             if (!row) return;
             target = previous;
@@ -667,7 +693,7 @@ static void email_app_edit_body(uint8_t key, size_t cols)
         while (column && target < last) {
             uint32_t cp;
             const size_t bytes = solar_os_ui_utf8_decode(text + target, &cp);
-            const size_t width = email_app_body_width(cp);
+            const size_t width = email_app_cell_width(cp);
             if (width > column) break;
             column -= width;
             target += bytes;

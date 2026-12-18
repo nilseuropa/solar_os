@@ -440,13 +440,12 @@ static solar_os_shell_charset_t charset = SOLAR_OS_SHELL_CHARSET_UTF8;
 #define solar_os_tui_input_text solar_os_ui_input_text
 #define solar_os_tui_input_key solar_os_ui_input_key
 static size_t width = 12, cursor_row, cursor_col;
-static uint32_t body[3][300];
+static uint32_t header[2][300], body[3][300];
 static size_t solar_os_tui_cols(const solar_os_tui_t *tui) { (void)tui; return width; }
 #define solar_os_tui_rows(tui) 8U
 #define solar_os_tui_draw_too_small(...) ((void)0)
 #define solar_os_tui_draw_title(tui, title, detail) ((void)(title))
 #define solar_os_tui_draw_help(...) ((void)0)
-#define solar_os_tui_draw_input(tui, row, ...) ((void)(row))
 #define solar_os_tui_set_cursor_visible(...) ((void)0)
 static void solar_os_tui_move(solar_os_tui_t *tui, size_t row, size_t col)
 { (void)tui; cursor_row = row; cursor_col = col; }
@@ -455,8 +454,9 @@ static void solar_os_tui_putch(solar_os_tui_t *tui, size_t row, size_t col,
                                uint32_t cp, uint8_t attr)
 {
     (void)tui; (void)attr;
-    assert(row >= 3 && row < 6 && col < width);
-    body[row - 3][col] = cp;
+    assert(row >= 1 && row < 6 && col < width);
+    if (row < 3) header[row - 1][col] = cp;
+    else body[row - 3][col] = cp;
 }
 static unsigned queued;
 static bool exited;
@@ -481,8 +481,9 @@ size_t strlcpy(char *dst, const char *src, size_t capacity)
 { return (size_t)snprintf(dst, capacity, "%s", src); }
 '''
         source += production_functions(app, (
-            "email_app_body_width", "email_app_columns", "email_app_body_line", "email_app_body_last",
-            "email_app_body_cursor", "email_app_compose_rows", "email_app_render_compose",
+            "email_app_cell_width", "email_app_columns", "email_app_body_line", "email_app_body_last",
+            "email_app_body_cursor", "email_app_compose_rows", "email_app_draw_span",
+            "email_app_render_compose",
             "email_app_edit_body", "email_app_compose_event",
             "email_app_event",
         ))
@@ -581,6 +582,35 @@ int main(void)
     key(SOLAR_OS_KEY_UP); key(SOLAR_OS_KEY_END);
     email_app_render_compose();
     assert(cursor_row == 3 && cursor_col == 10 && email_app.edits[2].cursor == 10);
+    /* A wide character in To must leave both cells intact on the next key. */
+    key('\t'); text("😀"); text("A");
+    email_app_render_compose();
+    assert(cursor_row == 1 && cursor_col == 7 && header[0][6] == 'A');
+    assert(header[0][4] == 0x1f600 && header[0][5] == SOLAR_OS_TUI_WIDE_TRAIL);
+    key(SOLAR_OS_KEY_LEFT); key('\b');
+    assert(!strcmp(draft.recipients, "A") && email_app.edits[0].cursor == 0);
+    /* Active and inactive headers must both respect the right edge. */
+    key('\t');
+    draft.subject[0] = '\0';
+    email_app.edits[1].cursor = 0;
+    text("中"); text("A");
+    email_app_render_compose();
+    assert(cursor_row == 2 && cursor_col == 9);
+    assert(header[1][6] == 0x4e2d && header[1][7] == SOLAR_OS_TUI_WIDE_TRAIL && header[1][8] == 'A');
+    text("中"); text("中");
+    email_app_render_compose();
+    assert(cursor_row == 2 && cursor_col == 11 && header[1][6] == 'A');
+    assert(header[1][9] == 0x4e2d && header[1][10] == SOLAR_OS_TUI_WIDE_TRAIL);
+    /* Left must scroll enough to show the entire character under the cursor. */
+    key(SOLAR_OS_KEY_LEFT);
+    memset(header, 0, sizeof(header));
+    email_app_render_compose();
+    assert(cursor_col == 9 && header[1][9] == 0x4e2d && header[1][10] == SOLAR_OS_TUI_WIDE_TRAIL);
+    key('\t');
+    memset(header, 0, sizeof(header));
+    email_app_render_compose();
+    assert(header[1][6] == 0x4e2d && header[1][10] == SOLAR_OS_TUI_WIDE_TRAIL);
+    assert(header[1][11] == 0); /* A two-cell glyph cannot fit in the last cell. */
     /* Four-byte, single-cell characters reach the byte limit before column 300. */
     width = 300;
     draft.text[0] = '\0';
