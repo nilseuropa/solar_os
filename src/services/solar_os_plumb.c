@@ -743,11 +743,13 @@ solar_os_plumb_encode_status_t solar_os_plumb_build_argv(
         }
     }
 
-    /* Remaining app-facing keys as key=value, first-appearance order. */
+    /* Remaining app-facing keys as key=value, first-appearance order.
+     * Mode is reserved but not positionally encoded, so it appears here. */
     for (size_t i = 0; i < message->header_count; i++) {
         const solar_os_plumb_header_t *header = &message->headers[i];
         if (solar_os_plumb_key_is_transport(header->key, header->key_len) ||
-            solar_os_plumb_key_is_reserved(header->key, header->key_len)) {
+            (solar_os_plumb_key_is_reserved(header->key, header->key_len) &&
+             !plumb_key_is(header, "mode"))) {
             continue;
         }
         if (!plumb_value_transport_safe(header->value, header->value_len)) {
