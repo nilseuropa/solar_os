@@ -80,6 +80,9 @@ latest results and implement their own display, logging, or application
 behavior. Models and pipelines can outlive the scripts that create them;
 stop or destroy pipelines and explicitly unload models when finished.
 Local cameras are exclusive, so stop another camera owner before opening one.
+Use `camera resolutions` to see which still-image sizes are available for
+JPEG and, on supported sensors, uncompressed RGB565. See
+[Hardware and time commands](doc/manual/commands.hardware.md).
 
 See [Computer vision](doc/manual/vision.md),
 [Model inference](doc/manual/inference.md), and
@@ -93,6 +96,8 @@ and drivers. Use `pkg` to browse a compatible module catalog and install
 modules on storage. Foreground apps appear in the app registry and launch by
 name or through `session create`; resumable apps retain their state when
 switching sessions and release display and audio for the selected app.
+After a firmware update, `pkg` can still list and remove installed modules
+offline. See [Native ELF modules](doc/manual/native-modules.md).
 
 [Apple II Plus](doc/manual/app.apple2.md) and
 [Game Boy](doc/manual/app.gameboy.md) are external foreground apps. Install
@@ -154,6 +159,7 @@ pio run -e esp32_devkitc_v4_wrover
 pio run -e ttgo_vga32_v14
 pio run -e esp32_s3_devkitc1_n16r8
 pio run -e goouuu_esp32_s3cam
+pio run -e waveshare_esp32_s3_cam
 pio run -t upload
 pio device monitor -b 115200
 ```

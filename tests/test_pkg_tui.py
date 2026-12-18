@@ -18,7 +18,7 @@ class PackageTuiTest(unittest.TestCase):
                 "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-Wno-unused-function", "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
-                "-I", str(ROOT / "include"), str(source), *libraries, "-o", str(binary),
+                "-I", str(ROOT / "src"), "-I", str(ROOT / "include"), str(source), *libraries, "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True, cwd=tmp)
 

@@ -499,7 +499,22 @@ class BoardManifestTest(unittest.TestCase):
         self.assertEqual(keyboard["bindings"]["backlight"], 46)
         self.assertIn('.driver = "lilygo-pager-keyboard"', generate_header(pager, self.drivers))
 
-    def test_4g_epaper_uses_fixed_switch_inputs_and_fastwave(self) -> None:
+    def test_solar_synth_has_two_rotaries_and_two_push_buttons(self) -> None:
+        board = load_board_manifest(self.manifest_dir / "solar_synth.toml", self.manifest_dir)
+        validate_board(board, self.drivers)
+        wheels = {device["name"]: device["bindings"] for device in board["devices"]
+                  if device["driver"] == "rotary-encoder"}
+        self.assertEqual(wheels, {
+            "wheel0": {"a": 1, "b": 47},
+            "wheel1": {"a": 39, "b": 40, "horizontal": 1},
+        })
+        self.assertIn("rotary_encoder", required_packages(board, self.drivers))
+        buttons = board["defines"]["SOLAR_OS_BOARD_BUTTONS"]
+        self.assertEqual(buttons.count(".pin = "), 2)
+        self.assertIn('.pin = GPIO_NUM_41, .name = "ENTER",  .key = SOLAR_OS_KEY_ENTER', buttons)
+        self.assertIn(r'''.pin = GPIO_NUM_42, .name = "ESCAPE", .key = '\t',''', buttons)
+
+    def test_4g_epaper_uses_fixed_rotary_and_fastwave(self) -> None:
         board = load_board_manifest(
             self.manifest_dir / "waveshare_esp32_s3_sim7670g_4g_epaper.toml",
             self.manifest_dir)
@@ -510,21 +525,21 @@ class BoardManifestTest(unittest.TestCase):
                          {"i2c": "i2c0", "addr": 0x6d, "irq": 14})
         display = next(device for device in board["devices"] if device["name"] == "display0")
         self.assertEqual(display["bindings"]["startup-pulse"], 1)
-        self.assertIn("buttons", board["build"]["capabilities"])
-        self.assertIn("solar_os_buttons.h", board["header"]["includes"])
+        rotary = next(device for device in board["devices"] if device["name"] == "wheel0")
+        self.assertEqual(rotary["driver"], "rotary-encoder")
+        self.assertEqual(rotary["bindings"], {"a": 41, "b": 40})
         defines = board["defines"]
         self.assertEqual(defines["SOLAR_OS_BOARD_PIN_KEY"], "GPIO_NUM_39")
         self.assertEqual(defines["SOLAR_OS_BOARD_PIN_KEY_WAKE"], "GPIO_NUM_0")
         self.assertEqual(defines["SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL"], "0")
         self.assertEqual(defines["SOLAR_OS_BOARD_KEY_PULL_UP"], "1")
-        buttons = defines["SOLAR_OS_BOARD_BUTTONS"]
-        self.assertIn('.pin = GPIO_NUM_41, .name = "ROTARY-UP", .key = SOLAR_OS_KEY_UP', buttons)
-        self.assertIn('.pin = GPIO_NUM_40, .name = "ROTARY-DOWN", .key = SOLAR_OS_KEY_DOWN', buttons)
+        self.assertNotIn("SOLAR_OS_BOARD_BUTTONS", defines)
         pins = {pin["gpio"]: pin for pin in board["pins"]}
         for gpio in (14, 39, 40, 41):
             self.assertEqual(pins[gpio]["policy"], "fixed")
             self.assertFalse(pins[gpio]["user"])
         self.assertIn("expansion_tab5_keyboard", required_packages(board, self.drivers))
+        self.assertIn("rotary_encoder", required_packages(board, self.drivers))
         self.assertNotIn("expansion_cardkb", required_packages(board, self.drivers))
         validate_board(board, self.drivers)
 
@@ -578,6 +593,31 @@ class BoardManifestTest(unittest.TestCase):
         })
         self.assertIn('.driver = "esp32-camera", .name = "camera0"',
                       generate_header(board, self.drivers))
+
+    def test_waveshare_s3_cam_revision_11_pin_contract(self) -> None:
+        board = load_board_manifest(self.manifest_dir / "waveshare_esp32_s3_cam.toml",
+                                    self.manifest_dir)
+        validate_board(board, self.drivers)
+        self.assertIn("cdc", board["build"]["capabilities"])
+        self.assertNotIn("uart", board["build"]["capabilities"])
+        self.assertNotIn("display", board["build"]["capabilities"])
+        self.assertEqual(board["build"]["psram_bytes"], 8 * 1024 * 1024)
+        self.assertEqual((board["buses"][0]["scl"], board["buses"][0]["sda"]), (7, 8))
+        devices = {device["name"]: device for device in board["devices"]}
+        self.assertEqual(devices["gpiox0"]["bindings"],
+                         {"i2c": "i2c0", "addr": 0x24, "output": 0x67, "direction": 0x77})
+        self.assertEqual(devices["storage0"]["bindings"], {"clk": 16, "cmd": 43, "d0": 44})
+        self.assertEqual(devices["camera0"]["bindings"], {
+            "i2c": "i2c0", "d0": 45, "d1": 47, "d2": 48, "d3": 46, "d4": 42,
+            "d5": 40, "d6": 39, "d7": 21, "vsync": 17, "href": 18, "pclk": 41, "xclk": 38,
+        })
+        self.assertEqual(devices["audio0"]["bindings"], {
+            "i2c": "i2c0", "i2s": 0, "mclk": 10, "bck": 11, "ws": 12,
+            "din": 13, "dout": 14, "pa_line": "gpiox0:4",
+        })
+        self.assertLessEqual({"expansion_ch32v003", "expansion_sdmmc", "driver_camera_esp32",
+                              "driver_audio_es8311_codecs"},
+                             set(required_packages(board, self.drivers)))
 
     def test_camera_accepts_named_board_bus_and_rejects_mixed_control_bindings(self) -> None:
         board = load_board_manifest(self.manifest_dir / "goouuu_esp32_s3cam.toml",

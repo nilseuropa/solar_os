@@ -444,7 +444,8 @@ static esp_err_t module_parse_package(const solar_os_json_value_t *value,
 
 static esp_err_t module_parse_catalog(const uint8_t *body,
                                       size_t body_len,
-                                      const char *release_url,
+                                      const char *repository_url,
+                                      bool require_running_version,
                                       solar_os_module_catalog_t *catalog)
 {
     solar_os_json_doc_t *document = NULL;
@@ -486,13 +487,18 @@ static esp_err_t module_parse_catalog(const uint8_t *body,
     if (err != ESP_OK || strcmp(schema, "solaros.module_catalog") != 0 ||
         (schema_version != 2U && schema_version != MODULE_CATALOG_SCHEMA_VERSION) ||
         strcmp(project, "SolarOS") != 0 ||
-        catalog->host_version[0] == '\0' || catalog->source_commit[0] == '\0' ||
-        catalog->target[0] == '\0' ||
-        strcmp(catalog->host_version, SOLAR_OS_VERSION) != 0 ||
+        !module_name_valid(catalog->host_version) || catalog->source_commit[0] == '\0' ||
+        (require_running_version && strcmp(catalog->host_version, SOLAR_OS_VERSION) != 0) ||
         strcmp(catalog->target, CONFIG_IDF_TARGET) != 0 ||
         catalog->native_abi != SOLAR_OS_NATIVE_ABI_VERSION) {
         solar_os_json_free(document);
         return ESP_ERR_NOT_SUPPORTED;
+    }
+    char release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
+    err = module_join_url(repository_url, catalog->host_version, release_url, sizeof(release_url));
+    if (err != ESP_OK) {
+        solar_os_json_free(document);
+        return err;
     }
 
     const solar_os_json_value_t *modules = solar_os_json_path_get(root, "modules");
@@ -532,8 +538,8 @@ static esp_err_t module_parse_catalog(const uint8_t *body,
 }
 
 static esp_err_t module_catalog_decode(const void *body, size_t body_len,
-    const char *signature, const char *release_url,
-    const module_source_t *source, solar_os_module_catalog_t **out_catalog,
+    const char *signature, const module_source_t *source, bool require_running_version,
+    solar_os_module_catalog_t **out_catalog,
     char *detail, size_t detail_len)
 {
     if (!out_catalog) return ESP_ERR_INVALID_ARG;
@@ -547,7 +553,7 @@ static esp_err_t module_catalog_decode(const void *body, size_t body_len,
     solar_os_module_catalog_t *catalog = solar_os_memory_calloc(
         1U, sizeof(*catalog), SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "modules.catalog");
     if (catalog == NULL) return ESP_ERR_NO_MEM;
-    err = module_parse_catalog(body, body_len, release_url, catalog);
+    err = module_parse_catalog(body, body_len, source->url, require_running_version, catalog);
     if (err != ESP_OK) {
         solar_os_module_catalog_free(catalog);
         module_set_detail(detail, detail_len, err == ESP_ERR_NOT_SUPPORTED ?
@@ -622,7 +628,7 @@ static esp_err_t module_catalog_fetch(
     }
 
     err = module_catalog_decode(catalog_response.body, catalog_response.body_len,
-        (const char *)signature_response.body, release_url, &source, out_catalog, detail, detail_len);
+        (const char *)signature_response.body, &source, true, out_catalog, detail, detail_len);
     if (err == ESP_OK) {
         /* A storage failure must not discard a successfully verified online
          * catalog; the previous saved pair remains available. */

@@ -81,6 +81,21 @@ class ForegroundPresenterTest(unittest.TestCase):
             ], check=True)
             subprocess.run([str(binary)], check=True)
 
+    def test_quadrature_wheels_emit_one_key_per_detent(self):
+        source = (ROOT / "src/services/solar_os_rotary_encoder.c").read_text()
+        decoder = source[source.index("#define R_START"):source.index("typedef struct {")]
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "rotary_worker.inc").write_text(
+                decoder + production_functions(source, ("rotary_worker",)))
+            binary = Path(tmp, "rotary")
+            subprocess.run([
+                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-I", tmp, "-I", str(ROOT / "include"),
+                str(ROOT / "tests/host/rotary_detents_test.c"),
+                "-o", str(binary),
+            ], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_legacy_motion_buttons_and_session_shortcuts(self):
         source = (ROOT / "src/main.c").read_text()
         board = tomllib.loads((ROOT / "boards/manifests/t_deck_plus.toml").read_text())

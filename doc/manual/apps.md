@@ -1780,6 +1780,16 @@ Markdown-backed checklist and category manager. It stores unchecked and checked
 items and supports one level of category folding. A persistent bottom help bar
 shows the available controls, with status or text input directly above it.
 
+Items and category names accept UTF-8 from the local keyboard and port shells.
+Left, Right, Backspace and Delete operate on one Unicode code point at a time.
+Load the appropriate font pack with `setterm font load` for letters missing
+from the built-in font.
+
+Notes allows up to 127 bytes of text per item, heading or preamble line.
+The Markdown heading and checkbox prefixes do not count toward this limit.
+Notes refuses to open a file that contains NUL bytes or exceeds the text, line
+or entry limits. Use Edit or Writer to shorten long entries.
+
 Usage:
 
 ```text
@@ -2000,11 +2010,13 @@ writer [file.md]
 
 Without a path, Writer opens an untitled document and asks for a path on the
 first save. Existing files larger than 256 KiB are rejected without changing
-them. If saving fails, Writer preserves the previous saved file. Cursor
-position, zoom, and recovery snapshots are stored under `.writer` on the active
-persistent storage root. Writer offers a differing recovery snapshot when the
-document is opened again. Recovery uses `R` to recover, `D` to discard the snapshot, or `C`
-to cancel; the unsaved-changes dialog similarly uses `S`, `D`, and `C`.
+them. If saving fails, Writer preserves the previous saved file. Writer stores
+the cursor position, scroll position, zoom, and recovery snapshots under
+`.writer` on the active persistent storage root. On reopen or recovery, Writer
+adjusts saved positions to UTF-8 character boundaries if the text has changed.
+The recovery dialog uses `R` to recover, `D` to discard the snapshot, and `C`
+to cancel. The unsaved-changes dialog uses `S` to save, `D` to discard, and `C`
+to cancel.
 
 Controls:
 
@@ -2021,7 +2033,8 @@ Controls:
   from the editor it exits, using the save/discard/cancel prompt when dirty.
 - `Ctrl+F` opens Find and `F3` jumps to the next case-insensitive match,
   wrapping at the end. `Ctrl+R` prompts for find and replacement text.
-  Both dialogs accept UTF-8.
+  Find and Replace accept UTF-8. Long text in these dialogs, Save As, and the
+  title bar is clipped at whole character boundaries.
 - `Ctrl+S` saves, `Ctrl+Z`/`Ctrl+Y` undo and redo, and `Ctrl++`/`Ctrl+-` adjust
   zoom.
 - `Esc` and the app-exit key open the save/discard/cancel prompt when the
@@ -2157,11 +2170,11 @@ adds a second per-note source with waveform, octave, fine detune, and unity-safe
 mix controls. Both oscillators share the filter and envelopes. The Preset tab
 provides eight factory sounds and eight persistent user slots. User presets
 capture both oscillators, both envelopes, the filter, mono/poly mode, glide,
-and the complete custom wavetable. The Glide tab provides polyphonic or
-monophonic last-note playback, a hold mode for toggle-style piano keys, and
-portamento. Hold is session performance state and is not part of a preset. The
-display also reports active voices, output sample rate, and audio errors. The
-volume button changes the shared SolarOS speaker volume.
+and the complete custom wavetable. The **Perform** tab provides polyphonic or
+monophonic last-note playback, Hold, Glide, Harmony, and an arpeggiator. Hold,
+Harmony, and arp settings apply across tabs for the current Synth session.
+Audio errors appear in the header. The volume button changes the shared
+SolarOS speaker volume.
 
 `synth --tabs` starts with tab-selection buttons in place of the on-screen
 piano. The Oscilloscope tab displays the live output PCM trace, peak and RMS
@@ -2177,8 +2190,9 @@ remain active. External parameter/control changes focus the changed parameter
 until the next local navigation action, which makes a 128-by-64 SH1106 or
 SSD1306 useful as a synthesizer appliance display. After attaching it as
 `oled0`, open Synth on that target with `session create synth oled0`.
-During active playing, compact displays defer parameter redraws until note
-input is quiet. The live PCM trace follows incoming audio samples.
+Screen transfers run in a separate worker while Synth handles notes and arp
+timing. Compact displays defer parameter redraws until note input is quiet.
+The live PCM trace follows incoming audio samples.
 MIDI notes highlight the matching pitch class on the on-screen piano just like
 physical note keys.
 
@@ -2187,26 +2201,41 @@ Controls:
 - `A W S E D F T G Y/Z H U J K` play one chromatic octave. The positions are
   physical, so the `Y` position is the `Z` key on a German keyboard. Note input
   remains active on all tabs.
-- `Tab` cycles through Play, Filter, Wave, Oscillator 2, Glide, Presets, and
+- `Tab` cycles through Play, Filter, Wave, Oscillator 2, Perform, Presets, and
   Oscilloscope. Number keys `1` through `7` select those tabs in that order.
 - `X` switches the bottom panel between the on-screen piano and tab-selection
   buttons. Tap or click a button to select its tab. Physical note keys and MIDI
   input remain active in either mode.
 - The selector has eight buttons. `8 Keys`, or the `8` key, returns to the
   piano while keeping the current tab selected.
-- The header's `Tabs`/`Keys` button switches the same panel by touch. Tap a
-  waveform, envelope segment, or knob to select it, then drag up or down to
-  adjust it. Press and slide across the piano to play; lifting releases the
-  note unless Hold is enabled.
-- On Wave, draw directly in the graph to reshape the wavetable. Tap the
-  baseline or point-count buttons to cycle them. On Presets, tap a slot, then
-  `Load` or `Save`; saving is available for user slots. On Glide, tap the
-  voice or Hold controls to toggle them, or drag Glide to adjust it.
-- On Glide, select Hold and use `Up` or `Enter` to enable it. Each physical or
-  terminal piano-key press then toggles its note on or off, and releasing the
-  key does not stop the note. Use `Down` or `Enter` to disable hold and release
-  all latched app-key notes. MIDI Note On, Note Off, and sustain keep their
-  normal behavior.
+- After opening the piano, tap **Tabs** in the top-right corner to bring the
+  tab buttons back. Tap a waveform, envelope segment, or knob to select it,
+  then drag up or down to adjust it. Press and slide across the piano to play.
+  Lift your finger to release the note when Hold is off.
+- On Wave, draw directly in the graph to reshape the wavetable. Tap Baseline
+  or the point count to focus it, then drag or use `Up`/`Down` to adjust it.
+- In Presets, tap **Factory** or **User**, or use `Left`/`Right` to switch banks.
+  Tap a slot or move with `Up`/`Down`, then press `Enter` to load it. The User
+  bank has **Load** and **Save** buttons. `V` saves to the selected user slot.
+- On Perform, `Left`/`Right` selects a control and `Up`/`Down` adjusts it.
+  Tap a control to focus it and drag vertically to adjust it. Press `Enter`
+  with Arp selected to cycle **Off**, **Up**, **Down**, **Up/Down**, and
+  **Random**.
+- Hold latches piano notes from touch, physical keys, and terminal keys.
+  Press a latched note again to release it, or turn Hold off to release them
+  all. Incoming MIDI uses its own sustain pedal.
+- Harmony adds a Fifth, Octave, Major triad, or Minor triad above each root in
+  Poly mode. Arp cycles through held roots in Up, Down, or Up/Down order.
+  Random chooses a held pitch at each step.
+  Tempo ranges from 40 to 300 BPM, with quarter, eighth, and sixteenth-note
+  divisions. The defaults are 120 BPM and eighth notes. With both features
+  enabled, each arp step plays the selected harmony. The arpeggiator includes
+  notes latched by Hold or sustained by MIDI. Gate sets the sounding portion
+  of each step from 10 to 100 percent, with a default of 75 percent. In Mono,
+  Glide carries the pitch between arp steps while Gate shapes each note.
+  The strip above the arp controls shows one 4/4 bar as 16 boxes grouped by
+  beat. It aligns with the outer edges of the tab buttons. The highlight
+  advances four boxes for quarter notes, two for eighths, and one for sixteenths.
 - On Play, `Left`/`Right` selects the waveform, global volume, or an ADSR knob;
   `Up`/`Down` changes it, and `+`/`-` changes note velocity.
 - On Wave, `Left`/`Right` moves the edit cursor and `Up`/`Down` changes the

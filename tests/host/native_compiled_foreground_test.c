@@ -108,6 +108,8 @@ int main(void)
     const solar_os_app_t *livescript = NULL;
     assert(solar_os_native_foreground_resolve_livescript("/livescript.elf", &livescript) == ESP_OK);
     assert(livescript && livescript->app_class == SOLAR_OS_APP_CLASS_COMMAND);
+    assert(livescript->flags & SOLAR_OS_APP_FLAG_POINTER_EVENTS);
+    assert(livescript->flags & SOLAR_OS_APP_FLAG_RESUMABLE);
     while (foreground_slots) {
         foreground_slot_t *slot = foreground_slots;
         foreground_slots = slot->next;

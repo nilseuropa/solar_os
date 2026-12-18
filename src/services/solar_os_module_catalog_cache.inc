@@ -66,17 +66,15 @@ esp_err_t solar_os_module_catalog_load(solar_os_module_catalog_t **out_catalog,
     if (detail && detail_len) *detail = '\0';
     if (atomic_flag_test_and_set(&module_catalog_busy)) return ESP_ERR_INVALID_STATE;
     char paths[6][SOLAR_OS_STORAGE_PATH_MAX], root[SOLAR_OS_STORAGE_PATH_MAX];
-    char release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
     char *body = NULL, *signature = NULL;
     size_t body_len = 0, signature_len = 0;
     module_source_t source;
     esp_err_t err = module_source_read(&source);
     if (err != ESP_OK) module_set_detail(detail, detail_len, "could not read package source. Use 'pkg source reset'");
     if (err == ESP_OK) err = module_catalog_paths(&source, paths, root);
-    if (err == ESP_OK) err = module_release_url(&source, release_url, sizeof(release_url));
     if (err == ESP_OK) err = module_catalog_read(paths[0], MODULE_CATALOG_MAX_BYTES, &body, &body_len);
     if (err == ESP_OK) err = module_catalog_read(paths[1], MODULE_SIGNATURE_MAX_BYTES, &signature, &signature_len);
-    if (err == ESP_OK) err = module_catalog_decode(body, body_len, signature, release_url, &source, out_catalog,
+    if (err == ESP_OK) err = module_catalog_decode(body, body_len, signature, &source, false, out_catalog,
         detail, detail_len);
     solar_os_memory_free(signature);
     solar_os_memory_free(body);

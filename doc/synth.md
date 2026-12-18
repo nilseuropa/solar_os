@@ -60,6 +60,8 @@ rather than inferring them from the selected waveform.
 `solar_os_synth_voice_note_on()` lazily claims output for its owner. Matching
 `note_off()` calls enter the release stage, `all_notes_off()` releases every
 voice, and `stop()` immediately stops the worker and gives up audio ownership.
+Playing the same note again while its tail is active restarts the envelopes
+from their current levels and preserves oscillator phase and filter state.
 The global audio service remains responsible for speaker volume.
 Mono mode uses last-note priority: a new held note takes over the single voice,
 and releasing it returns to the most recently held note. Configurable
@@ -90,35 +92,45 @@ note input remains active.
 The Oscillator 2 tab shows both sources and provides waveform, octave from -2
 through +2, fine detune from -100 through +100 cents, and mix from 0 through
 100 percent. Both oscillators use the same custom wavetable when selected.
-The Preset tab contains eight read-only factory sounds and eight user slots.
-`Enter` loads the selected patch and `V` saves the complete current sound to a
-user slot. A patch contains both oscillators, amplifier and filter envelopes,
-filter controls, mono/poly mode, glide time, and the custom wavetable;
-performance octave, velocity, hold mode, and global speaker volume remain
-unchanged. The Glide tab selects polyphonic or monophonic last-note playback,
-toggle-style hold mode, and glide from 0 through 2500 ms. With hold enabled,
-each physical or terminal piano-key press toggles its note on or off and key
-release does not stop it. Disabling hold releases all latched app-key notes.
-MIDI Note On, Note Off, and sustain keep their normal behavior. User slots are
-stored as versioned,
-checksummed files below `.solar/synth/presets` on the preferred persistent
-volume, with internal flash used when no SD card is mounted.
+The Preset tab has separate **Factory** and **User** grids of eight slots each.
+`Enter` loads the selected patch. The User grid also has **Load** and **Save**
+buttons, and `V` saves the current sound to the selected user slot. A patch
+contains both oscillators, amplifier and filter envelopes,
+filter controls, mono/poly mode, glide time, and the custom wavetable. User
+slots are versioned, checksummed files below `.solar/synth/presets` on the
+preferred persistent volume, with internal flash used when no SD card is
+mounted.
+The Perform tab selects polyphonic or monophonic last-note playback, Hold,
+and glide from 0 through 2500 ms. It also offers polyphonic Harmony with
+Fifth, Octave, Major, and Minor shapes, and an arpeggiator with Up, Down,
+Up/Down, and Random patterns. Random chooses a held pitch at each step.
+Tempo ranges from 40 to 300 BPM, with quarter, eighth, and sixteenth-note
+divisions. Gate sets the sounding portion of each step from 10 to 100 percent
+and defaults to 75 percent. In Mono, Glide carries the pitch between arp steps
+while Gate shapes each note. The arpeggiator follows held piano and MIDI
+notes, including notes sustained by Hold or the MIDI sustain pedal. With both
+features enabled, each arp step plays the selected harmony for its root.
+The Perform tab shows a 16-box bar above the arpeggiator controls. The boxes
+are grouped into four beats and aligned with the outer edges of the tab
+buttons. The highlight moves one, two, or four boxes for sixteenth, eighth,
+or quarter notes, respectively.
+Octave, velocity, Hold, Harmony, and arp settings belong to the current
+session. The volume control sets the system speaker volume.
 The Oscilloscope tab shows a live trace of captured output PCM, peak and RMS
 levels, sample rate, and the captured time span. All seven tabs share a
 responsive bottom panel. `X` switches between the on-screen piano and clickable
 tab-selection buttons; physical note keys and MIDI input remain active in
 either mode. `synth --tabs` starts with the tab selector.
-`Tab` cycles through Play, Filter, Wave, Oscillator 2, Glide, Presets, and
+`Tab` cycles through Play, Filter, Wave, Oscillator 2, Perform, Presets, and
 Oscilloscope. Number keys `1` through `7` select them in that order.
 The selector has eight buttons; its `8 Keys` button returns to the piano
 without changing the selected tab. The `8` key performs the same action.
-The header's `Tabs`/`Keys` button changes the bottom panel by touch. Waveforms,
-envelope segments, and knobs can be selected by tapping and adjusted by
-dragging vertically. Pressing and sliding on the piano plays notes; lifting
-releases them unless Hold is enabled. The Wave graph accepts direct drawing,
-with buttons for the baseline and point count. Presets provides slot selection
-and explicit Load and Save buttons; only user slots can be saved. Glide's
-voice and Hold controls toggle on a tap.
+Tap **Tabs** in the top-right corner to return from the piano to the tab
+buttons by touch. Tap waveforms, envelope segments, and knobs to select them,
+then drag vertically to adjust them. Press and slide on the piano to play and
+lift to release when Hold is off. The Wave graph accepts direct drawing and
+has controls for the baseline and point count. Tap a control or preset slot
+to focus it. Drag a control vertically or use `Up`/`Down` to adjust its value.
 
 Display targets smaller than 240 pixels wide or 200 pixels high automatically
 use the Synth parameter HUD instead of the full editor. It shows the selected
@@ -129,9 +141,9 @@ keys and MIDI remain active in both compact layouts. A successful change
 through the shared parameter/control service temporarily focuses the changed
 parameter until the next local navigation action, so an appliance knob provides
 immediate visual feedback without changing the current tab.
-During active playing, compact displays defer visualization until note input is
-quiet so synchronous display transfers cannot take priority over note-on and
-note-off handling.
+Synth sends completed screen updates from a display worker so MIDI input and
+arp timing can continue during a transfer. Compact displays also defer editor
+redraws during active playing.
 
 The app also accepts note input from the shared MIDI service. MIDI Note On and
 Note Off preserve channel and velocity, controller 64 provides sustain, and

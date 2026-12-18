@@ -1,0 +1,276 @@
+schema = 1
+
+[board]
+id = "waveshare_esp32_s3_cam"
+name = "Waveshare ESP32-S3-CAM-OVxxxx V1.1"
+vendor = "Waveshare"
+module = "ESP32-S3R8"
+
+[target]
+mcu = "esp32s3"
+platformio_board = "esp32-s3-devkitc1-n16r8"
+
+[build]
+drivers = ["cdc_usb_serial_jtag", "storage_expansion", "i2c_esp_idf", "audio_es8311_es7210", "gpio_esp_idf"]
+capabilities = [
+  "psram", "simd", "gfx", "camera", "cdc", "sd", "i2c", "wifi", "ble", "key", "audio",
+  "audio_input", "gpio", "expansion_gpio", "expansion_i2c", "expansion_i2s",
+]
+psram_bytes = 8388608
+
+[defines]
+SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_0"
+SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_8"
+SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_7"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_0"
+SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
+
+[[buses]]
+name = "i2c0"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_0"
+sda = 8
+scl = 7
+speed_hz = "SOLAR_OS_BUS_I2C_DEFAULT_SPEED_HZ"
+
+[[devices]]
+driver = "ch32v003"
+name = "gpiox0"
+# Module reset lines and SD DAT3 high, amp off, battery enabled, USER LED on.
+# The camera PWDN line stays in input mode with its board pull-down.
+bindings = { i2c = "i2c0", addr = 0x24, output = 0x67, direction = 0x77 }
+
+[[devices]]
+driver = "sdmmc"
+name = "storage0"
+# CMD and D0 share the UART header. USB Serial/JTAG is the console.
+bindings = { clk = 16, cmd = 43, d0 = 44 }
+
+[[devices]]
+driver = "esp32-camera"
+name = "camera0"
+bindings = { i2c = "i2c0", d0 = 45, d1 = 47, d2 = 48, d3 = 46, d4 = 42, d5 = 40, d6 = 39, d7 = 21, vsync = 17, href = 18, pclk = 41, xclk = 38 }
+
+[[devices]]
+driver = "es8311-es7210"
+name = "audio0"
+bindings = { i2c = "i2c0", i2s = 0, mclk = 10, bck = 11, ws = 12, din = 13, dout = 14, pa_line = "gpiox0:4" }
+
+[connector]
+title = "I2C and UART headers"
+view = "Schematic connector position, pin 1 first"
+rows = 2
+columns = 4
+
+[[connectors]]
+connector = "J6 / I2C"
+position = 1
+row = 0
+column = 0
+gpio = 7
+kind = "gpio"
+label = "SCL"
+[[connectors]]
+connector = "J6 / I2C"
+position = 2
+row = 0
+column = 1
+gpio = 8
+kind = "gpio"
+label = "SDA"
+[[connectors]]
+connector = "J6 / I2C"
+position = 3
+row = 0
+column = 2
+kind = "power"
+label = "3V3"
+[[connectors]]
+connector = "J6 / I2C"
+position = 4
+row = 0
+column = 3
+kind = "ground"
+label = "GND"
+[[connectors]]
+connector = "J11 / UART"
+position = 1
+row = 1
+column = 0
+gpio = 44
+kind = "gpio"
+label = "RXD / SDMMC D0"
+[[connectors]]
+connector = "J11 / UART"
+position = 2
+row = 1
+column = 1
+gpio = 43
+kind = "gpio"
+label = "TXD / SDMMC CMD"
+[[connectors]]
+connector = "J11 / UART"
+position = 3
+row = 1
+column = 2
+kind = "power"
+label = "3V3"
+[[connectors]]
+connector = "J11 / UART"
+position = 4
+row = 1
+column = 3
+kind = "ground"
+label = "GND"
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "BOOT / KEY"
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "LCD MOSI / QSPI D0"
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "LCD MISO / QSPI D1"
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "LCD DC / QSPI D2 / strapping"
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "LCD QSPI D3"
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "LCD SCK"
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "LCD CS"
+[[pins]]
+gpio = 7
+policy = "fixed"
+role = "I2C0 SCL / camera SCCB"
+expansion = true
+[[pins]]
+gpio = 8
+policy = "fixed"
+role = "I2C0 SDA / camera SCCB"
+expansion = true
+[[pins]]
+gpio = 9
+policy = "fixed"
+role = "LCD touch interrupt"
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "I2S MCLK"
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "I2S BCLK"
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "I2S WS"
+[[pins]]
+gpio = 13
+policy = "fixed"
+role = "I2S DIN from ES7210"
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "I2S DOUT to ES8311"
+[[pins]]
+gpio = 15
+policy = "fixed"
+role = "PWR key"
+[[pins]]
+gpio = 16
+policy = "fixed"
+role = "SDMMC CLK"
+[[pins]]
+gpio = 17
+policy = "fixed"
+role = "Camera VSYNC"
+[[pins]]
+gpio = 18
+policy = "fixed"
+role = "Camera HREF"
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "USB D-"
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "USB D+"
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "Camera D7"
+[[pins]]
+gpio = 35
+policy = "fixed"
+role = "Octal PSRAM"
+[[pins]]
+gpio = 36
+policy = "fixed"
+role = "Octal PSRAM"
+[[pins]]
+gpio = 37
+policy = "fixed"
+role = "Octal PSRAM"
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "Camera XCLK"
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "Camera D6"
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "Camera D5"
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "Camera PCLK"
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "Camera D4"
+[[pins]]
+gpio = 43
+policy = "fixed"
+role = "SDMMC CMD / UART0 TX"
+expansion = true
+[[pins]]
+gpio = 44
+policy = "fixed"
+role = "SDMMC D0 / UART0 RX"
+expansion = true
+[[pins]]
+gpio = 45
+policy = "fixed"
+role = "Camera D0 / strapping"
+[[pins]]
+gpio = 46
+policy = "fixed"
+role = "Camera D3 / strapping"
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "Camera D1"
+[[pins]]
+gpio = 48
+policy = "fixed"
+role = "Camera D2"

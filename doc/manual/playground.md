@@ -28,8 +28,10 @@ playground install hello-livescript
 playground run hello-livescript
 ```
 
-See the [LiveScript guide](https://github.com/nilseuropa/solaros-livescript#readme)
-for language and display support.
+On touch-enabled displays, LiveScript touch controls require SolarOS 4.19.8
+or later and LiveScript 0.10.0 or later. LiveScript sessions can also suspend
+and resume when the runtime opts in. See the
+[LiveScript guide](https://github.com/nilseuropa/solaros-livescript#readme).
 
 On ESP32-S3 with PSRAM, Playground can also build C projects using the
 built-in `cc` compiler or the `cc` package. Try `playground install hello-c`
@@ -111,6 +113,12 @@ Select an application and press `i` to install or update it directly from the
 catalog tree. Press `u` to uninstall an installed application after
 confirmation. The same actions are available after pressing `Enter` or `Right`
 for details; `r` runs an installed copy.
+
+When an update switches an app to a different runtime, Playground removes
+copies with the same app ID and an equal or older version from the other
+runtime directories on mounted flash and SD storage. Removal starts after
+the new installation succeeds. Settings saved inside the old app directory
+are removed with that copy.
 
 Playground shows progress in a popup during a catalog refresh or app
 installation. The popup names the current stage and shows a percentage when

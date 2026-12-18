@@ -15,6 +15,7 @@
 #include "solar_os_clipboard.h"
 #include "solar_os_doc.h"
 #include "solar_os_gfx.h"
+#include "solar_os_gfx_widgets.h"
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
 #include "solar_os_native_client_ui_utf8.h"
@@ -254,6 +255,13 @@ static void writer_save_metadata(void)
                                        SOLAR_OS_WRITER_FILE_FAULT_NONE);
 }
 
+/* The file or recovery snapshot may have changed since this byte offset was saved. */
+static size_t writer_restore_offset(size_t offset)
+{
+    const size_t len = solar_os_writer_buffer_length(&writer.buffer);
+    return offset >= len ? len : solar_os_writer_utf8_prev(&writer.buffer, offset + 1U);
+}
+
 static void writer_load_metadata(void)
 {
     FILE *file = fopen(writer.metadata_path, "rb");
@@ -274,9 +282,9 @@ static void writer_load_metadata(void)
     if (strcmp(path, writer.path) != 0 || zoom < 0 || zoom > WRITER_MAX_ZOOM) {
         return;
     }
-    const size_t len = solar_os_writer_buffer_length(&writer.buffer);
-    writer.cursor = cursor <= len ? cursor : len;
-    writer.saved_scroll_anchor = anchor <= len ? anchor : writer.cursor;
+    writer.cursor = writer_restore_offset(cursor);
+    writer.saved_scroll_anchor = anchor <= solar_os_writer_buffer_length(&writer.buffer) ?
+        writer_restore_offset(anchor) : writer.cursor;
     writer.zoom = zoom;
 }
 
@@ -894,7 +902,9 @@ static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
             size_t len = 0;
             if (writer_read_file(writer.recovery_path, &snapshot, &len) == ESP_OK &&
                 solar_os_writer_buffer_set(&writer.buffer, snapshot, len) == ESP_OK) {
-                writer.cursor = writer.cursor <= len ? writer.cursor : len;
+                /* The saved position may have been clamped against the older document. */
+                writer.cursor = writer_restore_offset(writer.cursor);
+                writer_load_metadata();
                 writer.dirty = true;
                 writer.recovery_written = true;
                 writer.parse_pending = true;
@@ -1272,8 +1282,7 @@ static void writer_draw_header(solar_os_gfx_t *gfx)
     solar_os_gfx_fill_rect(gfx, 0, 0, width, WRITER_HEADER_H);
     solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
     solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_SMALL);
-    title[(width / 6) < (int)sizeof(title) ? (size_t)(width / 6) : sizeof(title) - 1U] = '\0';
-    solar_os_gfx_text(gfx, 3, 11, title);
+    solar_os_gfx_label(gfx, 3, 11, width - 6, title);
 }
 
 static void writer_draw_dialog_action(solar_os_gfx_t *gfx,
@@ -1299,6 +1308,15 @@ static size_t writer_dialog_action_width(solar_os_gfx_t *gfx,
     const size_t key_width = solar_os_gfx_text_width(gfx, key_symbol);
     solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_14);
     return key_width + solar_os_gfx_text_width(gfx, label);
+}
+
+static void writer_draw_dialog_input(solar_os_gfx_t *gfx, int x, int baseline, int width)
+{
+    char input[WRITER_DIALOG_INPUT_MAX + 2U];
+    snprintf(input, sizeof(input), "%s_", writer.dialog_input);
+    const size_t length = strlen(input);
+    const size_t offset = solar_os_gfx_text_tail(gfx, input, length, (size_t)width, NULL);
+    solar_os_gfx_text_span(gfx, x, baseline, input + offset, length - offset);
 }
 
 static void writer_draw_compact_dialog(solar_os_gfx_t *gfx, int width)
@@ -1328,12 +1346,8 @@ static void writer_draw_compact_dialog(solar_os_gfx_t *gfx, int width)
     default: return;
     }
 
-    char input[WRITER_DIALOG_INPUT_MAX + 2U];
-    snprintf(input, sizeof(input), "%s_", writer.dialog_input);
-    const size_t length = strlen(input);
-    const size_t offset = solar_os_gfx_text_tail(gfx, input, length, (size_t)(width - 1), NULL);
     solar_os_gfx_text(gfx, 1, 7, prompt);
-    solar_os_gfx_text_span(gfx, 1, 17, input + offset, length - offset);
+    writer_draw_dialog_input(gfx, 1, 17, width - 1);
     solar_os_gfx_text(gfx, 1, 27, width >= 98 ? "Enter OK Esc back" : "Enter Esc");
 }
 
@@ -1418,13 +1432,7 @@ static void writer_draw_dialog(solar_os_gfx_t *gfx)
     default: break;
     }
     solar_os_gfx_text(gfx, x + 5, y + 15, prompt);
-    if (writer.dialog != WRITER_DIALOG_EXIT && writer.dialog != WRITER_DIALOG_RECOVERY) {
-        char input[WRITER_DIALOG_INPUT_MAX + 2U];
-        snprintf(input, sizeof(input), "%s_", writer.dialog_input);
-        const size_t max_chars = w > 14 ? (size_t)((w - 14) / 7) : 1U;
-        const char *visible = strlen(input) > max_chars ? &input[strlen(input) - max_chars] : input;
-        solar_os_gfx_text(gfx, x + 5, y + 34, visible);
-    }
+    writer_draw_dialog_input(gfx, x + 5, y + 34, w - 10);
 }
 
 static void writer_render(solar_os_context_t *ctx)

@@ -5,11 +5,13 @@
 #include <errno.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "esp_attr.h"
+#include "esp_random.h"
 #include "esp_timer.h"
 #include "solar_os_audio.h"
 #include "solar_os_gfx.h"
@@ -20,13 +22,27 @@
 #include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
 #include "solar_os_synth_voice.h"
+#include "solar_os_task.h"
 
 #define SYNTH_APP_OWNER "app:synth"
 #define SYNTH_APP_PULSE_MS 220U
 #define SYNTH_APP_STATUS_POLL_MS 250U
 #define SYNTH_APP_COMPACT_VISUAL_QUIET_MS 250U
 #define SYNTH_APP_HEADER_HEIGHT 34
+#define SYNTH_APP_PRESENT_STACK 8192U
+#define SYNTH_APP_PRESENT_REGIONS 3U
+#define SYNTH_APP_TAB_SIDE_INSET 6
 #define SYNTH_APP_HELD_MAX 16U
+#define SYNTH_APP_TEMPO_MIN 40U
+#define SYNTH_APP_TEMPO_MAX 300U
+#define SYNTH_APP_TEMPO_STEP 5U
+#define SYNTH_APP_ARP_GATE_MIN 10
+#define SYNTH_APP_ARP_GATE_STEP 5
+#define SYNTH_APP_ARP_GATE_DEFAULT 75U
+#define SYNTH_APP_ARP_BEATS_PER_BAR 4U
+#define SYNTH_APP_ARP_BOXES_PER_BEAT 4U
+#define SYNTH_APP_ARP_BOX_COUNT (SYNTH_APP_ARP_BEATS_PER_BAR * SYNTH_APP_ARP_BOXES_PER_BEAT)
+#define SYNTH_APP_ARP_BOX_HEIGHT 10
 #define SYNTH_APP_OCTAVE_MIN 2
 #define SYNTH_APP_OCTAVE_MAX 6
 #define SYNTH_APP_VELOCITY_STEP 5
@@ -104,8 +120,38 @@ typedef enum {
   SYNTH_MODE_CONTROL_VOICES = 0,
   SYNTH_MODE_CONTROL_HOLD,
   SYNTH_MODE_CONTROL_GLIDE,
+  SYNTH_MODE_CONTROL_HARMONY,
+  SYNTH_MODE_CONTROL_ARP,
+  SYNTH_MODE_CONTROL_TEMPO,
+  SYNTH_MODE_CONTROL_DIVISION,
+  SYNTH_MODE_CONTROL_GATE,
   SYNTH_MODE_CONTROL_COUNT,
 } synth_mode_control_t;
+
+typedef enum {
+  SYNTH_HARMONY_OFF = 0,
+  SYNTH_HARMONY_FIFTH,
+  SYNTH_HARMONY_OCTAVE,
+  SYNTH_HARMONY_MAJOR,
+  SYNTH_HARMONY_MINOR,
+  SYNTH_HARMONY_COUNT,
+} synth_harmony_t;
+
+typedef enum {
+  SYNTH_ARP_OFF = 0,
+  SYNTH_ARP_UP,
+  SYNTH_ARP_DOWN,
+  SYNTH_ARP_UP_DOWN,
+  SYNTH_ARP_RANDOM,
+  SYNTH_ARP_COUNT,
+} synth_arp_pattern_t;
+
+typedef enum {
+  SYNTH_DIVISION_QUARTER = 0,
+  SYNTH_DIVISION_EIGHTH,
+  SYNTH_DIVISION_SIXTEENTH,
+  SYNTH_DIVISION_COUNT,
+} synth_arp_division_t;
 
 typedef enum {
   SYNTH_PRESET_SLOT_EMPTY = 0,
@@ -140,6 +186,7 @@ typedef enum {
   SYNTH_TOUCH_FILTER,
   SYNTH_TOUCH_OSCILLATOR2,
   SYNTH_TOUCH_MODE,
+  SYNTH_TOUCH_PRESET_BANK,
   SYNTH_TOUCH_PRESET,
   SYNTH_TOUCH_PRESET_LOAD,
   SYNTH_TOUCH_PRESET_SAVE,
@@ -155,18 +202,35 @@ typedef struct {
 } synth_touch_target_t;
 
 typedef struct {
+  uint32_t frequencies[3];
+} synth_chord_t;
+
+typedef struct {
   bool active;
   bool midi;
   bool release_pending;
   solar_os_input_source_t source;
   uint16_t physical_key;
   uint16_t usage;
-  uint32_t frequency_hz;
+  synth_chord_t chord;
+  uint32_t order;
   uint32_t release_at_ms;
   uint8_t semitone;
+  uint8_t velocity;
+  uint8_t pitch;
   uint8_t midi_channel;
-  uint8_t midi_note;
 } synth_held_note_t;
+
+typedef struct {
+  synth_chord_t chord;
+  uint32_t next_step_ms;
+  uint32_t gate_end_ms;
+  uint32_t previous_frequency_hz;
+  uint8_t bar_position;
+  uint8_t pitch;
+  bool running;
+  bool descending;
+} synth_arp_step_t;
 
 typedef struct {
   uint32_t magic;
@@ -185,6 +249,7 @@ typedef struct {
   int height;
   synth_tab_t tab;
   bool keyboard_visible;
+  int8_t arp_bar_position;
   uint16_t notes;
   int octave;
   uint8_t velocity;
@@ -204,12 +269,29 @@ typedef struct {
 } synth_view_t;
 
 typedef struct {
+  solar_os_gfx_t *gfx;
+  TaskHandle_t task;
+  atomic_bool busy;
+  atomic_bool stopping;
+  volatile bool done;
+  solar_os_display_rect_t regions[SYNTH_APP_PRESENT_REGIONS];
+  size_t region_count;
+} synth_presenter_t;
+
+typedef struct {
   solar_os_synth_voice_config_t config;
   solar_os_synth_voice_performance_t performance;
   synth_control_t selected;
   synth_filter_control_t filter_selected;
   synth_oscillator2_control_t oscillator2_selected;
   synth_mode_control_t mode_selected;
+  synth_harmony_t harmony;
+  synth_arp_pattern_t arp_pattern;
+  synth_arp_division_t arp_division;
+  uint8_t arp_gate_percent;
+  uint16_t tempo_bpm;
+  synth_arp_step_t arp_step;
+  uint32_t note_order;
   synth_held_note_t held[SYNTH_APP_HELD_MAX];
   solar_os_midi_subscription_t midi_subscription;
   solar_os_parameter_registration_t parameter_registration;
@@ -225,6 +307,7 @@ typedef struct {
   uint8_t wave_brush;
   size_t wave_steps;
   size_t wave_steps_undo;
+  synth_touch_kind_t wave_selected;
   int16_t wavetable[SOLAR_OS_SYNTH_VOICE_WAVETABLE_SAMPLES];
   int16_t wavetable_undo[SOLAR_OS_SYNTH_VOICE_WAVETABLE_SAMPLES];
   bool wavetable_undo_valid;
@@ -233,11 +316,15 @@ typedef struct {
   char preset_message[40];
   esp_err_t last_error;
   synth_view_t view;
+  synth_presenter_t presenter;
+  bool redraw_pending;
+  bool full_redraw_pending;
   uint32_t last_status_poll_ms;
   bool keyboard_visible;
   int pointer_x;
   int pointer_y;
   bool pointer_pressed;
+  bool pointer_dragging;
   solar_os_input_source_t pointer_source;
   uint8_t pointer_id;
   int pointer_drag_y;
@@ -505,10 +592,6 @@ static const uint16_t synth_filter_cutoff_values[] = {
 
 static const uint16_t synth_glide_values[] = {
     0, 20, 40, 80, 120, 180, 250, 350, 500, 750, 1000, 1500, 2000, 2500,
-};
-
-static const uint16_t synth_note_frequencies_octave_4[] = {
-    262, 277, 294, 311, 330, 349, 370, 392, 415, 440, 466, 494, 523,
 };
 
 static const uint16_t synth_note_usages[] = {
@@ -1222,6 +1305,11 @@ static void synth_preset_load_selected(void) {
   }
 }
 
+static void synth_select_preset_bank(bool user) {
+  const size_t slot = synth_app.preset_selected % SYNTH_APP_FACTORY_PRESET_COUNT;
+  synth_app.preset_selected = slot + (user ? SYNTH_APP_FACTORY_PRESET_COUNT : 0U);
+}
+
 static void synth_preset_save_selected(void) {
   if (synth_app.preset_selected < SYNTH_APP_FACTORY_PRESET_COUNT) {
     snprintf(synth_app.preset_message, sizeof(synth_app.preset_message),
@@ -1335,7 +1423,7 @@ static void synth_wavetable_undo(void) {
   synth_wavetable_commit();
 }
 
-static void synth_wavetable_cycle_steps(void) {
+static void synth_wavetable_cycle_steps(int direction) {
   synth_wavetable_snapshot();
   const size_t old_steps = synth_app.wave_steps_undo;
   const size_t step_count = sizeof(synth_wavetable_step_counts) /
@@ -1349,7 +1437,8 @@ static void synth_wavetable_cycle_steps(void) {
     selected = step_count - 1U;
   }
   const size_t new_steps =
-      synth_wavetable_step_counts[(selected + 1U) % step_count];
+      synth_wavetable_step_counts[(selected + (direction > 0 ? 1U : step_count - 1U)) %
+                                 step_count];
   memset(synth_app.wavetable, 0, sizeof(synth_app.wavetable));
   for (size_t i = 0; i < new_steps; i++) {
     synth_app.wavetable[i] = synth_wavetable_interpolate(
@@ -1367,14 +1456,20 @@ static void synth_wavetable_cycle_steps(void) {
   synth_wavetable_commit();
 }
 
-static uint32_t synth_note_frequency(uint8_t semitone) {
-  uint32_t frequency = synth_note_frequencies_octave_4[semitone];
-  if (synth_app.octave > 4) {
-    frequency <<= (unsigned)(synth_app.octave - 4);
-  } else if (synth_app.octave < 4) {
-    frequency >>= (unsigned)(4 - synth_app.octave);
+static bool synth_adjust_wave_control(synth_touch_kind_t control, int direction) {
+  switch (control) {
+  case SYNTH_TOUCH_WAVE_BASELINE:
+    synth_wavetable_seed(
+        (synth_wave_baseline_t)((synth_app.baseline + SYNTH_BASE_COUNT + direction) %
+                                SYNTH_BASE_COUNT),
+        true);
+    return true;
+  case SYNTH_TOUCH_WAVE_STEPS:
+    synth_wavetable_cycle_steps(direction);
+    return true;
+  default:
+    return false;
   }
-  return frequency;
 }
 
 static int synth_semitone_for_usage(uint16_t usage) {
@@ -1751,8 +1846,9 @@ static bool synth_tab_button_rect(int width, int height, unsigned tab,
                         ? SYNTH_APP_TAB_BUTTON_COUNT - row * columns
                         : columns;
   const int top = height - synth_bottom_height(height) - 6;
-  const int left = 6 + column * (width - 12) / count;
-  const int right = 6 + (column + 1) * (width - 12) / count;
+  const int span = width - 2 * SYNTH_APP_TAB_SIDE_INSET;
+  const int left = SYNTH_APP_TAB_SIDE_INSET + column * span / count;
+  const int right = SYNTH_APP_TAB_SIDE_INSET + (column + 1) * span / count;
   const int y = top + row * synth_bottom_height(height) / rows;
   const int bottom = top + (row + 1) * synth_bottom_height(height) / rows;
   *rect = (solar_os_display_rect_t){left, y, right - left - 3, bottom - y - 3};
@@ -1798,8 +1894,26 @@ static int synth_piano_note_at(int width, int height, int x, int y) {
 
 static const char *synth_tab_name(synth_tab_t tab) {
   static const char *const names[] = {"Play",  "Filter",  "Wave", "Osc 2",
-                                      "Glide", "Presets", "Scope"};
+                                      "Perform", "Presets", "Scope"};
   return tab < SYNTH_TAB_COUNT ? names[tab] : "";
+}
+
+static solar_os_gfx_font_t synth_tab_button_font(int width) {
+  return width >= 400 ? SOLAR_OS_GFX_FONT_BOLD_16 : SOLAR_OS_GFX_FONT_MONO_12;
+}
+
+static void synth_draw_button(solar_os_gfx_t *gfx, solar_os_display_rect_t rect,
+                              const char *label, bool selected) {
+  solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_BLACK
+                                       : SOLAR_OS_GFX_COLOR_WHITE);
+  solar_os_gfx_fill_rect(gfx, rect.x, rect.y, rect.width, rect.height);
+  solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_WHITE
+                                       : SOLAR_OS_GFX_COLOR_BLACK);
+  solar_os_gfx_rect(gfx, rect.x, rect.y, rect.width, rect.height);
+  solar_os_gfx_text(
+      gfx, rect.x + (rect.width - (int)solar_os_gfx_text_width(gfx, label)) / 2,
+      rect.y + rect.height / 2 + 4, label);
+  solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
 }
 
 static void synth_draw_bottom(solar_os_gfx_t *gfx, int width, int height,
@@ -1813,31 +1927,28 @@ static void synth_draw_bottom(solar_os_gfx_t *gfx, int width, int height,
     solar_os_display_rect_t rect;
     if (!synth_tab_button_rect(width, height, tab, &rect))
       continue;
-    const bool selected = tab < SYNTH_TAB_COUNT && synth_app.tab == tab;
-    solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_BLACK
-                                         : SOLAR_OS_GFX_COLOR_WHITE);
-    solar_os_gfx_fill_rect(gfx, rect.x, rect.y, rect.width, rect.height);
-    solar_os_gfx_set_color(gfx, selected ? SOLAR_OS_GFX_COLOR_WHITE
-                                         : SOLAR_OS_GFX_COLOR_BLACK);
-    solar_os_gfx_rect(gfx, rect.x, rect.y, rect.width, rect.height);
-    solar_os_gfx_set_font(gfx, width >= 400 ? SOLAR_OS_GFX_FONT_BOLD_16
-                                            : SOLAR_OS_GFX_FONT_MONO_12);
+    solar_os_gfx_set_font(gfx, synth_tab_button_font(width));
     char label[24];
     snprintf(label, sizeof(label), "%u %s", (unsigned)tab + 1U,
              tab == SYNTH_TAB_COUNT ? "Keys" : synth_tab_name((synth_tab_t)tab));
     if ((int)solar_os_gfx_text_width(gfx, label) > rect.width - 8) {
       static const char *const short_names[] = {"Play", "Filt", "Wave", "Osc2",
-                                                "Glid", "Pres", "Scope", "Keys"};
+                                                "Perf", "Pres", "Scope", "Keys"};
       solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_12);
       snprintf(label, sizeof(label), "%u %s", (unsigned)tab + 1U,
                short_names[tab]);
     }
-    solar_os_gfx_text(
-        gfx,
-        rect.x + (rect.width - (int)solar_os_gfx_text_width(gfx, label)) / 2,
-        rect.y + rect.height / 2 + 4, label);
+    synth_draw_button(gfx, rect, label, tab < SYNTH_TAB_COUNT && synth_app.tab == tab);
   }
-  solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+}
+
+static solar_os_display_rect_t synth_panel_toggle_rect(int width, int height) {
+  solar_os_display_rect_t rect = {0};
+  if (synth_tab_button_rect(width, height, SYNTH_TAB_COUNT, &rect)) {
+    rect.y = 1;
+    rect.height = SYNTH_APP_HEADER_HEIGHT - 2;
+  }
+  return rect;
 }
 
 static void synth_draw_header(solar_os_gfx_t *gfx,
@@ -1848,36 +1959,29 @@ static void synth_draw_header(solar_os_gfx_t *gfx,
   solar_os_gfx_text(gfx, 6, 18, "SYNTH");
 
   solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_12);
-  const bool compact = width < 380;
   char title[24];
   snprintf(title, sizeof(title), "%u %s", (unsigned)synth_app.tab + 1U,
            synth_tab_name(synth_app.tab));
   solar_os_gfx_text(gfx, 62, 17, title);
 
-  char header[64];
   const esp_err_t display_error = synth_app.last_error != ESP_OK
                                       ? synth_app.last_error
                                       : status->last_error;
+  const solar_os_display_rect_t toggle = synth_panel_toggle_rect(
+      width, (int)solar_os_gfx_height(gfx));
   if (display_error != ESP_OK) {
+    char header[64];
     snprintf(header, sizeof(header), "audio: %s",
              esp_err_to_name(display_error));
-  } else if (compact) {
-    snprintf(header, sizeof(header), "o%d v%u %uv", synth_app.octave,
-             (unsigned)synth_app.velocity, (unsigned)status->active_voices);
-  } else {
-    snprintf(header, sizeof(header), "o%d v%u %uv %uHz m%u", synth_app.octave,
-             (unsigned)synth_app.velocity, (unsigned)status->active_voices,
-             (unsigned)status->sample_rate,
-             (unsigned)status->render_deadline_misses);
+    const int available = toggle.x - 12;
+    size_t length = strlen(header);
+    while ((int)solar_os_gfx_text_width(gfx, header) > available && length > 0)
+      header[--length] = '\0';
+    solar_os_gfx_text(gfx, 6, 31, header);
   }
-  const int header_x = width - 48 - (int)solar_os_gfx_text_width(gfx, header);
-  const bool second_line =
-      header_x < 70 + (int)solar_os_gfx_text_width(gfx, title);
-  solar_os_gfx_text(gfx, second_line ? 6 : header_x, second_line ? 31 : 17,
-                    header);
-  solar_os_gfx_rect(gfx, width - 42, 2, 36, 22);
-  solar_os_gfx_text(gfx, width - 36, 17,
-                    synth_app.keyboard_visible ? "Tabs" : "Keys");
+  solar_os_gfx_set_font(gfx, synth_tab_button_font(width));
+  const char *label = synth_app.keyboard_visible ? "Tabs" : "Keys";
+  synth_draw_button(gfx, toggle, label, synth_app.keyboard_visible);
 }
 
 static void synth_draw_wave_editor(solar_os_gfx_t *gfx, int width, int height) {
@@ -1904,17 +2008,18 @@ static void synth_draw_wave_editor(solar_os_gfx_t *gfx, int width, int height) {
   char graph_status[48];
   const int base_x = graph_x + graph_width - 162;
   const int steps_x = graph_x + graph_width - 68;
-  solar_os_gfx_rect(gfx, base_x, graph_y + 4, 90, 21);
-  solar_os_gfx_text(gfx, base_x + 5, graph_y + 17,
-                    synth_baseline_name(synth_app.baseline));
+  const solar_os_display_rect_t baseline = {base_x, graph_y + 4, 90, 21};
+  const solar_os_display_rect_t steps = {steps_x, graph_y + 4, 62, 21};
+  synth_draw_button(gfx, baseline, synth_baseline_name(synth_app.baseline),
+                    synth_app.wave_selected == SYNTH_TOUCH_WAVE_BASELINE);
   snprintf(graph_status, sizeof(graph_status), "%u pts",
            (unsigned)synth_app.wave_steps);
-  solar_os_gfx_rect(gfx, steps_x, graph_y + 4, 62, 21);
-  solar_os_gfx_text(gfx, steps_x + 5, graph_y + 17, graph_status);
-  synth_add_touch_target(base_x, graph_y + 4, 90, 21, SYNTH_TOUCH_WAVE_BASELINE,
-                         0);
-  synth_add_touch_target(steps_x, graph_y + 4, 62, 21, SYNTH_TOUCH_WAVE_STEPS,
-                         0);
+  synth_draw_button(gfx, steps, graph_status,
+                    synth_app.wave_selected == SYNTH_TOUCH_WAVE_STEPS);
+  synth_add_touch_target(baseline.x, baseline.y, baseline.width, baseline.height,
+                         SYNTH_TOUCH_WAVE_BASELINE, 0);
+  synth_add_touch_target(steps.x, steps.y, steps.width, steps.height,
+                         SYNTH_TOUCH_WAVE_STEPS, 0);
   synth_add_touch_target(left, top, right - left + 1, bottom - top + 1,
                          SYNTH_TOUCH_WAVE_GRAPH, 0);
   solar_os_gfx_line(gfx, left, middle, right, middle);
@@ -2184,164 +2289,217 @@ static void synth_draw_oscillator2_editor(solar_os_gfx_t *gfx, int width,
   }
 }
 
-static void synth_draw_preset_editor(solar_os_gfx_t *gfx, int width,
-                                     int height) {
-  const bool compact = height < 280;
-  const int editor_bottom = synth_editor_bottom(height);
-  const int gap = 6;
-  const int cell_width = (width - 18) / 2;
-  const int factory_x = 6;
-  const int user_x = factory_x + cell_width + gap;
-  const int rows_top = compact ? 50 : 54;
-  const int row_height =
-      (editor_bottom - rows_top - 22) / SYNTH_APP_FACTORY_PRESET_COUNT;
+static solar_os_display_rect_t synth_preset_button_rect(
+    int width, int height, int row, int column) {
+  const int gap = 3;
+  const int inset = SYNTH_APP_TAB_SIDE_INSET;
+  const int top = SYNTH_APP_HEADER_HEIGHT + 2;
+  const int bottom = synth_editor_bottom(height) - 15;
+  const int rows = 2 + SYNTH_APP_FACTORY_PRESET_COUNT / 2;
+  const int span_x = width - 2 * inset + gap;
+  const int span_y = bottom - top + gap;
+  const int x = inset + column * span_x / 2;
+  const int y = top + row * span_y / rows;
+  return (solar_os_display_rect_t){
+      x, y, inset + (column + 1) * span_x / 2 - gap - x,
+      top + (row + 1) * span_y / rows - gap - y};
+}
 
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_12);
-  solar_os_gfx_text(gfx, factory_x + 4, rows_top - 5, "FACTORY");
-  solar_os_gfx_text(gfx, user_x + 4, rows_top - 5, "USER");
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_12);
-  for (size_t row = 0; row < SYNTH_APP_FACTORY_PRESET_COUNT; row++) {
-    const int y = rows_top + (int)row * row_height;
-    synth_add_touch_target(factory_x, y, cell_width, row_height,
-                           SYNTH_TOUCH_PRESET, row);
-    synth_add_touch_target(user_x, y, cell_width, row_height,
-                           SYNTH_TOUCH_PRESET,
-                           SYNTH_APP_FACTORY_PRESET_COUNT + row);
-    char factory_label[24];
-    snprintf(factory_label, sizeof(factory_label), "F%u  %s",
-             (unsigned)(row + 1U), synth_factory_preset_names[row]);
-    if (synth_app.preset_selected == row) {
-      solar_os_gfx_rect(gfx, factory_x, y, cell_width, row_height - 1);
-    }
-    solar_os_gfx_text(gfx, factory_x + 4, y + row_height - 3, factory_label);
-
-    const size_t user_index = SYNTH_APP_FACTORY_PRESET_COUNT + row;
-    const char *state =
-        synth_app.preset_slots[row] == SYNTH_PRESET_SLOT_SAVED     ? "SAVED"
-        : synth_app.preset_slots[row] == SYNTH_PRESET_SLOT_INVALID ? "INVALID"
-                                                                   : "EMPTY";
-    char user_label[24];
-    snprintf(user_label, sizeof(user_label), "U%u  %s", (unsigned)(row + 1U),
-             state);
-    if (synth_app.preset_selected == user_index) {
-      solar_os_gfx_rect(gfx, user_x, y, cell_width, row_height - 1);
-    }
-    solar_os_gfx_text(gfx, user_x + 4, y + row_height - 3, user_label);
+static void synth_draw_preset_editor(solar_os_gfx_t *gfx, int width, int height) {
+  const bool user = synth_app.preset_selected >= SYNTH_APP_FACTORY_PRESET_COUNT;
+  const size_t bank_start = user ? SYNTH_APP_FACTORY_PRESET_COUNT : 0U;
+  const size_t count = user ? SYNTH_APP_USER_PRESET_COUNT
+                            : SYNTH_APP_FACTORY_PRESET_COUNT;
+  solar_os_gfx_set_font(gfx, synth_tab_button_font(width));
+  for (int bank = 0; bank < 2; bank++) {
+    const solar_os_display_rect_t rect = synth_preset_button_rect(width, height, 0, bank);
+    synth_draw_button(gfx, rect, bank == 0 ? "Factory" : "User", bank == (int)user);
+    synth_add_touch_target(rect.x, rect.y, rect.width, rect.height,
+                           SYNTH_TOUCH_PRESET_BANK, (unsigned)bank);
   }
 
-  char message[40];
-  const int message_chars = (width - 144) / 6;
-  snprintf(message, sizeof(message), "%.*s", message_chars,
-           synth_app.preset_message);
-  solar_os_gfx_text(gfx, 6, editor_bottom - 8, message);
-  solar_os_gfx_rect(gfx, width - 134, editor_bottom - 20, 60, 18);
-  solar_os_gfx_text(gfx, width - 118, editor_bottom - 7, "Load");
-  solar_os_gfx_set_color(gfx, synth_app.preset_selected >=
-                                      SYNTH_APP_FACTORY_PRESET_COUNT
-                                  ? SOLAR_OS_GFX_COLOR_BLACK
-                                  : SOLAR_OS_GFX_COLOR_LIGHT);
-  solar_os_gfx_rect(gfx, width - 70, editor_bottom - 20, 64, 18);
-  solar_os_gfx_text(gfx, width - 54, editor_bottom - 7, "Save");
+  for (size_t slot = 0; slot < count; slot++) {
+    const solar_os_display_rect_t rect =
+        synth_preset_button_rect(width, height, 1 + (int)(slot / 2U), (int)(slot % 2U));
+    char user_label[20];
+    const char *label;
+    if (user) {
+      const char *state =
+          synth_app.preset_slots[slot] == SYNTH_PRESET_SLOT_SAVED ? "Saved"
+          : synth_app.preset_slots[slot] == SYNTH_PRESET_SLOT_INVALID ? "Invalid"
+                                                                     : "Empty";
+      snprintf(user_label, sizeof(user_label), "%u  %s", (unsigned)(slot + 1U), state);
+      label = user_label;
+    } else {
+      label = synth_factory_preset_names[slot];
+    }
+    const size_t index = bank_start + slot;
+    synth_draw_button(gfx, rect, label, index == synth_app.preset_selected);
+    synth_add_touch_target(rect.x, rect.y, rect.width, rect.height,
+                           SYNTH_TOUCH_PRESET, index);
+  }
+
+  if (user) {
+    for (int column = 0; column < 2; column++) {
+      const solar_os_display_rect_t rect =
+          synth_preset_button_rect(width, height, 1 + SYNTH_APP_USER_PRESET_COUNT / 2, column);
+      synth_draw_button(gfx, rect, column == 0 ? "Load" : "Save", false);
+      synth_add_touch_target(rect.x, rect.y, rect.width, rect.height,
+                             column == 0 ? SYNTH_TOUCH_PRESET_LOAD
+                                         : SYNTH_TOUCH_PRESET_SAVE, 0);
+    }
+  }
+
+  if (synth_app.preset_message[0] != '\0') {
+    char message[sizeof(synth_app.preset_message)];
+    snprintf(message, sizeof(message), "%s", synth_app.preset_message);
+    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_12);
+    const int available = width - 2 * SYNTH_APP_TAB_SIDE_INSET;
+    size_t length = strlen(message);
+    while ((int)solar_os_gfx_text_width(gfx, message) > available && length > 0)
+      message[--length] = '\0';
+    solar_os_gfx_text(gfx, SYNTH_APP_TAB_SIDE_INSET,
+                      synth_editor_bottom(height) - 3, message);
+  }
+}
+
+static const char *synth_mode_label(synth_mode_control_t control) {
+  static const char *const labels[] = {
+      "Voices", "Hold", "Glide", "Harmony", "Arp", "Tempo", "Division", "Gate",
+  };
+  return labels[control];
+}
+
+static const char *synth_arp_pattern_label(synth_arp_pattern_t pattern) {
+  static const char *const labels[] = {"Off", "Up", "Down", "Up/Down", "Random"};
+  return labels[pattern];
+}
+
+static void synth_mode_value(synth_mode_control_t control, char *value,
+                             size_t size) {
+  static const char *const harmonies[] = {"Off", "Fifth", "Octave", "Major", "Minor"};
+  static const char *const divisions[] = {"1/4", "1/8", "1/16"};
+  const char *text;
+  switch (control) {
+  case SYNTH_MODE_CONTROL_VOICES:
+    text = synth_app.performance.mono ? "Mono" : "Poly";
+    break;
+  case SYNTH_MODE_CONTROL_HOLD:
+    text = synth_app.hold_mode ? "On" : "Off";
+    break;
+  case SYNTH_MODE_CONTROL_GLIDE:
+    snprintf(value, size, "%u ms", (unsigned)synth_app.performance.glide_ms);
+    return;
+  case SYNTH_MODE_CONTROL_HARMONY:
+    text = synth_app.performance.mono ? "Poly only" : harmonies[synth_app.harmony];
+    break;
+  case SYNTH_MODE_CONTROL_ARP:
+    text = synth_arp_pattern_label(synth_app.arp_pattern);
+    break;
+  case SYNTH_MODE_CONTROL_TEMPO:
+    snprintf(value, size, "%u BPM", (unsigned)synth_app.tempo_bpm);
+    return;
+  case SYNTH_MODE_CONTROL_DIVISION:
+    text = divisions[synth_app.arp_division];
+    break;
+  case SYNTH_MODE_CONTROL_GATE:
+    snprintf(value, size, "%u%%", (unsigned)synth_app.arp_gate_percent);
+    return;
+  default:
+    text = "";
+    break;
+  }
+  snprintf(value, size, "%s", text);
+}
+
+static int8_t synth_arp_bar_position(void) {
+  return synth_app.arp_step.running ? (int8_t)synth_app.arp_step.bar_position : -1;
+}
+
+static solar_os_display_rect_t synth_draw_arp_bar(solar_os_gfx_t *gfx, int width,
+                                                 int y, bool compact) {
+  const int steps = SYNTH_APP_ARP_BOX_COUNT;
+  const int beats = SYNTH_APP_ARP_BEATS_PER_BAR;
+  const int step_gap = !compact ? 3 : (width >= 72 ? 1 : 0);
+  const int beat_gap = compact ? 2 : 6;
+  const int gaps = (steps - beats) * step_gap + (beats - 1) * beat_gap;
+  const int inset = compact ? 0 : SYNTH_APP_TAB_SIDE_INSET;
+  const int span = width - 2 * inset;
+  const int box_span = span - gaps;
+  const int box_height = compact ? 5 : SYNTH_APP_ARP_BOX_HEIGHT;
+  if (box_span < steps)
+    return (solar_os_display_rect_t){0};
+
+  const solar_os_display_rect_t rect = {inset, y, span, box_height};
+  solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+  solar_os_gfx_fill_rect(gfx, rect.x, rect.y, rect.width, rect.height);
   solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-  synth_add_touch_target(width - 134, editor_bottom - 20, 60, 18,
-                         SYNTH_TOUCH_PRESET_LOAD, 0);
-  if (synth_app.preset_selected >= SYNTH_APP_FACTORY_PRESET_COUNT)
-    synth_add_touch_target(width - 70, editor_bottom - 20, 64, 18,
-                           SYNTH_TOUCH_PRESET_SAVE, 0);
+
+  const int current = synth_arp_bar_position();
+  int x = rect.x;
+  for (int step = 0; step < steps; step++) {
+    const int box_width = (step + 1) * box_span / steps - step * box_span / steps;
+    if (step == current) {
+      solar_os_gfx_fill_rect(gfx, x, y, box_width, box_height);
+    } else if (box_width < 3) {
+      solar_os_gfx_fill_rect(gfx, x, y + box_height / 2, box_width, 1);
+    } else {
+      solar_os_gfx_rect(gfx, x, y, box_width, box_height);
+    }
+    x += box_width + ((step + 1) % SYNTH_APP_ARP_BOXES_PER_BEAT == 0 ? beat_gap : step_gap);
+  }
+  return rect;
+}
+
+static int synth_mode_bar_y(int height) {
+  return (SYNTH_APP_HEADER_HEIGHT + 4 + synth_editor_bottom(height) -
+          SYNTH_APP_ARP_BOX_HEIGHT) / 2;
 }
 
 static void synth_draw_mode_editor(solar_os_gfx_t *gfx, int width, int height) {
-  const int editor_bottom = synth_editor_bottom(height);
-  const int panel_x = 6;
-  const int panel_y = 42;
-  const int panel_width = width - 12;
-  const int panel_height = editor_bottom - panel_y - 14;
-  const int center_y = panel_y + panel_height / 2;
-  const int control_width = panel_width / 4;
-  synth_add_touch_target(panel_x, panel_y, control_width, panel_height,
-                         SYNTH_TOUCH_MODE, SYNTH_MODE_CONTROL_VOICES);
-  synth_add_touch_target(panel_x + control_width, panel_y, control_width,
-                         panel_height, SYNTH_TOUCH_MODE,
-                         SYNTH_MODE_CONTROL_HOLD);
-  synth_add_touch_target(panel_x + 2 * control_width, panel_y,
-                         panel_width - 2 * control_width, panel_height,
-                         SYNTH_TOUCH_MODE, SYNTH_MODE_CONTROL_GLIDE);
-
-  solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
-  solar_os_gfx_rect(gfx, panel_x, panel_y, panel_width, panel_height);
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_12);
-  solar_os_gfx_text(gfx, panel_x + 10, panel_y + 18, "PERFORMANCE MODE");
-
-  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_VOICES) {
-    solar_os_gfx_rect(gfx, panel_x + 10, center_y - 25,
-                      control_width - 20, 48);
-  }
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_12);
-  const char *voices_label = "VOICES";
-  solar_os_gfx_text(
-      gfx,
-      panel_x + control_width / 2 -
-          (int)solar_os_gfx_text_width(gfx, voices_label) / 2,
-      center_y - 5, voices_label);
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_16);
-  const char *voices = synth_app.performance.mono ? "MONO" : "POLY";
-  solar_os_gfx_text(
-      gfx,
-      panel_x + control_width / 2 -
-          (int)solar_os_gfx_text_width(gfx, voices) / 2,
-      center_y + 14, voices);
-
-  const int hold_x = panel_x + control_width;
-  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_HOLD) {
-    solar_os_gfx_rect(gfx, hold_x + 5, center_y - 25,
-                      control_width - 10, 48);
-  }
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_12);
-  const char *hold_label = "HOLD";
-  solar_os_gfx_text(
-      gfx,
-      hold_x + control_width / 2 -
-          (int)solar_os_gfx_text_width(gfx, hold_label) / 2,
-      center_y - 5, hold_label);
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_16);
-  const char *hold = synth_app.hold_mode ? "ON" : "OFF";
-  solar_os_gfx_text(
-      gfx,
-      hold_x + control_width / 2 -
-          (int)solar_os_gfx_text_width(gfx, hold) / 2,
-      center_y + 14, hold);
-
-  const int graph_x = panel_x + control_width * 2 + 10;
-  const int graph_width = panel_width - control_width * 2 - 22;
-  const int graph_top = panel_y + 32;
-  const int graph_bottom = panel_y + panel_height - 20;
-  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_GLIDE) {
-    solar_os_gfx_rect(gfx, graph_x - 5, graph_top - 9, graph_width + 10,
-                      graph_bottom - graph_top + 24);
-  }
-  solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_12);
-  char glide_label[24];
-  snprintf(glide_label, sizeof(glide_label), "GLIDE %ums",
-           (unsigned)synth_app.performance.glide_ms);
-  solar_os_gfx_text(gfx, graph_x, panel_y + 18, glide_label);
-  solar_os_gfx_line(gfx, graph_x, graph_bottom, graph_x + graph_width,
-                    graph_bottom);
-  solar_os_gfx_line(gfx, graph_x, graph_top, graph_x + graph_width, graph_top);
-  if (synth_app.performance.glide_ms == 0U) {
-    solar_os_gfx_line(gfx, graph_x, graph_bottom, graph_x + 2, graph_top);
-    solar_os_gfx_line(gfx, graph_x + 2, graph_top, graph_x + graph_width,
-                      graph_top);
-  } else {
-    const int maximum_ramp = graph_width * 3 / 4;
-    int ramp = (int)(((uint32_t)maximum_ramp * synth_app.performance.glide_ms) /
-                     SOLAR_OS_SYNTH_VOICE_GLIDE_MAX_MS);
-    if (ramp < 8) {
-      ramp = 8;
+  const int gap = 4;
+  const int bar_y = synth_mode_bar_y(height);
+  const int inset = SYNTH_APP_TAB_SIDE_INSET;
+  const int span = width - 2 * inset + gap;
+  for (synth_mode_control_t control = 0; control < SYNTH_MODE_CONTROL_COUNT;
+       control++) {
+    const bool bottom_row = control >= SYNTH_MODE_CONTROL_ARP;
+    const int y = bottom_row ? bar_y + SYNTH_APP_ARP_BOX_HEIGHT + gap
+                             : SYNTH_APP_HEADER_HEIGHT + 4;
+    const int bottom = bottom_row ? synth_editor_bottom(height) : bar_y - gap;
+    const int row_height = bottom - y;
+    const int column = bottom_row ? control - SYNTH_MODE_CONTROL_ARP : control;
+    const int x = inset + column * span / 4;
+    const int cell_width = inset + (column + 1) * span / 4 - gap - x;
+    const int center = y + row_height / 2;
+    const bool selected = synth_app.mode_selected == control;
+    if (selected) {
+      solar_os_gfx_fill_rect(gfx, x, y, cell_width, row_height);
+      solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    } else {
+      solar_os_gfx_rect(gfx, x, y, cell_width, row_height);
     }
-    solar_os_gfx_line(gfx, graph_x, graph_bottom, graph_x + ramp, graph_top);
-    solar_os_gfx_line(gfx, graph_x + ramp, graph_top, graph_x + graph_width,
-                      graph_top);
+
+    const char *label = synth_mode_label(control);
+    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_12);
+    solar_os_gfx_text(
+        gfx, x + (cell_width - (int)solar_os_gfx_text_width(gfx, label)) / 2,
+        center - 3, label);
+
+    char value[20];
+    synth_mode_value(control, value, sizeof(value));
+    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_BOLD_16);
+    if ((int)solar_os_gfx_text_width(gfx, value) > cell_width - 4)
+      solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_12);
+    solar_os_gfx_text(
+        gfx, x + (cell_width - (int)solar_os_gfx_text_width(gfx, value)) / 2,
+        center + 15, value);
+    solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
+
+    synth_add_touch_target(x, y, cell_width, row_height, SYNTH_TOUCH_MODE,
+                           control);
   }
+  (void)synth_draw_arp_bar(gfx, width, bar_y, false);
 }
 
 static bool synth_use_compact_layout(int width, int height) {
@@ -2457,10 +2615,9 @@ static int synth_centered_text_x(solar_os_gfx_t *gfx, int width,
   return text_width < width ? (width - text_width) / 2 : 0;
 }
 
-static void
-synth_draw_compact_header(solar_os_gfx_t *gfx, int width, const char *group,
-                          unsigned selected, unsigned count,
-                          const solar_os_synth_voice_status_t *status) {
+static void synth_draw_compact_header(
+    solar_os_gfx_t *gfx, int width, const char *group, unsigned selected,
+    unsigned count, const solar_os_synth_voice_status_t *status) {
   char heading[20];
   snprintf(heading, sizeof(heading), "%s %u/%u", group, selected, count);
   solar_os_gfx_set_color(gfx, SOLAR_OS_GFX_COLOR_BLACK);
@@ -2535,7 +2692,7 @@ static void synth_compact_parameter_location(synth_parameter_t parameter,
     *selected = (unsigned)(parameter - SYNTH_PARAMETER_OSC2_OCTAVE) + 2U;
     *count = SYNTH_OSCILLATOR2_CONTROL_COUNT;
   } else {
-    *group = "MODE";
+    *group = "PERF";
     *selected = 3U;
     *count = SYNTH_MODE_CONTROL_COUNT;
   }
@@ -2553,16 +2710,21 @@ static void synth_draw_compact_meter(
                     micro ? 21 : 24, label);
   solar_os_gfx_set_font(gfx, micro ? SOLAR_OS_GFX_FONT_BOLD_14
                                    : SOLAR_OS_GFX_FONT_BOLD_16);
+  if ((int)solar_os_gfx_text_width(gfx, value) > width)
+    solar_os_gfx_set_font(gfx, SOLAR_OS_GFX_FONT_MONO_12);
   solar_os_gfx_text(gfx, synth_centered_text_x(gfx, width, value),
                     micro ? 36 : 43, value);
 
   const int bar_x = 4;
   const int bar_y = height - (micro ? 7 : 17);
   const int bar_width = width - 8;
-  solar_os_gfx_rect(gfx, bar_x, bar_y, bar_width, 5);
-  const int fill_width = (int)((uint32_t)(bar_width - 2) * position / 1000U);
-  if (fill_width > 0) {
-    solar_os_gfx_fill_rect(gfx, bar_x + 1, bar_y + 1, fill_width, 3);
+  if (synth_app.tab == SYNTH_TAB_MODE) {
+    (void)synth_draw_arp_bar(gfx, width, bar_y, true);
+  } else {
+    solar_os_gfx_rect(gfx, bar_x, bar_y, bar_width, 5);
+    const int fill_width = (int)((uint32_t)(bar_width - 2) * position / 1000U);
+    if (fill_width > 0)
+      solar_os_gfx_fill_rect(gfx, bar_x + 1, bar_y + 1, fill_width, 3);
   }
 
   if (!micro) {
@@ -2704,21 +2866,18 @@ static void synth_draw_compact(solar_os_gfx_t *gfx, int width, int height,
     synth_draw_compact_wave_editor(gfx, width, height, status);
   } else if (synth_app.tab == SYNTH_TAB_PRESET) {
     synth_draw_compact_preset(gfx, width, height, status);
-  } else if (synth_app.tab == SYNTH_TAB_MODE &&
-             synth_app.mode_selected == SYNTH_MODE_CONTROL_VOICES) {
-    synth_draw_compact_meter(gfx, width, height, "MODE", 1U,
-                             SYNTH_MODE_CONTROL_COUNT, "VOICES",
-                             synth_app.performance.mono ? "MONO" : "POLY",
-                             synth_app.performance.mono ? 0U : 1000U, status);
-  } else if (synth_app.tab == SYNTH_TAB_MODE &&
-             synth_app.mode_selected == SYNTH_MODE_CONTROL_HOLD) {
-    synth_draw_compact_meter(gfx, width, height, "MODE", 2U,
-                             SYNTH_MODE_CONTROL_COUNT, "HOLD",
-                             synth_app.hold_mode ? "ON" : "OFF",
-                             synth_app.hold_mode ? 1000U : 0U, status);
   } else if (synth_app.tab == SYNTH_TAB_MODE) {
-    synth_draw_compact_parameter(gfx, width, height, SYNTH_PARAMETER_GLIDE,
-                                 status);
+    const synth_mode_control_t control = synth_app.mode_selected;
+    if (control == SYNTH_MODE_CONTROL_GLIDE) {
+      synth_draw_compact_parameter(gfx, width, height, SYNTH_PARAMETER_GLIDE,
+                                   status);
+    } else {
+      char value[20];
+      synth_mode_value(control, value, sizeof(value));
+      synth_draw_compact_meter(gfx, width, height, "PERF", control + 1U,
+                               SYNTH_MODE_CONTROL_COUNT, synth_mode_label(control),
+                               value, 0U, status);
+    }
   } else if (synth_app.tab == SYNTH_TAB_FILTER) {
     synth_draw_compact_parameter(
         gfx, width, height,
@@ -2897,7 +3056,9 @@ static void synth_draw_play(solar_os_gfx_t *gfx, int width, int height,
 static void synth_draw_editor(solar_os_gfx_t *gfx, int width, int height,
                               const solar_os_synth_voice_status_t *status) {
   synth_app.touch_target_count = 0;
-  synth_add_touch_target(width - 42, 2, 36, 22, SYNTH_TOUCH_KEYBOARD, 0);
+  const solar_os_display_rect_t toggle = synth_panel_toggle_rect(width, height);
+  synth_add_touch_target(toggle.x, toggle.y, toggle.width, toggle.height,
+                         SYNTH_TOUCH_KEYBOARD, 0);
   switch (synth_app.tab) {
   case SYNTH_TAB_SCOPE:
     synth_draw_scope(gfx, width, height, status, true);
@@ -2929,6 +3090,51 @@ static bool synth_scope_visible(bool compact) {
   return synth_app.tab == SYNTH_TAB_SCOPE ||
          (synth_app.tab == SYNTH_TAB_PLAY &&
           (!compact || synth_app.selected == SYNTH_CONTROL_WAVE));
+}
+
+static void synth_presenter_worker(void *arg) {
+  synth_presenter_t *presenter = arg;
+  for (;;) {
+    (void)ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    if (atomic_load_explicit(&presenter->stopping, memory_order_acquire))
+      break;
+    if (atomic_load_explicit(&presenter->busy, memory_order_acquire)) {
+      solar_os_gfx_present_regions(presenter->gfx, presenter->regions,
+                                   presenter->region_count);
+      atomic_store_explicit(&presenter->busy, false, memory_order_release);
+    }
+  }
+  presenter->done = true;
+  solar_os_task_delete_internal(NULL);
+}
+
+static bool synth_present_busy(void) {
+  return atomic_load_explicit(&synth_app.presenter.busy, memory_order_acquire);
+}
+
+static void synth_present(solar_os_gfx_t *gfx, const solar_os_display_rect_t *regions,
+                          size_t count) {
+  synth_presenter_t *presenter = &synth_app.presenter;
+  presenter->gfx = gfx;
+  if (count != 0U)
+    memcpy(presenter->regions, regions, count * sizeof(*regions));
+  presenter->region_count = count;
+  /* The foreground leaves the canvas untouched until presentation finishes. */
+  atomic_store_explicit(&presenter->busy, true, memory_order_release);
+  xTaskNotifyGive(presenter->task);
+}
+
+static void synth_stop_presenter(void) {
+  synth_presenter_t *presenter = &synth_app.presenter;
+  if (presenter->task == NULL)
+    return;
+  atomic_store_explicit(&presenter->stopping, true, memory_order_release);
+  xTaskNotifyGive(presenter->task);
+  /* A session cannot release its canvas while a transfer can still read it. */
+  while (!solar_os_task_wait_done(presenter->task, &presenter->done,
+                                 SOLAR_OS_TASK_STOP_WAIT_MS)) {
+  }
+  presenter->task = NULL;
 }
 
 static unsigned synth_play_damage(const synth_view_t *view,
@@ -2971,6 +3177,15 @@ static solar_os_display_rect_t synth_draw_live_scope(
 
 static void synth_render(solar_os_gfx_t *gfx, bool force, bool editor_changed,
                          uint32_t now_ms) {
+  if (synth_present_busy()) {
+    synth_app.redraw_pending = true;
+    synth_app.full_redraw_pending |= force;
+    synth_app.visual_dirty |= editor_changed;
+    return;
+  }
+  force |= synth_app.full_redraw_pending;
+  synth_app.full_redraw_pending = false;
+  synth_app.redraw_pending = false;
   const int width = (int)solar_os_gfx_width(gfx);
   const int height = (int)solar_os_gfx_height(gfx);
   const bool compact = synth_use_compact_layout(width, height);
@@ -2990,6 +3205,7 @@ static void synth_render(solar_os_gfx_t *gfx, bool force, bool editor_changed,
   const synth_view_t view = {
       .width = width, .height = height,
       .tab = synth_app.tab, .keyboard_visible = synth_app.keyboard_visible,
+      .arp_bar_position = synth_arp_bar_position(),
       .notes = compact ? 0U : synth_held_notes(),
       .octave = synth_app.octave, .velocity = synth_app.velocity,
       .volume = synth_app.volume, .selected = synth_app.selected,
@@ -3004,12 +3220,14 @@ static void synth_render(solar_os_gfx_t *gfx, bool force, bool editor_changed,
       .running = status.running,
   };
   const bool tab_changed = view.tab != previous->tab;
+  const bool arp_bar_changed = view.tab == SYNTH_TAB_MODE &&
+      view.arp_bar_position != previous->arp_bar_position;
   const bool keyboard_changed = view.keyboard_visible != previous->keyboard_visible;
-  const bool header_changed = tab_changed || keyboard_changed ||
-      view.octave != previous->octave || view.velocity != previous->velocity ||
-      view.active_voices != previous->active_voices ||
-      view.sample_rate != previous->sample_rate ||
-      view.deadline_misses != previous->deadline_misses || view.error != previous->error;
+  const bool header_changed = tab_changed || keyboard_changed || view.error != previous->error ||
+      (compact && (view.octave != previous->octave || view.velocity != previous->velocity ||
+                   view.active_voices != previous->active_voices ||
+                   view.sample_rate != previous->sample_rate ||
+                   view.deadline_misses != previous->deadline_misses));
   const bool scope_visible = synth_scope_visible(compact) &&
       (!compact || view.error == ESP_OK);
   const bool new_scope = scope_visible &&
@@ -3021,25 +3239,33 @@ static void synth_render(solar_os_gfx_t *gfx, bool force, bool editor_changed,
         ? tab_changed || view.error != previous->error
         : header_changed || view.volume != previous->volume;
     const bool redraw = force || editor_changed || status_changed;
-    if (redraw && !scope_visible && !force &&
-        (uint32_t)(now_ms - synth_app.last_performance_ms) < SYNTH_APP_COMPACT_VISUAL_QUIET_MS) {
-      synth_app.visual_dirty = true;
-      return;
-    }
-    if (redraw) {
+    const bool deferred = redraw && !scope_visible && !force &&
+        (uint32_t)(now_ms - synth_app.last_performance_ms) < SYNTH_APP_COMPACT_VISUAL_QUIET_MS;
+    if (redraw && !deferred) {
       synth_app.touch_target_count = 0;
       solar_os_gfx_clear(gfx, SOLAR_OS_GFX_COLOR_WHITE);
       synth_draw_compact(gfx, width, height, &status);
-      solar_os_gfx_present(gfx);
+      synth_present(gfx, NULL, 0);
     } else if (new_scope) {
       const solar_os_display_rect_t rect =
           synth_draw_live_scope(gfx, width, height, compact, &status);
-      solar_os_gfx_present_regions(gfx, &rect, 1);
-    } else if (solar_os_gfx_needs_present(gfx)) {
-      solar_os_gfx_present(gfx);
+      synth_present(gfx, &rect, 1);
+    } else if (arp_bar_changed && !tab_changed) {
+      const int y = height - (synth_use_micro_layout(width, height) ? 7 : 17);
+      const solar_os_display_rect_t rect = synth_draw_arp_bar(gfx, width, y, true);
+      if (rect.width > 0)
+        synth_present(gfx, &rect, 1);
+      if (deferred)
+        synth_app.view.arp_bar_position = view.arp_bar_position;
+    } else if (!deferred && solar_os_gfx_needs_present(gfx)) {
+      synth_present(gfx, NULL, 0);
+    }
+    if (deferred) {
+      synth_app.visual_dirty = true;
+      return;
     }
   } else {
-    solar_os_display_rect_t damage[3];
+    solar_os_display_rect_t damage[SYNTH_APP_PRESENT_REGIONS];
     size_t count = 0;
     const int bottom = height - synth_bottom_height(height) - 6;
     if (force) {
@@ -3073,6 +3299,9 @@ static void synth_render(solar_os_gfx_t *gfx, bool force, bool editor_changed,
         damage[count++] = editor;
       } else if (new_scope) {
         damage[count++] = synth_draw_live_scope(gfx, width, height, compact, &status);
+      } else if (arp_bar_changed) {
+        damage[count++] = synth_draw_arp_bar(
+            gfx, width, synth_mode_bar_y(height), false);
       }
     }
     const bool redraw_bottom = force || keyboard_changed ||
@@ -3087,9 +3316,9 @@ static void synth_render(solar_os_gfx_t *gfx, bool force, bool editor_changed,
       damage[count++] = footer;
     }
     if (force || (count == 0U && solar_os_gfx_needs_present(gfx))) {
-      solar_os_gfx_present(gfx);
+      synth_present(gfx, NULL, 0);
     } else if (count != 0U) {
-      solar_os_gfx_present_regions(gfx, damage, count);
+      synth_present(gfx, damage, count);
     }
   }
   synth_app.view = view;
@@ -3109,6 +3338,11 @@ static void synth_render_changed(solar_os_context_t *ctx, bool changed,
 
 static void synth_render_tick(solar_os_gfx_t *gfx, bool editor_changed,
                               bool notes_changed, uint32_t now_ms) {
+  if (synth_present_busy()) {
+    synth_app.visual_dirty |= editor_changed;
+    synth_app.redraw_pending |= editor_changed || notes_changed;
+    return;
+  }
   const bool compact = synth_use_compact_layout((int)solar_os_gfx_width(gfx),
                                                  (int)solar_os_gfx_height(gfx));
   const bool status_due = (uint32_t)(now_ms - synth_app.last_status_poll_ms) >=
@@ -3116,7 +3350,10 @@ static void synth_render_tick(solar_os_gfx_t *gfx, bool editor_changed,
   const bool pending = synth_app.visual_dirty &&
       (uint32_t)(now_ms - synth_app.last_performance_ms) >=
           SYNTH_APP_COMPACT_VISUAL_QUIET_MS;
-  if (editor_changed || notes_changed || pending || status_due ||
+  const bool arp_bar_changed = synth_app.tab == SYNTH_TAB_MODE &&
+      synth_app.view.arp_bar_position != synth_arp_bar_position();
+  if (editor_changed || notes_changed || pending || status_due || arp_bar_changed ||
+      synth_app.redraw_pending ||
       synth_scope_visible(compact) || solar_os_gfx_needs_present(gfx)) {
     synth_render(gfx, false, editor_changed, now_ms);
   }
@@ -3154,6 +3391,94 @@ static synth_held_note_t *synth_allocate_held(void) {
   return NULL;
 }
 
+static uint32_t synth_pitch_frequency(unsigned pitch) {
+  if (pitch > 127U)
+    return 0U;
+  const float frequency = 440.0f * powf(2.0f, ((float)pitch - 69.0f) / 12.0f);
+  if (frequency < (float)SOLAR_OS_SYNTH_VOICE_FREQUENCY_MIN_HZ ||
+      frequency > (float)SOLAR_OS_SYNTH_VOICE_FREQUENCY_MAX_HZ) {
+    return 0U;
+  }
+  return (uint32_t)(frequency + 0.5f);
+}
+
+static bool synth_play_chord(synth_chord_t *chord, unsigned pitch,
+                             uint8_t velocity, uint32_t previous_frequency_hz) {
+  static const uint8_t intervals[SYNTH_HARMONY_COUNT][2] = {
+      [SYNTH_HARMONY_FIFTH] = {7},
+      [SYNTH_HARMONY_OCTAVE] = {12},
+      [SYNTH_HARMONY_MAJOR] = {4, 7},
+      [SYNTH_HARMONY_MINOR] = {3, 7},
+  };
+  const synth_harmony_t harmony = synth_app.performance.mono
+                                      ? SYNTH_HARMONY_OFF : synth_app.harmony;
+  const uint32_t root = synth_pitch_frequency(pitch);
+  if (root == 0U)
+    return false;
+  synth_app.last_error = synth_app.performance.mono && previous_frequency_hz != 0U
+      ? solar_os_synth_voice_note_on_from(SYNTH_APP_OWNER, root, velocity,
+                                         previous_frequency_hz)
+      : solar_os_synth_voice_note_on(SYNTH_APP_OWNER, root, velocity);
+  if (synth_app.last_error != ESP_OK)
+    return false;
+  chord->frequencies[0] = root;
+  for (size_t i = 0; i < 2; i++) {
+    if (intervals[harmony][i] == 0U)
+      break;
+    const uint32_t frequency = synth_pitch_frequency(pitch + intervals[harmony][i]);
+    if (frequency == 0U)
+      continue;
+    const esp_err_t err = solar_os_synth_voice_note_on(SYNTH_APP_OWNER,
+                                                       frequency, velocity);
+    if (err == ESP_OK)
+      chord->frequencies[i + 1U] = frequency;
+    else
+      synth_app.last_error = err;
+  }
+  return true;
+}
+
+static bool synth_frequency_held(uint32_t frequency) {
+  for (size_t i = 0; i < SYNTH_APP_HELD_MAX; i++) {
+    const synth_held_note_t *held = &synth_app.held[i];
+    if (held->active && (held->chord.frequencies[0] == frequency ||
+                         held->chord.frequencies[1] == frequency ||
+                         held->chord.frequencies[2] == frequency))
+      return true;
+  }
+  return false;
+}
+
+static void synth_release_chord(synth_chord_t *chord) {
+  for (size_t i = 0; i < 3; i++) {
+    const uint32_t frequency = chord->frequencies[i];
+    chord->frequencies[i] = 0U;
+    /* A root or harmony tone can belong to more than one held input. */
+    if (frequency == 0U || synth_frequency_held(frequency))
+      continue;
+    const esp_err_t err = solar_os_synth_voice_note_off(SYNTH_APP_OWNER, frequency);
+    if (err != ESP_OK)
+      synth_app.last_error = err;
+  }
+}
+
+static bool synth_press_held(synth_held_note_t *held, synth_held_note_t note) {
+  if (held == NULL || synth_pitch_frequency(note.pitch) == 0U)
+    return false;
+  if (held->active && held->pitch != note.pitch) {
+    synth_release_chord(&held->chord);
+    held->active = false;
+  }
+  if (synth_app.arp_pattern == SYNTH_ARP_OFF) {
+    note.chord = held->chord;
+    if (!synth_play_chord(&note.chord, note.pitch, note.velocity, 0U))
+      return true;
+  }
+  note.order = ++synth_app.note_order;
+  *held = note;
+  return true;
+}
+
 static bool synth_note_on(const solar_os_input_key_event_t *key, int semitone) {
   synth_held_note_t *held = synth_find_held(key, semitone);
   if (held != NULL && key->physical_key != SOLAR_OS_INPUT_PHYSICAL_NONE) {
@@ -3162,50 +3487,27 @@ static bool synth_note_on(const solar_os_input_key_event_t *key, int semitone) {
   if (held == NULL) {
     held = synth_allocate_held();
   }
-  if (held == NULL) {
-    return false;
-  }
-
-  const uint32_t frequency = synth_note_frequency((uint8_t)semitone);
-  const esp_err_t err = solar_os_synth_voice_note_on(SYNTH_APP_OWNER, frequency,
-                                                     synth_app.velocity);
-  synth_app.last_error = err;
-  if (err != ESP_OK) {
-    return true;
-  }
-
-  *held = (synth_held_note_t){
+  return synth_press_held(held, (synth_held_note_t){
       .active = true,
       .source = key->source,
       .physical_key = key->physical_key,
       .usage = key->usage,
-      .frequency_hz = frequency,
       .release_at_ms = !synth_app.hold_mode &&
                                key->physical_key == SOLAR_OS_INPUT_PHYSICAL_NONE
                            ? synth_now_ms() + SYNTH_APP_PULSE_MS
                            : 0U,
       .semitone = (uint8_t)semitone,
-  };
-  return true;
+      .velocity = synth_app.velocity,
+      .pitch = (uint8_t)((synth_app.octave + 1) * 12 + semitone),
+  });
 }
 
 static bool synth_release_held(synth_held_note_t *held) {
   if (held == NULL || !held->active) {
     return false;
   }
-  const uint32_t frequency = held->frequency_hz;
+  synth_release_chord(&held->chord);
   memset(held, 0, sizeof(*held));
-  for (size_t i = 0; i < SYNTH_APP_HELD_MAX; i++) {
-    if (synth_app.held[i].active &&
-        synth_app.held[i].frequency_hz == frequency) {
-      return true;
-    }
-  }
-  const esp_err_t err =
-      solar_os_synth_voice_note_off(SYNTH_APP_OWNER, frequency);
-  if (err != ESP_OK) {
-    synth_app.last_error = err;
-  }
   return true;
 }
 
@@ -3268,66 +3570,11 @@ static synth_held_note_t *synth_find_midi_held(uint8_t channel, uint8_t note) {
   for (size_t i = 0; i < SYNTH_APP_HELD_MAX; i++) {
     synth_held_note_t *held = &synth_app.held[i];
     if (held->active && held->midi && held->midi_channel == channel &&
-        held->midi_note == note) {
+        held->pitch == note) {
       return held;
     }
   }
   return NULL;
-}
-
-static uint32_t synth_midi_frequency(uint8_t note) {
-  const float frequency = 440.0f * powf(2.0f, ((float)note - 69.0f) / 12.0f);
-  if (frequency < (float)SOLAR_OS_SYNTH_VOICE_FREQUENCY_MIN_HZ ||
-      frequency > (float)SOLAR_OS_SYNTH_VOICE_FREQUENCY_MAX_HZ) {
-    return 0U;
-  }
-  return (uint32_t)(frequency + 0.5f);
-}
-
-static bool synth_midi_note_on(uint8_t channel, uint8_t note,
-                               uint8_t velocity) {
-  if (velocity == 0U) {
-    synth_held_note_t *held = synth_find_midi_held(channel, note);
-    if (held == NULL) {
-      return false;
-    }
-    if (synth_app.midi_sustain[channel]) {
-      held->release_pending = true;
-      return true;
-    }
-    return synth_release_held(held);
-  }
-  synth_held_note_t *held = synth_find_midi_held(channel, note);
-  if (held != NULL) {
-    held->release_pending = false;
-    const esp_err_t error = solar_os_synth_voice_note_on(
-        SYNTH_APP_OWNER, held->frequency_hz, velocity);
-    synth_app.last_error = error;
-    return true;
-  }
-  held = synth_allocate_held();
-  const uint32_t frequency = synth_midi_frequency(note);
-  if (held == NULL || frequency == 0U) {
-    return false;
-  }
-  const esp_err_t error = solar_os_synth_voice_note_on(SYNTH_APP_OWNER,
-                                                       frequency,
-                                                       velocity);
-  synth_app.last_error = error;
-  if (error != ESP_OK) {
-    return true;
-  }
-  *held = (synth_held_note_t) {
-      .active = true,
-      .midi = true,
-      .source = SOLAR_OS_INPUT_SOURCE_INVALID,
-      .physical_key = SOLAR_OS_INPUT_PHYSICAL_NONE,
-      .frequency_hz = frequency,
-      .semitone = note % 12U,
-      .midi_channel = channel,
-      .midi_note = note,
-  };
-  return true;
 }
 
 static bool synth_midi_note_off(uint8_t channel, uint8_t note) {
@@ -3340,6 +3587,24 @@ static bool synth_midi_note_off(uint8_t channel, uint8_t note) {
     return true;
   }
   return synth_release_held(held);
+}
+
+static bool synth_midi_note_on(uint8_t channel, uint8_t note, uint8_t velocity) {
+  if (velocity == 0U)
+    return synth_midi_note_off(channel, note);
+  synth_held_note_t *held = synth_find_midi_held(channel, note);
+  if (held == NULL)
+    held = synth_allocate_held();
+  return synth_press_held(held, (synth_held_note_t){
+      .active = true,
+      .midi = true,
+      .source = SOLAR_OS_INPUT_SOURCE_INVALID,
+      .physical_key = SOLAR_OS_INPUT_PHYSICAL_NONE,
+      .semitone = note % 12U,
+      .velocity = velocity,
+      .pitch = note,
+      .midi_channel = channel,
+  });
 }
 
 static bool synth_midi_release_channel(uint8_t channel, bool pending_only) {
@@ -3381,6 +3646,129 @@ static bool synth_handle_midi_message(const solar_os_midi_message_t *message) {
   return false;
 }
 
+static void synth_reset_arp(void) {
+  synth_release_chord(&synth_app.arp_step.chord);
+  synth_app.arp_step = (synth_arp_step_t){0};
+}
+
+static const synth_held_note_t *synth_arp_random_note(void) {
+  const synth_held_note_t *notes[SYNTH_APP_HELD_MAX];
+  size_t count = 0;
+  for (size_t i = 0; i < SYNTH_APP_HELD_MAX; i++) {
+    const synth_held_note_t *note = &synth_app.held[i];
+    if (!note->active)
+      continue;
+    size_t index = 0;
+    while (index < count && notes[index]->pitch != note->pitch)
+      index++;
+    if (index == count)
+      notes[count++] = note;
+    else if (note->order > notes[index]->order)
+      notes[index] = note;
+  }
+  return notes[esp_random() % count];
+}
+
+static void synth_arp_tick(uint32_t now_ms) {
+  if (synth_app.arp_pattern == SYNTH_ARP_OFF)
+    return;
+
+  synth_arp_step_t *step = &synth_app.arp_step;
+  const synth_held_note_t *lowest = NULL, *highest = NULL;
+  const synth_held_note_t *lower = NULL, *higher = NULL;
+  bool pitch_held = false;
+  for (size_t i = 0; i < SYNTH_APP_HELD_MAX; i++) {
+    const synth_held_note_t *note = &synth_app.held[i];
+    if (!note->active)
+      continue;
+    if (lowest == NULL || note->pitch < lowest->pitch ||
+        (note->pitch == lowest->pitch && note->order > lowest->order))
+      lowest = note;
+    if (highest == NULL || note->pitch > highest->pitch ||
+        (note->pitch == highest->pitch && note->order > highest->order))
+      highest = note;
+    if (note->pitch < step->pitch &&
+        (lower == NULL || note->pitch > lower->pitch ||
+         (note->pitch == lower->pitch && note->order > lower->order)))
+      lower = note;
+    if (note->pitch > step->pitch &&
+        (higher == NULL || note->pitch < higher->pitch ||
+         (note->pitch == higher->pitch && note->order > higher->order)))
+      higher = note;
+    pitch_held |= note->pitch == step->pitch;
+  }
+  if (lowest == NULL) {
+    synth_reset_arp();
+    return;
+  }
+  if (!pitch_held || (int32_t)(now_ms - step->gate_end_ms) >= 0)
+    synth_release_chord(&step->chord);
+  if (step->running && (int32_t)(now_ms - step->next_step_ms) < 0)
+    return;
+
+  const bool starting = !step->running;
+  if (starting) {
+    step->descending = synth_app.arp_pattern == SYNTH_ARP_DOWN;
+    step->next_step_ms = now_ms;
+    step->running = true;
+  }
+  const synth_held_note_t *next;
+  if (synth_app.arp_pattern == SYNTH_ARP_RANDOM) {
+    next = synth_arp_random_note();
+  } else if (starting) {
+    next = step->descending ? highest : lowest;
+  } else {
+    next = step->descending ? lower : higher;
+    if (next == NULL && synth_app.arp_pattern == SYNTH_ARP_UP_DOWN &&
+        lowest->pitch != highest->pitch) {
+      step->descending = !step->descending;
+      next = step->descending ? lower : higher;
+    }
+    if (next == NULL)
+      next = step->descending ? highest : lowest;
+  }
+
+  const uint32_t interval = 60000U /
+      ((uint32_t)synth_app.tempo_bpm << synth_app.arp_division);
+  /* Keep the beat aligned across delayed app ticks without firing a burst. */
+  const uint32_t elapsed = now_ms - step->next_step_ms;
+  const uint32_t advance = starting ? 0U : elapsed / interval + 1U;
+  const unsigned boxes_per_step = SYNTH_APP_ARP_BOXES_PER_BEAT >> synth_app.arp_division;
+  step->bar_position = (uint8_t)((step->bar_position + advance * boxes_per_step) %
+                                 SYNTH_APP_ARP_BOX_COUNT);
+  const uint32_t until_next = interval - elapsed % interval;
+  const uint32_t gate = interval * synth_app.arp_gate_percent / 100U;
+  step->next_step_ms = now_ms + until_next;
+  step->gate_end_ms = now_ms + (gate < until_next ? gate : until_next);
+  step->pitch = next->pitch;
+  if (synth_play_chord(&step->chord, next->pitch, next->velocity,
+                       step->previous_frequency_hz))
+    step->previous_frequency_hz = step->chord.frequencies[0];
+}
+
+static void synth_revoice_held(void) {
+  synth_held_note_t *ordered[SYNTH_APP_HELD_MAX];
+  size_t count = 0;
+  for (size_t i = 0; i < SYNTH_APP_HELD_MAX; i++) {
+    synth_held_note_t *held = &synth_app.held[i];
+    if (!held->active)
+      continue;
+    synth_release_chord(&held->chord);
+    size_t position = count++;
+    while (position > 0U && ordered[position - 1U]->order > held->order) {
+      ordered[position] = ordered[position - 1U];
+      position--;
+    }
+    ordered[position] = held;
+  }
+  if (synth_app.arp_pattern != SYNTH_ARP_OFF)
+    return;
+  for (size_t i = 0; i < count; i++) {
+    synth_held_note_t *held = ordered[i];
+    (void)synth_play_chord(&held->chord, held->pitch, held->velocity, 0U);
+  }
+}
+
 static void synth_midi_subscribe(void) {
   if (synth_app.midi_subscribed) {
     return;
@@ -3412,6 +3800,8 @@ static void synth_release_all(bool stop) {
     (void)solar_os_synth_voice_all_notes_off(SYNTH_APP_OWNER);
   }
   memset(synth_app.held, 0, sizeof(synth_app.held));
+  synth_app.arp_step = (synth_arp_step_t){0};
+  synth_app.note_order = 0U;
 }
 
 static uint32_t *synth_selected_envelope_value(void) {
@@ -3618,6 +4008,16 @@ static void synth_apply_performance(bool release_notes) {
       SYNTH_APP_OWNER, &synth_app.performance);
 }
 
+static void synth_set_arp_pattern(synth_arp_pattern_t pattern) {
+  if (pattern == synth_app.arp_pattern)
+    return;
+  const bool was_enabled = synth_app.arp_pattern != SYNTH_ARP_OFF;
+  synth_reset_arp();
+  synth_app.arp_pattern = pattern;
+  if (was_enabled != (pattern != SYNTH_ARP_OFF))
+    synth_revoice_held();
+}
+
 static void synth_adjust_mode_selected(int direction) {
   if (synth_app.mode_selected == SYNTH_MODE_CONTROL_VOICES) {
     const bool mono = direction > 0;
@@ -3629,6 +4029,40 @@ static void synth_adjust_mode_selected(int direction) {
   }
   if (synth_app.mode_selected == SYNTH_MODE_CONTROL_HOLD) {
     (void)synth_set_hold_mode(direction > 0);
+    return;
+  }
+  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_HARMONY) {
+    if (!synth_app.performance.mono) {
+      synth_app.harmony = (synth_app.harmony + SYNTH_HARMONY_COUNT + direction) %
+                          SYNTH_HARMONY_COUNT;
+      if (synth_app.arp_pattern == SYNTH_ARP_OFF)
+        synth_revoice_held();
+    }
+    return;
+  }
+  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_ARP) {
+    synth_set_arp_pattern((synth_app.arp_pattern + SYNTH_ARP_COUNT + direction) %
+                          SYNTH_ARP_COUNT);
+    return;
+  }
+  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_TEMPO) {
+    const int tempo = (int)synth_app.tempo_bpm + direction * (int)SYNTH_APP_TEMPO_STEP;
+    if (tempo >= (int)SYNTH_APP_TEMPO_MIN && tempo <= (int)SYNTH_APP_TEMPO_MAX) {
+      synth_app.tempo_bpm = (uint16_t)tempo;
+      synth_reset_arp();
+    }
+    return;
+  }
+  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_DIVISION) {
+    synth_app.arp_division = (synth_app.arp_division + SYNTH_DIVISION_COUNT + direction) %
+                              SYNTH_DIVISION_COUNT;
+    synth_reset_arp();
+    return;
+  }
+  if (synth_app.mode_selected == SYNTH_MODE_CONTROL_GATE) {
+    const int gate = (int)synth_app.arp_gate_percent + direction * SYNTH_APP_ARP_GATE_STEP;
+    if (gate >= SYNTH_APP_ARP_GATE_MIN && gate <= 100)
+      synth_app.arp_gate_percent = (uint8_t)gate;
     return;
   }
 
@@ -3644,7 +4078,25 @@ static void synth_adjust_mode_selected(int direction) {
   synth_apply_performance(false);
 }
 
+static bool synth_activate_mode_selected(void) {
+  switch (synth_app.mode_selected) {
+  case SYNTH_MODE_CONTROL_VOICES:
+    synth_adjust_mode_selected(synth_app.performance.mono ? -1 : 1);
+    return true;
+  case SYNTH_MODE_CONTROL_HOLD:
+    return synth_set_hold_mode(!synth_app.hold_mode);
+  case SYNTH_MODE_CONTROL_HARMONY:
+  case SYNTH_MODE_CONTROL_ARP:
+  case SYNTH_MODE_CONTROL_DIVISION:
+    synth_adjust_mode_selected(1);
+    return true;
+  default:
+    return false;
+  }
+}
+
 static void synth_move_wave_cursor(int direction, size_t step) {
+  synth_app.wave_selected = SYNTH_TOUCH_NONE;
   const size_t count = synth_app.wave_steps;
   if (step >= count) {
     step = count / 2U;
@@ -3681,19 +4133,23 @@ static bool synth_handle_wave_control(uint8_t key) {
     return true;
   case SOLAR_OS_KEY_UP:
   case SOLAR_OS_KEY_CTRL_UP:
-    synth_wavetable_draw(1, false);
+    if (!synth_adjust_wave_control(synth_app.wave_selected, 1))
+      synth_wavetable_draw(1, false);
     return true;
   case SOLAR_OS_KEY_DOWN:
   case SOLAR_OS_KEY_CTRL_DOWN:
-    synth_wavetable_draw(-1, false);
+    if (!synth_adjust_wave_control(synth_app.wave_selected, -1))
+      synth_wavetable_draw(-1, false);
     return true;
   case SOLAR_OS_KEY_SHIFT_UP:
   case SOLAR_OS_KEY_CTRL_SHIFT_UP:
-    synth_wavetable_draw(1, true);
+    if (!synth_adjust_wave_control(synth_app.wave_selected, 1))
+      synth_wavetable_draw(1, true);
     return true;
   case SOLAR_OS_KEY_SHIFT_DOWN:
   case SOLAR_OS_KEY_CTRL_SHIFT_DOWN:
-    synth_wavetable_draw(-1, true);
+    if (!synth_adjust_wave_control(synth_app.wave_selected, -1))
+      synth_wavetable_draw(-1, true);
     return true;
   case SOLAR_OS_KEY_PAGE_UP:
   case SOLAR_OS_KEY_SHIFT_PAGE_UP:
@@ -3711,16 +4167,18 @@ static bool synth_handle_wave_control(uint8_t key) {
   case SOLAR_OS_KEY_SHIFT_HOME:
   case SOLAR_OS_KEY_CTRL_HOME:
   case SOLAR_OS_KEY_CTRL_SHIFT_HOME:
+    synth_app.wave_selected = SYNTH_TOUCH_NONE;
     synth_app.wave_cursor = 0;
     return true;
   case SOLAR_OS_KEY_END:
   case SOLAR_OS_KEY_SHIFT_END:
   case SOLAR_OS_KEY_CTRL_END:
   case SOLAR_OS_KEY_CTRL_SHIFT_END:
+    synth_app.wave_selected = SYNTH_TOUCH_NONE;
     synth_app.wave_cursor = synth_app.wave_steps - 1U;
     return true;
   case SOLAR_OS_KEY_ENTER:
-    synth_wavetable_cycle_steps();
+    synth_wavetable_cycle_steps(1);
     return true;
   case '+':
   case '=':
@@ -3735,10 +4193,7 @@ static bool synth_handle_wave_control(uint8_t key) {
     return true;
   case 'b':
   case 'B':
-    synth_wavetable_seed(
-        (synth_wave_baseline_t)((synth_app.baseline + 1) % SYNTH_BASE_COUNT),
-        true);
-    return true;
+    return synth_adjust_wave_control(SYNTH_TOUCH_WAVE_BASELINE, 1);
   case 'r':
   case 'R':
     synth_wavetable_seed(synth_app.baseline, true);
@@ -3891,12 +4346,12 @@ static bool synth_handle_preset_control(uint8_t key) {
   case SOLAR_OS_KEY_LEFT:
   case SOLAR_OS_KEY_CTRL_LEFT:
   case SOLAR_OS_KEY_SHIFT_LEFT:
-    synth_app.preset_selected = row;
+    synth_select_preset_bank(false);
     return true;
   case SOLAR_OS_KEY_RIGHT:
   case SOLAR_OS_KEY_CTRL_RIGHT:
   case SOLAR_OS_KEY_SHIFT_RIGHT:
-    synth_app.preset_selected = SYNTH_APP_FACTORY_PRESET_COUNT + row;
+    synth_select_preset_bank(true);
     return true;
   case SOLAR_OS_KEY_UP:
   case SOLAR_OS_KEY_CTRL_UP:
@@ -3982,16 +4437,7 @@ static bool synth_handle_mode_control(uint8_t key) {
     synth_adjust_mode_selected(-1);
     return true;
   case SOLAR_OS_KEY_ENTER:
-    if (synth_app.mode_selected == SYNTH_MODE_CONTROL_VOICES) {
-      synth_app.performance.mono = !synth_app.performance.mono;
-      synth_apply_performance(true);
-      return true;
-    }
-    if (synth_app.mode_selected == SYNTH_MODE_CONTROL_HOLD) {
-      (void)synth_set_hold_mode(!synth_app.hold_mode);
-      return true;
-    }
-    return false;
+    return synth_activate_mode_selected();
   case SOLAR_OS_KEY_PAGE_UP:
   case SOLAR_OS_KEY_SHIFT_PAGE_UP:
     if (synth_app.octave < SYNTH_APP_OCTAVE_MAX) {
@@ -4175,10 +4621,9 @@ static bool synth_touch_select(void) {
     break;
   case SYNTH_TOUCH_MODE:
     synth_app.mode_selected = (synth_mode_control_t)target->control;
-    if (target->control == SYNTH_MODE_CONTROL_VOICES)
-      synth_adjust_mode_selected(synth_app.performance.mono ? -1 : 1);
-    else if (target->control == SYNTH_MODE_CONTROL_HOLD)
-      (void)synth_set_hold_mode(!synth_app.hold_mode);
+    break;
+  case SYNTH_TOUCH_PRESET_BANK:
+    synth_select_preset_bank(target->control != 0U);
     break;
   case SYNTH_TOUCH_PRESET:
     synth_app.preset_selected = target->control;
@@ -4190,14 +4635,13 @@ static bool synth_touch_select(void) {
     synth_preset_save_selected();
     break;
   case SYNTH_TOUCH_WAVE_GRAPH:
+    synth_app.wave_selected = SYNTH_TOUCH_NONE;
     synth_wavetable_snapshot();
     (void)synth_touch_wave(synth_app.pointer_x, synth_app.pointer_y);
     break;
   case SYNTH_TOUCH_WAVE_BASELINE:
-    (void)synth_handle_wave_control('b');
-    break;
   case SYNTH_TOUCH_WAVE_STEPS:
-    synth_wavetable_cycle_steps();
+    synth_app.wave_selected = target->kind;
     break;
   default:
     return false;
@@ -4222,11 +4666,12 @@ static bool synth_touch_adjust(int direction) {
     synth_adjust_oscillator2_selected(direction);
     break;
   case SYNTH_TOUCH_MODE:
-    if (target->control != SYNTH_MODE_CONTROL_GLIDE)
-      return false;
-    synth_app.mode_selected = SYNTH_MODE_CONTROL_GLIDE;
+    synth_app.mode_selected = (synth_mode_control_t)target->control;
     synth_adjust_mode_selected(direction);
     break;
+  case SYNTH_TOUCH_WAVE_BASELINE:
+  case SYNTH_TOUCH_WAVE_STEPS:
+    return synth_adjust_wave_control(target->kind, direction);
   default:
     return false;
   }
@@ -4242,7 +4687,10 @@ static bool synth_pointer_event(solar_os_context_t *ctx,
       (pointer->source != synth_app.pointer_source ||
        pointer->pointer_id != synth_app.pointer_id))
     return false;
-  const int width = solar_os_gfx_width(gfx), height = solar_os_gfx_height(gfx);
+  const int width = synth_app.view.width;
+  const int height = synth_app.view.height;
+  if (width <= 0 || height <= 0)
+    return false;
   if (pointer->mode == SOLAR_OS_INPUT_POINTER_ABSOLUTE) {
     synth_app.pointer_x = pointer->x;
     synth_app.pointer_y = pointer->y;
@@ -4274,6 +4722,7 @@ static bool synth_pointer_event(solar_os_context_t *ctx,
     synth_app.pointer_source = pointer->source;
     synth_app.pointer_id = pointer->pointer_id;
     synth_app.pointer_pressed = true;
+    synth_app.pointer_dragging = false;
     synth_app.pointer_drag_y = synth_app.pointer_y;
     synth_app.compact_parameter_valid = false;
     const int tab = synth_app.keyboard_visible
@@ -4317,6 +4766,16 @@ static bool synth_pointer_event(solar_os_context_t *ctx,
     } else {
       const int step = height / 80 > 3 ? height / 80 : 3;
       int steps = (synth_app.pointer_drag_y - synth_app.pointer_y) / step;
+      if (!synth_app.pointer_dragging) {
+        if (steps >= 2 || steps <= -2) {
+          const int dead_zone = steps > 0 ? 1 : -1;
+          synth_app.pointer_drag_y -= dead_zone * step;
+          steps -= dead_zone;
+          synth_app.pointer_dragging = true;
+        } else {
+          steps = 0;
+        }
+      }
       if (steps > 32)
         steps = 32;
       if (steps < -32)
@@ -4328,6 +4787,27 @@ static bool synth_pointer_event(solar_os_context_t *ctx,
   }
   synth_render_changed(ctx, changed, performance, synth_now_ms());
   return changed || synth_app.pointer_pressed;
+}
+
+static void synth_start_display(solar_os_context_t *ctx) {
+  solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
+  if (gfx == NULL)
+    return;
+  synth_presenter_t *presenter = &synth_app.presenter;
+  if (presenter->task == NULL) {
+    presenter->done = false;
+    atomic_init(&presenter->busy, false);
+    atomic_init(&presenter->stopping, false);
+    if (solar_os_task_create_pinned_internal(
+            synth_presenter_worker, "synth_display", SYNTH_APP_PRESENT_STACK,
+            presenter, tskIDLE_PRIORITY + 1U, &presenter->task,
+            tskNO_AFFINITY, SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
+      solar_os_context_finish(ctx, 1, "synth: could not start display worker");
+      return;
+    }
+    solar_os_context_set_graphics_active(ctx, true);
+  }
+  synth_render(gfx, true, false, synth_now_ms());
 }
 
 static esp_err_t synth_start(solar_os_context_t *ctx) {
@@ -4360,6 +4840,9 @@ static esp_err_t synth_start(solar_os_context_t *ctx) {
       (solar_os_midi_subscription_t)SOLAR_OS_MIDI_SUBSCRIPTION_INIT;
   synth_app.config = synth_default_config();
   synth_app.performance = synth_default_performance();
+  synth_app.tempo_bpm = 120U;
+  synth_app.arp_division = SYNTH_DIVISION_EIGHTH;
+  synth_app.arp_gate_percent = SYNTH_APP_ARP_GATE_DEFAULT;
   synth_app.octave = 4;
   synth_app.velocity = SOLAR_OS_SYNTH_VOICE_DEFAULT_VELOCITY;
   synth_app.keyboard_visible = !tabs;
@@ -4393,10 +4876,8 @@ static esp_err_t synth_start(solar_os_context_t *ctx) {
     return ESP_OK;
   }
   synth_parameters_register();
-  if (!synth_app.headless) {
-    solar_os_context_set_graphics_active(ctx, true);
-    synth_render(solar_os_context_gfx(ctx), true, false, synth_now_ms());
-  }
+  if (!synth_app.headless)
+    synth_start_display(ctx);
   return ESP_OK;
 }
 
@@ -4406,6 +4887,7 @@ static void synth_stop(solar_os_context_t *ctx) {
   synth_release_all(true);
   synth_app.suspended = false;
   if (!synth_app.headless) {
+    synth_stop_presenter();
     solar_os_context_set_graphics_active(ctx, false);
   }
 }
@@ -4416,6 +4898,7 @@ static void synth_suspend(solar_os_context_t *ctx) {
   synth_release_all(true);
   synth_app.suspended = true;
   if (!synth_app.headless) {
+    synth_stop_presenter();
     solar_os_context_set_graphics_active(ctx, false);
   }
 }
@@ -4433,12 +4916,8 @@ static void synth_resume(solar_os_context_t *ctx) {
         SYNTH_APP_OWNER, &synth_app.performance);
   }
   synth_parameters_register();
-  if (!synth_app.headless) {
-    solar_os_context_set_graphics_active(ctx, true);
-    solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
-    if (gfx != NULL)
-      synth_render(gfx, true, false, synth_now_ms());
-  }
+  if (!synth_app.headless)
+    synth_start_display(ctx);
 }
 
 static bool synth_event(solar_os_context_t *ctx,
@@ -4515,6 +4994,9 @@ static bool synth_event(solar_os_context_t *ctx,
     }
 
     const uint32_t now_ms = event->data.tick_ms;
+    const esp_err_t previous_error = synth_app.last_error;
+    synth_arp_tick(now_ms);
+    notes_changed |= synth_app.last_error != previous_error;
     if (performance_activity)
       synth_app.last_performance_ms = now_ms;
     solar_os_gfx_t *gfx = solar_os_context_gfx(ctx);
