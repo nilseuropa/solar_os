@@ -15,7 +15,11 @@
   Ctrl+U, and the pager hands the viewed file to the editor with `v` at
   the line the pager is showing (`edit` accepts an optional
   `+LINE:COL|+CURSOR` position from plumb) — both report the dispatch
-  outcome in their status line via nonce correlation. Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
+  outcome in their status line via nonce correlation. Uxn ROMs speak the
+  identical contract: writes to the synthesized write-only `sys/plumb`
+  file are consumed between VM events and staged into the host drop
+  under the ROM's slug, with workspace-rooted path translation and
+  containment enforced by the module. Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
   `.epub` to `reader`) and argv-only targets are seeded on first start
   when the operator has not created `/.plumb/routes` or
   `/.plumb/targets`. See `doc/design/plumb.md`.
