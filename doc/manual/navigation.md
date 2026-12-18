@@ -4,7 +4,7 @@ title = "Navigation and keys"
 section = "concept"
 summary = "Learn common shortcuts and built-in controls on compact targets"
 aliases = ["shortcuts"]
-keywords = "navigation keys keyboard shortcuts controls combinations escape enter alt ctrl shift pager t-lora-pager t-deck cl-32 odroid wheel trackball"
+keywords = "navigation keys keyboard shortcuts controls combinations escape enter alt ctrl shift pager t-lora-pager thinknode m9 compose t-deck cl-32 odroid wheel trackball"
 packages_any = []
 +++
 # Navigation and keys
@@ -117,6 +117,26 @@ A plain Space tap still types a space. If both layer keys are held, the first
 one pressed wins. This override is not part of the shipped default;
 `input keymap keyboard0 reset` restores the standard Pager profile. See
 [source keymaps](input.keymap.md) for runtime and compiled override options.
+
+## Elecrow ThinkNode M9
+
+At an empty prompt on the built-in display, **Home** opens Launcher,
+**Messages** opens Chat, **Maps** opens Help, and **Pin** opens Contacts.
+In apps, Home closes the foreground app and Messages, Maps, and Pin act as
+F1, F2, and F3. Hold Pin for F4. Back sends Escape.
+
+Tap **Message**, then the key you want to compose. Each Ctrl shortcut takes a
+fresh press of Message.
+
+| After Message | Action |
+| --- | --- |
+| A / C / F / O / S / V / X / Y / Z | Send the corresponding Ctrl shortcut, such as Ctrl+S to save in an editor. |
+| Up / Down | Page Up / Page Down. |
+| Right | Tab. |
+| Backspace | Delete at the cursor. Hold Backspace to repeat. |
+
+See `stc8h-keyboard` in the [driver reference](expansion.reference.md#drivers-and-bindings) for
+the compose characters and other keypad mappings.
 
 ## LilyGO T-Deck Plus
 

@@ -2010,11 +2010,13 @@ writer [file.md]
 
 Without a path, Writer opens an untitled document and asks for a path on the
 first save. Existing files larger than 256 KiB are rejected without changing
-them. If saving fails, Writer preserves the previous saved file. Cursor
-position, zoom, and recovery snapshots are stored under `.writer` on the active
-persistent storage root. Writer offers a differing recovery snapshot when the
-document is opened again. Recovery uses `R` to recover, `D` to discard the snapshot, or `C`
-to cancel; the unsaved-changes dialog similarly uses `S`, `D`, and `C`.
+them. If saving fails, Writer preserves the previous saved file. Writer stores
+the cursor position, scroll position, zoom, and recovery snapshots under
+`.writer` on the active persistent storage root. On reopen or recovery, Writer
+adjusts saved positions to UTF-8 character boundaries if the text has changed.
+The recovery dialog uses `R` to recover, `D` to discard the snapshot, and `C`
+to cancel. The unsaved-changes dialog uses `S` to save, `D` to discard, and `C`
+to cancel.
 
 Controls:
 
@@ -2031,7 +2033,8 @@ Controls:
   from the editor it exits, using the save/discard/cancel prompt when dirty.
 - `Ctrl+F` opens Find and `F3` jumps to the next case-insensitive match,
   wrapping at the end. `Ctrl+R` prompts for find and replacement text.
-  Both dialogs accept UTF-8.
+  Find and Replace accept UTF-8. Long text in these dialogs, Save As, and the
+  title bar is clipped at whole character boundaries.
 - `Ctrl+S` saves, `Ctrl+Z`/`Ctrl+Y` undo and redo, and `Ctrl++`/`Ctrl+-` adjust
   zoom.
 - `Esc` and the app-exit key open the save/discard/cancel prompt when the
