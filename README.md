@@ -119,8 +119,8 @@ and the suspend/resume contract.
 
 ## Build
 
-SolarOS requires PlatformIO Core 6.2.0 or newer and uses ESP-IDF 5.5.5 through
-the pinned pioarduino Espressif32 platform release `55.03.312-1`.
+SolarOS requires PlatformIO Core 6.2.0 or newer and uses ESP-IDF 6.1.1 through
+the pinned pioarduino Espressif32 platform release `61.04.00`.
 Upgrade Core in the Python environment that provides your `pio` command:
 
 ```sh

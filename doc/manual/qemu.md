@@ -246,7 +246,7 @@ brew install pkg-config libgcrypt glib pixman sdl2 libslirp
 | Part | Version |
 | --- | --- |
 | QEMU | Espressif `esp-develop-9.2.2-20261109` |
-| ESP-IDF | 5.5.5 (PlatformIO `framework-espidf`) |
+| ESP-IDF | 6.1.1 (PlatformIO `framework-espidf`) |
 | esptool | 5.4.0 |
 
 ### Build without launching
