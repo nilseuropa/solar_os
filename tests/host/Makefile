@@ -989,6 +989,10 @@ plumb_test: plumb_test.c $(ROOT)/src/services/solar_os_plumb.c $(ROOT)/src/servi
 	$(CC) $(CFLAGS) -I$(ROOT)/src/services \
 		plumb_test.c $(ROOT)/src/services/solar_os_plumb.c -o $@
 
+plumb_service_test: plumb_service_test.c $(ROOT)/src/services/solar_os_plumb.c $(ROOT)/src/services/solar_os_plumb.h
+	$(CC) $(CFLAGS) -I$(ROOT)/src/services \
+		plumb_service_test.c $(ROOT)/src/services/solar_os_plumb.c -o $@
+
 shell_launch_test: shell_launch_test.c $(ROOT)/src/shell/solar_os_shell_launch.c $(ROOT)/src/shell/solar_os_shell_launch.h
 	$(CC) $(CFLAGS) -I$(ROOT)/src/shell \
 		shell_launch_test.c $(ROOT)/src/shell/solar_os_shell_launch.c -o $@
@@ -1683,6 +1687,7 @@ test: $(TARGETS)
 	./gesture_command_test
 	./shell_parse_test
 	./plumb_test
+	./plumb_service_test
 	./shell_launch_test
 	./shell_line_test
 	./shell_completion_test
