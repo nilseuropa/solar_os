@@ -3454,6 +3454,31 @@ required = true
 min = 1
 max = 40000
 
+[drivers.pwm-frontlight]
+summary = "Dual-channel PWM frontlight with a switched supply"
+package = "expansion_pwm_frontlight"
+targets = ["esp32s31"]
+capabilities = ["expansion_gpio"]
+default_name = "frontlight0"
+
+[[drivers.pwm-frontlight.bindings]]
+key = "warm"
+kind = "pwm"
+hint = "gpio"
+required = true
+
+[[drivers.pwm-frontlight.bindings]]
+key = "cool"
+kind = "pwm"
+hint = "gpio"
+required = true
+
+[[drivers.pwm-frontlight.bindings]]
+key = "power"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+required = true
+
 [drivers.audio-pwm]
 summary = "PWM mono audio"
 package = "expansion_audio_pwm"

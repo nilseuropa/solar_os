@@ -187,7 +187,7 @@ members = ["service_pwm", "driver_pwm_native"]
 [groups.pwm_backlight]
 label = "PWM backlight"
 category = "Expansion hardware"
-members = ["expansion_pwm_backlight"]
+members = ["expansion_pwm_backlight", "expansion_pwm_frontlight"]
 
 [groups.servo]
 label = "Servo"
@@ -3459,6 +3459,15 @@ expansion_drivers = ["solar_os_pwm_backlight_expansion_driver"]
 depends = ["service_expansion", "driver_pwm_port"]
 sources = ["services/solar_os_pwm_backlight.c"]
 capabilities = ["expansion_pwm"]
+
+[packages.expansion_pwm_frontlight]
+label = "expansion.pwm-frontlight"
+targets = ["esp32s31"]
+expansion_drivers = ["solar_os_pwm_frontlight_expansion_driver"]
+depends = ["service_expansion"]
+sources = ["drivers/frontlight_pwm.c", "services/solar_os_pwm_frontlight.c"]
+requires = ["esp_driver_gpio", "esp_driver_ledc"]
+capabilities = ["expansion_gpio"]
 
 [packages.service_servo]
 label = "service.servo"

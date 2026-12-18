@@ -41,6 +41,7 @@ SOLAR_OS_BOARD_POWER_LATCH_HOLD_LINE = '"gpiox0:3"'
 SOLAR_OS_BOARD_POWER_LATCH_CLOCK_LINE = '"gpiox0:4"'
 SOLAR_OS_BOARD_STATUS_LED_GPIO_LINE = '"gpiox0:12"'
 SOLAR_OS_BOARD_STATUS_LED_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_BACKLIGHT_ENABLED_ON_BOOT = "0"
 # Keep both frontlight PWM inputs, panel VCOM and source output disabled.
 SOLAR_OS_BOARD_BOOT_OUTPUTS = '{{.pin = GPIO_NUM_9, .level = 0}, {.pin = GPIO_NUM_10, .level = 0}, {.pin = GPIO_NUM_11, .level = 0}, {.pin = GPIO_NUM_54, .level = 0}}'
 SOLAR_OS_BOARD_BUTTONS = '{{.pin = GPIO_NUM_12, .name = "UP", .key = SOLAR_OS_KEY_UP, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_13, .name = "DOWN", .key = SOLAR_OS_KEY_DOWN, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_5, .name = "REFRESH", .key = SOLAR_OS_KEY_F5, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}}'
@@ -70,6 +71,11 @@ name = "gpiox0"
 # supplies, frontlight and border controls off.
 # Start the latch clock and data low. Leave detect, charger CE and interrupts as inputs.
 bindings = { i2c = "i2c1", addr = 0x24, output = 0x3044, direction = 0xc026 }
+
+[[devices]]
+driver = "pwm-frontlight"
+name = "frontlight0"
+bindings = { warm = 9, cool = 10, power = "gpiox0:8" }
 
 [[devices]]
 driver = "ft6336"

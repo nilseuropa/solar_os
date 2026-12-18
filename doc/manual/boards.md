@@ -73,8 +73,9 @@ Use the connected prototype's USB serial port with ESP-IDF's `flash` and
 `monitor` actions for the same build. Run `board` and `mem` at the shell
 to verify the target and PSRAM.
 
-The headless profile keeps the EPD and frontlight power off.
-`input test touch0` reports touch events in the panel's native
+The headless profile keeps the EPD power off. The frontlight starts off and
+responds to `setterm backlight 0..100` over USB. Brightness uses a fixed warm
+and cool mix. `input test touch0` reports touch events in the panel's native
 684×1216 portrait coordinates over USB.
 
 The Up and Down buttons send arrow keys and Refresh sends F5. Holding the power button
