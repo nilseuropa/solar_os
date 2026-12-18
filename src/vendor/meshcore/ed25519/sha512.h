@@ -5,7 +5,7 @@
 
 #include "fixedint.h"
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) && __has_include("mbedtls/sha512.h")
 #include "mbedtls/sha512.h"
 #endif
 
