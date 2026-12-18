@@ -68,6 +68,9 @@ idf_component_register(SRCS ${git_sources} solar_os_git_port.c solar_os_git_stat
         "${git_src}/deps/llhttp" "${git_src}/deps/pcre2" "${git_src}/deps/zlib" "${git_src}/deps/xdiff"
     PRIV_REQUIRES mbedtls esp_hw_support lwip
     LDFRAGMENTS git_memory.lf)
+# Use the Git allocator for the bundled zlib's windows and hash tables.
+set_source_files_properties("${git_src}/deps/zlib/zutil.c" PROPERTIES
+    COMPILE_DEFINITIONS MY_ZCALLOC)
 target_compile_options(${COMPONENT_LIB} PRIVATE
     "-include${CMAKE_CURRENT_LIST_DIR}/solar_os_git_port.h"
     -Wno-error -Wno-unused-function -Wno-unused-variable
