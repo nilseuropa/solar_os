@@ -21,14 +21,13 @@ def build(root, sdk, output):
     from fix_frames import fix
     from verify import remove_noop_relocations, verify
 
-    from build_sdk import service_commands
+    from build_sdk import check_private_cxx_runtime, service_commands
 
     src_commands, cc, cpp = service_commands(sdk)
     compiler = shlex.split(cpp["command"])[0]
     if "xtensa-esp32s3-elf-g++" not in compiler:
         raise ValueError("Reticulum requires an ESP32-S3 SDK")
-    if subprocess.check_output([compiler, "-dumpfullversion"], text=True).strip() != "14.2.0":
-        raise ValueError("Review the Reticulum C++ runtime for this compiler version")
+    check_private_cxx_runtime(compiler)
     prefix = compiler[:-3]
     output.mkdir(parents=True, exist_ok=True)
 
@@ -47,7 +46,8 @@ def build(root, sdk, output):
                      "-DUSTORE_USE_UNIVERSALFS=1", "-DRNS_USE_FS=1", "-DRNS_LOG_LEVEL=4",
                      "-DRNS_PERSIST_PATHS=0", "-DRNS_PERSIST_KNOWN_DESTINATIONS=0",
                      "-DRNS_PERSIST_HASHLIST=0", "-DRNS_RESOURCE_MAX_TRANSFER_SIZE=131072",
-                     "-I" + str(ENGINE), "-I" + str(root / "src/vendor/microreticulum"),
+                     "-I" + str(HERE), "-I" + str(ENGINE),
+                     "-I" + str(root / "src/vendor/microreticulum"),
                      "-I" + str(root / "components/wireguard_lwip/src")])
         subprocess.run(args, cwd=entry["directory"], check=True)
         return obj
