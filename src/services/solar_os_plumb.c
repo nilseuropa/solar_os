@@ -560,6 +560,329 @@ void solar_os_plumb_log_append(char *log, size_t *length,
     log[*length] = '\0';
 }
 
+/* ------------------------------------------------------------------ */
+/* Routes and targets                                                  */
+
+static bool plumb_token_next(const char **cursor, const char *end,
+    const char **start, size_t *length)
+{
+    const char *p = *cursor;
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\r')) {
+        p++;
+    }
+    if (p >= end) {
+        return false;
+    }
+    *start = p;
+    while (p < end && *p != ' ' && *p != '\t' && *p != '\r') {
+        p++;
+    }
+    *length = (size_t)(p - *start);
+    *cursor = p;
+    return true;
+}
+
+static bool plumb_copy_token(char *out, size_t capacity, const char *data,
+    size_t length)
+{
+    if (length == 0 || length + 1 > capacity) {
+        return false;
+    }
+    memcpy(out, data, length);
+    out[length] = '\0';
+    return true;
+}
+
+static char plumb_lower(char c)
+{
+    return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
+}
+
+static bool plumb_token_ci_is(const char *token, size_t length,
+    const char *literal)
+{
+    if (length != strlen(literal)) {
+        return false;
+    }
+    for (size_t i = 0; i < length; i++) {
+        if (plumb_lower(token[i]) != plumb_lower(literal[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool plumb_parse_table_line(const char *line, size_t length,
+    solar_os_plumb_table_t *table, bool routes)
+{
+    const char *cursor = line;
+    const char *end = line + length;
+    const char *field;
+    size_t field_len;
+
+    if (!plumb_token_next(&cursor, end, &field, &field_len)) {
+        return true; /* blank line */
+    }
+    if (field[0] == '#') {
+        return true; /* comment */
+    }
+
+    if (routes) {
+        char kind[8];
+        char token[SOLAR_OS_PLUMB_ROUTE_TOKEN_MAX];
+        char target[SOLAR_OS_PLUMB_TARGET_MAX + 1];
+        if (!plumb_copy_token(kind, sizeof(kind), field, field_len) ||
+            !plumb_token_next(&cursor, end, &field, &field_len) ||
+            !plumb_copy_token(token, sizeof(token), field, field_len) ||
+            !plumb_token_next(&cursor, end, &field, &field_len) ||
+            !plumb_copy_token(target, sizeof(target), field, field_len)) {
+            return false;
+        }
+        if (plumb_token_next(&cursor, end, &field, &field_len)) {
+            return false; /* trailing fields */
+        }
+        if (!solar_os_plumb_target_valid(target, strlen(target))) {
+            return false;
+        }
+        const size_t token_length = strlen(token);
+        if (plumb_token_ci_is(kind, strlen(kind), "scheme")) {
+            if (token_length < 2 || token[token_length - 1] != ':' ||
+                token_length > SOLAR_OS_PLUMB_SCHEME_MAX) {
+                return false;
+            }
+        } else if (plumb_token_ci_is(kind, strlen(kind), "ext")) {
+            if (token_length < 2 || token[0] != '.') {
+                return false;
+            }
+        } else {
+            return false;
+        }
+        if (table->route_count >= SOLAR_OS_PLUMB_ROUTES_MAX) {
+            return false;
+        }
+        solar_os_plumb_route_t *route = &table->routes[table->route_count++];
+        strcpy(route->token, token);
+        strcpy(route->target, target);
+        return true;
+    }
+
+    char name[SOLAR_OS_PLUMB_TARGET_MAX + 1];
+    if (!plumb_copy_token(name, sizeof(name), field, field_len) ||
+        !solar_os_plumb_target_valid(name, strlen(name)) ||
+        !plumb_token_next(&cursor, end, &field, &field_len)) {
+        return false;
+    }
+    if (plumb_token_next(&cursor, end, &field, &field_len)) {
+        return false; /* trailing fields */
+    }
+    if (table->target_count >= SOLAR_OS_PLUMB_TARGETS_MAX) {
+        return false;
+    }
+    solar_os_plumb_target_t *target = &table->targets[table->target_count++];
+    strcpy(target->name, name);
+    if (field_len == 1 && field[0] == '-') {
+        target->open_dir[0] = '\0'; /* argv-only */
+    } else if (field_len == 0 ||
+               field_len + 1 > SOLAR_OS_PLUMB_OPEN_DIR_MAX ||
+               !plumb_path_is_absolute(field)) {
+        return false;
+    } else {
+        memcpy(target->open_dir, field, field_len);
+        target->open_dir[field_len] = '\0';
+    }
+    return true;
+}
+
+static bool plumb_parse_table(const char *text, size_t length,
+    solar_os_plumb_table_t *table, bool routes)
+{
+    if (text == NULL || table == NULL) {
+        return false;
+    }
+    if (routes) {
+        table->route_count = 0;
+    } else {
+        table->target_count = 0;
+    }
+    const char *cursor = text;
+    const char *end = text + length;
+    while (cursor < end) {
+        const char *newline = memchr(cursor, '\n', (size_t)(end - cursor));
+        const char *line_end = newline != NULL ? newline : end;
+        size_t line_length = (size_t)(line_end - cursor);
+        if (line_length > 0 && line_end[-1] == '\r') {
+            line_length--;
+        }
+        if (!plumb_parse_table_line(cursor, line_length, table, routes)) {
+            return false;
+        }
+        if (newline == NULL) {
+            break;
+        }
+        cursor = line_end + 1;
+    }
+    return true;
+}
+
+bool solar_os_plumb_parse_routes(const char *text, size_t length,
+    solar_os_plumb_table_t *table)
+{
+    const bool ok = plumb_parse_table(text, length, table, true);
+    if (table != NULL) {
+        table->routes_valid = ok;
+    }
+    return ok;
+}
+
+bool solar_os_plumb_parse_targets(const char *text, size_t length,
+    solar_os_plumb_table_t *table)
+{
+    const bool ok = plumb_parse_table(text, length, table, false);
+    if (table != NULL) {
+        table->targets_valid = ok;
+    }
+    return ok;
+}
+
+const solar_os_plumb_target_t *solar_os_plumb_find_target(
+    const solar_os_plumb_table_t *table, const char *name)
+{
+    if (table == NULL || name == NULL) {
+        return NULL;
+    }
+    for (size_t i = 0; i < table->target_count; i++) {
+        if (strcmp(table->targets[i].name, name) == 0) {
+            return &table->targets[i];
+        }
+    }
+    return NULL;
+}
+
+const char *solar_os_plumb_route_scheme(const solar_os_plumb_table_t *table,
+    const char *scheme, size_t length)
+{
+    if (table == NULL || scheme == NULL || length == 0 ||
+        scheme[length - 1] != ':') {
+        return NULL;
+    }
+    for (size_t i = 0; i < table->route_count; i++) {
+        const solar_os_plumb_route_t *route = &table->routes[i];
+        if (route->token[strlen(route->token) - 1] != ':') {
+            continue;
+        }
+        if (plumb_token_ci_is(scheme, length, route->token)) {
+            return route->target;
+        }
+    }
+    return NULL;
+}
+
+const char *solar_os_plumb_route_extension(
+    const solar_os_plumb_table_t *table, const char *path)
+{
+    if (table == NULL || path == NULL) {
+        return NULL;
+    }
+    const char *slash = strrchr(path, '/');
+    const char *base = slash != NULL ? slash + 1 : path;
+    const char *dot = strrchr(base, '.');
+    if (dot == NULL || dot[1] == '\0') {
+        return NULL; /* no extension */
+    }
+    const size_t length = strlen(dot);
+    for (size_t i = 0; i < table->route_count; i++) {
+        const solar_os_plumb_route_t *route = &table->routes[i];
+        if (route->token[0] != '.') {
+            continue;
+        }
+        if (plumb_token_ci_is(dot, length, route->token)) {
+            return route->target;
+        }
+    }
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* Resolver                                                            */
+
+bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
+    const solar_os_plumb_table_t *table, solar_os_plumb_resolve_via_t *via,
+    const char **name)
+{
+    if (message == NULL || table == NULL || via == NULL || name == NULL) {
+        return false;
+    }
+    if (!table->targets_valid) {
+        return false;
+    }
+
+    size_t length = 0;
+    const char *value = solar_os_plumb_find(message, "to", &length);
+    if (value != NULL && length > 0) {
+        /* 1. Direct target name. */
+        char name_buf[SOLAR_OS_PLUMB_TARGET_MAX + 1];
+        if (length <= SOLAR_OS_PLUMB_TARGET_MAX) {
+            memcpy(name_buf, value, length);
+            name_buf[length] = '\0';
+            const solar_os_plumb_target_t *target =
+                solar_os_plumb_find_target(table, name_buf);
+            if (target != NULL) {
+                *via = SOLAR_OS_PLUMB_VIA_DIRECT;
+                *name = target->name;
+                return true;
+            }
+        }
+        /* 2. Scheme token. */
+        if (table->routes_valid) {
+            const char *routed =
+                solar_os_plumb_route_scheme(table, value, length);
+            if (routed != NULL) {
+                *via = SOLAR_OS_PLUMB_VIA_SCHEME;
+                *name = routed;
+                return true;
+            }
+        }
+        /* An explicit to: that matches nothing is unresolvable; the
+         * documented fallbacks apply only when to: is absent. */
+        return false;
+    }
+
+    /* 3. url scheme dispatch. A url whose scheme is not routed makes the
+     * message unresolvable even when a routable path is also present. */
+    value = solar_os_plumb_find(message, "url", &length);
+    if (value != NULL && length > 0) {
+        const char *colon =
+            table->routes_valid ? memchr(value, ':', length) : NULL;
+        if (colon != NULL) {
+            const char *routed = solar_os_plumb_route_scheme(table, value,
+                (size_t)(colon - value) + 1);
+            if (routed != NULL) {
+                *via = SOLAR_OS_PLUMB_VIA_URL;
+                *name = routed;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /* 4. path extension dispatch. */
+    value = solar_os_plumb_find(message, "path", &length);
+    if (value != NULL && length > 0 && table->routes_valid &&
+        length <= SOLAR_OS_PLUMB_PATH_VALUE_MAX) {
+        char path_buf[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+        memcpy(path_buf, value, length);
+        path_buf[length] = '\0';
+        const char *routed = solar_os_plumb_route_extension(table, path_buf);
+        if (routed != NULL) {
+            *via = SOLAR_OS_PLUMB_VIA_EXTENSION;
+            *name = routed;
+            return true;
+        }
+    }
+
+    /* 5. Unresolvable. */
+    return false;
+}
 
 /* ------------------------------------------------------------------ */
 /* Open request and argv encoding                                      */
