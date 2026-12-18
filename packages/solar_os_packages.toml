@@ -10,6 +10,7 @@ members = [
   "core_fs_commands",
   "service_system_api",
   "service_native_modules",
+  "service_plumb",
   "app_ltop",
   "job_gesture_listener",
 ]
@@ -1403,6 +1404,15 @@ sources = ["shell/solar_os_shell_hardware.c"]
 label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
+
+[packages.service_plumb]
+label = "service.plumb"
+sources = [
+  "services/solar_os_plumb.c",
+  "services/solar_os_plumb_service.c",
+  "shell/solar_os_shell_plumb.c",
+]
+requires = ["esp_hw_support", "esp_timer", "heap"]
 
 [packages.service_contacts]
 label = "service.contacts"

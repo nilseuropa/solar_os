@@ -645,6 +645,9 @@ static const shell_command_t shell_builtin_commands[] = {
 #if SOLAR_OS_PACKAGE_APP_INBOX
     {"inbox", "read incoming messages", solar_os_shell_cmd_inbox},
 #endif
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+    {"plumb", "send an open request to an app", solar_os_shell_cmd_plumb},
+#endif
 #if SOLAR_OS_PACKAGE_APP_CONTACTS
     {"contacts", "browse and manage contacts", solar_os_shell_cmd_contacts},
 #endif
@@ -4654,6 +4657,15 @@ esp_err_t solar_os_shell_set_cwd(solar_os_context_t *ctx, const char *path)
     solar_os_memory_free(session->cwd);
     session->cwd = copy;
     return ESP_OK;
+}
+
+const char *solar_os_shell_get_cwd(solar_os_context_t *ctx)
+{
+    if (ctx == NULL) {
+        return NULL;
+    }
+    solar_os_shell_session_t *session = shell_session(ctx);
+    return session != NULL && session->cwd[0] != '\0' ? session->cwd : NULL;
 }
 
 static void shell_format_display_path(const char *path,

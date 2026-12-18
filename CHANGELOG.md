@@ -1,5 +1,18 @@
 # SolarOS Changelog
 
+## [Unreleased]
+
+- Added the Plumb dispatcher: programs route open requests to each other by
+  writing a small text message to `/.plumb/drop`, and the shell service
+  resolves destinations through `/.plumb/routes` and `/.plumb/targets` — by
+  explicit `to:` address, URI scheme, or file extension — and stages the
+  request as an `open` file into the target's data directory (or launches it
+  with command-line arguments for targets without the open-file convention).
+  The shell `plumb` command wraps the same contract with `id` nonce
+  correlation and honest failure reports (`plumb: not available`, `no
+  handler for`, `is running (open files unsupported)`). See
+  `doc/design/plumb.md`.
+
 ## 4.x
 
 - **4.19.8** — 2026-12-18 — Added Synth harmony and arpeggiator, improved
