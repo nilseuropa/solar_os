@@ -169,6 +169,19 @@ solar_os_plumb_encode_status_t solar_os_plumb_build_argv(
     char *storage, size_t storage_size, const char *argv[],
     size_t argv_capacity, size_t *argc);
 
+/* Parse an argv position token as encoded by build_argv: "+<N>" is a byte
+ * offset (SOLAR_OS_PLUMB_POSITION_OFFSET, *value = offset), "+<L>:<C>" a
+ * one-based line and column (SOLAR_OS_PLUMB_POSITION_LINE_COL, *value =
+ * line, *column = column). Anything else is NONE. */
+typedef enum {
+    SOLAR_OS_PLUMB_POSITION_NONE = 0,
+    SOLAR_OS_PLUMB_POSITION_OFFSET,
+    SOLAR_OS_PLUMB_POSITION_LINE_COL,
+} solar_os_plumb_position_kind_t;
+
+solar_os_plumb_position_kind_t solar_os_plumb_parse_position(const char *arg,
+    size_t *value, size_t *column);
+
 /* ------------------------------------------------------------------ */
 /* Routes and targets                                                  */
 

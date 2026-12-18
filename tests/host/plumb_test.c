@@ -416,6 +416,11 @@ static void test_build_argv(void)
                argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) ==
         SOLAR_OS_PLUMB_ENCODE_OK);
     assert(strcmp(argv[1], "+12:1") == 0);
+    size_t value = 0;
+    size_t column = 0;
+    assert(solar_os_plumb_parse_position(argv[1], &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_LINE_COL);
+    assert(value == 12 && column == 1);
 
     /* Cursor encodes as +N. */
     assert(parse("path: /a.md\ncursor: 42\n", &message) ==
@@ -610,6 +615,50 @@ static void test_resolver(void)
     assert(solar_os_plumb_find_target(&table, "maps") == NULL);
 }
 
+/* ------------------------------------------------------------------ */
+/* Position argument parsing                                           */
+
+static void test_parse_position(void)
+{
+    size_t value = 0;
+    size_t column = 0;
+
+    /* +N is a byte offset. */
+    assert(solar_os_plumb_parse_position("+42", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_OFFSET);
+    assert(value == 42 && column == 0);
+    assert(solar_os_plumb_parse_position("+0", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_OFFSET);
+    assert(value == 0);
+
+    /* +L:C is a one-based line and column. */
+    assert(solar_os_plumb_parse_position("+12:5", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_LINE_COL);
+    assert(value == 12 && column == 5);
+
+    /* Line and column must be non-zero. */
+    assert(solar_os_plumb_parse_position("+0:5", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position("+12:0", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+
+    /* Malformed forms. */
+    assert(solar_os_plumb_parse_position("42", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position("+", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position("+12:", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position("+12:5x", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position("+12x", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position("-12", &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+    assert(solar_os_plumb_parse_position(NULL, &value, &column) ==
+        SOLAR_OS_PLUMB_POSITION_NONE);
+}
+
 int main(void)
 {
     test_accepts_well_formed_message();
@@ -628,6 +677,7 @@ int main(void)
     test_empty_and_null_inputs();
     test_identifier_grammars();
     test_key_classes();
+    test_parse_position();
     test_log_append_and_trim();
     test_path_resolution();
     test_serialize_open();
