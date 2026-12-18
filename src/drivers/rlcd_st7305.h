@@ -7,6 +7,7 @@
 #include "driver/spi_master.h"
 #include "esp_err.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "u8g2.h"
 
