@@ -1,5 +1,25 @@
 # SolarOS Changelog
 
+## [Unreleased]
+
+- Added the Plumb dispatcher: programs route open requests to each other by
+  writing a small text message to `/.plumb/drop`, and the shell service
+  resolves destinations through `/.plumb/routes` and `/.plumb/targets` — by
+  explicit `to:` address, URI scheme, or file extension — and stages the
+  request as an `open` file into the target's data directory (or launches it
+  with command-line arguments for targets without the open-file convention).
+  The shell `plumb` command wraps the same contract with `id` nonce
+  correlation and honest failure reports (`plumb: not available`, `no
+  handler for`, `is running (open files unsupported)`). Demonstrators:
+  the web browser opens the current page source in the editor with
+  Ctrl+U, and the pager hands the viewed file to the editor with `v` at
+  the line the pager is showing (`edit` accepts an optional
+  `+LINE:COL|+CURSOR` position from plumb) — both report the dispatch
+  outcome in their status line via nonce correlation. Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
+  `.epub` to `reader`) and argv-only targets are seeded on first start
+  when the operator has not created `/.plumb/routes` or
+  `/.plumb/targets`. See `doc/design/plumb.md`.
+
 ## 4.x
 
 - **4.19.7** — 2026-12-15 — Added Uxn for ESP32-S3 devices with PSRAM.

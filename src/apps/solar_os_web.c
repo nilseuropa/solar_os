@@ -22,8 +22,11 @@
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
 #include "solar_os_mjpeg.h"
+#include "solar_os_plumb.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_queue.h"
 #include "solar_os_stb_image.h"
+#include "solar_os_storage.h"
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
 #include "solar_os_webp_decoder.h"
@@ -506,6 +509,86 @@ static void web_set_status(const char *status)
 {
     strlcpy(web.status, status != NULL ? status : "", sizeof(web.status));
     web.redraw = true;
+}
+
+/* Ctrl+U: hand the current page source to the editor through plumb.
+ * Dispatch is asynchronous; the outcome is correlated by the id nonce
+ * from the routing log on subsequent ticks. */
+static char web_plumb_nonce[9];
+static int web_plumb_pending;
+
+static void web_plumb_poll(void)
+{
+    if (web_plumb_pending == 0) {
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    char verdict[32];
+    char target[32];
+    if (plumb != NULL &&
+        solar_os_plumb_check_outcome(plumb, "web", web_plumb_nonce, verdict,
+            sizeof(verdict), target, sizeof(target))) {
+        web_plumb_pending = 0;
+        if (strcmp(verdict, "delivered") == 0) {
+            web_set_status("source opened in editor");
+        } else if (strcmp(verdict, "dropped-busy") == 0) {
+            web_set_status("editor is already open");
+        } else if (strcmp(verdict, "dropped-unresolvable") == 0) {
+            web_set_status("no editor for source");
+        } else {
+            web_set_status("plumb failed");
+        }
+        return;
+    }
+    if (++web_plumb_pending > 24) {
+        web_plumb_pending = 0;
+        web_set_status("plumb: no response");
+    }
+}
+
+static void web_view_source(void)
+{
+    if (web.html == NULL || web.html_len == 0) {
+        web_set_status("no page to source");
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        web_set_status("[ NO PLUMB ]");
+        return;
+    }
+    bool available = false;
+    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &available) !=
+            SOLAR_OS_PLUMB_OK ||
+        !available) {
+        web_set_status("[ NO PLUMB ]");
+        return;
+    }
+
+    char dir[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    if (solar_os_storage_default_path(".web", dir, sizeof(dir)) != ESP_OK ||
+        solar_os_storage_makedirs(dir, true) != ESP_OK ||
+        solar_os_storage_join_path(dir, "source.html", path,
+            sizeof(path)) != ESP_OK ||
+        plumb->io->write(plumb->io->user, path, web.html, web.html_len) !=
+            SOLAR_OS_PLUMB_OK) {
+        web_set_status("source save failed");
+        return;
+    }
+
+    char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
+    solar_os_plumb_nonce_new(plumb, web_plumb_nonce);
+    const int written = snprintf(message, sizeof(message),
+        "to: edit\npath: %s\nfocus: yes\nid: %s\n", path, web_plumb_nonce);
+    if (written <= 0 || (size_t)written >= sizeof(message) ||
+        solar_os_plumb_post(plumb->io, "web", message,
+            (size_t)written) != SOLAR_OS_PLUMB_OK) {
+        web_set_status("plumb rejected");
+        return;
+    }
+    web_plumb_pending = 1;
+    web_set_status("source sent to editor");
 }
 
 static bool web_send_event(const web_event_t *event)
@@ -4479,6 +4562,7 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 
     if (event->type == SOLAR_OS_EVENT_TICK) {
         web_drain_events(ctx);
+        web_plumb_poll();
         if (!web.suspended && web.redraw) {
             web_render(ctx);
         }
@@ -4502,6 +4586,11 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
     if (ch == 0x0cU) { // Ctrl+L
         web_focus_address();
+        web_render(ctx);
+        return true;
+    }
+    if (ch == 0x15U) { // Ctrl+U: view source in the editor
+        web_view_source();
         web_render(ctx);
         return true;
     }

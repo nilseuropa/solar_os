@@ -14,6 +14,8 @@
 #include "solar_os_keys.h"
 #include "solar_os_manual.h"
 #include "solar_os_memory.h"
+#include "solar_os_plumb.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
 #include "solar_os_text_search.h"
@@ -706,9 +708,97 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+static char less_plumb_nonce[9];
+static int less_plumb_pending;
+
+static void less_plumb_poll(void)
+{
+    if (less_plumb_pending == 0) {
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    char verdict[32];
+    char target[32];
+    if (plumb != NULL &&
+        solar_os_plumb_check_outcome(plumb, "less", less_plumb_nonce,
+            verdict, sizeof(verdict), target, sizeof(target))) {
+        less_plumb_pending = 0;
+        if (strcmp(verdict, "delivered") == 0) {
+            less_set_message("opened in editor");
+        } else if (strcmp(verdict, "dropped-busy") == 0) {
+            less_set_message("editor is already open");
+        } else if (strcmp(verdict, "dropped-unresolvable") == 0) {
+            less_set_message("no editor for file");
+        } else {
+            less_set_message("plumb failed");
+        }
+        return;
+    }
+    if (++less_plumb_pending > 24) {
+        less_plumb_pending = 0;
+        less_set_message("plumb: no response");
+    }
+}
+
+static size_t less_current_line(void)
+{
+    /* The top of the viewport, counted in logical lines; close enough for
+     * an editor handoff even when long lines wrap. */
+    size_t line = 1;
+    const size_t limit = less_state.top_offset < less_state.len ?
+        less_state.top_offset : less_state.len;
+    for (size_t i = 0; i < limit; i++) {
+        if (less_state.buffer[i] == '\n') {
+            line++;
+        }
+    }
+    return line;
+}
+
+static void less_edit_current(solar_os_context_t *ctx)
+{
+    (void)ctx;
+    if (less_state.path[0] == '\0') {
+        less_set_message("not a file");
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        less_set_message("[ NO PLUMB ]");
+        return;
+    }
+    bool available = false;
+    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &available) !=
+            SOLAR_OS_PLUMB_OK ||
+        !available) {
+        less_set_message("[ NO PLUMB ]");
+        return;
+    }
+    char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
+    solar_os_plumb_nonce_new(plumb, less_plumb_nonce);
+    const int written = snprintf(message, sizeof(message),
+        "to: edit\npath: %s\nline: %u\nfocus: yes\nid: %s\n",
+        less_state.path, (unsigned)less_current_line(), less_plumb_nonce);
+    if (written <= 0 || (size_t)written >= sizeof(message) ||
+        solar_os_plumb_post(plumb->io, "less", message,
+            (size_t)written) != SOLAR_OS_PLUMB_OK) {
+        less_set_message("plumb rejected");
+        return;
+    }
+    less_plumb_pending = 1;
+    less_set_message("handed to editor");
+}
+
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    if (event == NULL || event->type != SOLAR_OS_EVENT_CHAR) {
+    if (event == NULL) {
+        return false;
+    }
+    if (event->type == SOLAR_OS_EVENT_TICK) {
+        less_plumb_poll();
+        return true;
+    }
+    if (event->type != SOLAR_OS_EVENT_CHAR) {
         return false;
     }
 
@@ -723,6 +813,11 @@ static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
 
     switch (ch) {
+    case 'v':
+    case 'V':
+        /* Hand the current file to the editor through plumb. */
+        less_edit_current(ctx);
+        return true;
     case SOLAR_OS_KEY_ESCAPE:
     case 'q':
     case 'Q':

@@ -14,6 +14,7 @@
 #include "solar_os_clipboard.h"
 #include "solar_os_memory.h"
 #include "solar_os_native_client_ui_utf8.h"
+#include "solar_os_plumb.h"
 #include "solar_os_storage.h"
 #include "solar_os_syntax.h"
 #include "solar_os_terminal.h"
@@ -1402,9 +1403,10 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
     }
     editor_capture_text_size();
 
-    if (argc != 2) {
+    if (argc != 2 && argc != 3) {
         char usage[sizeof(editor.message)];
-        snprintf(usage, sizeof(usage), "usage: %s <file>", editor_app_name());
+        snprintf(usage, sizeof(usage), "usage: %s <file> [+LINE:COL|+CURSOR]",
+                 editor_app_name());
         solar_os_context_finish(ctx, 2, usage);
         return ESP_OK;
     }
@@ -1437,6 +1439,29 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
         snprintf(message, sizeof(message), "%s: %s", editor_app_name(), editor.message);
         solar_os_context_finish(ctx, 1, message);
         return ESP_OK;
+    }
+
+    /* Optional open position from plumb: +LINE:COL or a +CURSOR byte
+     * offset. Applied once over state restoration; afterwards normal
+     * editing resumes. */
+    if (argc == 3) {
+        size_t value = 0;
+        size_t column = 0;
+        const solar_os_plumb_position_kind_t position =
+            solar_os_plumb_parse_position(solar_os_context_argv(ctx, 2), &value,
+                &column);
+        if (position == SOLAR_OS_PLUMB_POSITION_OFFSET) {
+            editor.cursor = value <= editor.len ? value : editor.len;
+        } else if (position == SOLAR_OS_PLUMB_POSITION_LINE_COL &&
+                   editor.mode == EDITOR_MODE_TEXT) {
+            editor.cursor = editor_index_for_line(value - 1);
+            size_t skipped = 1;
+            while (editor.cursor < editor.len &&
+                   editor.buffer[editor.cursor] != '\n' && skipped < column) {
+                editor.cursor = editor_next(editor.cursor);
+                skipped++;
+            }
+        }
     }
 
     editor_render(ctx);
