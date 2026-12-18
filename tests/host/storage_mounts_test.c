@@ -92,6 +92,18 @@ static bool fail_sync;
 static bool fail_close;
 static size_t open_closes;
 static unsigned rename_calls, fail_renames;
+static const char *fat_mount_root;
+
+int __real_mkdir(const char *path, mode_t mode);
+int __wrap_mkdir(const char *path, mode_t mode)
+{
+    if (fat_mount_root && strcmp(path, fat_mount_root) == 0) {
+        errno = EINVAL;
+        return -1;
+    }
+    return __real_mkdir(path, mode);
+}
+
 int __real_rename(const char *old_path, const char *new_path);
 int __wrap_rename(const char *old_path, const char *new_path)
 {
@@ -553,11 +565,18 @@ static void assert_storage_discovery(void)
     write_text(alpha, "abc");
     write_text(gamma, "hello");
     assert(solar_os_storage_mkdir(beta) == ESP_OK);
+    fat_mount_root = root;
     assert(solar_os_storage_makedirs(nested, true) == ESP_OK);
     assert(solar_os_storage_makedirs(nested, true) == ESP_OK);
+    assert(solar_os_storage_makedirs(root, true) == ESP_OK);
+    assert(solar_os_storage_makedirs(root, false) == ESP_ERR_INVALID_STATE);
+    assert(errno == EEXIST);
+    fat_mount_root = NULL;
     errno = 0;
     assert(solar_os_storage_makedirs(nested, false) == ESP_ERR_INVALID_STATE);
     assert(errno == EEXIST);
+    assert(solar_os_storage_makedirs(alpha, true) == ESP_ERR_NOT_FOUND);
+    assert(errno == ENOTDIR);
 
     solar_os_storage_metadata_t metadata;
     assert(solar_os_storage_stat(alpha, &metadata) == ESP_OK);

@@ -1056,7 +1056,7 @@ storage_mounts_test storage_usb_mounts_test: storage_mounts_test.c $(ROOT)/src/s
 		$(if $(filter storage_usb_mounts_test,$@),-DSOLAR_OS_PACKAGE_SERVICE_USB_STORAGE=1,) \
 		-I. -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c \
-		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename -o $@
+		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
 
 json_scan_test: json_scan_test.c $(ROOT)/src/services/solar_os_json_scan.c $(ROOT)/src/services/solar_os_json_scan.h esp_err.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \

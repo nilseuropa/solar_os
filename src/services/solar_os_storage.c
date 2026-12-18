@@ -1280,16 +1280,24 @@ esp_err_t solar_os_storage_mkdir(const char *path)
 
 static esp_err_t storage_ensure_directory(const char *path, bool exist_ok)
 {
-    if (mkdir(path, 0777) == 0) {
-        solar_os_storage_notify_changed();
-        return ESP_OK;
-    }
-    if (errno != EEXIST) {
-        return storage_errno_to_esp(errno);
+    struct stat info;
+    /* FatFs accepts stat on the mount root and rejects mkdir on it. */
+    if (stat(path, &info) != 0) {
+        if (mkdir(path, 0777) == 0) {
+            solar_os_storage_notify_changed();
+            return ESP_OK;
+        }
+        if (errno != EEXIST) {
+            return storage_errno_to_esp(errno);
+        }
+        /* Another caller may have created the path after the first stat. */
+        if (stat(path, &info) != 0) {
+            errno = ENOTDIR;
+            return ESP_ERR_NOT_FOUND;
+        }
     }
 
-    struct stat info;
-    if (stat(path, &info) != 0 || !S_ISDIR(info.st_mode)) {
+    if (!S_ISDIR(info.st_mode)) {
         errno = ENOTDIR;
         return ESP_ERR_NOT_FOUND;
     }
