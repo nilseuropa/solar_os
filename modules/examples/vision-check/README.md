@@ -3,7 +3,7 @@
 This standalone ESP32-S3 ELF uses only public headers and the versioned
 `solar_os_native_host_v1` import. It discovers image, QR, imlib, video,
 inference and tensor-image tables at runtime. The firmware must enable the
-corresponding packages. Build with an ESP-IDF 5.5 environment:
+corresponding packages. Build with an ESP-IDF 6.1 environment:
 
 ```sh
 idf.py set-target esp32s3

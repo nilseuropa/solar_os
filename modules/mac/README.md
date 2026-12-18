@@ -15,7 +15,7 @@ foreground input service; keyboard mouse controls remain available.
 
 ## Build and install
 
-Build with ESP-IDF 5.5 for ESP32-S3:
+Build with ESP-IDF 6.1 for ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3
