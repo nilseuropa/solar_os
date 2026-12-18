@@ -452,6 +452,164 @@ static void test_build_argv(void)
     assert(strcmp(argv[0], "/notes/relative.md") == 0);
 }
 
+/* ------------------------------------------------------------------ */
+/* Routes and targets tables                                           */
+
+static void test_parse_routes(void)
+{
+    solar_os_plumb_table_t table;
+    memset(&table, 0, sizeof(table));
+    const char *text =
+        "# kind   token      target\n"
+        "scheme   mailto:    messages\n"
+        "scheme   GEO:       maps\n"
+        "ext      .md        reader\n"
+        "ext      .txt       edit\n"
+        "\n"
+        "# trailing comment\n";
+    assert(solar_os_plumb_parse_routes(text, strlen(text), &table));
+    assert(table.routes_valid && table.route_count == 4);
+    assert(strcmp(solar_os_plumb_route_scheme(&table, "mailto:", 7),
+               "messages") == 0);
+    assert(strcmp(solar_os_plumb_route_scheme(&table, "MAILTO:", 7),
+               "messages") == 0);
+    assert(strcmp(solar_os_plumb_route_scheme(&table, "geo:", 4),
+               "maps") == 0);
+    assert(solar_os_plumb_route_scheme(&table, "https:", 6) == NULL);
+    assert(strcmp(solar_os_plumb_route_extension(&table, "/a/notes.md"),
+               "reader") == 0);
+    assert(strcmp(solar_os_plumb_route_extension(&table, "/a/NOTES.MD"),
+               "reader") == 0);
+    assert(solar_os_plumb_route_extension(&table, "notes.tar.gz") ==
+        NULL); /* last dot only: .gz unrouted */
+    assert(solar_os_plumb_route_extension(&table, "/a/noext") == NULL);
+    assert(solar_os_plumb_route_extension(&table, "/a/dot.") == NULL);
+    /* First match wins. */
+    const char *dup = "ext .md one\next .md two\n";
+    assert(solar_os_plumb_parse_routes(dup, strlen(dup), &table));
+    assert(strcmp(solar_os_plumb_route_extension(&table, "a.md"), "one") ==
+        0);
+}
+
+static void test_parse_routes_malformed(void)
+{
+    solar_os_plumb_table_t table;
+    memset(&table, 0, sizeof(table));
+    assert(!solar_os_plumb_parse_routes("scheme mailto\n", 13, &table));
+    assert(!solar_os_plumb_parse_routes("ext md reader\n", 14, &table));
+    assert(!solar_os_plumb_parse_routes("scheme mailto: BAD_NAME\n", 23,
+               &table));
+    assert(!solar_os_plumb_parse_routes("flurb mailto: x\n", 16, &table));
+    assert(!solar_os_plumb_parse_routes("scheme mailto: x extra\n", 23,
+               &table));
+    /* CRLF tolerated. */
+    assert(solar_os_plumb_parse_routes("ext .md reader\r\n", 16, &table));
+}
+
+static void test_parse_targets(void)
+{
+    solar_os_plumb_table_t table;
+    memset(&table, 0, sizeof(table));
+    const char *text =
+        "# name     open-dir\n"
+        "reader     /sdcard/.apps/reader\n"
+        "edit       /sdcard/.apps/edit\n"
+        "uxn        -\n";
+    assert(solar_os_plumb_parse_targets(text, strlen(text), &table));
+    assert(table.targets_valid && table.target_count == 3);
+    const solar_os_plumb_target_t *reader =
+        solar_os_plumb_find_target(&table, "reader");
+    assert(reader != NULL);
+    assert(strcmp(reader->open_dir, "/sdcard/.apps/reader") == 0);
+    const solar_os_plumb_target_t *uxn =
+        solar_os_plumb_find_target(&table, "uxn");
+    assert(uxn != NULL && uxn->open_dir[0] == '\0'); /* argv-only */
+    assert(solar_os_plumb_find_target(&table, "missing") == NULL);
+    assert(!solar_os_plumb_parse_targets("reader relative\n", 15, &table));
+    assert(!solar_os_plumb_parse_targets("bad reader\n", 10, &table));
+}
+
+/* ------------------------------------------------------------------ */
+/* Resolver                                                            */
+
+static void test_resolver(void)
+{
+    solar_os_plumb_table_t table;
+    memset(&table, 0, sizeof(table));
+    const char *routes = "scheme mailto: messages\next .md reader\n";
+    const char *targets =
+        "reader /sdcard/.apps/reader\nedit /sdcard/.apps/edit\n"
+        "messages /sdcard/.apps/messages\n";
+    assert(solar_os_plumb_parse_routes(routes, strlen(routes), &table));
+    assert(solar_os_plumb_parse_targets(targets, strlen(targets), &table));
+
+    solar_os_plumb_message_t message;
+    solar_os_plumb_resolve_via_t via;
+    const char *name = NULL;
+
+    /* 1. Direct target. */
+    assert(parse("to: edit\npath: a.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && strcmp(name, "edit") == 0);
+
+    /* 2. to: scheme dispatch. */
+    assert(parse("to: mailto:\nurl: mailto:x@y\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(via == SOLAR_OS_PLUMB_VIA_SCHEME &&
+        strcmp(name, "messages") == 0);
+
+    /* 3. url-only scheme dispatch. */
+    assert(parse("url: mailto:x@y\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(via == SOLAR_OS_PLUMB_VIA_URL && strcmp(name, "messages") == 0);
+
+    /* url beats path; an unrouted url is unresolvable even with a
+     * routable path present. */
+    assert(parse("url: https://x.test/\npath: a.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+
+    /* 4. Extension routing. */
+    assert(parse("path: notes.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(via == SOLAR_OS_PLUMB_VIA_EXTENSION &&
+        strcmp(name, "reader") == 0);
+
+    /* 5. Unresolvable. */
+    assert(parse("path: notes.xyz\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(parse("to: nowhere\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(parse("nothing: here\n", &message) == SOLAR_OS_PLUMB_PARSE_OK);
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+
+    /* to: beats url. */
+    assert(parse("to: edit\nurl: mailto:x@y\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(via == SOLAR_OS_PLUMB_VIA_DIRECT && strcmp(name, "edit") == 0);
+
+    /* to: that is neither target nor scheme does not fall through. */
+    assert(parse("to: nope\npath: a.md\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(!solar_os_plumb_resolve(&message, &table, &via, &name));
+
+    /* A routed target missing from the registry resolves by name; the
+     * existence check happens at dispatch. */
+    const char *routes2 = "scheme geo: maps\n";
+    assert(solar_os_plumb_parse_routes(routes2, strlen(routes2), &table));
+    assert(parse("url: geo:52.5,13.4\n", &message) ==
+        SOLAR_OS_PLUMB_PARSE_OK);
+    assert(solar_os_plumb_resolve(&message, &table, &via, &name));
+    assert(strcmp(name, "maps") == 0);
+    assert(solar_os_plumb_find_target(&table, "maps") == NULL);
+}
+
 int main(void)
 {
     test_accepts_well_formed_message();
@@ -474,6 +632,10 @@ int main(void)
     test_path_resolution();
     test_serialize_open();
     test_build_argv();
+    test_parse_routes();
+    test_parse_routes_malformed();
+    test_parse_targets();
+    test_resolver();
     printf("plumb parser tests passed\n");
     return 0;
 }
