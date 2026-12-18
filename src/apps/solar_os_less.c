@@ -13,6 +13,8 @@
 #include "solar_os_keys.h"
 #include "solar_os_manual.h"
 #include "solar_os_memory.h"
+#include "solar_os_plumb.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
 #include "solar_os_native_client_ui_utf8.h"
@@ -641,6 +643,37 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+static void less_edit_current(solar_os_context_t *ctx)
+{
+    (void)ctx;
+    if (less_state.path[0] == '\0') {
+        less_set_message("not a file");
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        less_set_message("[ NO PLUMB ]");
+        return;
+    }
+    bool available = false;
+    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &available) !=
+            SOLAR_OS_PLUMB_OK ||
+        !available) {
+        less_set_message("[ NO PLUMB ]");
+        return;
+    }
+    char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
+    const int written = snprintf(message, sizeof(message),
+        "to: edit\npath: %s\nfocus: yes\n", less_state.path);
+    if (written <= 0 || (size_t)written >= sizeof(message) ||
+        solar_os_plumb_post(plumb->io, "less", message,
+            (size_t)written) != SOLAR_OS_PLUMB_OK) {
+        less_set_message("plumb rejected");
+        return;
+    }
+    less_set_message("handed to editor");
+}
+
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
     if (event == NULL) return false;
@@ -657,6 +690,11 @@ static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
 
     switch (ch) {
+    case 'v':
+    case 'V':
+        /* Hand the current file to the editor through plumb. */
+        less_edit_current(ctx);
+        return true;
     case SOLAR_OS_KEY_ESCAPE:
     case 'q':
     case 'Q':
