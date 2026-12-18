@@ -1,0 +1,281 @@
+#include "solar_os_plumb_service.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_err.h"
+#include "esp_random.h"
+
+#include "solar_os.h"
+#include "solar_os_app_registry.h"
+#include "solar_os_native_fs.h"
+#include "solar_os_native_fs_abi.h"
+#include "solar_os_native_sessions.h"
+#include "solar_os_native_sessions_abi.h"
+#include "solar_os_sessions.h"
+#include "solar_os_time.h"
+
+#define PLUMB_POLL_INTERVAL_MS 250
+#define PLUMB_SNAPSHOT_MAX 24
+
+static const solar_os_native_fs_api_v1_t *plumb_fs;
+static const solar_os_native_sessions_api_v1_t *plumb_sessions_api;
+static solar_os_plumb_t plumb_service_instance;
+static uint32_t plumb_last_poll_ms;
+
+/* ------------------------------------------------------------------ */
+/* fs adapter                                                          */
+
+static int plumb_result(int native)
+{
+    if (native == SOLAR_OS_NATIVE_OK) {
+        return SOLAR_OS_PLUMB_OK;
+    }
+    if (native == SOLAR_OS_NATIVE_ERROR_NOT_FOUND) {
+        return SOLAR_OS_PLUMB_ERR_NOT_FOUND;
+    }
+    return SOLAR_OS_PLUMB_ERR_IO;
+}
+
+static int plumb_fs_exists(void *user, const char *path, bool *exists)
+{
+    (void)user;
+    return plumb_result(plumb_fs->exists(path, exists));
+}
+
+static int plumb_fs_list(void *user, const char *dir,
+    char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX], size_t capacity,
+    size_t *count)
+{
+    (void)user;
+    if (plumb_fs == NULL || plumb_fs->abi_version < SOLAR_OS_NATIVE_FS_ABI) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    solar_os_native_fs_entry_v1_t entries[32];
+    uint32_t entry_count = 0;
+    uint64_t next = 0;
+    bool more = false;
+    if (capacity > 32) {
+        capacity = 32;
+    }
+    const int err = plumb_result(plumb_fs->scandir(dir, 0,
+        (uint32_t)capacity, entries, &entry_count, &next, &more));
+    if (err != SOLAR_OS_PLUMB_OK) {
+        return err;
+    }
+    for (uint32_t i = 0; i < entry_count; i++) {
+        snprintf(names[i], SOLAR_OS_PLUMB_DROP_NAME_MAX, "%s",
+            entries[i].name);
+    }
+    *count = entry_count;
+    return SOLAR_OS_PLUMB_OK;
+}
+
+static int plumb_fs_read(void *user, const char *path, char *out,
+    size_t capacity, size_t *length)
+{
+    (void)user;
+    return plumb_result(plumb_fs->read(path, out, capacity, length));
+}
+
+static int plumb_fs_write(void *user, const char *path, const char *data,
+    size_t length)
+{
+    (void)user;
+    return plumb_result(plumb_fs->write(path, data, length, false));
+}
+
+static int plumb_fs_rename(void *user, const char *from, const char *to)
+{
+    (void)user;
+    return plumb_result(plumb_fs->rename(from, to));
+}
+
+static int plumb_fs_remove(void *user, const char *path)
+{
+    (void)user;
+    return plumb_result(plumb_fs->remove(path, false));
+}
+
+static int plumb_fs_mkdir(void *user, const char *path)
+{
+    (void)user;
+    return plumb_result(plumb_fs->mkdir(path, true, true));
+}
+
+static const solar_os_plumb_io_t plumb_fs_io = {
+    .user = NULL,
+    .exists = plumb_fs_exists,
+    .list = plumb_fs_list,
+    .read = plumb_fs_read,
+    .write = plumb_fs_write,
+    .rename = plumb_fs_rename,
+    .remove = plumb_fs_remove,
+    .mkdir = plumb_fs_mkdir,
+};
+
+/* ------------------------------------------------------------------ */
+/* Sessions adapter                                                    */
+
+static solar_os_plumb_session_state_t plumb_session_state(void *user,
+    const char *target)
+{
+    (void)user;
+    if (plumb_sessions_api == NULL) {
+        return SOLAR_OS_PLUMB_SESSION_NONE;
+    }
+    solar_os_native_session_info_v1_t entries[PLUMB_SNAPSHOT_MAX];
+    size_t total = 0;
+    const int err = plumb_sessions_api->snapshot(
+        SOLAR_OS_NATIVE_SESSION_DISPLAY_APP | SOLAR_OS_NATIVE_SESSION_PORT_APP,
+        entries, PLUMB_SNAPSHOT_MAX, &total);
+    if (err != SOLAR_OS_NATIVE_OK) {
+        return SOLAR_OS_PLUMB_SESSION_NONE;
+    }
+    const size_t count = total < PLUMB_SNAPSHOT_MAX ? total : PLUMB_SNAPSHOT_MAX;
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(entries[i].app, target) != 0) {
+            continue;
+        }
+        switch (entries[i].state) {
+        case SOLAR_OS_NATIVE_SESSION_READY:
+        case SOLAR_OS_NATIVE_SESSION_ACTIVE:
+        case SOLAR_OS_NATIVE_SESSION_STARTING:
+            return SOLAR_OS_PLUMB_SESSION_RUNNING;
+        case SOLAR_OS_NATIVE_SESSION_SUSPENDED:
+            return SOLAR_OS_PLUMB_SESSION_SUSPENDED;
+        default:
+            return SOLAR_OS_PLUMB_SESSION_NONE;
+        }
+    }
+    return SOLAR_OS_PLUMB_SESSION_NONE;
+}
+
+static int plumb_session_wake(void *user, const char *target)
+{
+    (void)user;
+    (void)target;
+    if (plumb_sessions_api == NULL) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    /* The RESUME event is the delivery wake: the target re-checks its
+     * open file in its next event callback. */
+    const solar_os_event_t event = {.type = SOLAR_OS_EVENT_RESUME};
+    solar_os_native_session_info_v1_t entries[PLUMB_SNAPSHOT_MAX];
+    size_t total = 0;
+    if (plumb_sessions_api->snapshot(
+            SOLAR_OS_NATIVE_SESSION_DISPLAY_APP | SOLAR_OS_NATIVE_SESSION_PORT_APP,
+            entries, PLUMB_SNAPSHOT_MAX, &total) != SOLAR_OS_NATIVE_OK) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
+    const size_t count = total < PLUMB_SNAPSHOT_MAX ? total : PLUMB_SNAPSHOT_MAX;
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(entries[i].app, target) != 0) {
+            continue;
+        }
+        bool delivered = false;
+        if (plumb_sessions_api->dispatch_input(entries[i].id, &event,
+                &delivered) != SOLAR_OS_NATIVE_OK) {
+            return SOLAR_OS_PLUMB_ERR_IO;
+        }
+        return delivered ? SOLAR_OS_PLUMB_OK : SOLAR_OS_PLUMB_ERR_FAILED;
+    }
+    return SOLAR_OS_PLUMB_ERR_NOT_FOUND;
+}
+
+static int plumb_session_foreground(void *user, const char *target)
+{
+    (void)user;
+    const solar_os_app_registry_entry_t *entry =
+        solar_os_app_registry_find(target);
+    if (entry == NULL) {
+        return SOLAR_OS_PLUMB_ERR_REFUSED;
+    }
+    return solar_os_sessions_switch_to_app(entry->app)
+        ? SOLAR_OS_PLUMB_OK : SOLAR_OS_PLUMB_ERR_FAILED;
+}
+
+static solar_os_plumb_create_result_t plumb_session_create(void *user,
+    const char *target, const char *const *argv, size_t argc)
+{
+    (void)user;
+    if (solar_os_app_registry_find(target) == NULL) {
+        return SOLAR_OS_PLUMB_CREATE_REFUSED;
+    }
+    const esp_err_t err = solar_os_app_registry_request_launch(
+        solar_os_application_context(), target, argc, argv);
+    if (err == ESP_OK) {
+        return SOLAR_OS_PLUMB_CREATE_OK;
+    }
+    if (err == ESP_ERR_NOT_FOUND || err == ESP_ERR_INVALID_ARG ||
+        err == ESP_ERR_INVALID_STATE) {
+        return SOLAR_OS_PLUMB_CREATE_REFUSED;
+    }
+    return SOLAR_OS_PLUMB_CREATE_FAILED;
+}
+
+static const solar_os_plumb_sessions_t plumb_sessions_adapter = {
+    .user = NULL,
+    .state_of = plumb_session_state,
+    .wake = plumb_session_wake,
+    .foreground = plumb_session_foreground,
+    .create = plumb_session_create,
+};
+
+/* ------------------------------------------------------------------ */
+/* Clock and entropy                                                   */
+
+static void plumb_now(char *out, size_t capacity)
+{
+    solar_os_datetime_t datetime;
+    if (solar_os_time_get_utc_datetime(&datetime) == ESP_OK &&
+        solar_os_time_datetime_is_valid(&datetime)) {
+        snprintf(out, capacity, "%04u-%02u-%02uT%02u:%02u:%02uZ",
+            (unsigned)datetime.year, (unsigned)datetime.month,
+            (unsigned)datetime.day, (unsigned)datetime.hour,
+            (unsigned)datetime.minute, (unsigned)datetime.second);
+        return;
+    }
+    snprintf(out, capacity, "-");
+}
+
+static uint32_t plumb_entropy(void)
+{
+    return esp_random();
+}
+
+/* ------------------------------------------------------------------ */
+/* Service                                                             */
+
+solar_os_plumb_t *solar_os_plumb_service(void)
+{
+    if (plumb_service_instance.io != NULL) {
+        return &plumb_service_instance;
+    }
+    if (plumb_fs == NULL) {
+        plumb_fs = solar_os_native_fs_get_service(SOLAR_OS_NATIVE_FS_SERVICE,
+            SOLAR_OS_NATIVE_FS_ABI, 1);
+    }
+    if (plumb_fs == NULL) {
+        return NULL; /* storage not up yet */
+    }
+    if (plumb_sessions_api == NULL) {
+        plumb_sessions_api = solar_os_native_sessions_get_service(
+            SOLAR_OS_NATIVE_SESSIONS_SERVICE, SOLAR_OS_NATIVE_SESSIONS_ABI, 1);
+    }
+    solar_os_plumb_init(&plumb_service_instance, &plumb_fs_io,
+        &plumb_sessions_adapter, plumb_now, plumb_entropy);
+    return &plumb_service_instance;
+}
+
+void solar_os_plumb_service_poll(uint32_t now_ms)
+{
+    if ((uint32_t)(now_ms - plumb_last_poll_ms) < PLUMB_POLL_INTERVAL_MS) {
+        return;
+    }
+    plumb_last_poll_ms = now_ms;
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb != NULL) {
+        solar_os_plumb_tick(plumb);
+    }
+}

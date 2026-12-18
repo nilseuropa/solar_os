@@ -62,6 +62,9 @@
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_INBOX
 #include "solar_os_inbox.h"
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+#include "solar_os_plumb_service.h"
+#endif
 #endif
 #include "solar_os_jobs.h"
 #include "solar_os_font_packs.h"
@@ -2805,6 +2808,9 @@ void app_main(void)
             continue;
         }
         solar_os_schedule_poll();
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+        solar_os_plumb_service_poll(millis_u32());
+#endif
         solar_os_power_poll();
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
         solar_os_expansion_poll(millis_u32());
