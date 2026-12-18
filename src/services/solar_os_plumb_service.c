@@ -224,10 +224,16 @@ static solar_os_plumb_create_result_t plumb_session_create(void *user,
         return SOLAR_OS_PLUMB_CREATE_REFUSED;
     }
     /* The consumer runs outside any application scope, so the launch goes
-     * through the session-create path, not the caller-context shortcut. */
+     * through the session-create path on the display with keyboard focus. */
+    char display[32] = {0};
+    if (plumb_sessions_api->get_display_focus(display, sizeof(display)) !=
+            SOLAR_OS_NATIVE_OK ||
+        display[0] == '\0') {
+        return SOLAR_OS_PLUMB_CREATE_FAILED;
+    }
     const solar_os_native_display_app_request_v1_t request = {
         .name = target,
-        .display = NULL,
+        .display = display,
         .cwd = NULL,
         .arguments = argv,
         .argument_count = argc,
