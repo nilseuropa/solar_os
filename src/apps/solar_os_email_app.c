@@ -12,8 +12,10 @@
 #include "solar_os_email.h"
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_terminal.h"
 #include "solar_os_tui.h"
+#include "solar_os_tui_width.h"
 #include "solar_os_tui_widgets.h"
 
 #define EMAIL_APP_LINE_MAX (SOLAR_OS_TERMINAL_MAX_COLS * 4U + 1U)
@@ -459,23 +461,45 @@ static size_t email_app_compose_rows(void)
     return rows > 5U ? rows - 5U : 0U;
 }
 
+static size_t email_app_cell_width(uint32_t cp)
+{
+    /* Local terminal glyphs and ASCII fallback occupy one cell. */
+    return solar_os_tui_is_wide(cp) &&
+           solar_os_shell_io_kind(email_app.tui.io) == SOLAR_OS_SHELL_IO_KIND_PORT &&
+           solar_os_shell_io_charset(email_app.tui.io) == SOLAR_OS_SHELL_CHARSET_UTF8 ? 2U : 1U;
+}
+
 static size_t email_app_columns(const char *text, size_t begin, size_t end)
 {
     size_t columns = 0;
-    for (size_t offset = begin; offset < end; columns++)
-        offset += email_app_char_len(text + offset);
+    while (begin < end && text[begin]) {
+        uint32_t cp;
+        begin += solar_os_ui_utf8_decode(text + begin, &cp);
+        columns += email_app_cell_width(cp);
+    }
     return columns;
 }
 
-/* Compose uses hard line breaks and wraps at the screen edge. The cursor is
- * always a byte offset on a UTF-8 boundary. */
+/* Rendering and cursor movement share both the byte limit and the cell limit. */
 static size_t email_app_body_line(const char *text, size_t start, size_t cols, size_t *end)
 {
     size_t limit = start;
-    for (size_t column = 0; column < cols && text[limit] && text[limit] != '\n'; column++)
-        limit += email_app_char_len(text + limit);
+    while (cols && text[limit] && text[limit] != '\n') {
+        uint32_t cp;
+        const size_t bytes = solar_os_ui_utf8_decode(text + limit, &cp);
+        const size_t width = email_app_cell_width(cp);
+        if (width > cols || limit - start + bytes >= EMAIL_APP_LINE_MAX) break;
+        cols -= width;
+        limit += bytes;
+    }
     *end = limit;
     return limit + (text[limit] == '\n');
+}
+
+/* A soft wrap belongs to the following row. A newline or EOF belongs to this one. */
+static size_t email_app_body_last(const char *text, size_t end)
+{
+    return text[end] && text[end] != '\n' ? solar_os_ui_utf8_previous(text, end) : end;
 }
 
 static size_t email_app_body_cursor(size_t cols, size_t *start, size_t *end, size_t *previous)
@@ -489,6 +513,25 @@ static size_t email_app_body_cursor(size_t cols, size_t *start, size_t *end, siz
         if (cursor < next || (!text[next] && next == *end)) return row;
         *previous = *start;
         *start = next;
+    }
+}
+
+/* The screen was cleared before drawing. Never clip a wide character in half. */
+static void email_app_draw_span(size_t row, size_t col, size_t cols,
+                                const char *text, size_t length)
+{
+    while (length && col < cols) {
+        uint32_t cp;
+        const size_t bytes = solar_os_ui_utf8_decode_n(text, length, &cp);
+        if (!bytes) break;
+        const size_t width = email_app_cell_width(cp);
+        if (width > cols - col) break;
+        solar_os_tui_putch(&email_app.tui, row, col++, cp, SOLAR_OS_TUI_ATTR_NORMAL);
+        if (width == 2U)
+            solar_os_tui_putch(&email_app.tui, row, col++, SOLAR_OS_TUI_WIDE_TRAIL,
+                               SOLAR_OS_TUI_ATTR_NORMAL);
+        text += bytes;
+        length -= bytes;
     }
 }
 
@@ -510,7 +553,10 @@ static void email_app_render_compose(void)
     const char *text = draft->text;
     size_t start, end, previous;
     const size_t cursor_row = email_app_body_cursor(cols, &start, &end, &previous);
-    const size_t cursor_col = email_app_columns(text, start, email_app.edits[2].cursor);
+    size_t cursor_col = email_app_columns(text, start, email_app.edits[2].cursor);
+    /* A full final row has no spare cursor cell. Stay on the last glyph. */
+    if (cursor_col >= cols)
+        cursor_col = email_app_columns(text, start, solar_os_ui_utf8_previous(text, end));
     if (cursor_row < email_app.compose_top) email_app.compose_top = cursor_row;
     if (cursor_row >= email_app.compose_top + visible) email_app.compose_top = cursor_row + 1U - visible;
     size_t offset = 0;
@@ -518,30 +564,41 @@ static void email_app_render_compose(void)
         size_t limit;
         const size_t next = email_app_body_line(text, offset, cols, &limit);
         if (row >= email_app.compose_top) {
-            char line[EMAIL_APP_LINE_MAX];
-            memcpy(line, text + offset, limit - offset);
-            line[limit - offset] = '\0';
-            solar_os_tui_write_cell(&email_app.tui, 3U + row - email_app.compose_top, 0, cols,
-                                    line, SOLAR_OS_TUI_ATTR_NORMAL);
+            email_app_draw_span(3U + row - email_app.compose_top, 0, cols,
+                                text + offset, limit - offset);
         }
         if (next == limit && !text[next]) break;
         offset = next;
     }
     const bool edit = !email_app.request && !email_app.confirm_send;
-    char line[EMAIL_APP_LINE_MAX];
-    snprintf(line, sizeof(line), "To: %s", draft->recipients);
-    solar_os_tui_write_cell(&email_app.tui, 1U, 0, cols, line, SOLAR_OS_TUI_ATTR_NORMAL);
-    snprintf(line, sizeof(line), "Subj: %s", draft->subject);
-    solar_os_tui_write_cell(&email_app.tui, 2U, 0, cols, line, SOLAR_OS_TUI_ATTR_NORMAL);
-    if (edit && email_app.compose_field < 2U) {
-        const size_t field = email_app.compose_field;
-        solar_os_tui_draw_input(&email_app.tui, field + 1U, 0, cols,
-            field == 0U ? "To: " : "Subj: ", field == 0U ? draft->recipients : draft->subject,
-            &email_app.edits[field], SOLAR_OS_TUI_ATTR_NORMAL);
+    const char *labels[] = {"To: ", "Subj: "};
+    const char *fields[] = {draft->recipients, draft->subject};
+    size_t cursor_y = 3U + cursor_row - email_app.compose_top;
+    for (size_t field = 0; field < 2; field++) {
+        const size_t label = strlen(labels[field]);
+        const char *value = fields[field];
+        size_t view = 0;
+        if (edit && email_app.compose_field == field) {
+            /* Keep the whole glyph under the cursor visible, or one blank cell at EOF. */
+            cursor_y = field + 1U;
+            cursor_col = label;
+            view = email_app.edits[field].cursor;
+            uint32_t cp;
+            const size_t cursor_width = solar_os_ui_utf8_decode(value + view, &cp) ?
+                email_app_cell_width(cp) : 1U;
+            while (view) {
+                const size_t prev = solar_os_ui_utf8_previous(value, view);
+                const size_t width = email_app_columns(value, prev, view);
+                if (cursor_col + width + cursor_width > cols) break;
+                cursor_col += width;
+                view = prev;
+            }
+        }
+        email_app_draw_span(field + 1U, 0, cols, labels[field], label);
+        email_app_draw_span(field + 1U, label, cols, value + view, strlen(value + view));
     }
-    if (edit && email_app.compose_field == 2U) {
-        solar_os_tui_move(&email_app.tui, 3U + cursor_row - email_app.compose_top,
-                         cursor_col < cols ? cursor_col : cols - 1U);
+    if (edit) {
+        solar_os_tui_move(&email_app.tui, cursor_y, cursor_col);
         solar_os_tui_set_cursor_visible(&email_app.tui, true);
     }
 }
@@ -620,11 +677,11 @@ static void email_app_edit_body(uint8_t key, size_t cols)
         size_t start, end, previous;
         const size_t row = email_app_body_cursor(cols, &start, &end, &previous);
         if (key == SOLAR_OS_KEY_HOME || key == SOLAR_OS_KEY_END) {
-            input->cursor = key == SOLAR_OS_KEY_HOME ? start : end;
+            input->cursor = key == SOLAR_OS_KEY_HOME ? start : email_app_body_last(text, end);
             return;
         }
-        const size_t column = email_app_columns(text, start, input->cursor);
-        size_t target = email_app_body_line(text, start, cols, &end);
+        size_t column = email_app_columns(text, start, input->cursor);
+        size_t target = end + (text[end] == '\n');
         if (key == SOLAR_OS_KEY_UP) {
             if (!row) return;
             target = previous;
@@ -632,8 +689,15 @@ static void email_app_edit_body(uint8_t key, size_t cols)
             return;
         }
         email_app_body_line(text, target, cols, &end);
-        size_t remaining = column;
-        while (target < end && remaining--) target += email_app_char_len(text + target);
+        const size_t last = email_app_body_last(text, end);
+        while (column && target < last) {
+            uint32_t cp;
+            const size_t bytes = solar_os_ui_utf8_decode(text + target, &cp);
+            const size_t width = email_app_cell_width(cp);
+            if (width > column) break;
+            column -= width;
+            target += bytes;
+        }
         input->cursor = target;
     } else {
         (void)solar_os_tui_input_key(text, SOLAR_OS_EMAIL_DRAFT_MAX, input, key, SOLAR_OS_EMAIL_DRAFT_MAX);
@@ -786,9 +850,18 @@ static bool email_app_event(solar_os_context_t *ctx, const solar_os_event_t *eve
         if (redraw) email_app_render();
         return true;
     }
+    /* Local keyboards deliver printable shortcuts and send confirmations as text. */
+    solar_os_event_t shortcut;
+    if (event->type == SOLAR_OS_EVENT_TEXT &&
+        (email_app.view != EMAIL_APP_COMPOSE || email_app.confirm_send)) {
+        const uint8_t ch = (uint8_t)event->data.text[0];
+        if (ch < 0x20U || ch >= 0x7fU || event->data.text[1] != '\0') return false;
+        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)ch};
+        event = &shortcut;
+    }
     if (email_app.view == EMAIL_APP_COMPOSE &&
         (event->type == SOLAR_OS_EVENT_TEXT ||
-         (event->type == SOLAR_OS_EVENT_CHAR && event->data.ch != SOLAR_OS_KEY_APP_EXIT))) {
+         (event->type == SOLAR_OS_EVENT_CHAR && (uint8_t)event->data.ch != SOLAR_OS_KEY_APP_EXIT))) {
         email_app_compose_event(event);
         email_app_render();
         return true;
@@ -922,7 +995,7 @@ const solar_os_app_t solar_os_email_app = {
     .name = "email",
     .summary = "IMAP and SMTP email client",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = email_app_start,
     .resume = email_app_resume,
     .stop = email_app_stop,

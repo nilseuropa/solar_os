@@ -1,4 +1,5 @@
 #include "tui_fixture.h"
+#include "solar_os_tui_width.h"
 
 int main(void)
 {
@@ -22,6 +23,16 @@ int main(void)
     solar_os_tui_refresh(&tui);
     assert(strstr(wire,"test"));
     assert(strstr(wire, "\xe2\x94\x8c\xe2\x94\x80\xe2\x94\x80\xe2\x94\x90"));
+    /* A wide glyph occupies two cells but emits just one UTF-8 sequence. */
+    assert(!solar_os_tui_putch(&tui,1,0,0x4e2d,SOLAR_OS_TUI_ATTR_NORMAL));
+    assert(!solar_os_tui_putch(&tui,1,1,SOLAR_OS_TUI_WIDE_TRAIL,SOLAR_OS_TUI_ATTR_NORMAL));
+    assert(!solar_os_tui_putch(&tui,1,2,'A',SOLAR_OS_TUI_ATTR_NORMAL));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire,"中A"));
+    wire_length=0;
+    assert(!solar_os_tui_putch(&tui,1,2,'B',SOLAR_OS_TUI_ATTR_NORMAL));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire,"\x1b[2;3HB"));
     solar_os_tui_end(&tui);assert(!attached_tui && !live_allocations && io.bold && !io.cursor_visible);
 
     uint8_t buffer[52*52*8];u8g2_t u={0};
