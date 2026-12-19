@@ -1,4 +1,4 @@
-#include "../../modules/reticulum/library.h"
+#include "reticulum_legacy/library.h"
 
 #include <fcntl.h>
 #include <string.h>
@@ -85,7 +85,7 @@ static const solar_os_reticulum_port_v1_t port = {
     .log = solar_os_log_vwrite,
 #define RETICULUM_CALL(result, name, params, args) .call_##name = name,
 #define RETICULUM_VOID(name, params, args) .call_##name = name,
-#include "../../modules/reticulum/port_calls.inc"
+#include "reticulum_legacy/port_calls.inc"
 #undef RETICULUM_VOID
 #undef RETICULUM_CALL
 };
