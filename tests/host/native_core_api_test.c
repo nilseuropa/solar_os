@@ -7,6 +7,7 @@
 #include <openssl/evp.h>
 #include "solar_os_native_client.h"
 #include "solar_os_native_core.h"
+#include "solar_os_native_crypto_ops.h"
 #include "solar_os_crypto.h"
 #include "solar_os_memory.h"
 #include "solar_os_port.h"
@@ -58,6 +59,13 @@ esp_err_t solar_os_crypto_sha256_finish(solar_os_crypto_sha256_t *sha,uint8_t ou
     unsigned length=0;int result=EVP_DigestFinal_ex(sha->ctx.pointer,out,&length);
     sha->started=false;return result && length==32?ESP_OK:ESP_FAIL;
 }
+esp_err_t solar_os_crypto_sha256_clone(solar_os_crypto_sha256_t *dst, const solar_os_crypto_sha256_t *src)
+{
+    if (!src->started) return ESP_ERR_INVALID_STATE;
+    if (!dst->ctx.pointer) dst->ctx.pointer=EVP_MD_CTX_new();
+    dst->started=dst->ctx.pointer && EVP_MD_CTX_copy_ex(dst->ctx.pointer,src->ctx.pointer);
+    return dst->started?ESP_OK:ESP_FAIL;
+}
 esp_err_t solar_os_crypto_sha256_once(const void *data,size_t size,uint8_t out[32])
 {
     solar_os_crypto_sha256_t sha;solar_os_crypto_sha256_init(&sha);
@@ -106,6 +114,26 @@ esp_err_t solar_os_crypto_ecdsa_p256_sha256_verify_pem(const char *pem,const voi
     assert(!strcmp(pem,"fixture-key") && size==3 && !memcmp(data,"abc",3));
     return signature_size==1 && signature[0]==0x42?ESP_OK:ESP_ERR_INVALID_CRC;
 }
+
+/* These entry points use the ESP-IDF backend and are verified on target. */
+int solar_os_native_crypto_sha512(const void *bytes, size_t size, uint8_t digest[64])
+{ (void)bytes; (void)size; (void)digest; return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_hmac_open(uint32_t digest, const void *key, size_t size, solar_os_native_handle_t *id)
+{ (void)digest; (void)key; (void)size; (void)id; return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_hmac_update(solar_os_native_handle_t id, const void *bytes, size_t size)
+{ (void)id; (void)bytes; (void)size; return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_hmac_finish(solar_os_native_handle_t id, uint8_t *digest, size_t capacity)
+{ (void)id; (void)digest; (void)capacity; return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_aes_cbc(bool encrypt, const uint8_t *key, size_t key_size, const uint8_t iv[16],
+    const uint8_t *input, size_t size, uint8_t *output)
+{
+    (void)encrypt; (void)key; (void)key_size; (void)iv; (void)input; (void)size; (void)output;
+    return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED;
+}
+int solar_os_native_crypto_secure_random(uint8_t *bytes, size_t size)
+{ (void)bytes; (void)size; return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_secure_random_reseed(void)
+{ return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
 
 esp_err_t solar_os_port_claim(const char *name,const char *owner,solar_os_port_handle_t *out)
 {
@@ -239,11 +267,18 @@ static void test_crypto(void)
     fail_allocation=false;assert(!api->hash_create(&hash) && hash);
     assert(api->hash_update(hash,"a",1)==SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
     assert(!api->hash_start(hash));
-    assert(!api->hash_update(hash,"a",1) && !api->hash_update(hash,"bc",2));
+    assert(!api->hash_update(hash,"a",1));
+    solar_os_native_handle_t copy;
+    assert(!api->hash_create(&copy));
+    assert(!api->hash_clone(copy,hash));
+    assert(api->hash_clone(hash,hash)==SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(!api->hash_update(copy,"bd",2) && !api->hash_update(hash,"bc",2));
     uint8_t digest[32],other[32];assert(!api->hash_finish(hash,digest));
     assert(api->hash_finish(hash,other)==SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
     static const char expected[]="ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     assert(api->hash_matches_hex(digest,expected));
+    assert(!api->hash_finish(copy,other) && memcmp(digest,other,32));
+    assert(!api->close(copy));
     assert(!api->hash_once("abc",3,other) && !memcmp(digest,other,32));
     char hex[65];assert(!api->bytes_to_hex(digest,32,hex,sizeof(hex)) && !strcmp(hex,expected));
     assert(api->hash_hex_valid(hex) && !api->hash_hex_valid("bad"));

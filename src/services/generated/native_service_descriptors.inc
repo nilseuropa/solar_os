@@ -31,6 +31,7 @@
 {"clock", 1U, 0U},
 {"fs", 1U, 0U},
 {"storage.volumes", 1U, 0U},
+{"settings.blob", 1U, 0U},
 {"osc", 1U, 0U},
 {"net", 1U, 0U},
 {"http", 1U, 0U},

@@ -10,7 +10,7 @@ card, 40-column text, lores/hires and mixed graphics, two Disk II drives,
 paddles and the speaker. It supports NIB disk images. Undocumented CPU opcodes
 act as NOPs. The font is derived from upstream `assets/font-normal.bmp`.
 
-Build with ESP-IDF 5.5 for ESP32-S3:
+Build with ESP-IDF 6.1 for ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3

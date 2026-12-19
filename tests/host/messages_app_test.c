@@ -128,17 +128,27 @@ static esp_err_t lxmf_create(const char *name, int argc, const char *const *argv
 {
     (void)argc; (void)argv;
     form_config_t config = {0};
-    esp_err_t error = solar_os_messaging_instance_create(SOLAR_OS_LXMF_CLASS, name, &config, sizeof(config), id);
-    if (error == ESP_OK) error = solar_os_messaging_instance_register(*id, SOLAR_OS_LXMF_CLASS, name, &configs[*id]);
+    esp_err_t error = solar_os_messaging_instance_create("lxmf", name, &config, sizeof(config), id);
+    if (error == ESP_OK) error = solar_os_messaging_instance_register(*id, "lxmf", name, &configs[*id]);
     return error;
 }
 
 static esp_err_t lxmf_read(void *ctx, unsigned form, solar_os_messaging_settings_t *out)
 {
     static const solar_os_messaging_setting_t display_name = {"Display name", "Empty uses the hostname", 48, false, false};
-    if (form) return ESP_ERR_NOT_FOUND;
-    solar_os_messaging_settings_form(out, "LXMF (Reticulum)", &display_name, 1);
-    if (ctx) solar_os_messaging_settings_value(out, 0, "My LXMF identity");
+    static const solar_os_messaging_setting_t transport[] = {
+        {"TCP host", "", 64, false, false}, {"TCP port", "", 6, false, false},
+        {"LoRa radio", "", 32, false, false}, {"LoRa profile", "", 32, false, false},
+    };
+    if (ctx && form == SOLAR_OS_MESSAGING_WORKER_FORM) {
+        solar_os_messaging_settings_form(out, "Test shared transport", transport, 4);
+        solar_os_messaging_settings_value(out, 1, "4242");
+    } else {
+        if (form) return ESP_ERR_NOT_FOUND;
+        solar_os_messaging_settings_form(out, "LXMF (Reticulum)", &display_name, 1);
+        if (ctx) solar_os_messaging_settings_value(out, 0, "My LXMF identity");
+    }
+    strlcpy(out->worker, "reticulum", sizeof(out->worker));
     out->enabled = true;
     return ESP_OK;
 }
@@ -146,14 +156,20 @@ static esp_err_t lxmf_read(void *ctx, unsigned form, solar_os_messaging_settings
 static esp_err_t lxmf_write(void *ctx, unsigned form, const char *name,
     const solar_os_message_setting_values_v1_t *in, solar_os_messaging_provider_id_t *id)
 {
-    (void)ctx; (void)form; (void)in;
+    if (ctx && form == SOLAR_OS_MESSAGING_WORKER_FORM) {
+        if (!in->values[0][0] || !in->values[2][0] || !in->values[3][0]) return ESP_ERR_INVALID_ARG;
+        assert(*id == solar_os_messaging_provider_find("lxmf-test"));
+        char *args[] = {"reticulum", (char *)in->values[0], (char *)in->values[1],
+            "lora", (char *)in->values[2], (char *)in->values[3]};
+        return solar_os_jobs_start(&context, args[0], 6, args);
+    }
     return lxmf_create(name, 0, NULL, id);
 }
 
-esp_err_t solar_os_lxmf_init(void)
+esp_err_t solar_os_messaging_discover(void)
 {
     static const solar_os_messaging_provider_class_t lxmf_class = {
-        .name = SOLAR_OS_LXMF_CLASS, .create = lxmf_create, .settings_read = lxmf_read, .settings_write = lxmf_write,
+        .name = "lxmf", .create = lxmf_create, .settings_read = lxmf_read, .settings_write = lxmf_write,
     };
     return reticulum_installed ? solar_os_messaging_class_register(&lxmf_class) : ESP_ERR_NOT_FOUND;
 }
@@ -376,7 +392,7 @@ int main(void)
     key('s'); assert(app_state.worker_form && reticulum_state == SOLAR_OS_JOB_STOPPED);
     key(SOLAR_OS_KEY_DOWN); key('\r'); type("test-profile"); key('\r'); key('s');
     assert(app_state.mode == MESSAGES_BROWSE && reticulum_state == SOLAR_OS_JOB_RUNNING);
-    key('s'); assert(app_state.mode == MESSAGES_BROWSE && screen_has("Reticulum already running"));
+    key('s'); assert(app_state.mode == MESSAGES_BROWSE && screen_has("Worker already active"));
 
     messages_stop(&context);
     puts("messages browser, deletion, forms and child-return tests: ok");

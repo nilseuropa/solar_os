@@ -3,7 +3,7 @@
 #include <stdbool.h>
 
 #include "driver/i2s_std.h"
-#include "soc/soc_caps.h"
+#include "solar_os_i2s_ports.h"
 #include "solar_os_board.h"
 
 #define PCM1808_DMA_DESC_NUM 4U
@@ -19,7 +19,7 @@ typedef struct {
 static pcm1808_state_t pcm1808;
 
 int pcm1808_i2s_port(void) {
-  for (int port = 0; port < SOC_I2S_NUM; port++) {
+  for (int port = 0; port < SOLAR_OS_I2S_PORT_COUNT; port++) {
     if ((SOLAR_OS_BOARD_RUNTIME_I2S_PORT_MASK & (1U << port)) != 0U) {
       return port;
     }
@@ -57,7 +57,7 @@ esp_err_t pcm1808_open(gpio_num_t mclk_pin, gpio_num_t bck_pin,
   }
 
   i2s_chan_config_t channel_config =
-      I2S_CHANNEL_DEFAULT_CONFIG((i2s_port_t)port, I2S_ROLE_MASTER);
+      I2S_CHANNEL_DEFAULT_CONFIG(port, I2S_ROLE_MASTER);
   channel_config.auto_clear = true;
   channel_config.dma_desc_num = PCM1808_DMA_DESC_NUM;
   channel_config.dma_frame_num = PCM1808_DMA_FRAME_NUM;

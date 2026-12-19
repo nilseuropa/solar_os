@@ -40,6 +40,39 @@ static esp_err_t parse(const char *text,uint32_t schema)
     esp_err_t code=module_parse_requirements(json,schema,&catalog.packages[0]);
     cJSON_Delete(json);return code;
 }
+
+static void test_bundle_graph(void)
+{
+    reset_catalog();
+    catalog.count = 3;
+    strcpy(entries[0].id, "demo");
+    strcpy(entries[1].id, "demo-worker");
+    strcpy(entries[2].id, "demo-engine");
+    for (size_t i = 0; i < catalog.count; i++) {
+        strcpy(entries[i].version, "1.0");
+        entries[i].compatible = true;
+    }
+    entries[0].type = SOLAR_OS_MODULE_TYPE_APP;
+    entries[1].type = SOLAR_OS_MODULE_TYPE_JOB;
+    entries[2].type = SOLAR_OS_MODULE_TYPE_LIBRARY;
+    entries[1].dependency_count = 1;
+    strcpy(entries[1].dependencies[0].id, "demo-engine");
+    strcpy(entries[1].dependencies[0].version, "1.0");
+    cJSON *modules = cJSON_Parse("[{\"bundle_members\":[{\"id\":\"demo-worker\",\"version\":\"1.0\"}]},{},{}]");
+    assert(modules && module_parse_bundles(&catalog, modules, 3) == ESP_ERR_INVALID_RESPONSE);
+    assert(module_parse_bundles(&catalog, modules, 4) == ESP_OK);
+    assert(module_has_bundle_members(&catalog, 0) && !strcmp(module_bundle_owner_id(&catalog, 1), "demo"));
+    assert(module_parse_bundles(&catalog, modules, 4) == ESP_ERR_INVALID_RESPONSE);
+    cJSON_Delete(modules);
+    uint8_t state[3] = {0}, order[3];
+    size_t count = 0;
+    assert(module_plan_visit(&catalog, 1, state, order, &count) == ESP_OK);
+    assert(count == 3 && order[0] == 2 && order[1] == 1 && order[2] == 0);
+    entries[2].compatible = false;
+    assert(module_catalog_requirements(&catalog) == ESP_OK);
+    assert(!entries[0].compatible && strstr(entries[0].incompatibility, "bundle member"));
+}
+
 int main(void)
 {
     const solar_os_component_t engine = {.type=SOLAR_OS_MODULE_TYPE_LIBRARY, .id="engine", .version="1.0"};
@@ -82,5 +115,6 @@ int main(void)
     assert(module_catalog_requirements(&catalog)==ESP_ERR_INVALID_RESPONSE);
     catalog.packages[2].dependency_count=0;catalog.count=2;
     assert(module_catalog_requirements(&catalog)==ESP_ERR_INVALID_RESPONSE);
+    test_bundle_graph();
     puts("Signed requirements: bounds, service gating, exact versions, ordering and cycles passed");
 }

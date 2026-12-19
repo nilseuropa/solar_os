@@ -23,7 +23,7 @@ solar_os_sc2_room_title = ["sc2_profile.room_title"]
 solar_os_sc2_target_normalize = ["sc2_profile.normalize_target"]
 solar_os_sc2_conversation_security = ["sc2_profile.security_flags"]
 solar_os_sc2_relay_set_key = ["sc2_profile.rotate_key", "sc2_profile.rotate_key_for_relay"]
-solar_os_messaging_class_register = ["message_provider.register_class"]
+solar_os_messaging_class_register = ["message_provider.register_class", "message_provider.register_library_class"]
 solar_os_messaging_class_unregister = ["message_provider.close_class"]
 solar_os_messaging_instance_create = ["message_provider.create_instance"]
 solar_os_messaging_instance_attach = ["message_provider.attach_instance"]
@@ -563,6 +563,7 @@ solar_os_credentials_read_secret = ["credentials.read_secret"]
 solar_os_credentials_remove = ["credentials.remove"]
 solar_os_credentials_remove_provider = ["credentials.remove_provider"]
 solar_os_credentials_wipe = ["credentials.wipe"]
+solar_os_credentials_location = ["credentials.location"]
 solar_os_credential_kind_name = ["credentials.kind_name"]
 solar_os_sessions_create_display_app = ["sessions.open_display_app"]
 solar_os_sessions_create_display_app_at = ["sessions.open_display_app"]
@@ -1219,6 +1220,7 @@ solar_os_messaging_provider_next = ["messages.provider_next"]
 solar_os_messaging_provider_get_status = ["messages.provider_info"]
 solar_os_messaging_provider_find = ["messages.provider_find"]
 solar_os_messaging_provider_is_class = ["messages.provider_is_class"]
+solar_os_messaging_discover = ["messages.discover"]
 solar_os_messaging_class_next = ["messages.class_next"]
 solar_os_messaging_instance_add = ["messages.provider_add"]
 solar_os_messaging_instance_configure = ["messages.provider_configure"]
@@ -2308,6 +2310,7 @@ solar_os_wifi_get_status_text = ["wifi.status_text"]
 solar_os_crypto_sha256_init = ["crypto.hash_create"]
 solar_os_crypto_sha256_free = ["crypto.close"]
 solar_os_crypto_sha256_start = ["crypto.hash_start"]
+solar_os_crypto_sha256_clone = ["crypto.hash_clone"]
 solar_os_crypto_sha256_update = ["crypto.hash_update"]
 solar_os_crypto_sha256_finish = ["crypto.hash_finish"]
 solar_os_crypto_sha256_once = ["crypto.hash_once"]
@@ -2466,6 +2469,8 @@ solar_os_net_ping = ["net.ping"]
 solar_os_net_session_create = ["net.create"]
 solar_os_net_session_destroy = ["net.close"]
 solar_os_net_session_tcp_connect = ["net.tcp_connect"]
+solar_os_net_session_tcp_begin = ["net.tcp_begin"]
+solar_os_net_session_tcp_poll = ["net.tcp_poll"]
 solar_os_net_session_tls_connect = ["net.tls_connect"]
 solar_os_net_session_tls_send = ["net.send"]
 solar_os_net_session_tls_receive = ["net.receive"]
@@ -2874,43 +2879,43 @@ review = "f003e8913f6880d67727a115a004908ddc0911bb600725b7134e89ed3c7d47c6"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
-review = "33e4cb05fb91bcec288784990dbc20f8a100c6ff778e503f66e3b57582a5600c"
+review = "7d1b4890a0f0fb6bd21aff8360203cac162b1412698330df90827983cd8a1a94"
 
 [internal.solar_os_native_handle_acquire]
 reason = "Core providers borrow a typed token state under a registry reference while executing a service operation."
-review = "a67543a23d14b7551572a10592eb846e1f9330a91383656d5109c852a1052dd8"
+review = "e85a43cc2a3c5a15b911e092142d5a92b0eddf1b4cc4a18349dea1d55395c7ec"
 
 [internal.solar_os_native_handle_release]
 reason = "Core providers release a token registry reference after using host-private state."
-review = "8fdcba8525270f60e1769269cb5804152b49ce45de4bb6768ff0f045df561082"
+review = "e7d4f8471145a723e9834a86aca40fb3877c56d2230fd206268edd4984603995"
 
 [internal.solar_os_native_handle_close]
 reason = "The Core token registry retires a slot and invokes its internal destructor. The owning service exposes type-specific close operations."
-review = "430a1d9cd4bb8a0218c08c148f289f65be23fd355b748d21744b04d315e0a3bf"
+review = "e8810e2e52b053598b2ad45cfc96152df6f6389f082b5360865a9c66f03b103c"
 
 [internal.solar_os_native_handle_close_kind]
 reason = "Core service close paths verify the token type before retiring its slot."
-review = "10825eb40dc05d416f573730952df30a3af7ddbc3aefd52a3e63a85066525dcc"
+review = "6cc131119e585d75cc474a7ec3779f06eebb44fb331f0aff564b8ba11b666cf6"
 
 [internal.solar_os_native_handle_count]
 reason = "This registry diagnostic counts private token slots and is used by host lifecycle tests."
-review = "1acab68db27e8a9b4804b35b0f81d02af973fe4a45dd6184f0dc6eaeba359e99"
+review = "e5e4408bfb784deeea75da92c761db0d508cc58daae897bc3dcc43fb62f9964a"
 
 [internal.solar_os_native_handle_create_owned]
 reason = "Core providers tie a registry slot to an opaque host lifecycle identity. Applications obtain tokens from their scoped service."
-review = "269ee6d84542a0e32a84df4b67aa26981f219a0d6ed62da2bd023198cca21ef0"
+review = "7b168c9f9f1f9d6226b75cf3865941b7c180d33230bdcfbf21ea21b24bbe0761"
 
 [internal.solar_os_native_handle_acquire_owned]
 reason = "Core providers verify the owning lifecycle identity while borrowing typed state."
-review = "0ff2cf5c6d43b7caf0e0183b60625f4b142cd26fc3c82830fba9d446ffea24fb"
+review = "95f8b535591088b62959a274fcb72cea1379be5a98716f70823c92e405d3497c"
 
 [internal.solar_os_native_handle_close_owned]
 reason = "Core providers verify the owning lifecycle identity before closing typed state."
-review = "7b581d24c474afc9e3f9eb2323a4790fb0cf7dd6c589aaf938caf43d1adb1177"
+review = "97ab1be6d868a2cf3a447d64031d4c06a2529bdc5d1c9c0e5a06cca026e4c6bc"
 
 [internal.solar_os_native_handle_close_owner]
 reason = "Core quiesces and closes remaining scoped handles before freeing the owning application context."
-review = "fec7c3331f9e6faaeba6b83a958a4bae3ef2dc9dbab71ae387935980472a5b19"
+review = "b1db2d6d248f5f7e397d8c7562080d7073eb3a656039988eea5294aafb0bf5b9"
 
 [internal.solar_os_disk_image_close_owner]
 reason = "The native foreground host closes images owned by its private context before freeing that context."
@@ -3026,7 +3031,7 @@ review = "ab31f9aced129169a2285c75724d7cb40c4ea2f5d076a8ada49cf98da615f662"
 
 [internal.solar_os_chat_init]
 reason = "Boot installs the built-in gateway messaging provider in the class registry."
-review = "f4a9df21c5854b45f297edb9cffb38cefa17f16ddd70e2da02a0b5ab12cf5255"
+review = "4169861aba990c0182aeb14799999cc95bc4fd1698aa00f05416dc587eaeb967"
 
 [internal.solar_os_display_init]
 reason = "Boot registers the board display Driver and its Core presenter. Applications discover logical targets through display."
@@ -3110,7 +3115,7 @@ review = "b9f0d8f6e158c343bdcb6ee588b3a111c04b1104edcc9cf620ff6e824a63eed5"
 
 [internal.solar_os_sc2_provider_init]
 reason = "Startup registers the built-in SC2 class in the messaging registry."
-review = "32582eb053d8a1a2c87327b678713d377a79edbcf29c368df9cba1ebf6c97956"
+review = "a9168ae0ccf9b835b27ef1454d6654d21e11648217ee4936ccd4574c41fa5b2b"
 
 [internal.solar_os_sensors_init]
 reason = "Boot activates sensor discovery and refreshes the associated Core streams."
@@ -3390,7 +3395,7 @@ review = "1ee13ea0597663e579e78ceb8c0815050d24c33ca38497a47fcdb0aa6435aa2f"
 
 [internal.solar_os_credentials_init]
 reason = "Boot or a built-in provider initializes the credential cache and loads persisted records before serving requests."
-review = "8c728132fad11371247115ab95ec8f3c2edba9d03da3d155f35140bcedd1f2bc"
+review = "0fc58a39d2a648dd7691b5bcdeb3b09be85b5c68759ed7f407504816ebf8bba4"
 
 [internal.solar_os_docs_init]
 reason = "Boot revalidates the saved manual catalog and activates the local documentation index."
@@ -3406,7 +3411,7 @@ review = "cbb088d4d2f952c0ec62af70f9bb0740f36e12aa17624288a723cd301b96d157"
 
 [internal.solar_os_messaging_class_detach_all]
 reason = "A native provider atomically closes dispatch before freeing its own instance contexts."
-review = "3b14c9997858351636599b2aaca75ce690eed84db5d9c5dd9f64aeef3bf2fd0b"
+review = "b5b6133f3e159f6267e7f2cc61c66d983cafca4f863d97cac03861bb873bba11"
 
 [internal.solar_os_meshcore_worker_open]
 reason = "The job launcher leases the external MeshCore library while its transport worker is alive."
@@ -3422,31 +3427,31 @@ review = "0bcd2b4bc068b4608aa8242bef14baa1e1bdc00e98094e573b7aa4a9b56f697e"
 
 [internal.solar_os_meshcore_instances_init]
 reason = "Boot loads the installed MeshCore library and restores its messaging profiles."
-review = "94ffdc296d61b85e936a26a6b356f897ca82017a28a61cf6c40eebe0d83077e2"
+review = "c139500a53ca08384d996c234d9ea2f55fed9973175ae6f4f42aa61b78c35dab"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
-review = "9c053b0f08092d8f439f2007ae9be9891ec191c1f8030a7d4b924c6c109f8014"
+review = "8eb25b93c9cdadc4840c3ce4983c55884302633cf7eeec59f5cbf53f3b04cf19"
 
 [internal.solar_os_module_source_get]
 reason = "The package shell reports the repository trust configuration."
-review = "185203498afdb9b89a9e2f07d133b4b666fe1a390dc6bfc42c269b5086d88959"
+review = "e7947c25bec4c5c38b3f57b2d4773df6d06e217fe0622bdc3c010fe7e0e0df39"
 
 [internal.solar_os_module_source_set]
 reason = "The package shell explicitly selects a repository and authorizes its public key."
-review = "90365896de198c13b1d2dd8b3b20937609000763254c7a91346275481f31cc14"
+review = "c755e9f19fdf3263a48d23f3c188036180210edb24c9b6c4193b50a9855a4d59"
 
 [internal.solar_os_module_source_reset]
 reason = "The package shell restores the firmware's built-in repository trust configuration."
-review = "a0d9d250aaf4604fc1ed2f514cdd75513e876d7daa9bc4b082fed3490e664765"
+review = "afa82b3c068203783d8bb04844d96897cbcebb0140abe1c6f0cedc31cbc93aa5"
 
 [internal.solar_os_module_catalog_is_current]
 reason = "The package browser discards a catalog snapshot after the operator switches repository trust."
-review = "3a1ade611bb395091c4fbb017559dfbc6e276b5ccee3f1e3ea797c9324b1fc0f"
+review = "49ce9ef03e3d8151d24cc3581b7a7d63a0fb295ba23446a9cc02e880d39ade3f"
 
 [internal.solar_os_module_package_install_from_catalog]
 reason = "The package browser binds confirmation to the repository used to display the module. Native callers install by ID from the active repository."
-review = "efe432196ad7431053134f149deaed15bafd038db6a7fb5a4c8dde66867abe39"
+review = "3d87c100a020c6d71d9996684344f2559243d836430cc2564e56e79514c92503"
 
 [internal.solar_os_onewire_init]
 reason = "Boot and the bus service initialize the private OneWire registry and driver dependencies before transfers."
@@ -4254,7 +4259,7 @@ review = "a0a22f01b18f68bf97e11bae538d7fed3a0657f44a163f6204d90c3f80225343"
 
 [internal.solar_os_messaging_settings_clear]
 reason = "Core wipes its private temporary credential form before releasing storage. Public settings operations copy caller-owned records and mask persisted secret values."
-review = "49be520886758eba99788dd65f8be3c4b5036cdcafbdee5df026479c3b3f251d"
+review = "5e7ab13f352af7063aedb97d13157bddcbca9eff68d19f325c863868f6130373"
 
 [internal.solar_os_lwip_route_configure]
 reason = "The WireGuard service replaces its private lwIP destination table while holding the lwIP Core lock. SDK netif pointers stay inside the network stack."
@@ -4382,11 +4387,11 @@ review = "fb9bb8cb398a4e96944369ff66cbc84688f968b6ccb3c35b991b1ed23722f6e0"
 
 [internal.solar_os_native_handle_acquire_exclusive]
 reason = "A Core ABI adapter reserves its typed state for one operation. Its public service reports busy when another operation or cleanup holds the same handle."
-review = "89c3bfd5fa56b7348e8a6e5ccd4b4759a424b8b1488b2db68fb986a24a49e2a6"
+review = "54b0cd5389c37cf89f9a03879c7ebcf18ccc930bf89f0ba00dccf42efa8a78d1"
 
 [internal.solar_os_native_handle_release_exclusive]
 reason = "A Core ABI adapter ends its exclusive borrow after a synchronous operation and enables the owning service to close the handle."
-review = "0ef7014cf37b755c56c184f8fb0ca8e68d454c902dd43040e0cf73eec4809291"
+review = "1f75e113ae6d890350d90a5dee7997fd6fe2e737bf005f6d9a8dad4ce230f0a2"
 
 [internal.solar_os_mpeg_set_cancel]
 reason = "The decoder polls a private cancellation callback while parsing and seeking. Public open, seek and decode provide call-scoped cancellation."
@@ -4506,91 +4511,91 @@ review = "fa5aeb0d2f8f094fe6b0972696a2e6f8bd3f4963314c2efbfa9f3fa44047c0fa"
 
 [internal.solar_os_meshcore_instance_begin]
 reason = "The Core ABI adapter obtains a task-local lease on one matching runtime. It interprets provider IDs and releases the lease before returning the result."
-review = "28cb8665ab8e0625b0634efbc250905e05e448a5b612d5d49bff36f1bce36e03"
+review = "08aba706939db7d62c03d6c274ccbcb36d7220befaae96ed86aaf41ff75e91c8"
 
 [internal.solar_os_meshcore_legacy_end]
 reason = "The firmware adapter releases the active library lease after ending the scoped provider operation."
-review = "a96094297f2951261556d52433ef4a7ac08aa0fd53305001c1fcfae2bf4a93c8"
+review = "4b6b69136a141c7757436540137d04bbea8ef6162b50a589288571aa005730f7"
 
 [internal.solar_os_meshcore_instances_cancel]
 reason = "The Core job cancels pending backend I/O before joining its worker. Clients request job cancellation through the scheduler."
-review = "92ffafa3bf3f298e597ca7ae5dadd3d21644ae88d043cce43247d3edacf739ac"
+review = "4658b88d16687476d3d71705b6043a7d321e2ee4a4d446b50a4dedb1ee6f7211"
 
 [internal.solar_os_gateway_instances_init]
 reason = "Boot prepares the Gateway stores and restores their profiles before the managed synchronizer starts."
-review = "56cfcd4e90969ad3c47782d7927d4ea691acfac67542d69a55d9ce851a450978"
+review = "52ea74ed3d812a1ccb39bb3613b33cd749da73f3392762fa15e9847996615acd"
 
 [internal.solar_os_gateway_scope_enter]
 reason = "Core class callbacks and workers select their own task-local Gateway store while executing one provider operation."
-review = "eabc366918c7577d9bfcb8554969f044707491cbf7b3a11d2146f7bb4d73678d"
+review = "76ee6ce10cf1bb68cda423260db7dbc97496f15b4e2c6085f85f9095fbdbe5c8"
 
 [internal.solar_os_gateway_scope_leave]
 reason = "Core callbacks restore the previous task-local store before releasing their runtime lease."
-review = "69b3b7d931a9f963cfdd0d734524c93f6a86c17c35d4de5a94a09dc987ba9b96"
+review = "ae03e358ac4901f6b6930383d5ee45f20a0cb1bc6816c63c2208e83a5c3a4442"
 
 [internal.solar_os_gateway_current_id]
 reason = "Core workers resolve the active store's registry ID for their publications. Portable clients discover provider IDs from messages."
-review = "07917f6ba2d42b3c773e1c6ca7fdc6a27dcce2a35bb633382bdace08dc883dba"
+review = "f8743e46a96bcbfefddeeb3b00365302ab74ec00fec7d54d9a597629e48749c3"
 
 [internal.solar_os_gateway_current_name]
 reason = "Core uses the active store's label to identify generated worker and transport state. ABI callers receive it in provider discovery."
-review = "c4f498cfc821733b2c4fcdf66a02ea1d8ddcab23ae9affff075f8bd0ade8dde5"
+review = "89f840a31c5decd219d1d108221ff6067fc8906f3731bac3086d2d7ce9c6e511"
 
 [internal.solar_os_gateway_transport_slot]
 reason = "Core Gateway transport stores its worker-owned private network context in this slot."
-review = "f0e0bab380e5cb4d825805ad68da5f3752548addb23c4f87216ac18d03e20775"
+review = "fce9ba287c48b91d93ffbc8131f1a366897331bb4055dceb2fcb1680a573d327"
 
 [internal.solar_os_gateway_worker_slot]
 reason = "The managed synchronizer stores job state per Gateway instance while using its worker locks."
-review = "138791a641c6f06d4a4ed9d1a121ea670fd2e88046f4f45f74d598949c20d6f5"
+review = "7144b6a9cc6a5cf38c59930a1b032aa0b8ef5422be0ff0c1a7825f171497cde6"
 
 [internal.solar_os_gateway_current_instance]
 reason = "Core passes an opaque private store to its child worker so that the task can bind the same provider context."
-review = "f3b3a36920212a0f055e8c5771b6308c2ec4e4a33212b3a3b06249a8238b7c85"
+review = "ebce296b99b3368216f00647062da757837b7cf885267b27331c9584f7b44891"
 
 [internal.solar_os_gateway_workers_lock]
 reason = "Core serializes its worker iteration, replacement and removal before borrowing a private store."
-review = "2416fa611dfd1f7650c41ae5a745f046efa2e74f02eedab8b03dfbefdc97520a"
+review = "63a0a1b47c6ad9dca9b31e9b70d7def89790b57ef2c6914bdeff7d8e5cfd84a1"
 
 [internal.solar_os_gateway_workers_unlock]
 reason = "Core releases the worker iteration and provider retirement lock after its private store access."
-review = "08c6f69681e36f325814885556bf69e8b9a26db6a2b8af47fe55a5227635e88b"
+review = "f26c621f354983cb0fa517b0457dc84ab3f63ec772770536191f5faf401e271a"
 
 [internal.solar_os_gateway_instance_next]
 reason = "Core workers iterate their private stores while holding their worker lock. Applications discover registered providers through messages."
-review = "98e3b9b438a85a1ea295fe385093ad4ea7df6cbc4e67fcee8a43de6e2a255eaa"
+review = "f66400ec05800d0315a09eee02b3886feb510a38cb22c821b164fbabd1a653b5"
 
 [internal.solar_os_gateway_set_runtime_hooks]
 reason = "Core installs the Gateway supervisor's static prepare and destroy hooks before starting its worker. Clients control that same supervisor through the ABI."
-review = "098e1d4e810028bd4ae65e50ede29fc60956e7fee32c96c7507244229fae9059"
+review = "8eeff5219319b8b98fe1060bd30ef5cf16877b8d61e45b124442d526be964442"
 
 [internal.solar_os_chat_get_config]
 reason = "The Core Gateway transport reads a private credential snapshot for authentication. Public Gateway settings and status report whether the token is set."
-review = "9e91fff7259e50a4d49a71b3d3e43042b732b1d253675c2c44c8ecbc03b0303a"
+review = "b193ee2251b8670599b441cab9c401eee1d071cbe618287c817f4b1683ee8ed3"
 
 [internal.solar_os_chat_outbox_peek]
 reason = "The Core supervisor takes the next wire-specific join, leave or delete command for the selected Gateway. Applications use the messaging and Gateway operations that queue these commands."
-review = "a5684559b9262d4e046522f6b0688629b119f42949ee3e435d206337428ca3e0"
+review = "97126f1eb18075556068652c8c1bbeb87dbb0e45a59ed7967bf6e9ceef76ed43"
 
 [internal.solar_os_chat_outbox_ack]
 reason = "The Core Gateway supervisor retires a wire command after the transport acknowledges submission."
-review = "729fb39033a9cb06154dec5ced469b37783e6cfc70f897637197fdd37f170716"
+review = "69c836923cecde0401d4d6c7c56ef0af3df0058bd7cf96fad8b46e9463a7f8b8"
 
 [internal.solar_os_gateway_sync_publish]
 reason = "The Core supervisor projects wire events into Gateway diagnostics and the shared messaging journal. Public clients read the resulting records."
-review = "8b85508717313251ee993b9a9340a7410112f60efac0340cda0767751803e2a0"
+review = "08d04aedefd0b365875a016e3dee1801974a5d5b9524c817b2749c5523982e7d"
 
 [internal.solar_os_gateway_sync_set_status]
 reason = "The Core Gateway supervisor owns transport health and publishes it into the shared messaging provider registry."
-review = "517264fbdd6d84af6f13445ae1b12a242fadad74d92c18ed21fa38eee0d689d9"
+review = "bc7768a29086b82be1e37f4f48d00bb08e8316821f78937f455e2f2a928ba840"
 
 [internal.solar_os_chat_gateway_transport_prepare_remove]
 reason = "The Core Gateway supervisor joins the child connection before releasing its instance."
-review = "6a3b4c67ed62d4a2ae7428bc8a140232f1a1e6fcb41ad9419b59f5108b3aaf9d"
+review = "9c4bf496bf4cd7cd7c55da0cbfc3029dc790006a4be02f6ecf7dc02dda160f5c"
 
 [internal.solar_os_chat_gateway_transport_destroy]
 reason = "Core releases the scoped transport queues and private buffers after its child task has stopped."
-review = "d7b494eceb5ecb16e3c1c6908170a995d21365d43ccb9a78ec8f5f35ddf2a608"
+review = "501e90d00d54a0213f0e2964b1f85a04ca5cb43d70687e3b2f7a8be0d3b3651b"
 
 [internal.solar_os_email_init]
 reason = "Boot restores the saved mailbox and initializes the shared message store. Each public Email operation also ensures initialization before using it."
@@ -4634,15 +4639,15 @@ review = "1e5177ad5743f1717912bc6826c44fca0fa50d31b2c3f23ebaced49435389905"
 
 [internal.solar_os_native_handle_create_exclusive]
 reason = "Reserves a private host token with an exclusive borrow, before any cleanup or concurrent adapter call can observe it."
-review = "4460acf99d2f59e70d94d899730a26b96613db232c37ef6740099c39ac9c7459"
+review = "2e543d35a18fb03ba1990eb9cc29b76968b563b49c6e791d383fb6ff6f4fadb4"
 
 [internal.solar_os_native_handle_close_exclusive]
 reason = "Ends a private host callback borrow and consumes the token in one transition. Public operations retire their own typed handles."
-review = "7b360b8a24d85c9413023832275f76d04e8dada48d4b24b8fae96ec924085854"
+review = "222303cc4db68d8ebcb660de3c0726f9afa6cd6b0ef6b2ff03271c8a146aea10"
 
 [internal.solar_os_irc_init]
 reason = "Boot restores persisted IRC provider instances and registers the shared messaging class. IRC service operations initialize the registry as needed."
-review = "40061846de0ef08865cdccac81de50fc72eb1cc190761ff501f69010be719417"
+review = "407f5fa39fb206f5b0a43394ce8b68630e5858d533f0925ff547431041b53998"
 
 [internal.solar_os_email_sync_begin]
 reason = "Core reserves the configured mailbox and snapshots credentials for its IMAP transport. The public fetch operation uses the credentials within Core."
@@ -4678,35 +4683,35 @@ review = "ddfaa6e6ce6f432547ffa42fe023a0486805f2cd78d76a7cc646ebe28c80aa64"
 
 [internal.solar_os_messaging_settings_form]
 reason = "Built-in classes copy static C form templates into the same owned record that portable class callbacks fill."
-review = "82d6d59a59755576a388f30092154f7f474f125d1d831a9530426918d76dcfeb"
+review = "df53589db1074142f1371bdd8721dc97d69ab2d276b4a8f9a1890841541d0149"
 
 [internal.solar_os_messaging_settings_value]
 reason = "Built-in classes fill one field of a copied form while masking secrets. The registry applies the same secret redaction to all provider callbacks before returning form values."
-review = "42ffb48179bab62837396d063b5e72e3ead73fc48a24628703a40b62aa0a6f42"
+review = "62cc6d3d0a3266d93dbade35745b312894f12089e452560c24ab0e660a8ad7c4"
 
 [internal.solar_os_messaging_instance_register]
 reason = "Core restores existing profile identities and binds built-in transport instances at boot. Portable classes allocate an ID through create_instance and attach only to matching saved profiles."
-review = "4391c1c56ed0565f211da1ff743051b228c0e8d39831cd67f3642e4af82a6ae4"
+review = "a822d164e932f31285be3dd272c64fa8167b87712d228d1fededf8efda2d9451"
 
 [internal.solar_os_messaging_provider_register]
 reason = "Legacy Core registration supplies an existing reserved ID to the profile registry. Portable transports get their IDs from the shared class registry."
-review = "508f8c8537bedb8c808217b178e04b697c05f67a7f3b9d978cfd99277025a172"
+review = "636cf56a6175591fdb7d371398ce22e2014009669fdd13db31291e9389c9d92e"
 
 [internal.solar_os_sc2_relay_config_valid]
 reason = "Core validates the persisted SC2 format, including admission credentials and reserved version fields. Public profile and message operations validate endpoint syntax and complete configurations through the same service."
-review = "c49ec8339d7ff42ff27f4e6661865cb294208e108ef2ce596fce78b7b842b8e8"
+review = "f4b4511f23d96e9279b64f15d3eeb0931bd113a6109b4c43e8f336a643590ad7"
 
 [internal.solar_os_sc2_provider_set_transport]
 reason = "Core binds the SC2 provider to its relay worker at boot. The relay service owns its transport notifications, and portable callers use its start and stop operations and the shared Messaging profile settings."
-review = "0294d27541d0d97de2d970ccd90873815c063b4e2531cbfb90047c9328875b96"
+review = "8ce0cf2377338b7ea99aa73c30610e5e69b09b6a8dc3f05212148fdde71a98e3"
 
 [internal.solar_os_sc2_sync_install]
 reason = "Core installs its provider notification callback during boot. The callback refreshes a running relay worker when a profile changes through Messaging."
-review = "834e85f7358d858306a2cf901166fdede7a36491b7576744936e5c8819f66657"
+review = "2f28bb41d0a9c89af2b034d2151f4c13695b292557238212b4731bdd6cb67a95"
 
 [internal.solar_os_sc2_sync_prepare_shutdown]
 reason = "The Core shutdown sequence polls the relay worker before powering down network and storage services. The public stop operation requests the same worker shutdown and reports a timeout."
-review = "b3c786db2993b590418c5d0ae0cbe175a79f2f3a59a2a3b5493b98255559f27c"
+review = "461363e35c291f496feb6a40f432ab070dfcb790d535e6dbb9e23ebd9e070e33"
 
 [internal.solar_os_email_get_body]
 reason = "Core Email fetches and renders a message using its mailbox UID and returns caller-owned display text."
@@ -4808,101 +4813,13 @@ review = "2a68b3f003e6e619ec3cfa59560aa71714812a66ec21e6c93acf8fd83a6041a8"
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
 review = "020d893b8f046ed0de8c64b13ffa4ff7f515c6d536af02143f03ee0289b1936e"
 
-[internal.solar_os_credentials_location]
-reason = "Core services name the credentials file in an error when a stored identity is missing. Modules use the credential record operations."
-review = "87cf559452829418767b4e45c269af3351dd4da15f16f0a172cedf20c7b7fad1"
-
-[internal.solar_os_reticulum_announce]
-reason = "The built-in reticulum command announces the node destination."
-review = "110e061595abe5eee0a5328d8657cc14927e36e5fa3efa14d1b3b80a7aeb4660"
-
-[internal.solar_os_reticulum_announce_snapshot]
-reason = "The built-in reticulum command lists the announces the node has heard."
-review = "5770f1863c1d3c6c1a06ebf12576910a0c11e6a04ecb045ee40c2d6ab1f7d53d"
-
-[internal.solar_os_reticulum_get_status]
-reason = "The built-in reticulum command reports node, interface and counter state."
-review = "16b025a54c5d13c0f10975ff4ebb7c0badf2c6c4ac537bea49bd960f839f3c7c"
-
-[internal.solar_os_reticulum_identity_export_private]
-reason = "The reticulum command exports the private node identity through its firmware controller on explicit request."
-review = "2c22345f57da9b88831b11bfb96e0dbd786a1d755271ac195a1fe08ac7aea34c"
-
-[internal.solar_os_reticulum_identity_generate]
-reason = "The built-in reticulum command replaces the private node identity on explicit request."
-review = "6d696a600574eaef4cf9a48756a869eff93d360f16a6be783e75bfbf1e432d17"
-
-[internal.solar_os_reticulum_identity_hash]
-reason = "The built-in reticulum command shows the node identity hash."
-review = "fe4b152c5666f655fd6223128756635c6e4b5136149cc7ae3d44ff75886de43e"
-
-[internal.solar_os_reticulum_identity_import]
-reason = "The reticulum command imports a private node identity through its firmware controller on explicit request."
-review = "1cdda5cb563b880bd7aa986daef841f21e0d2d8c3397e0a447108d118675a248"
-
-[internal.solar_os_reticulum_loop_once]
-reason = "The Reticulum job worker drives one pass of the node from its own task."
-review = "1ecb2ba49c7460181325bd13e67d895d908e0ed49c289cc2470c5649c4460bea"
-
-[internal.solar_os_reticulum_note_stack_watermark]
-reason = "The Reticulum job worker records its stack use for the status report."
-review = "6b813fa7b8eecc03ee52f8e27f0de36129709464931b3d68b3450c69afd99fc0"
-
-[internal.solar_os_reticulum_start]
-reason = "The Reticulum job worker starts the node with the interfaces chosen on the job command line."
-review = "d73bce92b2357967576e6e8e69fa939f3e37fc74720a04541fe99d4df28f93fc"
-
-[internal.solar_os_reticulum_start_error]
-reason = "The job reports why the last Reticulum start failed through its own error detail."
-review = "15989a0638b0ad5851efc6fa3992eb7e77edaf67085ea6933b25c9963db0ef9f"
-
-[internal.solar_os_reticulum_stop]
-reason = "The Reticulum job worker stops the node and releases its radio and sockets."
-review = "8ba535bdc6e8337d6657bd9f8692d683d95b980beb57570a72bc220f11593859"
-
 [internal.solar_os_wifi_radio_started]
-reason = "The Reticulum random generator asks whether the Wi-Fi radio is powered before it trusts the hardware entropy source."
+reason = "The host random generator checks whether Wi-Fi is powered before using radio-backed hardware entropy."
 review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
-
-[internal.solar_os_lxmf_announce]
-reason = "The built-in reticulum command announces an LXMF delivery destination."
-review = "2c04c98aa137aefcb58ca50c18b73d981774b0f4b9271804899bc28b6adc381a"
-
-[internal.solar_os_lxmf_get_status]
-reason = "The built-in reticulum command reports each LXMF instance."
-review = "0c54b41ff39522e514d50eabe941503e75d09e3fe55c9c06ef4df93cec6b9872"
-
-[internal.solar_os_lxmf_identity_generate]
-reason = "The built-in reticulum command replaces an LXMF instance identity on explicit request."
-review = "32b1b7290020553ed874d9ffabe1d646e4cd6ce1a52ecff2f14d28e609880ffc"
-
-[internal.solar_os_lxmf_open]
-reason = "The built-in reticulum command opens a conversation with a peer. Modules use the conversation operations."
-review = "560fb8526cca57abc589b696294fd32b9d5f62df2eb8a75be057c3299a8c5460"
-
-[internal.solar_os_crypto_sha256_clone]
-reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
-review = "cafe3f64eb373c2f5b1760288556f1c9db7ae9cd83cd776e90b798cd1e216a10"
 
 [internal.solar_os_crypto_ecdsa_p256_public_key_validate]
 reason = "The package service checks the supported key type before saving a repository trust anchor. Modules use the existing crypto verification operation."
-review = "3c58308d6c619152aa55b3256ddb95bafb78c1b87eeb89cf4145af4c5239d945"
-
-[internal.solar_os_lxmf_sync]
-reason = "The built-in reticulum command collects messages from the propagation node."
-review = "75db539552874b09ffec9ad2cd635749e01dec091802a7fb910883f5dec2d713"
-
-[internal.solar_os_lxmf_settings_get]
-reason = "The built-in reticulum command shows the device propagation settings."
-review = "47be38a9dee5e7903c2f1a9168f85619b5f72e6d90d2f1486fa0eeed73b11afc"
-
-[internal.solar_os_lxmf_settings_set]
-reason = "The built-in reticulum command stores the device propagation settings."
-review = "21adf16065c3372cf40509be1d1d0c3dfd9fc469c689a25ce6d23610c0f8d1ea"
-
-[internal.solar_os_lxmf_normalize_hash]
-reason = "The reticulum command validates LXMF destination hashes through its firmware controller."
-review = "a7dad13b5c1ac6371ae7a3f9235ad7e36e588e236f242f3bb078c5ad4d7c8061"
+review = "af2ab2c4fd6c252b08b8d3d11351d35821b1462352a037d7b4da01ac6b2a6ca3"
 
 [internal.solar_os_ble_pairing_stage_active]
 reason = "The core UI decides whether to keep the keyboard pairing progress view open."

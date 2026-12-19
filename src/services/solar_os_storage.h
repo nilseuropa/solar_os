@@ -181,7 +181,8 @@ typedef struct {
 } solar_os_storage_replacement_t;
 /* Publish a bounded group of regular files, rolling all members back on an
  * I/O error. Callers exclusively own these resolved, distinct paths and sync
- * staged contents first. This is error rollback, not a power-loss journal or
+ * staged contents first. A NULL staged_path removes the corresponding file.
+ * This is error rollback, not a power-loss journal or
  * atomic visibility to concurrent readers. A sole backup is recovered before
  * replacement; backups survive failed rollback for later recovery. */
 esp_err_t solar_os_storage_replace_files(

@@ -163,7 +163,8 @@ class FlavorPackagesTest(unittest.TestCase):
         _, _, _, compact_packages = self.resolve("writerdeck")
         name, _, groups, packages = self.resolve("classic")
         self.assertEqual(name, "classic")
-        for package in ("app_python", "app_playground", "app_edit", "app_less"):
+        for package in ("app_python", "app_playground", "app_edit", "app_less",
+                        "service_ble", "job_telnetd"):
             with self.subTest(shared=package):
                 self.assertTrue(packages[package])
                 self.assertTrue(compact_packages[package])

@@ -7,6 +7,7 @@
 #include "esp_check.h"
 #include "esp_eth.h"
 #include "esp_event.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "freertos/FreeRTOS.h"
@@ -150,7 +151,12 @@ esp_err_t solar_os_qemu_eth_attach(const char *name,
     eth_phy_config_t phy_config = ETH_PHY_DEFAULT_CONFIG();
     phy_config.autonego_timeout_ms = 100;
     device.mac = esp_eth_mac_new_openeth(&mac_config);
+#if ESP_IDF_VERSION_MAJOR >= 6
+    // QEMU exposes the standard IEEE 802.3 PHY register set on open_eth.
+    device.phy = esp_eth_phy_new_generic(&phy_config);
+#else
     device.phy = esp_eth_phy_new_dp83848(&phy_config);
+#endif
     if (device.netif == NULL || device.mac == NULL || device.phy == NULL) {
         teardown();
         return ESP_ERR_NO_MEM;

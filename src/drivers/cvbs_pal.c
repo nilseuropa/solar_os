@@ -17,6 +17,7 @@
 #include "driver/rtc_io.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
+#include "esp_idf_version.h"
 #include "esp_ipc.h"
 #include "esp_log.h"
 #include "esp_private/periph_ctrl.h"
@@ -568,8 +569,14 @@ static void cvbs_stop_signal(cvbs_pal_t *display)
     I2S0.out_link.stop = 1;
     I2S0.out_link.start = 0;
     I2S0.conf.tx_start = 0;
+#if ESP_IDF_VERSION_MAJOR >= 6
+    dac_ll_pad_set_data_source(DAC_CHAN_0, DAC_DATA_SOURCE_DIRECT);
+    dac_ll_dma_clk_inv(false);
+    dac_ll_pad_power_down(DAC_CHAN_0);
+#else
     dac_ll_digi_enable_dma(false);
     dac_ll_power_down(DAC_CHAN_0);
+#endif
     periph_module_disable(PERIPH_I2S0_MODULE);
     rtc_clk_apll_enable(false);
 
@@ -740,9 +747,16 @@ static esp_err_t cvbs_start_signal(cvbs_pal_t *display)
     }
     (void)rtc_gpio_pullup_dis(GPIO_NUM_25);
     (void)rtc_gpio_pulldown_dis(GPIO_NUM_25);
+#if ESP_IDF_VERSION_MAJOR >= 6
+    dac_ll_pad_power_on(DAC_CHAN_0);
+    dac_ll_sync_by_adc(false);
+    dac_ll_pad_set_data_source(DAC_CHAN_0, DAC_DATA_SOURCE_DMA);
+    dac_ll_dma_clk_inv(true);
+#else
     dac_ll_power_on(DAC_CHAN_0);
     dac_ll_rtc_sync_by_adc(false);
     dac_ll_digi_enable_dma(true);
+#endif
 
     periph_module_enable(PERIPH_I2S0_MODULE);
     err = cvbs_alloc_interrupt(display);

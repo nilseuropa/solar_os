@@ -491,9 +491,9 @@ category = "Radio"
 members = ["job_meshcore_ble"]
 
 [groups.reticulum]
-label = "Reticulum"
+label = "Host services for the Reticulum module"
 category = "Network"
-members = ["job_reticulum", "service_lxmf"]
+members = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_script_net", "service_wifi"]
 
 [groups.audio_commands]
 label = "Audio playback and recording commands"
@@ -900,6 +900,11 @@ label = "ST7789 display"
 category = "Expansion hardware"
 members = ["driver_display_st7789"]
 
+[groups.st7789_i80]
+label = "ST7789 parallel display"
+category = "Expansion hardware"
+members = ["driver_display_st7789_i80"]
+
 [groups.gc9a01]
 label = "GC9A01 round display"
 category = "Expansion hardware"
@@ -1229,7 +1234,9 @@ sources = [
   "services/solar_os_native_data.c",
   "services/solar_os_native_json.c",
   "services/solar_os_native_core.c",
+  "services/solar_os_native_crypto_ops.c",
   "services/solar_os_native_fs.c",
+  "services/solar_os_native_saved_config.c",
   "services/solar_os_native_network.c",
   "services/solar_os_native_http.c",
   "services/solar_os_native_http_server.c",
@@ -1273,7 +1280,7 @@ sources = [
   "services/solar_os_native_power_provider.c",
   "services/solar_os_native_motion.c",
 ]
-requires = ["esp_timer", "pthread"]
+requires = ["bootloader_support", "bt", "esp_timer", "nvs_flash", "pthread"]
 
 [packages.service_native_modules]
 core = true
@@ -1382,10 +1389,6 @@ sources = ["shell/solar_os_shell_hardware.c"]
 label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
-
-[packages.service_lxmf]
-label = "service.lxmf"
-depends = ["service_reticulum"]
 
 [packages.service_contacts]
 label = "service.contacts"
@@ -1578,6 +1581,7 @@ label = "service.messaging"
 depends = ["service_contacts", "service_inbox"]
 sources = [
   "services/solar_os_messaging.c",
+  "services/solar_os_messaging_discovery.c",
 ]
 requires = ["heap"]
 capabilities = ["psram"]
@@ -2111,14 +2115,6 @@ label = "service.meshcore-ble"
 depends = ["service_meshcore_common", "service_ble"]
 capabilities = ["ble", "psram"]
 
-[packages.service_reticulum]
-label = "service.reticulum"
-depends = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_wifi"]
-sources = ["services/solar_os_reticulum_client.c"]
-requires = ["bootloader_support", "bt", "esp_timer", "lwip", "mbedtls", "nvs_flash"]
-targets = ["esp32s3"]
-capabilities = ["psram", "sd", "wifi"]
-
 [packages.expansion_rfm69]
 label = "expansion.rfm69"
 expansion_drivers = [
@@ -2393,6 +2389,7 @@ expansion_drivers = ["solar_os_stc8h_keyboard_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "driver_pwm_port"]
 sources = [
   "services/solar_os_cardkb_codec.c",
+  "services/solar_os_stc8h_compose.c",
   "services/solar_os_stc8h_keyboard.c",
   "services/solar_os_stc8h_keyboard_driver.c",
 ]
@@ -3099,6 +3096,19 @@ sources = [
   "services/solar_os_tft_display.c",
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "u8g2"]
+capabilities = ["gfx", "expansion_gpio"]
+
+[packages.driver_display_st7789_i80]
+label = "driver.display-st7789-i80"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_st7789_i80_expansion_driver"]
+depends = ["service_expansion", "driver_pwm_port"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/tft_ili9341.c",
+  "services/solar_os_tft_display.c",
+]
+requires = ["esp_driver_gpio", "esp_driver_spi", "esp_lcd", "u8g2"]
 capabilities = ["gfx", "expansion_gpio"]
 
 [packages.driver_display_gc9a01]
@@ -4028,15 +4038,6 @@ label = "job.ntp-sync"
 depends = ["service_net"]
 sources = ["jobs/solar_os_ntp_sync_job.c"]
 capabilities = ["wifi"]
-
-[packages.job_reticulum]
-label = "job.reticulum"
-depends = ["service_reticulum"]
-sources = [
-  "jobs/solar_os_reticulum_job.c",
-  "shell/solar_os_shell_reticulum.c",
-]
-capabilities = ["psram", "sd", "wifi"]
 
 [packages.service_speech]
 label = "service.speech"

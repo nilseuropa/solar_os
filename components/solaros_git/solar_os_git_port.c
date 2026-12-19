@@ -5,6 +5,9 @@
 #include "util.h"
 #include "esp_random.h"
 #include "git2/config.h"
+#ifdef ESP_PLATFORM
+#include "zutil.h"
+#endif
 #include <pwd.h>
 #include <utime.h>
 
@@ -12,6 +15,20 @@
 
 void *solar_os_git_workspace_alloc(size_t size) { return git__malloc(size); }
 void solar_os_git_workspace_release(uint32_t **workspace) { git__free(*workspace); }
+
+#ifdef ESP_PLATFORM
+voidpf ZLIB_INTERNAL zcalloc(voidpf opaque, unsigned items, unsigned size)
+{
+    (void)opaque;
+    return git__calloc(items, size);
+}
+
+void ZLIB_INTERNAL zcfree(voidpf opaque, voidpf address)
+{
+    (void)opaque;
+    git__free(address);
+}
+#endif
 
 int solar_os_git_link(const char *from, const char *to)
 {

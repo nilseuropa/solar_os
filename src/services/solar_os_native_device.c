@@ -23,6 +23,7 @@ static int copy_text(char *out, size_t capacity, const char *text)
 #include "solar_os_backlight.h"
 #include "solar_os_power.h"
 #include "solar_os_shutdown.h"
+#include "esp_idf_version.h"
 #include "esp_sleep.h"
 static int board_capabilities_out(uint64_t value, uint64_t *out)
 {
@@ -319,7 +320,9 @@ static uint32_t wakeup_out(int value)
     case ESP_SLEEP_WAKEUP_GPIO: return SOLAR_OS_NATIVE_WAKE_GPIO;
     case ESP_SLEEP_WAKEUP_UART: return SOLAR_OS_NATIVE_WAKE_UART;
     case ESP_SLEEP_WAKEUP_UART1: return SOLAR_OS_NATIVE_WAKE_UART1;
+#if ESP_IDF_VERSION_MAJOR < 6 || (SOC_UART_HP_NUM > 2 && !SOC_PM_RTC_NOT_SUPPORT_UART2_WAKEUP)
     case ESP_SLEEP_WAKEUP_UART2: return SOLAR_OS_NATIVE_WAKE_UART2;
+#endif
     case ESP_SLEEP_WAKEUP_WIFI: return SOLAR_OS_NATIVE_WAKE_WIFI;
     case ESP_SLEEP_WAKEUP_COCPU: return SOLAR_OS_NATIVE_WAKE_COCPU;
     case ESP_SLEEP_WAKEUP_COCPU_TRAP_TRIG: return SOLAR_OS_NATIVE_WAKE_COCPU_TRAP;

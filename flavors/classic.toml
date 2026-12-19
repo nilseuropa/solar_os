@@ -9,3 +9,7 @@ editor = true
 pager = true
 python = true
 playground = true
+
+[packages]
+service_ble = true
+job_telnetd = true

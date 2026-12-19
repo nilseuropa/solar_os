@@ -463,6 +463,9 @@ void solar_os_shell_cmd_messages(solar_os_context_t *ctx,
         return;
     }
     if (argc == 2 && strcmp(argv[1], "classes") == 0) {
+        esp_err_t error = solar_os_messaging_discover();
+        if (error != ESP_OK)
+            solar_os_shell_io_printf(io, "messages discovery: %s\n", solar_os_shell_error_text(error));
         char cursor[16] = ""; solar_os_messaging_class_status_t status;
         while (solar_os_messaging_class_next(cursor, &status)) {
             solar_os_shell_io_printf(io, "%s%s\n", status.name, status.creatable ? " (configurable)" : "");

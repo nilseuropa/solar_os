@@ -4,7 +4,7 @@ External SolarOS app using the vendored Peanut-GB CPU core, ROM validator,
 packed video conversion and MiniGB APU. The original licenses are in
 `main/vendor/peanut_gb`. No ROM images are bundled.
 
-Build with ESP-IDF 5.5 for ESP32-S3:
+Build with ESP-IDF 6.1 for ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3

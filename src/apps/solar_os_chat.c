@@ -1914,6 +1914,8 @@ static void chat_execute_command(int argc, char **argv)
         }
         chat_set_status(error == ESP_OK ? "leave requested" : esp_err_to_name(error));
     } else if (strcasecmp(argv[0], "/classes") == 0 && argc == 1) {
+        esp_err_t error = solar_os_messaging_discover();
+        if (error != ESP_OK) chat_append_statusf("Provider discovery: %s", esp_err_to_name(error));
         char cursor[16] = ""; solar_os_messaging_class_status_t status;
         while (solar_os_messaging_class_next(cursor, &status)) {
             chat_append_statusf("%s%s", status.name, status.creatable ? " (configurable)" : "");

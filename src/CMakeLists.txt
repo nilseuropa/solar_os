@@ -552,8 +552,20 @@ list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_BOARD_REQUIRES})
 
 list(APPEND SOLAR_OS_SRCS ${SOLAR_OS_PACKAGE_SRCS})
 list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_PACKAGE_REQUIRES})
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    list(APPEND SOLAR_OS_REQUIRES esp_hal_i2s solaros_ssh2)
+    if("json" IN_LIST SOLAR_OS_REQUIRES)
+        list(REMOVE_ITEM SOLAR_OS_REQUIRES json)
+        list(APPEND SOLAR_OS_REQUIRES espressif__cjson)
+    endif()
+    if("mqtt" IN_LIST SOLAR_OS_REQUIRES)
+        list(REMOVE_ITEM SOLAR_OS_REQUIRES mqtt)
+        list(APPEND SOLAR_OS_REQUIRES espressif__mqtt)
+    endif()
+endif()
 list(REMOVE_DUPLICATES SOLAR_OS_SRCS)
 list(REMOVE_DUPLICATES SOLAR_OS_REQUIRES)
+set_property(GLOBAL PROPERTY SOLAR_OS_LWIP_ROUTING "${SOLAR_OS_PACKAGE_SERVICE_NETWORK}")
 
 set(SOLAR_OS_FLAVOR_STAMP
     "${SOLAR_OS_FLAVOR_NAME}:${SOLAR_OS_PACKAGE_LIST}"
@@ -598,6 +610,10 @@ idf_component_register(
     REQUIRES ${SOLAR_OS_REQUIRES}
     LDFRAGMENTS ${SOLAR_OS_LINKER_FRAGMENTS}
 )
+
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE SOLAR_OS_SDK_PSA_CRYPTO=1)
+endif()
 
 if(SOLAR_OS_PACKAGE_APP_CC)
     include("${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_cc_builtin.cmake")
@@ -759,7 +775,11 @@ endif()
 
 if(SOLAR_OS_PACKAGE_SERVICE_SC2)
     # SC2 SHA-256/HMAC on the mbedTLS backend (see protocol/sc2/README.md).
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE SC2_USE_MBEDTLS=1)
+    if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE SC2_USE_PSA=1)
+    else()
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE SC2_USE_MBEDTLS=1)
+    endif()
     # No PSRAM: SC2's low-RAM profile (protocol/sc2/README.md).
     if(NOT CONFIG_SPIRAM)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE SC2_LOW_RAM=1)

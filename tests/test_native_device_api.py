@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class NativeDeviceApiTest(unittest.TestCase):
     def run_configuration(self, enabled):
         with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'esp_idf_version.h').write_text('#define ESP_IDF_VERSION_MAJOR 5\n')
             # Deliberately different SDK enum numbers: the ABI must translate.
             names = ['UNDEFINED', 'ALL', 'EXT0', 'EXT1', 'TIMER', 'TOUCHPAD', 'ULP', 'GPIO',
                      'UART', 'UART1', 'UART2', 'WIFI', 'COCPU', 'COCPU_TRAP_TRIG', 'BT',

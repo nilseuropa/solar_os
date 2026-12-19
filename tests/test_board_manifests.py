@@ -619,6 +619,24 @@ class BoardManifestTest(unittest.TestCase):
                               "driver_audio_es8311_codecs"},
                              set(required_packages(board, self.drivers)))
 
+    def test_lilygo_t_hmi_pin_contract(self) -> None:
+        board = load_board_manifest(self.manifest_dir / "lilygo_t_hmi.toml", self.manifest_dir)
+        validate_board(board, self.drivers)
+        devices = {device["name"]: device for device in board["devices"]}
+        self.assertEqual(devices["display0"]["driver"], "st7789-i80")
+        display = devices["display0"]["bindings"]
+        self.assertEqual([display[f"d{i}"] for i in range(8)], [48, 47, 39, 40, 41, 42, 45, 46])
+        self.assertEqual((display["cs"], display["dc"], display["wr"], display["bl"]), (6, 7, 8, 38))
+        touch = devices["touch0"]["bindings"]
+        self.assertEqual((touch["spi"], touch["cs"], touch["irq"], touch["display"]),
+                         ("spi0", 2, 9, "display0"))
+        self.assertEqual(devices["storage0"]["bindings"], {"clk": 12, "cmd": 11, "d0": 13})
+        self.assertEqual(devices["battery0"]["bindings"], {"adc": 5, "divider": 2000})
+        self.assertEqual({pin["gpio"] for pin in board["pins"] if pin.get("user")}, {15, 16, 17, 18})
+        self.assertLessEqual({"driver_display_st7789_i80", "driver_xpt2046",
+                              "expansion_sdmmc", "driver_battery_adc"},
+                             set(required_packages(board, self.drivers)))
+
     def test_camera_accepts_named_board_bus_and_rejects_mixed_control_bindings(self) -> None:
         board = load_board_manifest(self.manifest_dir / "goouuu_esp32_s3cam.toml",
                                     self.manifest_dir)

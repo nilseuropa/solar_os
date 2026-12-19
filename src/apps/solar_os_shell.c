@@ -674,10 +674,6 @@ static const shell_command_t shell_builtin_commands[] = {
     {"meshcore", "MeshCore identity and radio messaging",
      solar_os_shell_cmd_meshcore},
 #endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-    {"reticulum", "Reticulum network identity and announces",
-     solar_os_shell_cmd_reticulum},
-#endif
 #if SOLAR_OS_PACKAGE_JOB_POCSAG
     {"pocsag", "POCSAG pager send and receive", solar_os_shell_cmd_pocsag},
 #endif
@@ -1101,22 +1097,6 @@ static const char * const meshcore_stream_subcommands[] = {
     "status", "list", "create", "remove",
 };
 static const char * const meshcore_stream_port_values[] = {"mser0", "mser1"};
-#endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-static const char * const reticulum_subcommands[] = {
-    "status", "identity", "announce", "announces",
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-    "lxmf",
-#endif
-};
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-static const char * const reticulum_lxmf_subcommands[] = {
-    "status", "announce", "open", "identity", "sync", "propagation",
-};
-#endif
-static const char * const reticulum_identity_subcommands[] = {
-    "show", "generate", "import", "export",
-};
 #endif
 
 static const char * const disk_subcommands[] = {
@@ -2435,15 +2415,6 @@ static const char * const path_meshcore_stream_create_port[] = {
 };
 static const char * const path_meshcore_stream_remove[] = {
     "meshcore", "stream", "remove"
-};
-#endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-static const char * const path_reticulum[] = {"reticulum"};
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-static const char * const path_reticulum_lxmf[] = {"reticulum", "lxmf"};
-#endif
-static const char * const path_reticulum_identity[] = {
-    "reticulum", "identity"
 };
 #endif
 static const char * const path_job_start_slip[] = {"job", "start", "slip"};
@@ -3877,14 +3848,6 @@ static const shell_completion_rule_t shell_completion_rules[] = {
                             meshcore_stream_port_values),
     SHELL_COMPLETION_ENDPOINT_IDS(path_meshcore_stream_create_port),
     SHELL_COMPLETION_MESHCORE_STREAMS(path_meshcore_stream_remove),
-#endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-    SHELL_COMPLETION_STATIC(path_reticulum, reticulum_subcommands),
-    SHELL_COMPLETION_STATIC(path_reticulum_identity,
-                            reticulum_identity_subcommands),
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-    SHELL_COMPLETION_STATIC(path_reticulum_lxmf, reticulum_lxmf_subcommands),
-#endif
 #endif
     SHELL_COMPLETION_PORTS(path_job_start_slip),
 #if SOLAR_OS_PACKAGE_JOB_SLIP
@@ -11709,11 +11672,37 @@ static bool shell_handle_log_follow_event(solar_os_context_t *ctx, const solar_o
     return event->type == SOLAR_OS_EVENT_TEXT;
 }
 
+#ifdef SOLAR_OS_BOARD_SHELL_KEY_ACTIONS
+static const struct {
+    uint8_t key;
+    const char *command;
+} shell_key_actions[] = SOLAR_OS_BOARD_SHELL_KEY_ACTIONS;
+#endif
+
 static void shell_handle_char(solar_os_context_t *ctx, char ch)
 {
     const bool repeated_tab = ch == '\t' && shell_session(ctx)->previous_key_was_tab;
 
     shell_session(ctx)->previous_key_was_tab = ch == '\t';
+
+#ifdef SOLAR_OS_BOARD_SHELL_KEY_ACTIONS
+    /* Board keys with a fixed action run it from an empty display-shell
+     * prompt only, so apps keep their own function-key behavior, typing is
+     * never hijacked, and function keys decoded from a serial or telnet
+     * terminal stay plain keys. */
+    if (shell_session(ctx)->input_len == 0 &&
+        solar_os_shell_io_kind(shell_io(ctx)) == SOLAR_OS_SHELL_IO_KIND_TERMINAL) {
+        for (size_t i = 0; i < sizeof(shell_key_actions) / sizeof(shell_key_actions[0]); i++) {
+            if (shell_key_actions[i].key == (uint8_t)ch) {
+                solar_os_shell_io_newline(shell_io(ctx));
+                if (shell_execute_line(ctx, shell_key_actions[i].command, false)) {
+                    shell_prompt(ctx);
+                }
+                return;
+            }
+        }
+    }
+#endif
 
     switch ((uint8_t)ch) {
     case SOLAR_OS_KEY_UP:

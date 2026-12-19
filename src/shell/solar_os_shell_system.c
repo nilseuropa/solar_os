@@ -95,13 +95,16 @@ static void format_bytes(uint64_t bytes, char *buffer, size_t buffer_len)
         return;
     }
 
-    const uint64_t tenths = ((bytes * 10ULL) + (scale / 2ULL)) / scale;
-    snprintf(buffer,
-             buffer_len,
+    const uint64_t tenths = (bytes / scale) * 10ULL +
+        ((bytes % scale) * 10ULL + scale / 2ULL) / scale;
+    char text[24];
+    snprintf(text,
+             sizeof(text),
              "%" PRIu64 ".%u %s",
              tenths / 10U,
              (unsigned)(tenths % 10ULL),
              units[unit_index]);
+    strlcpy(buffer, text, buffer_len);
 }
 
 #if SOLAR_OS_PACKAGE_SERVICE_AUDIO
@@ -397,7 +400,9 @@ static esp_err_t pkg_read_input(solar_os_shell_io_t *term, uint8_t *chars,
         *count = 0;
         return ESP_ERR_INVALID_STATE;
     }
-    return solar_os_shell_io_poll_input(term, chars, capacity, count);
+    const esp_err_t err = solar_os_shell_io_poll_input(term, chars, capacity, count);
+    /* A nonblocking read can time out while the port is still connected. */
+    return err == ESP_ERR_TIMEOUT ? ESP_OK : err;
 }
 
 static bool pkg_install_cancelled(void *user)
