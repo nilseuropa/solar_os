@@ -184,11 +184,11 @@ expansion = "I2C, SPI, UART, GPIO, ADC, PWM, and I2S."
 
 [devices.solar_synth]
 display = "LCDWIKI MSP3520 with a 480×320 landscape ILI9488, PWM backlight, and XPT2046 resistive touch on shared SPI."
-keyboard = "Six active-low GPIO buttons for Up, Down, Left, Right, Enter, and Escape."
+keyboard = "Two quadrature encoders for vertical and horizontal navigation. The push buttons send Enter and Tab."
 sound = "PCM5102 stereo I2S line output."
 storage = "Internal flash."
 connectivity = "MIDI IN and OUT via UART1, Wi-Fi, BLE, native USB CDC, and UART0."
-notes = "Based on the ESP32-S3-DevKitC-1-N16R8 with external display, touch, DAC, buttons, and MIDI interface circuitry."
+notes = "Based on the ESP32-S3-DevKitC-1-N16R8 with external display, touch, DAC, rotary encoders, and MIDI interface circuitry."
 
 [devices.qemu_esp32s3]
 display = "Headless; no virtual display."
@@ -228,16 +228,16 @@ keyboard = "BOOT/KEY button; no built-in keyboard."
 sound = "No built-in audio."
 storage = "microSD over one-bit SDMMC."
 connectivity = "Wi-Fi, BLE, native USB CDC, and CH340 USB-to-UART console."
-sensors = "Fixed DVP/SCCB camera wiring; OV2640 probing and QVGA/VGA JPEG capture. `cam-webd` provides single-client MJPEG streaming and JPEG snapshots with optional authentication."
+sensors = "Fixed DVP/SCCB camera wiring with OV2640 and OV5640 detection. Use `camera resolutions` to check the available formats and sizes. `cam-webd` provides single-client MJPEG streaming and JPEG snapshots with optional authentication."
 expansion = "One onboard WS2812 RGB LED; board-owned camera pins remain reserved."
 
 [devices.waveshare_esp32_s3_cam]
 display = "Headless firmware for revision 1.1. The optional SPI/QSPI LCD connector requires a panel profile."
-keyboard = "GPIO0 BOOT/KEY button and USB Serial/JTAG console."
+keyboard = "GPIO0 BOOT/KEY button."
 sound = "ES7210 dual-microphone capture and ES8311 output to a speaker connected to the onboard amplifier."
 storage = "16 MB flash, 8 MB PSRAM, and microSD over one-bit SDMMC."
 connectivity = "Wi-Fi, BLE, native USB serial, and shared I2C on J6. J11 signals are reserved for SDMMC."
-sensors = "DVP camera with OV5640 and OV3660 hardware JPEG, or GC2145 and GC0308 software JPEG up to VGA."
+sensors = "DVP camera with OV5640 and OV3660 hardware JPEG, or GC2145 and GC0308 software JPEG up to VGA. All four sensors support uncompressed RGB565 capture up to VGA."
 notes = "Build with `pio run -e waveshare_esp32_s3_cam`. The board expander initializes SD DAT3, battery enable, and the USER LED. Battery voltage and charge telemetry are unavailable."
 
 [devices.esp32_devkitc_v4_wrover]
@@ -270,7 +270,7 @@ notes = "GNSS and NFC power start disabled; enable them with `gnss power on` and
 
 [devices.thinknode_m9]
 display = "320×240 ST7789 LCD with brightness control."
-keyboard = "Built-in 37-key STC8H QWERTY keypad with backlight and a compose layer."
+keyboard = "Backlit 37-key STC8H QWERTY keypad. At an empty display prompt, Home, Messages, Maps and Pin open Launcher, Chat, Help and Contacts. The Message key arms editing shortcuts and extra characters."
 sound = "Passive PWM buzzer."
 storage = "microSD over SPI."
 connectivity = "Wi-Fi, BLE, CH340K USB-to-UART console, and LR1110 LoRa through the lr11xx driver as radio0; the default radio profile uses 915 MHz and a 3.3 V TCXO."
@@ -303,7 +303,7 @@ notes = "Set DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. The modem UART be
 
 [devices.waveshare_esp32_s3_sim7670g_4g_epaper]
 display = "Fixed external 400×300 SSD1683 e-paper display on SPI2 with Fastwave pulse refresh by default."
-keyboard = "Fixed external M5Stack TAB5 I2C keyboard at address `0x6d`, with interrupt on GPIO14. Rotary switch with Up on GPIO41, Down on GPIO40, and KEY on GPIO39."
+keyboard = "Fixed external M5Stack TAB5 I2C keyboard at address `0x6d`, with interrupt on GPIO14. The navigation encoder uses A on GPIO41 and B on GPIO40, with its KEY switch on GPIO39."
 sound = "No board audio configured."
 storage = "microSD over one-bit SDMMC."
 connectivity = "Wi-Fi, BLE, CH343 USB-to-UART console, and SIM7670G AT/IPv4 PPP access over UART1."
