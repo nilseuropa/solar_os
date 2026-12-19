@@ -6744,6 +6744,9 @@
         "int ( * status ) ( solar_os_mqtt_status_t * )"
       ]
     },
+    "solar_os_native_named_job_descriptor_v1_t": {
+      "declaration": "struct { solar_os_native_job_descriptor_v1_t base ; const char * name ; } solar_os_native_named_job_descriptor_v1_t"
+    },
     "solar_os_native_net_api_v1_t": {
       "table": [
         "uint32_t abi_version , struct_size , capabilities",

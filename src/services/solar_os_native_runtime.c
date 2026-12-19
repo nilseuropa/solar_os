@@ -52,6 +52,7 @@ typedef struct native_resident_slot {
     size_t registration_refs;
     solar_os_module_type_t type;
     char id[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
+    char job_name[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
     char summary[SOLAR_OS_NATIVE_SUMMARY_MAX];
     void *image;
     solar_os_native_job_descriptor_v1_t job_descriptor;
@@ -215,7 +216,7 @@ static int native_library_acquire_loaded(const char *id, uint32_t abi_version,
     return result;
 }
 
-static bool native_library_id_valid(const char *id)
+static bool native_module_id_valid(const char *id)
 {
     if (!native_descriptor_text_valid(id, SOLAR_OS_MODULE_PACKAGE_ID_MAX) ||
         !strcmp(id, ".") || !strcmp(id, "..")) return false;
@@ -231,7 +232,7 @@ int solar_os_native_library_acquire(const char *id, uint32_t abi_version,
 {
     if (token) *token = 0U;
     if (api) *api = NULL;
-    if (!native_library_id_valid(id) ||
+    if (!native_module_id_valid(id) ||
         !abi_version || minimum_struct_size < sizeof(solar_os_native_library_api_header_v1_t) ||
         !token || !api) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     native_library_lease_t *lease = solar_os_memory_calloc(1, sizeof(*lease),
@@ -377,7 +378,14 @@ int solar_os_native_register_job(
         descriptor->start == NULL || descriptor->stop == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    const char *name = descriptor->id;
+    if (descriptor->struct_size >= sizeof(solar_os_native_named_job_descriptor_v1_t)) {
+        const solar_os_native_named_job_descriptor_v1_t *named = (const void *)descriptor;
+        if (!native_module_id_valid(named->name)) return ESP_ERR_INVALID_ARG;
+        name = named->name;
+    }
     slot->job_descriptor = *descriptor;
+    snprintf(slot->job_name, sizeof(slot->job_name), "%s", name);
     snprintf(slot->summary, sizeof(slot->summary), "%s", descriptor->summary);
     slot->registered = true;
     return ESP_OK;
@@ -684,7 +692,7 @@ static esp_err_t native_register_resident(native_resident_slot_t *slot)
     if (slot->type == SOLAR_OS_MODULE_TYPE_LIBRARY) return ESP_OK;
     if (slot->type == SOLAR_OS_MODULE_TYPE_JOB) {
         slot->job = (solar_os_job_t) {
-            .name = slot->id,
+            .name = slot->job_name,
             .summary = slot->summary,
             .kind = SOLAR_OS_JOB_KIND_BACKGROUND,
             .tick_interval_ms = slot->job_descriptor.tick_interval_ms,
@@ -695,7 +703,7 @@ static esp_err_t native_register_resident(native_resident_slot_t *slot)
             .event_with_user = slot->job_descriptor.tick != NULL ?
                 native_job_event_callback : NULL,
         };
-        return solar_os_jobs_register_dynamic(slot->id,
+        return solar_os_jobs_register_dynamic(slot->job.name,
                                               slot->summary,
                                               &slot->job);
     }
@@ -729,7 +737,7 @@ static esp_err_t native_unregister_resident(native_resident_slot_t *slot)
             ESP_OK : ESP_ERR_INVALID_STATE;
     }
     if (slot->type == SOLAR_OS_MODULE_TYPE_JOB) {
-        return solar_os_jobs_unregister_dynamic(slot->id, &slot->job);
+        return solar_os_jobs_unregister_dynamic(slot->job.name, &slot->job);
     }
     if (slot->type == SOLAR_OS_MODULE_TYPE_DRIVER) {
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
