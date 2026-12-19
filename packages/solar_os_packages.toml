@@ -491,9 +491,9 @@ category = "Radio"
 members = ["job_meshcore_ble"]
 
 [groups.reticulum]
-label = "Reticulum"
+label = "Host services for the Reticulum module"
 category = "Network"
-members = ["service_lxmf"]
+members = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_script_net", "service_wifi"]
 
 [groups.audio_commands]
 label = "Audio playback and recording commands"
@@ -1385,10 +1385,6 @@ label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
 
-[packages.service_lxmf]
-label = "service.lxmf"
-depends = ["service_reticulum"]
-
 [packages.service_contacts]
 label = "service.contacts"
 sources = ["services/solar_os_contacts.c"]
@@ -2113,14 +2109,6 @@ any_capabilities = ["expansion_spi", "expansion_gpio", "expansion_uart"]
 label = "service.meshcore-ble"
 depends = ["service_meshcore_common", "service_ble"]
 capabilities = ["ble", "psram"]
-
-[packages.service_reticulum]
-label = "service.reticulum"
-depends = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_script_net", "service_wifi"]
-sources = ["services/solar_os_reticulum_client.c"]
-requires = ["bootloader_support", "bt", "esp_timer", "lwip", "mbedtls", "nvs_flash"]
-targets = ["esp32s3"]
-capabilities = ["psram", "sd", "wifi"]
 
 [packages.expansion_rfm69]
 label = "expansion.rfm69"

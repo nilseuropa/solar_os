@@ -3,9 +3,6 @@
 
 #include <stdatomic.h>
 
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-#include "solar_os_lxmf.h"
-#endif
 #if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
 #include "solar_os_meshcore_instances.h"
 #endif
@@ -61,15 +58,9 @@ esp_err_t solar_os_messaging_discover(void)
     static atomic_flag discovering = ATOMIC_FLAG_INIT;
     if (atomic_flag_test_and_set(&discovering)) return ESP_ERR_INVALID_STATE;
 
-    /* The two legacy SDK adapters bind their host tables before they can
-     * publish their classes. Their registration and forms use the same
-     * Messaging registry as firmware providers and discoverable libraries. */
     static esp_err_t (*const adapters[])(void) = {
 #if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
         solar_os_meshcore_instances_init,
-#endif
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-        solar_os_lxmf_init,
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
         discover_libraries,

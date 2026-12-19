@@ -4,7 +4,6 @@
 #include "messaging_service_test.c"
 #undef main
 #include "../../src/apps/solar_os_messages.c"
-#include "solar_os_lxmf.h"
 
 #define TEST_ROWS 32U
 #define TEST_COLS 100U
@@ -129,8 +128,8 @@ static esp_err_t lxmf_create(const char *name, int argc, const char *const *argv
 {
     (void)argc; (void)argv;
     form_config_t config = {0};
-    esp_err_t error = solar_os_messaging_instance_create(SOLAR_OS_LXMF_CLASS, name, &config, sizeof(config), id);
-    if (error == ESP_OK) error = solar_os_messaging_instance_register(*id, SOLAR_OS_LXMF_CLASS, name, &configs[*id]);
+    esp_err_t error = solar_os_messaging_instance_create("lxmf", name, &config, sizeof(config), id);
+    if (error == ESP_OK) error = solar_os_messaging_instance_register(*id, "lxmf", name, &configs[*id]);
     return error;
 }
 
@@ -167,10 +166,10 @@ static esp_err_t lxmf_write(void *ctx, unsigned form, const char *name,
     return lxmf_create(name, 0, NULL, id);
 }
 
-esp_err_t solar_os_lxmf_init(void)
+esp_err_t solar_os_messaging_discover(void)
 {
     static const solar_os_messaging_provider_class_t lxmf_class = {
-        .name = SOLAR_OS_LXMF_CLASS, .create = lxmf_create, .settings_read = lxmf_read, .settings_write = lxmf_write,
+        .name = "lxmf", .create = lxmf_create, .settings_read = lxmf_read, .settings_write = lxmf_write,
     };
     return reticulum_installed ? solar_os_messaging_class_register(&lxmf_class) : ESP_ERR_NOT_FOUND;
 }

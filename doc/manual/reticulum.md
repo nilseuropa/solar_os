@@ -5,11 +5,11 @@ section = "service"
 summary = "Connect to Reticulum over TCP or LoRa and exchange LXMF messages"
 aliases = ["reticulum.job"]
 keywords = "reticulum rns tcp announce destination identity mesh microreticulum hdlc"
-packages_any = ["service_reticulum"]
+packages_any = ["service_messaging"]
 +++
 # Reticulum network stack
 
-The Reticulum module uses microReticulum to connect to an existing node over
+The [Reticulum module](https://github.com/vulcanlogic/solaros-reticulum) uses microReticulum to connect to an existing node over
 TCP, a LoRa packet radio using RNode framing, or both. Install the package
 on supported ESP32-S3 builds with PSRAM, SD storage, and Wi-Fi. The package
 installs the shell command, background job, and LXMF provider.
