@@ -4,6 +4,7 @@
 #include <sys/lock.h>
 
 #include "driver/gpio.h"
+#include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -16,6 +17,11 @@
 #include "solar_os_rgb565.h"
 #include "solar_os_indexed_raster.h"
 #include "solar_os_memory.h"
+
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+#include "esp_lcd_panel_io.h"
+#endif
+
 #define ILI9341_RGB565_BLACK 0x0000
 #define ILI9341_RGB565_WHITE 0xffff
 #define ILI9341_DMA_LINES 4U
@@ -66,6 +72,73 @@ static uint64_t gpio_pin_mask(gpio_num_t pin) {
   return gpio_valid(pin) ? (1ULL << (unsigned)pin) : 0ULL;
 }
 
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+static bool IRAM_ATTR i80_color_done(esp_lcd_panel_io_handle_t io,
+                                     esp_lcd_panel_io_event_data_t *event,
+                                     void *context) {
+  (void)io;
+  (void)event;
+  BaseType_t woken = pdFALSE;
+  xSemaphoreGiveFromISR((SemaphoreHandle_t)context, &woken);
+  return woken == pdTRUE;
+}
+
+static esp_err_t ili9341_validate_i80_pins(const tft_ili9341_config_t *config) {
+  uint64_t used = 0;
+  const int pins[] = {
+      config->cs_pin, config->dc_pin, config->i80_wr_pin,
+      config->i80_data_pins[0], config->i80_data_pins[1],
+      config->i80_data_pins[2], config->i80_data_pins[3],
+      config->i80_data_pins[4], config->i80_data_pins[5],
+      config->i80_data_pins[6], config->i80_data_pins[7],
+      config->reset_pin, config->backlight_pin, config->power_pin,
+  };
+  for (size_t i = 0; i < sizeof(pins) / sizeof(pins[0]); i++) {
+    if (i >= 11U && pins[i] == -1) continue;
+    if (!GPIO_IS_VALID_OUTPUT_GPIO(pins[i])) return ESP_ERR_INVALID_ARG;
+    const uint64_t bit = 1ULL << pins[i];
+    if (used & bit) return ESP_ERR_INVALID_ARG;
+    used |= bit;
+  }
+  return ESP_OK;
+}
+
+static esp_err_t ili9341_init_i80(tft_ili9341_t *display) {
+  const tft_ili9341_config_t *config = &display->config;
+  esp_lcd_i80_bus_config_t bus = {
+      .dc_gpio_num = config->dc_pin,
+      .wr_gpio_num = config->i80_wr_pin,
+      .clk_src = LCD_CLK_SRC_DEFAULT,
+      .bus_width = 8,
+      .max_transfer_bytes = display->line_buffer_size,
+  };
+  memcpy(bus.data_gpio_nums, config->i80_data_pins, sizeof(config->i80_data_pins));
+  display->i80_transfers_done = xSemaphoreCreateCounting(2, 0);
+  if (display->i80_transfers_done == NULL) return ESP_ERR_NO_MEM;
+  ESP_RETURN_ON_ERROR(esp_lcd_new_i80_bus(&bus, &display->i80_bus),
+                      TAG, "i80 bus init failed");
+  const esp_lcd_panel_io_i80_config_t io = {
+      .cs_gpio_num = config->cs_pin,
+      .pclk_hz = config->i80_clock_hz,
+      .trans_queue_depth = 2,
+      .on_color_trans_done = i80_color_done,
+      .user_ctx = display->i80_transfers_done,
+      .lcd_cmd_bits = 8,
+      .lcd_param_bits = 8,
+      .dc_levels.dc_data_level = 1,
+      /* The shared renderer already writes RGB565 high byte first. */
+  };
+  return esp_lcd_new_panel_io_i80(display->i80_bus, &io, &display->i80_io);
+}
+#endif
+
+static bool ili9341_transport_ready(const tft_ili9341_t *display) {
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (display->i80_io != NULL) return true;
+#endif
+  return display->spi != NULL;
+}
+
 static esp_err_t ili9341_tx_byte(tft_ili9341_t *display, uint8_t value) {
   spi_transaction_t transaction = {
       .flags = SPI_TRANS_USE_TXDATA,
@@ -78,6 +151,14 @@ static esp_err_t ili9341_tx_byte(tft_ili9341_t *display, uint8_t value) {
 
 static esp_err_t ili9341_tx_bytes(tft_ili9341_t *display, const uint8_t *data,
                                   size_t length) {
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (display->i80_io != NULL) {
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_color(display->i80_io, -1, data, length),
+                        TAG, "i80 pixel transmit failed");
+    xSemaphoreTake(display->i80_transfers_done, portMAX_DELAY);
+    return ESP_OK;
+  }
+#endif
   while (length > 0) {
     const size_t chunk =
         length > display->line_buffer_size ? display->line_buffer_size : length;
@@ -100,6 +181,10 @@ static esp_err_t ili9341_tx_bytes(tft_ili9341_t *display, const uint8_t *data,
 
 static esp_err_t ili9341_cmd_data(tft_ili9341_t *display, uint8_t command,
                                   const uint8_t *data, size_t length) {
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (display->i80_io != NULL)
+    return esp_lcd_panel_io_tx_param(display->i80_io, command, data, length);
+#endif
   ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 0), TAG,
                       "dc command failed");
   ESP_RETURN_ON_ERROR(ili9341_tx_byte(display, command), TAG,
@@ -115,6 +200,14 @@ static esp_err_t ili9341_cmd_data(tft_ili9341_t *display, uint8_t command,
 
 static esp_err_t ili9341_cmd(tft_ili9341_t *display, uint8_t command) {
   return ili9341_cmd_data(display, command, NULL, 0);
+}
+
+static esp_err_t ili9341_begin_pixel_write(tft_ili9341_t *display) {
+  ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG, "ram write failed");
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (display->i80_io != NULL) return ESP_OK;
+#endif
+  return gpio_set_level(display->config.dc_pin, 1);
 }
 
 static bool ili9341_checked_cmd_data(tft_ili9341_t *display, uint8_t command,
@@ -235,14 +328,18 @@ static void ili9341_set_backlight_power(tft_ili9341_t *display, bool on) {
 }
 
 static esp_err_t ili9341_configure_control_pins(tft_ili9341_t *display) {
+  bool gpio_dc = true;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  gpio_dc = display->config.i80_clock_hz == 0;
+#endif
   uint64_t pin_mask = 0;
-  pin_mask |= gpio_pin_mask(display->config.dc_pin);
+  if (gpio_dc) pin_mask |= gpio_pin_mask(display->config.dc_pin);
   pin_mask |= gpio_pin_mask(display->config.reset_pin);
   pin_mask |= gpio_pin_mask(display->config.backlight_pin);
   pin_mask |= gpio_pin_mask(display->config.power_pin);
 
   if (pin_mask == 0) {
-    return ESP_ERR_INVALID_ARG;
+    return gpio_dc ? ESP_ERR_INVALID_ARG : ESP_OK;
   }
 
   const gpio_config_t io_config = {
@@ -259,8 +356,10 @@ static esp_err_t ili9341_configure_control_pins(tft_ili9341_t *display) {
     ESP_RETURN_ON_ERROR(gpio_sleep_sel_dis(display->config.backlight_pin), TAG,
                         "backlight sleep retention failed");
   }
-  ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
-                      "dc high failed");
+  if (gpio_dc) {
+    ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
+                        "dc high failed");
+  }
   if (gpio_valid(display->config.reset_pin)) {
     ESP_RETURN_ON_ERROR(gpio_set_level(display->config.reset_pin, 1), TAG,
                         "rst high failed");
@@ -351,9 +450,7 @@ static esp_err_t ili9341_fill_screen(tft_ili9341_t *display, uint16_t rgb565) {
       ili9341_set_window(display, 0, 0, display->config.width - 1,
                          display->config.height - 1),
       TAG, "window failed");
-  ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG, "ram write failed");
-  ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
-                      "dc data failed");
+  ESP_RETURN_ON_ERROR(ili9341_begin_pixel_write(display), TAG, "fill ram write failed");
 
   ili9341_fill_line(display, rgb565, display->config.width);
   for (uint16_t row = 0; row < display->config.height; row++) {
@@ -446,11 +543,18 @@ static esp_err_t ili9341_transmit_rendered_lines(
   for (uint16_t row = 0U; row < height;) {
     const size_t slot = batch & 1U;
     if (queued == 2U) {
-      spi_transaction_t *completed = NULL;
-      transmit_err = spi_device_get_trans_result(
-          display->spi, &completed, portMAX_DELAY);
-      if (transmit_err != ESP_OK) {
-        break;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+      if (display->i80_io != NULL) {
+        xSemaphoreTake(display->i80_transfers_done, portMAX_DELAY);
+      } else
+#endif
+      {
+        spi_transaction_t *completed = NULL;
+        transmit_err = spi_device_get_trans_result(
+            display->spi, &completed, portMAX_DELAY);
+        if (transmit_err != ESP_OK) {
+          break;
+        }
       }
       queued--;
     }
@@ -462,14 +566,21 @@ static esp_err_t ili9341_transmit_rendered_lines(
     }
     if (display->config.ili9488)
       ili9488_expand_rgb565(line_buffers[slot], rows * width);
-    transactions[slot].length = rows * row_bytes * 8U;
-    /* ESP-IDF fills a zero RX length from TX length for full-duplex devices.
-     * Clear that derived value before reusing a descriptor for a shorter final
-     * band, or the transaction is rejected as RX-longer-than-TX. */
-    transactions[slot].rxlength = 0U;
-    transactions[slot].tx_buffer = line_buffers[slot];
-    transmit_err = spi_device_queue_trans(
-        display->spi, &transactions[slot], portMAX_DELAY);
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+    if (display->i80_io != NULL) {
+      transmit_err = esp_lcd_panel_io_tx_color(display->i80_io, -1,
+                                               line_buffers[slot], rows * row_bytes);
+    } else
+#endif
+    {
+      transactions[slot].length = rows * row_bytes * 8U;
+      /* ESP-IDF derives the RX length from the TX length. Clear it before
+       * reusing a descriptor for a shorter band. */
+      transactions[slot].rxlength = 0U;
+      transactions[slot].tx_buffer = line_buffers[slot];
+      transmit_err = spi_device_queue_trans(
+          display->spi, &transactions[slot], portMAX_DELAY);
+    }
     if (transmit_err != ESP_OK) {
       break;
     }
@@ -478,10 +589,17 @@ static esp_err_t ili9341_transmit_rendered_lines(
     batch++;
   }
   while (queued > 0U) {
-    spi_transaction_t *completed = NULL;
-    const esp_err_t drain_err = spi_device_get_trans_result(
-        display->spi, &completed, portMAX_DELAY);
-    if (transmit_err == ESP_OK) transmit_err = drain_err;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+    if (display->i80_io != NULL) {
+      xSemaphoreTake(display->i80_transfers_done, portMAX_DELAY);
+    } else
+#endif
+    {
+      spi_transaction_t *completed = NULL;
+      const esp_err_t drain_err = spi_device_get_trans_result(
+          display->spi, &completed, portMAX_DELAY);
+      if (transmit_err == ESP_OK) transmit_err = drain_err;
+    }
     queued--;
   }
   return transmit_err;
@@ -493,9 +611,7 @@ static esp_err_t ili9341_present_window(
   ESP_RETURN_ON_ERROR(
       ili9341_set_window(display, area.x, area.y, area.x + area.width - 1,
                          area.y + area.height - 1), TAG, "window failed");
-  ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x2c), TAG, "ram write failed");
-  ESP_RETURN_ON_ERROR(gpio_set_level(display->config.dc_pin, 1), TAG,
-                      "dc data failed");
+  ESP_RETURN_ON_ERROR(ili9341_begin_pixel_write(display), TAG, "ram write failed");
   return ili9341_transmit_rendered_lines(display, area.width, area.height,
                                          render, context);
 }
@@ -895,7 +1011,7 @@ static esp_err_t ili9488_present_index8(
 
 esp_err_t tft_ili9341_present_surface(
     tft_ili9341_t *display, const solar_os_display_surface_t *surface) {
-  if (display == NULL || display->spi == NULL || surface == NULL ||
+  if (display == NULL || !ili9341_transport_ready(display) || surface == NULL ||
       surface->format != SOLAR_OS_DISPLAY_FORMAT_INDEX8 ||
       surface->data == NULL || surface->palette_rgb565 == NULL ||
       surface->palette_size < 256U || surface->dirty_tiles == NULL ||
@@ -1136,7 +1252,7 @@ static void ili9341_render_frame_line(tft_ili9341_t *display,
 
 esp_err_t tft_ili9341_present_frame(
     tft_ili9341_t *display, const solar_os_display_raster_t *frame) {
-  if (display == NULL || display->spi == NULL || frame == NULL ||
+  if (display == NULL || !ili9341_transport_ready(display) || frame == NULL ||
       (frame->format != SOLAR_OS_DISPLAY_FORMAT_INDEX2 &&
        frame->format != SOLAR_OS_DISPLAY_FORMAT_INDEX8 &&
        frame->format != SOLAR_OS_DISPLAY_FORMAT_RGB565) || frame->data == NULL ||
@@ -1350,6 +1466,19 @@ static esp_err_t ili9341_full_init(tft_ili9341_t *display) {
   }
   vTaskDelay(pdMS_TO_TICKS(120));
 
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (display->i80_io != NULL) {
+    const uint8_t colmod = 0x55;
+    ESP_RETURN_ON_ERROR(ili9341_cmd(display, 0x11), TAG, "sleep out failed");
+    vTaskDelay(pdMS_TO_TICKS(120));
+    ESP_RETURN_ON_ERROR(ili9341_cmd_data(display, 0x36, &display->config.madctl, 1),
+                        TAG, "MADCTL setup failed");
+    ESP_RETURN_ON_ERROR(ili9341_cmd_data(display, 0x3a, &colmod, 1),
+                        TAG, "pixel format setup failed");
+    ESP_RETURN_ON_ERROR(ili9341_cmd(display, display->config.invert_color ? 0x21 : 0x20),
+                        TAG, "color inversion setup failed");
+  } else
+#endif
   if (display->config.gc9a01) {
     ESP_RETURN_ON_ERROR(solar_os_gc9a01_init_registers(display), TAG,
                         "GC9A01 init failed");
@@ -1584,12 +1713,20 @@ static uint8_t *ili9341_alloc_framebuffer(size_t size) {
 
 esp_err_t tft_ili9341_init(tft_ili9341_t *display,
                            const tft_ili9341_config_t *config) {
-  if (display == NULL || config == NULL || config->spi_bus == NULL ||
-      config->spi_bus[0] == '\0' || !gpio_valid(config->cs_pin) ||
+  if (display == NULL || config == NULL || !gpio_valid(config->cs_pin) ||
       !gpio_valid(config->dc_pin) || config->width == 0 ||
       config->height == 0 || config->width > 480 || config->height > 480) {
     return ESP_ERR_INVALID_ARG;
   }
+  bool parallel = false;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  parallel = config->i80_clock_hz != 0;
+  if (parallel) {
+    ESP_RETURN_ON_ERROR(ili9341_validate_i80_pins(config), TAG, "invalid i80 pins");
+  }
+#endif
+  if (!parallel && (config->spi_bus == NULL || config->spi_bus[0] == '\0'))
+    return ESP_ERR_INVALID_ARG;
 
   memset(display, 0, sizeof(*display));
   display->config = *config;
@@ -1606,7 +1743,7 @@ esp_err_t tft_ili9341_init(tft_ili9341_t *display,
   display->tile_height = (display->config.height + 7U) / 8U;
   display->buffer_row_bytes = display->tile_width * 8U;
   display->display_info = ili9341_display_info_template;
-  display->display_info.sck_clock_hz = display->config.spi_clock_hz;
+  display->display_info.sck_clock_hz = parallel ? 0U : display->config.spi_clock_hz;
   display->display_info.tile_width = display->tile_width;
   display->display_info.tile_height = display->tile_height;
   display->display_info.pixel_width = display->config.width;
@@ -1627,15 +1764,24 @@ esp_err_t tft_ili9341_init(tft_ili9341_t *display,
       .queue_size = 2,
       .flags = SPI_DEVICE_HALFDUPLEX,
   };
-  ESP_RETURN_ON_ERROR(
-      solar_os_bus_spi_add_device(display->config.spi_bus, &device_config,
-                                  &display->spi),
-      TAG, "spi add device failed");
-
   display->line_buffer_size =
       ili9341_wire_row_bytes(display, display->config.width) * ILI9341_DMA_LINES;
-  /* SPI transmits directly from this line buffer, so it must be internal DMA
-   * memory. */
+  esp_err_t transport_err;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (parallel) {
+    transport_err = ili9341_init_i80(display);
+  } else
+#endif
+  {
+    transport_err = solar_os_bus_spi_add_device(display->config.spi_bus,
+                                                &device_config, &display->spi);
+  }
+  if (transport_err != ESP_OK) {
+    tft_ili9341_deinit(display);
+    return transport_err;
+  }
+
+  /* The LCD transport transmits directly from these internal DMA buffers. */
   display->line_buffer = heap_caps_malloc(display->line_buffer_size,
                                           MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
   display->line_buffer_alt = heap_caps_malloc(
@@ -1709,7 +1855,7 @@ esp_err_t tft_ili9341_shutdown(tft_ili9341_t *display) {
 }
 
 esp_err_t tft_ili9341_resume(tft_ili9341_t *display) {
-  if (display == NULL || display->spi == NULL || display->buffer == NULL ||
+  if (display == NULL || !ili9341_transport_ready(display) || display->buffer == NULL ||
       display->line_buffer == NULL || display->line_buffer_alt == NULL) {
     return ESP_ERR_INVALID_STATE;
   }
@@ -1753,6 +1899,30 @@ void tft_ili9341_deinit(tft_ili9341_t *display) {
 
   ili9341_set_backlight_power(display, false);
 
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+  if (display->i80_io != NULL) {
+    esp_lcd_panel_io_del(display->i80_io);
+    display->i80_io = NULL;
+  }
+  if (display->i80_bus != NULL) {
+    esp_lcd_del_i80_bus(display->i80_bus);
+    display->i80_bus = NULL;
+    gpio_reset_pin(display->config.cs_pin);
+    gpio_reset_pin(display->config.dc_pin);
+    gpio_reset_pin(display->config.i80_wr_pin);
+    for (size_t i = 0; i < 8U; i++) gpio_reset_pin(display->config.i80_data_pins[i]);
+  }
+  if (display->i80_transfers_done != NULL) {
+    vSemaphoreDelete(display->i80_transfers_done);
+    display->i80_transfers_done = NULL;
+  }
+  if (display->config.i80_clock_hz != 0) {
+    if (display->config.backlight_pwm && gpio_valid(display->config.backlight_pin))
+      pwm_port_stop(display->config.backlight_pin);
+    if (gpio_valid(display->config.power_pin)) gpio_set_level(display->config.power_pin, 0);
+    if (gpio_valid(display->config.reset_pin)) gpio_reset_pin(display->config.reset_pin);
+  }
+#endif
   if (display->spi != NULL) {
     spi_bus_remove_device(display->spi);
     display->spi = NULL;
