@@ -305,7 +305,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(credentials, "credentials", solar_os_native_credenti
     M(remove) \
     M(remove_provider) \
     M(wipe) \
-    M(kind_name)
+    M(kind_name) \
+    M(location)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

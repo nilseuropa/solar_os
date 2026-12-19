@@ -281,6 +281,7 @@ static const solar_os_native_credentials_api_v1_t credentials_api = {
     .put = credentials_put, .read_secret = credentials_read, .remove = credentials_remove,
     .remove_provider = credentials_remove_provider, .wipe = solar_os_credentials_wipe,
     .kind_name = solar_os_credential_kind_name,
+    .location = solar_os_credentials_location,
 };
 #endif
 

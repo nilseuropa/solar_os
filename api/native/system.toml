@@ -563,6 +563,7 @@ solar_os_credentials_read_secret = ["credentials.read_secret"]
 solar_os_credentials_remove = ["credentials.remove"]
 solar_os_credentials_remove_provider = ["credentials.remove_provider"]
 solar_os_credentials_wipe = ["credentials.wipe"]
+solar_os_credentials_location = ["credentials.location"]
 solar_os_credential_kind_name = ["credentials.kind_name"]
 solar_os_sessions_create_display_app = ["sessions.open_display_app"]
 solar_os_sessions_create_display_app_at = ["sessions.open_display_app"]
@@ -2309,6 +2310,7 @@ solar_os_wifi_get_status_text = ["wifi.status_text"]
 solar_os_crypto_sha256_init = ["crypto.hash_create"]
 solar_os_crypto_sha256_free = ["crypto.close"]
 solar_os_crypto_sha256_start = ["crypto.hash_start"]
+solar_os_crypto_sha256_clone = ["crypto.hash_clone"]
 solar_os_crypto_sha256_update = ["crypto.hash_update"]
 solar_os_crypto_sha256_finish = ["crypto.hash_finish"]
 solar_os_crypto_sha256_once = ["crypto.hash_once"]
@@ -2877,43 +2879,43 @@ review = "f003e8913f6880d67727a115a004908ddc0911bb600725b7134e89ed3c7d47c6"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
-review = "e3bbb3e8035d03a564415afe19ae7af9131d46f376273df13f348d2121ac6ef7"
+review = "7d1b4890a0f0fb6bd21aff8360203cac162b1412698330df90827983cd8a1a94"
 
 [internal.solar_os_native_handle_acquire]
 reason = "Core providers borrow a typed token state under a registry reference while executing a service operation."
-review = "b2b9ba2f0942ab3dd7ab66d5cb306cc650f4749a960dc6ef4bb2a6c217e373e4"
+review = "e85a43cc2a3c5a15b911e092142d5a92b0eddf1b4cc4a18349dea1d55395c7ec"
 
 [internal.solar_os_native_handle_release]
 reason = "Core providers release a token registry reference after using host-private state."
-review = "c0adc2eb6f338dcfc52bf7ca30b4f53b39a4aa67cabf3e04307306e910741de5"
+review = "e7d4f8471145a723e9834a86aca40fb3877c56d2230fd206268edd4984603995"
 
 [internal.solar_os_native_handle_close]
 reason = "The Core token registry retires a slot and invokes its internal destructor. The owning service exposes type-specific close operations."
-review = "3a9c8b3f5b3531509ca0b136c43c2ddfc768dc14b137bdb262b3e047b4c85d62"
+review = "e8810e2e52b053598b2ad45cfc96152df6f6389f082b5360865a9c66f03b103c"
 
 [internal.solar_os_native_handle_close_kind]
 reason = "Core service close paths verify the token type before retiring its slot."
-review = "0923c1948cffe6599f838b54858d37b66eb9faa491f81f4a7fb626508c8ba6ed"
+review = "6cc131119e585d75cc474a7ec3779f06eebb44fb331f0aff564b8ba11b666cf6"
 
 [internal.solar_os_native_handle_count]
 reason = "This registry diagnostic counts private token slots and is used by host lifecycle tests."
-review = "b7c11acb4d8809dbf9b38a1707e7e4a9b6228cdc40de2119a9d2b69c75d13421"
+review = "e5e4408bfb784deeea75da92c761db0d508cc58daae897bc3dcc43fb62f9964a"
 
 [internal.solar_os_native_handle_create_owned]
 reason = "Core providers tie a registry slot to an opaque host lifecycle identity. Applications obtain tokens from their scoped service."
-review = "5f1c30e75498aad4dc01947c7142a0c6d4d74cb4985039cf15dd69be0d30e167"
+review = "7b168c9f9f1f9d6226b75cf3865941b7c180d33230bdcfbf21ea21b24bbe0761"
 
 [internal.solar_os_native_handle_acquire_owned]
 reason = "Core providers verify the owning lifecycle identity while borrowing typed state."
-review = "b9d1666a58855b0301a8d1f75103613e274a92c5d9a89933f3b1b65d48510c0f"
+review = "95f8b535591088b62959a274fcb72cea1379be5a98716f70823c92e405d3497c"
 
 [internal.solar_os_native_handle_close_owned]
 reason = "Core providers verify the owning lifecycle identity before closing typed state."
-review = "a1be3252c480b3f4e2604a9cbf1317dba045d0c3fd4d8887771c173648f8356d"
+review = "97ab1be6d868a2cf3a447d64031d4c06a2529bdc5d1c9c0e5a06cca026e4c6bc"
 
 [internal.solar_os_native_handle_close_owner]
 reason = "Core quiesces and closes remaining scoped handles before freeing the owning application context."
-review = "0f0d162da199bb620a55bbefe461c455179a5137b7dce9bd4682220dfae5e723"
+review = "b1db2d6d248f5f7e397d8c7562080d7073eb3a656039988eea5294aafb0bf5b9"
 
 [internal.solar_os_disk_image_close_owner]
 reason = "The native foreground host closes images owned by its private context before freeing that context."
@@ -3393,7 +3395,7 @@ review = "1ee13ea0597663e579e78ceb8c0815050d24c33ca38497a47fcdb0aa6435aa2f"
 
 [internal.solar_os_credentials_init]
 reason = "Boot or a built-in provider initializes the credential cache and loads persisted records before serving requests."
-review = "8c728132fad11371247115ab95ec8f3c2edba9d03da3d155f35140bcedd1f2bc"
+review = "0fc58a39d2a648dd7691b5bcdeb3b09be85b5c68759ed7f407504816ebf8bba4"
 
 [internal.solar_os_docs_init]
 reason = "Boot revalidates the saved manual catalog and activates the local documentation index."
@@ -4385,11 +4387,11 @@ review = "fb9bb8cb398a4e96944369ff66cbc84688f968b6ccb3c35b991b1ed23722f6e0"
 
 [internal.solar_os_native_handle_acquire_exclusive]
 reason = "A Core ABI adapter reserves its typed state for one operation. Its public service reports busy when another operation or cleanup holds the same handle."
-review = "cf34ef5d4c3fb71229761d787abefdaddcfd51f8e349329927f17b1bb7ac03b4"
+review = "54b0cd5389c37cf89f9a03879c7ebcf18ccc930bf89f0ba00dccf42efa8a78d1"
 
 [internal.solar_os_native_handle_release_exclusive]
 reason = "A Core ABI adapter ends its exclusive borrow after a synchronous operation and enables the owning service to close the handle."
-review = "1ff2925ee6195e588dd11d492ab90531d9ba8b0141329ab19505ae629b599cb4"
+review = "1f75e113ae6d890350d90a5dee7997fd6fe2e737bf005f6d9a8dad4ce230f0a2"
 
 [internal.solar_os_mpeg_set_cancel]
 reason = "The decoder polls a private cancellation callback while parsing and seeking. Public open, seek and decode provide call-scoped cancellation."
@@ -4637,11 +4639,11 @@ review = "1e5177ad5743f1717912bc6826c44fca0fa50d31b2c3f23ebaced49435389905"
 
 [internal.solar_os_native_handle_create_exclusive]
 reason = "Reserves a private host token with an exclusive borrow, before any cleanup or concurrent adapter call can observe it."
-review = "a8ea0046b4e8dff144f4997f15cb4a4c8a4866a083df74f63162b082b433dc94"
+review = "2e543d35a18fb03ba1990eb9cc29b76968b563b49c6e791d383fb6ff6f4fadb4"
 
 [internal.solar_os_native_handle_close_exclusive]
 reason = "Ends a private host callback borrow and consumes the token in one transition. Public operations retire their own typed handles."
-review = "159d5943facaca6994fd0fdf6dba731855fbdf3f4e353645e3452198c555e0c2"
+review = "222303cc4db68d8ebcb660de3c0726f9afa6cd6b0ef6b2ff03271c8a146aea10"
 
 [internal.solar_os_irc_init]
 reason = "Boot restores persisted IRC provider instances and registers the shared messaging class. IRC service operations initialize the registry as needed."
@@ -4811,17 +4813,9 @@ review = "2a68b3f003e6e619ec3cfa59560aa71714812a66ec21e6c93acf8fd83a6041a8"
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
 review = "020d893b8f046ed0de8c64b13ffa4ff7f515c6d536af02143f03ee0289b1936e"
 
-[internal.solar_os_credentials_location]
-reason = "Core services name the credentials file in an error when a stored identity is missing. Modules use the credential record operations."
-review = "87cf559452829418767b4e45c269af3351dd4da15f16f0a172cedf20c7b7fad1"
-
 [internal.solar_os_wifi_radio_started]
-reason = "The Reticulum random generator asks whether the Wi-Fi radio is powered before it trusts the hardware entropy source."
+reason = "The host random generator checks whether Wi-Fi is powered before using radio-backed hardware entropy."
 review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
-
-[internal.solar_os_crypto_sha256_clone]
-reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
-review = "0bcdd621e58275ac6b7679998085d2d4a832ef6a26ee6d0505a7ec94c378538d"
 
 [internal.solar_os_crypto_ecdsa_p256_public_key_validate]
 reason = "The package service checks the supported key type before saving a repository trust anchor. Modules use the existing crypto verification operation."
