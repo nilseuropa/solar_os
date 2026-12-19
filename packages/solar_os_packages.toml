@@ -2120,7 +2120,7 @@ capabilities = ["ble", "psram"]
 
 [packages.service_reticulum]
 label = "service.reticulum"
-depends = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_wifi"]
+depends = ["service_contacts", "service_credentials", "service_messaging", "service_native_modules", "service_radio", "service_script_net", "service_wifi"]
 sources = ["services/solar_os_reticulum_client.c"]
 requires = ["bootloader_support", "bt", "esp_timer", "lwip", "mbedtls", "nvs_flash"]
 targets = ["esp32s3"]

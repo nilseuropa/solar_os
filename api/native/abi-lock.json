@@ -871,6 +871,8 @@
     "SOLAR_OS_NATIVE_NET_PING_TIMEOUT": "2U",
     "SOLAR_OS_NATIVE_NET_SERVICE": "\"net\"",
     "SOLAR_OS_NATIVE_NET_TCP": "1U",
+    "SOLAR_OS_NATIVE_NET_TCP_KEEPALIVE": "2U",
+    "SOLAR_OS_NATIVE_NET_TCP_NO_DELAY": "1U",
     "SOLAR_OS_NATIVE_NET_TIMED_OUT": "1U",
     "SOLAR_OS_NATIVE_NET_TLS": "4U",
     "SOLAR_OS_NATIVE_NET_TLS_CHANNELS": "16U",
@@ -6765,7 +6767,9 @@
         "int ( * close_all ) ( solar_os_native_handle_t )",
         "int ( * status ) ( solar_os_native_handle_t , solar_os_native_net_status_v1_t * )",
         "const char * ( * websocket_opcode_name ) ( uint32_t )",
-        "int ( * tls_connect ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )"
+        "int ( * tls_connect ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )",
+        "int ( * tcp_begin ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )",
+        "int ( * tcp_poll ) ( solar_os_native_handle_t , uint32_t , bool * )"
       ]
     },
     "solar_os_native_net_receive_v1_t": {

@@ -77,7 +77,9 @@ SOLAR_OS_NATIVE_DECLARE_GET(net, "net", solar_os_native_net_api_v1_t, 1U)
     M(close_all) \
     M(status) \
     M(websocket_opcode_name) \
-    M(tls_connect)
+    M(tls_connect) \
+    M(tcp_begin) \
+    M(tcp_poll)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
