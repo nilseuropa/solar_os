@@ -11,6 +11,8 @@
 #include "solar_os_time.h"
 #include "solar_os_wifi.h"
 
+#define RETICULUM_PROVIDER_ID "messaging-reticulum"
+
 /* Match the module's C ABI while using the SDK's real variadic overloads. */
 static int file_open(const char *path, int flags, mode_t mode)
 {
@@ -110,9 +112,14 @@ static SemaphoreHandle_t prepare_lock;
 static esp_err_t library_open(reticulum_library_t *library)
 {
     const void *api = NULL;
-    int result = solar_os_native_library_acquire(SOLAR_OS_RETICULUM_LIBRARY_ID,
+    int result = solar_os_native_library_acquire(RETICULUM_PROVIDER_ID,
         SOLAR_OS_RETICULUM_LIBRARY_ABI, sizeof(solar_os_reticulum_library_v1_t),
         &library->lease, &api);
+    if (result == SOLAR_OS_NATIVE_ERROR_NOT_FOUND) {
+        result = solar_os_native_library_acquire(SOLAR_OS_RETICULUM_LIBRARY_ID,
+            SOLAR_OS_RETICULUM_LIBRARY_ABI, sizeof(solar_os_reticulum_library_v1_t),
+            &library->lease, &api);
+    }
     if (result != SOLAR_OS_NATIVE_OK) {
         return result == SOLAR_OS_NATIVE_ERROR_NOT_FOUND ? ESP_ERR_NOT_FOUND : ESP_ERR_INVALID_STATE;
     }

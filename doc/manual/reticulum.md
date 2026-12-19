@@ -10,8 +10,9 @@ packages_any = ["service_reticulum", "job_reticulum"]
 # Reticulum network stack
 
 The Reticulum module uses microReticulum to connect to an existing node over
-TCP, a LoRa packet radio using RNode framing, or both. Install it separately
-on supported ESP32-S3 builds with PSRAM, SD storage, and the Reticulum job.
+TCP, a LoRa packet radio using RNode framing, or both. Install the package
+on supported ESP32-S3 builds with PSRAM, SD storage, and Wi-Fi. The package
+installs the shell command, background job, and LXMF provider.
 The node is a leaf: it does not forward traffic for other nodes. It carries
 identity, announces, path discovery, and LXMF messaging.
 
@@ -28,9 +29,13 @@ reticulum announce
 reticulum announces
 ```
 
-Messages and the Reticulum job load the module and restore saved LXMF instances.
-Stop the job before using `pkg unload reticulum` or `pkg remove reticulum`.
-Unloading preserves messaging history, profiles, and identities.
+Messages and the Reticulum job load the provider and restore saved LXMF
+instances. Stop the job before running `pkg remove reticulum`. To unload
+only the running provider, use `pkg unload messaging-reticulum` after
+stopping the job. Messaging history, profiles, and identities are preserved.
+
+If upgrading from a standalone Reticulum library, remove that package with
+`pkg remove reticulum` before installing the bundle.
 
 The clock must be set (RTC or NTP) because announces carry timestamps that
 other nodes validate. The TCP connection is reconnected with a backoff from

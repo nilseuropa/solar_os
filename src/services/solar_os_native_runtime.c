@@ -494,7 +494,7 @@ static esp_err_t native_job_start_callback(void *user,
     }
     const int result = slot->job_descriptor.start(argc, argv);
     native_slot_release(slot);
-    return (esp_err_t)result;
+    return result < 0 ? solar_os_native_callback_result(result) : (esp_err_t)result;
 }
 
 static void native_job_stop_callback(void *user, solar_os_context_t *ctx)
