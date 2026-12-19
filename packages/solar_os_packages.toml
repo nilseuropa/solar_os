@@ -3609,7 +3609,7 @@ sources = [
 
 [packages.app_contacts]
 label = "app.contacts"
-depends = ["service_contacts", "service_credentials"]
+depends = ["service_contacts", "service_credentials", "service_text_search"]
 sources = [
   "apps/solar_os_contacts.c",
   "shell/solar_os_shell_contacts.c",

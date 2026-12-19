@@ -21,6 +21,7 @@ class ContactsAppTest(unittest.TestCase):
             "-ffunction-sections", "-fdata-sections", "-include", "tests/host/compat.h",
             "-Itests/host", "-Isrc", "-Isrc/apps", "-Isrc/services", "-Isrc/shell",
             "-idirafter", "include", "tests/host/contacts_app_test.c",
-            "src/services/solar_os_tui_widgets.c", "-Wl,--gc-sections", "-o", str(binary),
+            "src/services/solar_os_tui_widgets.c", "src/services/solar_os_text_search.c",
+            "-Wl,--gc-sections", "-o", str(binary),
         ], cwd=ROOT, check=True)
         subprocess.run([str(binary)], check=True)
