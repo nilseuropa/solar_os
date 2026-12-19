@@ -99,6 +99,26 @@ explicit paths and diagnostics. Reinstalling an application from the schema-v1
 layout moves it into `/modules/apps`; `pkg remove` also recognizes the legacy
 flat application path during this transition.
 
+### Bundled modules
+
+An application or other package can declare `bundle_members` in its manifest.
+Each member names a distinct app, job, or driver artifact by ID and exact
+version. Declare shared libraries as ordinary `dependencies`. The catalog
+records bundles with schema 4. For example, an app named `example` can include
+a job artifact named `example-worker` that registers the scheduler name
+`example`.
+
+```toml
+bundle_members = [{ id = "example-worker", version = "1.0.0" }]
+```
+
+`pkg install example` stages the files and receipts for the package, its
+members, and missing dependencies before publishing them together. Requests to
+install or upgrade a member select its owning package. `pkg remove example`
+removes the package and its owned members using their installed receipts.
+Shared library dependencies remain installed. Stop or close active members
+before replacing the bundle.
+
 The job and driver acceptance modules exercise their resident paths. Use `pkg install hello-job`,
 then `job start hello-job`, `job status hello-job`, and `job stop hello-job`.
 Use `pkg install hello-driver`, then `expansion attach hello-driver hello0` and

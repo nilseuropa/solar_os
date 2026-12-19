@@ -1425,6 +1425,7 @@ esp_err_t solar_os_storage_replace_files(
     for (size_t i = 0; i < count; i++) {
         const char *member[] = {items[i].staged_path, items[i].active_path, items[i].backup_path};
         for (size_t p = 0; p < 3U; p++) {
+            if (p == 0U && member[p] == NULL) continue;
             if (member[p] == NULL || member[p][0] == '\0') {
                 errno = EINVAL; return ESP_ERR_INVALID_ARG;
             }
@@ -1433,7 +1434,7 @@ esp_err_t solar_os_storage_replace_files(
                     items[prior].active_path, items[prior].backup_path};
                 const size_t members = prior < i ? 3U : p;
                 for (size_t q = 0; q < members; q++) {
-                    if (strcmp(member[p], previous[q]) == 0) {
+                    if (previous[q] && strcmp(member[p], previous[q]) == 0) {
                         errno = EINVAL; return ESP_ERR_INVALID_ARG;
                     }
                 }
@@ -1475,6 +1476,7 @@ esp_err_t solar_os_storage_replace_files(
         }
     }
     for (size_t i = 0; i < count; i++) {
+        if (!items[i].staged_path) continue;
         if (rename(items[i].staged_path, items[i].active_path) != 0) goto rollback;
         published[i / 32U] |= 1U << (i % 32U);
     }
