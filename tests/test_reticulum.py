@@ -38,11 +38,6 @@ class ReticulumProtocolTest(unittest.TestCase):
         build_and_run(self, "lxmf_stamp_test")
 
 
-class ReticulumJobTest(unittest.TestCase):
-    def test_failed_start_and_stop_during_a_slow_pass(self):
-        build_and_run(self, "reticulum_job_test")
-
-
 class ReticulumBuildTest(unittest.TestCase):
     def test_host_build_takes_the_module_resource_limit(self):
         define = "RNS_RESOURCE_MAX_TRANSFER_SIZE=131072"
@@ -53,9 +48,6 @@ class ReticulumBuildTest(unittest.TestCase):
 @unittest.skipUnless((MBEDTLS / "library/sha256.c").is_file(),
                      "needs an mbedTLS 3.x source tree (RETICULUM_MBEDTLS_DIR)")
 class ReticulumServiceTest(unittest.TestCase):
-    def test_service_and_job_on_microreticulum(self):
-        build_and_run(self, "reticulum_service_test")
-
     def test_propagation_sync_with_store_failures(self):
         build_and_run(self, "lxmf_sync_test")
 

@@ -495,12 +495,6 @@ label = "Reticulum"
 category = "Network"
 members = ["service_lxmf"]
 
-[groups.reticulum_legacy]
-label = "Legacy built-in Reticulum command and job"
-category = "Network"
-hidden = true
-members = ["job_reticulum"]
-
 [groups.audio_commands]
 label = "Audio playback and recording commands"
 category = "Audio"
@@ -4036,15 +4030,6 @@ label = "job.ntp-sync"
 depends = ["service_net"]
 sources = ["jobs/solar_os_ntp_sync_job.c"]
 capabilities = ["wifi"]
-
-[packages.job_reticulum]
-label = "job.reticulum"
-depends = ["service_reticulum"]
-sources = [
-  "jobs/solar_os_reticulum_job.c",
-  "shell/solar_os_shell_reticulum.c",
-]
-capabilities = ["psram", "sd", "wifi"]
 
 [packages.service_speech]
 label = "service.speech"

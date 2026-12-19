@@ -4815,73 +4815,9 @@ review = "020d893b8f046ed0de8c64b13ffa4ff7f515c6d536af02143f03ee0289b1936e"
 reason = "Core services name the credentials file in an error when a stored identity is missing. Modules use the credential record operations."
 review = "87cf559452829418767b4e45c269af3351dd4da15f16f0a172cedf20c7b7fad1"
 
-[internal.solar_os_reticulum_announce]
-reason = "The built-in reticulum command announces the node destination."
-review = "110e061595abe5eee0a5328d8657cc14927e36e5fa3efa14d1b3b80a7aeb4660"
-
-[internal.solar_os_reticulum_announce_snapshot]
-reason = "The built-in reticulum command lists the announces the node has heard."
-review = "5770f1863c1d3c6c1a06ebf12576910a0c11e6a04ecb045ee40c2d6ab1f7d53d"
-
-[internal.solar_os_reticulum_get_status]
-reason = "The built-in reticulum command reports node, interface and counter state."
-review = "16b025a54c5d13c0f10975ff4ebb7c0badf2c6c4ac537bea49bd960f839f3c7c"
-
-[internal.solar_os_reticulum_identity_export_private]
-reason = "The reticulum command exports the private node identity through its firmware controller on explicit request."
-review = "2c22345f57da9b88831b11bfb96e0dbd786a1d755271ac195a1fe08ac7aea34c"
-
-[internal.solar_os_reticulum_identity_generate]
-reason = "The built-in reticulum command replaces the private node identity on explicit request."
-review = "6d696a600574eaef4cf9a48756a869eff93d360f16a6be783e75bfbf1e432d17"
-
-[internal.solar_os_reticulum_identity_hash]
-reason = "The built-in reticulum command shows the node identity hash."
-review = "fe4b152c5666f655fd6223128756635c6e4b5136149cc7ae3d44ff75886de43e"
-
-[internal.solar_os_reticulum_identity_import]
-reason = "The reticulum command imports a private node identity through its firmware controller on explicit request."
-review = "1cdda5cb563b880bd7aa986daef841f21e0d2d8c3397e0a447108d118675a248"
-
-[internal.solar_os_reticulum_loop_once]
-reason = "The Reticulum job worker drives one pass of the node from its own task."
-review = "1ecb2ba49c7460181325bd13e67d895d908e0ed49c289cc2470c5649c4460bea"
-
-[internal.solar_os_reticulum_note_stack_watermark]
-reason = "The Reticulum job worker records its stack use for the status report."
-review = "6b813fa7b8eecc03ee52f8e27f0de36129709464931b3d68b3450c69afd99fc0"
-
-[internal.solar_os_reticulum_start]
-reason = "The Reticulum job worker starts the node with the interfaces chosen on the job command line."
-review = "d73bce92b2357967576e6e8e69fa939f3e37fc74720a04541fe99d4df28f93fc"
-
-[internal.solar_os_reticulum_start_error]
-reason = "The job reports why the last Reticulum start failed through its own error detail."
-review = "15989a0638b0ad5851efc6fa3992eb7e77edaf67085ea6933b25c9963db0ef9f"
-
-[internal.solar_os_reticulum_stop]
-reason = "The Reticulum job worker stops the node and releases its radio and sockets."
-review = "8ba535bdc6e8337d6657bd9f8692d683d95b980beb57570a72bc220f11593859"
-
 [internal.solar_os_wifi_radio_started]
 reason = "The Reticulum random generator asks whether the Wi-Fi radio is powered before it trusts the hardware entropy source."
 review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
-
-[internal.solar_os_lxmf_announce]
-reason = "The built-in reticulum command announces an LXMF delivery destination."
-review = "2c04c98aa137aefcb58ca50c18b73d981774b0f4b9271804899bc28b6adc381a"
-
-[internal.solar_os_lxmf_get_status]
-reason = "The built-in reticulum command reports each LXMF instance."
-review = "0c54b41ff39522e514d50eabe941503e75d09e3fe55c9c06ef4df93cec6b9872"
-
-[internal.solar_os_lxmf_identity_generate]
-reason = "The built-in reticulum command replaces an LXMF instance identity on explicit request."
-review = "32b1b7290020553ed874d9ffabe1d646e4cd6ce1a52ecff2f14d28e609880ffc"
-
-[internal.solar_os_lxmf_open]
-reason = "The built-in reticulum command opens a conversation with a peer. Modules use the conversation operations."
-review = "560fb8526cca57abc589b696294fd32b9d5f62df2eb8a75be057c3299a8c5460"
 
 [internal.solar_os_crypto_sha256_clone]
 reason = "The LXMF stamp search copies a SHA-256 state inside the Core service. Modules hash through the existing crypto operations."
@@ -4890,22 +4826,6 @@ review = "0bcdd621e58275ac6b7679998085d2d4a832ef6a26ee6d0505a7ec94c378538d"
 [internal.solar_os_crypto_ecdsa_p256_public_key_validate]
 reason = "The package service checks the supported key type before saving a repository trust anchor. Modules use the existing crypto verification operation."
 review = "af2ab2c4fd6c252b08b8d3d11351d35821b1462352a037d7b4da01ac6b2a6ca3"
-
-[internal.solar_os_lxmf_sync]
-reason = "The built-in reticulum command collects messages from the propagation node."
-review = "75db539552874b09ffec9ad2cd635749e01dec091802a7fb910883f5dec2d713"
-
-[internal.solar_os_lxmf_settings_get]
-reason = "The built-in reticulum command shows the device propagation settings."
-review = "47be38a9dee5e7903c2f1a9168f85619b5f72e6d90d2f1486fa0eeed73b11afc"
-
-[internal.solar_os_lxmf_settings_set]
-reason = "The built-in reticulum command stores the device propagation settings."
-review = "21adf16065c3372cf40509be1d1d0c3dfd9fc469c689a25ce6d23610c0f8d1ea"
-
-[internal.solar_os_lxmf_normalize_hash]
-reason = "The reticulum command validates LXMF destination hashes through its firmware controller."
-review = "a7dad13b5c1ac6371ae7a3f9235ad7e36e588e236f242f3bb078c5ad4d7c8061"
 
 [internal.solar_os_ble_pairing_stage_active]
 reason = "The core UI decides whether to keep the keyboard pairing progress view open."

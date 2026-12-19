@@ -5,7 +5,7 @@ section = "service"
 summary = "Connect to Reticulum over TCP or LoRa and exchange LXMF messages"
 aliases = ["reticulum.job"]
 keywords = "reticulum rns tcp announce destination identity mesh microreticulum hdlc"
-packages_any = ["service_reticulum", "job_reticulum"]
+packages_any = ["service_reticulum"]
 +++
 # Reticulum network stack
 
