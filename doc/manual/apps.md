@@ -40,6 +40,10 @@ Use the arrow keys to select a row, `Enter` to open it, `a` for actions, and `?`
 for help. `f` selects an instance or **All instances**. The selected instance
 is shared between tabs. `Esc` returns to the previous view; `q` closes the TUI.
 
+Instance names, settings and worker commands accept UTF-8 from the keyboard
+and port shell. Each provider still defines which values it accepts. Field
+limits count bytes, and a character must fit in full to be inserted.
+
 - **Instances:** `n` adds an instance using a provider form, `e` edits its
   settings, and `d` removes it after confirmation. Select a field and press
   `Enter` to edit it in place with a visible insertion cursor; `s` saves the form.

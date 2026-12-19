@@ -146,7 +146,8 @@ static esp_err_t lxmf_read(void *ctx, unsigned form, solar_os_messaging_settings
 static esp_err_t lxmf_write(void *ctx, unsigned form, const char *name,
     const solar_os_message_setting_values_v1_t *in, solar_os_messaging_provider_id_t *id)
 {
-    (void)ctx; (void)form; (void)in;
+    (void)ctx; (void)form;
+    assert(in->changed[0] && !strcmp(in->values[0], "Łódź Київ"));
     return lxmf_create(name, 0, NULL, id);
 }
 
@@ -223,6 +224,13 @@ static void key(uint8_t ch)
     solar_os_event_t event = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)ch};
     assert(messages_event(&context, &event));
 }
+static bool text_event(const char *text)
+{
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
+    assert(strlcpy(event.data.text, text, sizeof(event.data.text)) < sizeof(event.data.text));
+    return messages_event(&context, &event);
+}
+static void text(const char *value) { assert(text_event(value)); }
 static void type(const char *text) { while (*text) key((uint8_t)*text++); }
 static bool screen_has(const char *text)
 {
@@ -240,6 +248,7 @@ int main(void)
     assert(fake_create("second", 1, args, &second) == ESP_OK);
     strlcpy(configs[first].secret, "synthetic-secret", sizeof(configs[first].secret));
     messages_app_state = &app_state;
+    assert(solar_os_messages_app.flags & SOLAR_OS_APP_FLAG_TEXT_EVENTS);
     assert(messages_start(&context) == ESP_OK);
     assert(screen_has("a Actions") && screen_has("? Help"));
     app_state.selected = first; messages_refresh(); messages_render();
@@ -255,10 +264,16 @@ int main(void)
     key(SOLAR_OS_KEY_END); type("-edited"); key('\r'); key('s');
     assert(!strcmp(configs[first].endpoint, "server-edited"));
     assert(!strcmp(configs[first].secret, "synthetic-secret"));
-    key('e'); key(SOLAR_OS_KEY_DOWN); key('\r'); type("q");
+    text("e"); key(SOLAR_OS_KEY_DOWN); key('\r'); text("q");
     assert(cursor_visible && cursor_row == 4 && cursor_col == strlen("Secret: ") + 1);
     assert(strstr(screen[4], "Secret: *") && !strstr(screen[4], "Secret: q"));
-    key(SOLAR_OS_KEY_ESCAPE); key(SOLAR_OS_KEY_ESCAPE);
+    text("ż"); text("界"); text("😀");
+    assert(!strcmp(app_state.edit, "qż界😀") && strstr(screen[4], "Secret: **** "));
+    key(SOLAR_OS_KEY_LEFT); key('\b'); key(SOLAR_OS_KEY_DELETE);
+    assert(!strcmp(app_state.edit, "qż") && strstr(screen[4], "Secret: ** "));
+    key(SOLAR_OS_KEY_ESCAPE);
+    assert(!app_state.edit[0] && !app_state.settings.data.changed[1]);
+    key(SOLAR_OS_KEY_ESCAPE);
     assert(!context.exit_requested && !strcmp(configs[first].secret, "synthetic-secret"));
 
     /* Enabled and worker-stopped are separate from transport connection state. */
@@ -287,7 +302,9 @@ int main(void)
     assert(app_state.mode == MESSAGES_BROWSE && worker_starts == 4);
     key('s'); assert(worker_starts == 4 && strstr(app_state.feedback, "already active"));
     worker_state = SOLAR_OS_JOB_STOPPED;
-    key('s'); key(SOLAR_OS_KEY_ESCAPE);
+    text("s"); type("test-worker "); text("ł"); text("s");
+    assert(!strcmp(app_state.edit, "test-worker łs") && worker_starts == 4);
+    key(SOLAR_OS_KEY_ESCAPE);
     assert(app_state.mode == MESSAGES_BROWSE && worker_starts == 4 && !app_state.edit[0]);
     resource_worker = false;
 
@@ -306,9 +323,11 @@ int main(void)
     messages_suspend(&context); messages_resume(&context);
     assert(app_state.tab == MESSAGES_BROWSER && app_state.view == MESSAGES_HISTORY && app_state.browser.cursor == cursor_before);
     key('\r'); assert(app_state.mode == MESSAGES_DETAIL && app_state.detail.key == message);
-    key('d'); key('n');
+    text("d");
+    assert(!text_event("Ż") && !text_event("yes") && app_state.mode == MESSAGES_CONFIRM_DELETE);
+    text("n");
     assert(solar_os_messaging_message_get(message, &app_state.detail) == ESP_OK);
-    key('d'); key('y');
+    text("d"); text("y");
     assert(solar_os_messaging_message_get(message, &app_state.detail) == ESP_ERR_NOT_FOUND);
     assert(solar_os_messaging_message_get(neighbor, &app_state.detail) == ESP_OK);
 
@@ -339,11 +358,11 @@ int main(void)
     key('n'); assert(app_state.mode == MESSAGES_CLASSES);
     key('\r'); assert(app_state.mode == MESSAGES_FORM);
     key('\r'); assert(cursor_visible && cursor_row == 3 && cursor_col == strlen("Instance name: "));
-    type("third"); key('\r'); key(SOLAR_OS_KEY_DOWN);
-    key('\r'); type("new-server"); key('\r'); key('s');
-    assert(solar_os_messaging_provider_find("third") && app_state.mode == MESSAGES_BROWSE);
+    type("third-"); text("Ł"); key('\r'); key(SOLAR_OS_KEY_DOWN);
+    key('\r'); type("new-server"); key('\r'); text("s");
+    assert(solar_os_messaging_provider_find("third-Ł") && app_state.mode == MESSAGES_BROWSE);
     key('d'); key('y');
-    assert(!solar_os_messaging_provider_find("third") && solar_os_messaging_provider_find("first") == first);
+    assert(!solar_os_messaging_provider_find("third-Ł") && solar_os_messaging_provider_find("first") == first);
     assert(solar_os_messaging_message_get(neighbor, &app_state.detail) == ESP_OK);
 
     inbound.provider = first; inbound.body = "paged unread";
@@ -366,7 +385,17 @@ int main(void)
     key('n'); assert(!screen_has("LXMF (Reticulum)")); key(SOLAR_OS_KEY_ESCAPE);
     reticulum_installed = true;
     key('n'); assert(screen_has("LXMF (Reticulum)") && reticulum_state == SOLAR_OS_JOB_STOPPED);
-    key('\r'); key('\r'); type("lxmf-test"); key('\r'); key('s');
+    key('\r'); key('\r'); type("lxmf-test"); key('\r');
+    key(SOLAR_OS_KEY_DOWN); key('\r');
+    /* With two bytes free, reject a three-byte character and accept a two-byte one. */
+    const size_t capacity = app_state.settings.fields[0].capacity;
+    for (size_t i = 0; i < capacity - 3; i++) key('a');
+    text("界"); text("ó"); text("s");
+    assert(strlen(app_state.edit) == capacity - 1 && !strcmp(app_state.edit + capacity - 3, "ó"));
+    key(SOLAR_OS_KEY_ESCAPE); key('\r');
+    text("Ł"); text("ó"); key('d'); text("ź"); key(' ');
+    text("К"); text("и"); text("ї"); text("в");
+    key('\r'); text("s");
     assert(solar_os_messaging_provider_find("lxmf-test") == app_state.selected && app_state.selected);
     assert(reticulum_state == SOLAR_OS_JOB_STOPPED);
     key('\t'); key('s'); assert(app_state.worker_form && screen_has("TCP host") && screen_has("LoRa radio"));
