@@ -12,6 +12,7 @@
 _Thread_local int solar_test_task_identity;
 static atomic_int allocations, images, loads, shutdowns;
 static int fail_allocation, fail_load, bad_registration, fail_shutdown, fail_reclaimer;
+static uint32_t shutdown_registration;
 static int builtin_loads, builtin_shutdowns, fail_builtin;
 static int builtin_entry(int, char **);
 static const solar_os_component_t builtin = {
@@ -43,6 +44,10 @@ static int shutdown_library(void) {
     atomic_fetch_add(&shutdowns, 1);
     uint32_t token; const void *p;
     assert(solar_os_native_library_acquire("example", 7, sizeof(api), &token, &p) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
+    if (shutdown_registration) {
+        assert(solar_os_native_library_release(shutdown_registration) == SOLAR_OS_NATIVE_OK);
+        shutdown_registration = 0;
+    }
     return fail_shutdown ? SOLAR_OS_NATIVE_ERROR_INVALID_STATE : SOLAR_OS_NATIVE_OK;
 }
 static int shutdown_builtin(void) { builtin_shutdowns++; return 0; }
@@ -183,6 +188,21 @@ static void test_registration(void) {
     assert(solar_os_native_register_library(&descriptor) == -2);
     native_registering_slot = NULL;
 }
+static void test_owned_registration(void)
+{
+    uint32_t lease, registration, bad;
+    const void *p;
+    acquire(&lease, &p);
+    assert(!solar_os_native_library_retain_registration(lease, &registration));
+    assert(solar_os_native_library_retain(registration, &bad) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE && !bad);
+    assert(!solar_os_native_library_release(lease));
+    const int before = shutdowns;
+    assert(solar_os_native_library_unload("example") == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
+    assert(shutdowns == before + 1 && images == 1);
+    shutdown_registration = registration;
+    assert(!solar_os_native_library_unload("example"));
+    assert(!shutdown_registration && !images && !allocations && !native_library_lease_count);
+}
 static void *reader(void *unused) {
     (void)unused;
     for (unsigned i=0; i<2000; ++i) {
@@ -212,6 +232,7 @@ int main(void) {
     fail_reclaimer = 0;
     test_registration();
     test_lifecycle();
+    test_owned_registration();
     uint32_t builtin_lease; const void *builtin_table;
     fail_builtin = 1;
     assert(solar_os_native_library_acquire("tinycc", 7, sizeof(api), &builtin_lease, &builtin_table) == SOLAR_OS_NATIVE_ERROR_NO_MEMORY);

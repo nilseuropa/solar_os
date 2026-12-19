@@ -7513,6 +7513,7 @@ static int solua_messages_instances(lua_State *L)
 }
 static int solua_messages_classes(lua_State *L)
 {
+    (void)solar_os_messaging_discover();
     lua_newtable(L); unsigned index = 0;
     char cursor[16] = ""; solar_os_messaging_class_status_t status;
     while (solar_os_messaging_class_next(cursor, &status)) {

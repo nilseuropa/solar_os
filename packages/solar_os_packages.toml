@@ -1578,6 +1578,7 @@ label = "service.messaging"
 depends = ["service_contacts", "service_inbox"]
 sources = [
   "services/solar_os_messaging.c",
+  "services/solar_os_messaging_discovery.c",
 ]
 requires = ["heap"]
 capabilities = ["psram"]

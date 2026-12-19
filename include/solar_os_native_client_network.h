@@ -416,7 +416,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(messages, "messages", solar_os_native_messages_api_v
     M(groups_begin_sync) \
     M(join_update) \
     M(outbox_peek) \
-    M(outbox_update)
+    M(outbox_update) \
+    M(discover)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
@@ -792,7 +793,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(message_provider, "messages.provider", solar_os_nati
     M(profile_read) \
     M(profile_write) \
     M(retain_instance) \
-    M(release_instance)
+    M(release_instance) \
+    M(register_library_class)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

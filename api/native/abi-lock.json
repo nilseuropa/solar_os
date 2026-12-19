@@ -328,6 +328,7 @@
     "SOLAR_OS_MESSAGING_SETTINGS_FIELDS": "8U",
     "SOLAR_OS_MESSAGING_SETTING_MAX": "160U",
     "SOLAR_OS_MESSAGING_TITLE_MAX": "64U",
+    "SOLAR_OS_MESSAGING_WORKER_FORM": "UINT32_MAX",
     "SOLAR_OS_MIDI_DATA_MAX": "127U",
     "SOLAR_OS_MODEM_ADDRESS_MAX": "46U",
     "SOLAR_OS_MODEM_APN_MAX": "100U",
@@ -826,6 +827,8 @@
     "SOLAR_OS_NATIVE_MESSAGE_CLASS_NAME_MAX": "16U",
     "SOLAR_OS_NATIVE_MESSAGE_PROFILE_MAX": "3072U",
     "SOLAR_OS_NATIVE_MESSAGE_PROVIDER_ABI": "1U",
+    "SOLAR_OS_NATIVE_MESSAGE_PROVIDER_DISCOVERY_ABI": "0x 4d 534701U",
+    "SOLAR_OS_NATIVE_MESSAGE_PROVIDER_PACKAGE_PREFIX": "\"messaging-\"",
     "SOLAR_OS_NATIVE_MESSAGE_PROVIDER_SERVICE": "\"messages.provider\"",
     "SOLAR_OS_NATIVE_MIDI_ABI": "1U",
     "SOLAR_OS_NATIVE_MIDI_SERVICE": "\"midi\"",
@@ -6491,8 +6494,12 @@
         "int ( * profile_read ) ( solar_os_native_handle_t , solar_os_messaging_provider_id_t , void * , size_t )",
         "int ( * profile_write ) ( solar_os_native_handle_t , solar_os_messaging_provider_id_t , const void * , size_t )",
         "int ( * retain_instance ) ( solar_os_messaging_provider_id_t , solar_os_native_handle_t * )",
-        "int ( * release_instance ) ( solar_os_native_handle_t )"
+        "int ( * release_instance ) ( solar_os_native_handle_t )",
+        "int ( * register_library_class ) ( const solar_os_native_message_class_v1_t * , solar_os_native_handle_t * )"
       ]
+    },
+    "solar_os_native_message_provider_discovery_v1_t": {
+      "declaration": "struct { uint32_t abi_version , struct_size ; int ( * discover ) ( solar_os_native_handle_t ) ; } solar_os_native_message_provider_discovery_v1_t"
     },
     "solar_os_native_message_provider_operations_v1_t": {
       "declaration": "struct { int ( * create ) ( void * , const char * , int , const char * const * , solar_os_messaging_provider_id_t * ) ; int ( * configure ) ( void * , int , const char * const * ) ; int ( * connect ) ( void * , bool ) ; int ( * join ) ( void * , const char * ) ; int ( * join_open ) ( void * , const char * , solar_os_conversation_id_t * ) ; int ( * leave ) ( void * , const char * ) ; int ( * direct_open ) ( void * , const char * , solar_os_conversation_id_t * ) ; int ( * normalize_target ) ( void * , const char * , char * , size_t ) ; int ( * settings_read ) ( void * , void * , solar_os_messaging_provider_id_t , uint32_t , solar_os_message_settings_v1_t * ) ; int ( * settings_write ) ( void * , void * , solar_os_messaging_provider_id_t , uint32_t , const char * , const solar_os_message_setting_values_v1_t * , solar_os_messaging_provider_id_t * ) ; int ( * prepare_retire ) ( void * ) ; void ( * finish_retire ) ( void * , bool ) ; } solar_os_native_message_provider_operations_v1_t"
@@ -6544,7 +6551,8 @@
         "int ( * groups_begin_sync ) ( solar_os_messaging_provider_id_t , const char * )",
         "int ( * join_update ) ( solar_os_messaging_provider_id_t , const char * , solar_os_messaging_join_state_t , const char * )",
         "int ( * outbox_peek ) ( solar_os_messaging_provider_id_t , solar_os_messaging_outbound_t * )",
-        "int ( * outbox_update ) ( uint32_t , solar_os_delivery_state_t , const char * )"
+        "int ( * outbox_update ) ( uint32_t , solar_os_delivery_state_t , const char * )",
+        "int ( * discover ) ( void )"
       ]
     },
     "solar_os_native_midi_api_v1_t": {

@@ -110,6 +110,30 @@ Firmware consumers use `solar_os_native_library_acquire`, `retain`, `release`,
 and `unload` through `solar_os_native.h`; they use the same stable result codes.
 These APIs do not expose arbitrary firmware symbols to external libraries.
 
+### Messaging providers
+
+Publish a native library with the package ID `messaging-<name>` in the
+signed module catalog. Its API table exposes
+`SOLAR_OS_NATIVE_MESSAGE_PROVIDER_DISCOVERY_ABI` from
+`solar_os_native_message_provider_abi.h`. Messages and `messages classes`
+discover installed libraries offline using the saved signed catalog. Native
+clients can call `messages.discover` before enumerating classes.
+
+The discovery callback receives a temporary lease. Register each class via
+`messages.provider.register_library_class` with that lease, then restore its
+saved instances. Subsequent discovery calls can reuse existing registrations.
+Provide `settings_read` and `settings_write` for the setup form, where a zero
+instance ID selects creation. Use the existing instance ID for editing.
+Set `worker` to the job name in the instance settings. If that job needs
+input, also return `SOLAR_OS_MESSAGING_WORKER_FORM` with the same worker name
+for an existing instance. Its write callback starts the worker with the
+submitted values. Discovery and instance creation leave worker startup to
+the user.
+
+On shutdown, detach instances and close each class. The runtime keeps the
+library loaded while a class registration is outstanding. Keep a separate
+consumer lease while a background worker is executing library code.
+
 ## Compile C on the device
 
 The `full` flavor includes the `cc` command and TinyCC provider on every

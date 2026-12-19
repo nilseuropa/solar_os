@@ -45,10 +45,34 @@ bool refuse_all = false;
 std::vector<uint32_t> stored_flags;
 constexpr solar_os_messaging_provider_id_t form_instance = 14U;
 solar_os_lxmf_config_t form_profile;
+std::vector<std::string> worker_args;
 
 }  // namespace
 
 extern "C" {
+
+const solar_os_native_library_host_api_v1_t *solar_os_native_library_host_v1(void)
+{
+    static const solar_os_native_jobs_api_v1_t jobs = [] {
+        solar_os_native_jobs_api_v1_t api = {};
+        api.start = [](const char *name, int argc, char **argv) -> int {
+            assert(strcmp(name, "reticulum") == 0);
+            worker_args.assign(argv, argv + argc);
+            return SOLAR_OS_NATIVE_OK;
+        };
+        return api;
+    }();
+    static const solar_os_native_library_host_api_v1_t host = [] {
+        solar_os_native_library_host_api_v1_t api = {};
+        api.get_service = [](const char *name, uint32_t version, uint32_t size) -> const void * {
+            assert(strcmp(name, SOLAR_OS_NATIVE_JOBS_SERVICE) == 0);
+            assert(version == SOLAR_OS_NATIVE_JOBS_ABI && size <= sizeof(jobs));
+            return &jobs;
+        };
+        return api;
+    }();
+    return &host;
+}
 
 int64_t esp_timer_get_time(void)
 {
@@ -373,6 +397,19 @@ void test_messages_settings()
     assert(lxmf_class.settings_read(instance, 0, &form) == ESP_OK);
     assert(strcmp(form.data.values[0], "Travel terminal") == 0);
     assert(form.data.present[0]);
+    assert(strcmp(form.worker, "reticulum") == 0);
+
+    form = {};
+    assert(lxmf_class.settings_read(instance, SOLAR_OS_MESSAGING_WORKER_FORM, &form) == ESP_OK);
+    assert(form.data.count == 4 && !strcmp(form.data.values[WORKER_PORT], "4242"));
+    assert(lxmf_class.settings_write(instance, SOLAR_OS_MESSAGING_WORKER_FORM, "travel", &form.data, &id) == ESP_ERR_INVALID_ARG);
+    assert(worker_args.empty());
+    strlcpy(form.data.values[WORKER_HOST], "node.local", sizeof(form.data.values[0]));
+    strlcpy(form.data.values[WORKER_RADIO], "radio0", sizeof(form.data.values[0]));
+    strlcpy(form.data.values[WORKER_PROFILE], "region", sizeof(form.data.values[0]));
+    assert(lxmf_class.settings_write(instance, SOLAR_OS_MESSAGING_WORKER_FORM, "travel", &form.data, &id) == ESP_OK);
+    assert((worker_args == std::vector<std::string>{"reticulum", "node.local", "4242", "lora", "radio0", "region"}));
+    assert(id == form_instance && !form_profile.enabled && !job_attached);
 }
 
 Instance &make_instance(size_t slot, solar_os_messaging_provider_id_t id)

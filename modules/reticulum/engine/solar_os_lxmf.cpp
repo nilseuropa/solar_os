@@ -7,6 +7,8 @@
 #include <new>
 
 #if SOLAR_OS_RETICULUM_EXTERNAL
+#include "solar_os_native_jobs_abi.h"
+#include "solar_os_native_library_abi.h"
 extern "C" void solar_os_espdl_port_leave_task(void);
 #endif
 
@@ -26,6 +28,7 @@ extern "C" {
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
 #include "solar_os_messaging.h"
+#include "solar_os_reticulum.h"
 #include "solar_os_time.h"
 }
 
@@ -2480,9 +2483,74 @@ esp_err_t class_configure(void *context, int argc, const char *const *argv)
     return error;
 }
 
+#if SOLAR_OS_RETICULUM_EXTERNAL
+enum { WORKER_HOST, WORKER_PORT, WORKER_RADIO, WORKER_PROFILE };
+constexpr char worker_name[] = "reticulum";
+
+esp_err_t worker_settings_read(solar_os_messaging_settings_t *settings)
+{
+    static const solar_os_message_setting_v1_t fields[] = {
+        {"TCP host", "Empty for LoRa only", SOLAR_OS_RETICULUM_HOST_MAX + 1, false, false},
+        {"TCP port", "Default 4242", sizeof("65535"), false, false},
+        {"LoRa radio", "Empty for TCP only", sizeof(solar_os_reticulum_status_t::radio), false, false},
+        {"LoRa profile", "Required with a LoRa radio", sizeof(solar_os_reticulum_status_t::profile), false, false},
+    };
+    strlcpy(settings->label, "Reticulum transport", sizeof(settings->label));
+    memcpy(settings->fields, fields, sizeof(fields));
+    settings->data.count = sizeof(fields) / sizeof(fields[0]);
+    strlcpy(settings->worker, worker_name, sizeof(settings->worker));
+    snprintf(settings->data.values[WORKER_PORT], sizeof(settings->data.values[WORKER_PORT]),
+             "%u", SOLAR_OS_RETICULUM_DEFAULT_PORT);
+    return ESP_OK;
+}
+
+esp_err_t worker_start(const solar_os_message_setting_values_v1_t *settings)
+{
+    char host[SOLAR_OS_RETICULUM_HOST_MAX + 1], port[sizeof("65535")];
+    char radio[sizeof(solar_os_reticulum_status_t::radio)], profile[sizeof(solar_os_reticulum_status_t::profile)];
+    strlcpy(host, settings->values[WORKER_HOST], sizeof(host));
+    strlcpy(port, settings->values[WORKER_PORT], sizeof(port));
+    strlcpy(radio, settings->values[WORKER_RADIO], sizeof(radio));
+    strlcpy(profile, settings->values[WORKER_PROFILE], sizeof(profile));
+    if ((!host[0] && !radio[0]) || (bool)radio[0] != (bool)profile[0]) return ESP_ERR_INVALID_ARG;
+
+    const auto *library = solar_os_native_library_host_v1();
+    const auto *jobs = static_cast<const solar_os_native_jobs_api_v1_t *>(
+        library->get_service(SOLAR_OS_NATIVE_JOBS_SERVICE, SOLAR_OS_NATIVE_JOBS_ABI,
+            offsetof(solar_os_native_jobs_api_v1_t, stop)));
+    if (!jobs || !jobs->start) return ESP_ERR_NOT_SUPPORTED;
+
+    char name[] = "reticulum", lora[] = "lora";
+    char *args[6] = {name};
+    int count = 1;
+    if (host[0]) {
+        args[count++] = host;
+        if (port[0]) args[count++] = port;
+    }
+    if (radio[0]) {
+        args[count++] = lora;
+        args[count++] = radio;
+        args[count++] = profile;
+    }
+    switch (jobs->start(name, count, args)) {
+        case SOLAR_OS_NATIVE_OK: return ESP_OK;
+        case SOLAR_OS_NATIVE_ERROR_NOT_FOUND: return ESP_ERR_NOT_FOUND;
+        case SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT: return ESP_ERR_INVALID_ARG;
+        case SOLAR_OS_NATIVE_ERROR_INVALID_STATE:
+        case SOLAR_OS_NATIVE_ERROR_BUSY: return ESP_ERR_INVALID_STATE;
+        case SOLAR_OS_NATIVE_ERROR_NO_MEMORY: return ESP_ERR_NO_MEM;
+        default: return ESP_FAIL;
+    }
+}
+#endif
+
 esp_err_t class_settings_read(void *context, unsigned form,
                               solar_os_messaging_settings_t *settings)
 {
+#if SOLAR_OS_RETICULUM_EXTERNAL
+    if (context && form == SOLAR_OS_MESSAGING_WORKER_FORM) return worker_settings_read(settings);
+    strlcpy(settings->worker, worker_name, sizeof(settings->worker));
+#endif
     if (form != 0U) {
         return ESP_ERR_NOT_FOUND;
     }
@@ -2511,6 +2579,12 @@ esp_err_t class_settings_write(void *context, unsigned form, const char *name,
                                const solar_os_message_setting_values_v1_t *settings,
                                solar_os_messaging_provider_id_t *id)
 {
+#if SOLAR_OS_RETICULUM_EXTERNAL
+    if (context && form == SOLAR_OS_MESSAGING_WORKER_FORM) {
+        *id = static_cast<Instance *>(context)->id;
+        return worker_start(settings);
+    }
+#endif
     if (form != 0U) {
         return ESP_ERR_NOT_FOUND;
     }

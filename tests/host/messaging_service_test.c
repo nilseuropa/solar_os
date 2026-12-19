@@ -1042,6 +1042,7 @@ static void test_sequential_history_rebuild(void)
 }
 
 #if SOLAR_OS_TEST_NATIVE_MESSAGE_PROVIDER
+#include "solar_os_module_packages.h"
 #include "solar_os_native_message_provider.h"
 #include "solar_os_native_runtime.h"
 
@@ -1054,6 +1055,66 @@ typedef struct {
 } provider_fixture_t;
 
 static unsigned library_pins;
+static unsigned discovery_runs;
+static bool discovery_verified;
+static const solar_os_native_message_class_v1_t *discovery_class;
+static solar_os_module_package_t discovery_packages[] = {
+    {.id = "unrelated", .type = SOLAR_OS_MODULE_TYPE_LIBRARY, .compatible = true},
+    {.id = "messaging-app", .type = SOLAR_OS_MODULE_TYPE_APP, .compatible = true},
+    {.id = "messaging-incompatible", .type = SOLAR_OS_MODULE_TYPE_LIBRARY, .compatible = false},
+    {.id = "messaging-test", .type = SOLAR_OS_MODULE_TYPE_LIBRARY, .compatible = true},
+};
+
+esp_err_t solar_os_module_catalog_load(solar_os_module_catalog_t **out, char *detail, size_t capacity)
+{
+    (void)detail; (void)capacity;
+    static solar_os_module_catalog_t catalog = {
+        .count = sizeof(discovery_packages) / sizeof(discovery_packages[0]),
+        .packages = discovery_packages, .signature_verified = true,
+    };
+    *out = discovery_class ? &catalog : NULL;
+    return *out ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+void solar_os_module_catalog_free(solar_os_module_catalog_t *catalog)
+{
+    assert(catalog && catalog->packages == discovery_packages);
+}
+
+esp_err_t solar_os_module_package_inspect(const solar_os_module_catalog_t *catalog,
+    solar_os_module_type_t type, const char *id,
+    const solar_os_module_install_options_t *options, solar_os_module_installed_info_t *out)
+{
+    assert(catalog->signature_verified && type == SOLAR_OS_MODULE_TYPE_LIBRARY);
+    assert(!strcmp(id, "messaging-test") && !options);
+    *out = (solar_os_module_installed_info_t){.installed = true, .compatibility = discovery_verified ?
+        SOLAR_OS_MODULE_COMPATIBILITY_VERIFIED : SOLAR_OS_MODULE_COMPATIBILITY_UNKNOWN};
+    return ESP_OK;
+}
+
+static int discover_provider(uint32_t lease)
+{
+    assert(lease == 17 && discovery_class);
+    discovery_runs++;
+    provider_fixture_t *fixture = discovery_class->user;
+    if (fixture->registration) return SOLAR_OS_NATIVE_OK;
+    solar_os_native_message_class_v1_t type = *discovery_class;
+    type.library_lease = lease;
+    return fixture->service->register_library_class(&type, &fixture->registration);
+}
+
+int solar_os_native_library_acquire(const char *id, uint32_t version, uint32_t size,
+    uint32_t *lease, const void **table)
+{
+    static const solar_os_native_message_provider_discovery_v1_t api = {
+        .abi_version = SOLAR_OS_NATIVE_MESSAGE_PROVIDER_DISCOVERY_ABI,
+        .struct_size = sizeof(api), .discover = discover_provider,
+    };
+    assert(discovery_verified && !strcmp(id, "messaging-test") && version == api.abi_version && size == sizeof(api));
+    *lease = 17;
+    *table = &api;
+    return SOLAR_OS_NATIVE_OK;
+}
 
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t kind, const char *tag)
 {
@@ -1066,8 +1127,13 @@ int solar_os_native_library_retain(solar_os_native_handle_t lease, solar_os_nati
     *out = 20 + ++library_pins;
     return SOLAR_OS_NATIVE_OK;
 }
+int solar_os_native_library_retain_registration(solar_os_native_handle_t lease, solar_os_native_handle_t *out)
+{
+    return solar_os_native_library_retain(lease, out);
+}
 int solar_os_native_library_release(solar_os_native_handle_t lease)
 {
+    if (lease == 17) return SOLAR_OS_NATIVE_OK;
     assert(lease == 20 + library_pins && library_pins);
     --library_pins;
     return SOLAR_OS_NATIVE_OK;
@@ -1098,6 +1164,15 @@ static int portable_create(void *user, const char *name, int argc, const char *c
     assert(fixture->service->close_class(fixture->registration) == SOLAR_OS_NATIVE_ERROR_BUSY);
     static const unsigned profile = 0x12345678U;
     return fixture->service->create_instance(fixture->registration, name, &profile, sizeof(profile), id);
+}
+
+static int portable_write(void *user, void *instance, solar_os_messaging_provider_id_t existing,
+    uint32_t form, const char *name, const solar_os_message_setting_values_v1_t *values,
+    solar_os_messaging_provider_id_t *id)
+{
+    assert(!instance && !existing && !form && values->count == 1);
+    const char *const args[] = {values->values[0]};
+    return portable_create(user, name, 1, args, id);
 }
 
 static int portable_connect(void *instance, bool enabled)
@@ -1176,7 +1251,25 @@ static void test_portable_provider(void)
     assert(!provider->close_class(fixture.registration) && !library_pins);
     assert(!strcmp(form.label, "Portable provider"));
     assert(api->provider_find("portable-test") == id);
-    assert(!provider->register_class(&type, &fixture.registration) && library_pins == 1);
+    fixture.registration = 0;
+    solar_os_native_message_class_v1_t setup_only = type;
+    setup_only.operations.create = NULL;
+    setup_only.operations.settings_write = portable_write;
+    discovery_class = &setup_only;
+    assert(!api->discover() && !discovery_runs && !library_pins);
+    discovery_verified = true;
+    assert(!api->discover() && discovery_runs == 1 && library_pins == 1);
+    assert(!api->discover() && discovery_runs == 2 && library_pins == 1);
+    assert(!api->settings_read(type.name, 0, 0, &form));
+    assert(!strcmp(form.label, "Portable provider"));
+    solar_os_messaging_class_status_t status;
+    assert(api->class_next("test-portabl", &status) && !strcmp(status.name, type.name) && status.creatable);
+    strlcpy(form.data.values[0], "test", sizeof(form.data.values[0]));
+    solar_os_messaging_provider_id_t new_id;
+    assert(!api->settings_write(type.name, 0, 0, "portable-form", &form.data, &new_id));
+    assert(new_id && api->provider_find("portable-form") == new_id);
+    assert(!api->provider_remove(new_id));
+    discovery_class = NULL;
     profile = 0;
     assert(!provider->profile_read(fixture.registration, id, &profile, sizeof(profile)) && profile == 0xaabbccddU);
     assert(!provider->attach_instance(fixture.registration, id, &fixture));
@@ -1184,8 +1277,11 @@ static void test_portable_provider(void)
     assert(!provider->close_class(fixture.registration) && !library_pins);
 
     char path[160], relative[64];
-    snprintf(relative, sizeof(relative), ".chat/profiles/%03u.bin", id);
-    assert(!solar_os_storage_default_path(relative, path, sizeof(path)) && !unlink(path));
+    const solar_os_messaging_provider_id_t retired[] = {id, new_id};
+    for (size_t i = 0; i < sizeof(retired) / sizeof(retired[0]); i++) {
+        snprintf(relative, sizeof(relative), ".chat/profiles/%03u.bin", retired[i]);
+        assert(!solar_os_storage_default_path(relative, path, sizeof(path)) && !unlink(path));
+    }
     assert(!solar_os_storage_default_path(".chat/profiles", path, sizeof(path)) && !rmdir(path));
     assert(!solar_os_storage_default_path(".chat", path, sizeof(path)) && !rmdir(path));
 }
