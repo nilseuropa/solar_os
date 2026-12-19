@@ -98,6 +98,7 @@ enum {
     SOLAR_OS_NATIVE_HANDLE_PPP,
     SOLAR_OS_NATIVE_HANDLE_MESSAGE_CLASS,
     SOLAR_OS_NATIVE_HANDLE_MESSAGE_LEASE,
+    SOLAR_OS_NATIVE_HANDLE_SAVED_CONFIG,
 };
 typedef int (*solar_os_native_handle_destroy_fn)(void *state);
 int solar_os_native_handle_create(uint32_t kind, void *state,

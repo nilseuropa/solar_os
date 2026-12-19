@@ -1230,6 +1230,7 @@ sources = [
   "services/solar_os_native_json.c",
   "services/solar_os_native_core.c",
   "services/solar_os_native_fs.c",
+  "services/solar_os_native_saved_config.c",
   "services/solar_os_native_network.c",
   "services/solar_os_native_http.c",
   "services/solar_os_native_http_server.c",

@@ -1008,6 +1008,9 @@
     "SOLAR_OS_NATIVE_RTSP_CLIENT_SERVICE": "\"media.rtsp.client\"",
     "SOLAR_OS_NATIVE_RTSP_PROTOCOL_ABI": "1U",
     "SOLAR_OS_NATIVE_RTSP_PROTOCOL_SERVICE": "\"media.rtsp.protocol\"",
+    "SOLAR_OS_NATIVE_SAVED_CONFIG_ABI": "1U",
+    "SOLAR_OS_NATIVE_SAVED_CONFIG_MAX": "16384U",
+    "SOLAR_OS_NATIVE_SAVED_CONFIG_SERVICE": "\"settings.blob\"",
     "SOLAR_OS_NATIVE_SC2_ABI": "1U",
     "SOLAR_OS_NATIVE_SC2_ERROR_AUTH": "( - 257 )",
     "SOLAR_OS_NATIVE_SC2_ERROR_FORMAT": "( - 256 )",
@@ -1941,6 +1944,9 @@
     "solar_os_native_rtsp_client_abi.h": [
       "solar_os_native_media_abi.h",
       "solar_os_native_media_protocol_abi.h"
+    ],
+    "solar_os_native_saved_config_abi.h": [
+      "solar_os_native_service_abi.h"
     ],
     "solar_os_native_sc2_abi.h": [
       "solar_os_native_service_abi.h",
@@ -3008,6 +3014,12 @@
       "name": "media.rtsp.protocol",
       "scoped": false,
       "type": "solar_os_native_rtsp_protocol_api_v1_t"
+    },
+    "saved_config": {
+      "abi": 1,
+      "name": "settings.blob",
+      "scoped": false,
+      "type": "solar_os_native_saved_config_api_v1_t"
     },
     "sc2": {
       "abi": 1,
@@ -7482,6 +7494,18 @@
     },
     "solar_os_native_rtsp_video_v1_t": {
       "declaration": "struct { solar_os_rtp_jpeg_frame_t jpeg ; uint64_t arrived_us ; uint32_t epoch ; } solar_os_native_rtsp_video_v1_t"
+    },
+    "solar_os_native_saved_config_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "int ( * open ) ( const char * , solar_os_native_handle_t * )",
+        "int ( * load ) ( solar_os_native_handle_t , void * , size_t , size_t * , solar_os_native_saved_config_validate_fn )",
+        "int ( * save ) ( solar_os_native_handle_t , const void * , size_t )",
+        "int ( * close ) ( solar_os_native_handle_t )"
+      ]
+    },
+    "solar_os_native_saved_config_validate_fn": {
+      "declaration": "bool ( * solar_os_native_saved_config_validate_fn ) ( const void * , size_t )"
     },
     "solar_os_native_sc2_api_v1_t": {
       "table": [

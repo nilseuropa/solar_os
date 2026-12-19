@@ -382,6 +382,20 @@ parent = "root"
 getter = "solar_os_native_fs_get_service"
 
 [[service]]
+id = "saved_config"
+name = "settings.blob"
+abi = 1
+header = "solar_os_native_saved_config_abi.h"
+type = "solar_os_native_saved_config_api_v1_t"
+scoped = false
+provider = "saved_config"
+table = "saved_config_api"
+
+[[provider]]
+parent = "root"
+getter = "solar_os_native_saved_config_get_service"
+
+[[service]]
 id = "osc"
 name = "osc"
 abi = 1
