@@ -6194,7 +6194,11 @@
         "float ( * sqrt_float ) ( float )",
         "double ( * parse_double ) ( const char * , char * * )",
         "double ( * scale_double ) ( double , int )",
-        "void ( * explicit_bzero ) ( void * , size_t )"
+        "void ( * explicit_bzero ) ( void * , size_t )",
+        "int * ( * errno_location ) ( void )",
+        "uint32_t ( * parse_unsigned ) ( const char * , char * * , int )",
+        "int ( * error_text ) ( int , char * , size_t )",
+        "const char * ( * error_name ) ( int32_t )"
       ]
     },
     "solar_os_native_library_api_header_v1_t": {
@@ -8190,7 +8194,10 @@
         "int ( * condition_broadcast ) ( void * )",
         "int ( * condition_destroy ) ( void * )",
         "int ( * worker_start ) ( void * * , void ( * ) ( void * ) , void * , uint32_t , uint32_t )",
-        "int ( * worker_join ) ( void * )"
+        "int ( * worker_join ) ( void * )",
+        "uint32_t ( * compare_exchange_32 ) ( volatile uint32_t * , uint32_t * , uint32_t )",
+        "uint32_t ( * exchange_32 ) ( volatile uint32_t * , uint32_t )",
+        "uint32_t ( * fetch_add_32 ) ( volatile uint32_t * , uint32_t )"
       ]
     },
     "solar_os_native_time_api_v1_t": {

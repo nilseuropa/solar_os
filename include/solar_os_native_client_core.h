@@ -78,7 +78,10 @@ SOLAR_OS_NATIVE_DECLARE_GET(thread, "thread", solar_os_native_thread_api_v1_t, 1
     M(condition_broadcast) \
     M(condition_destroy) \
     M(worker_start) \
-    M(worker_join)
+    M(worker_join) \
+    M(compare_exchange_32) \
+    M(exchange_32) \
+    M(fetch_add_32)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
@@ -97,7 +100,11 @@ SOLAR_OS_NATIVE_DECLARE_GET(libc, "libc", solar_os_native_libc_api_v1_t, 1U)
     M(sqrt_float) \
     M(parse_double) \
     M(scale_double) \
-    M(explicit_bzero)
+    M(explicit_bzero) \
+    M(errno_location) \
+    M(parse_unsigned) \
+    M(error_text) \
+    M(error_name)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
