@@ -58,6 +58,7 @@ typedef struct {
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     files_entry_t *entries;
     size_t count;
+    size_t omitted;
     size_t capacity;
     size_t cursor;
     size_t top;
@@ -372,6 +373,13 @@ static esp_err_t files_pane_add(files_pane_t *pane,
                                 bool parent,
                                 uint64_t size)
 {
+    /* A shortened name could select a different file in the same directory. */
+    const size_t len = strlen(name);
+    if (len >= FILES_NAME_MAX) {
+        pane->omitted++;
+        return ESP_OK;
+    }
+
     esp_err_t err = files_pane_reserve(pane, pane->count + 1U);
     if (err != ESP_OK) {
         return err;
@@ -379,7 +387,7 @@ static esp_err_t files_pane_add(files_pane_t *pane,
 
     files_entry_t *entry = &pane->entries[pane->count++];
     memset(entry, 0, sizeof(*entry));
-    strlcpy(entry->name, name != NULL ? name : "", sizeof(entry->name));
+    memcpy(entry->name, name, len + 1U);
     entry->is_dir = is_dir;
     entry->parent = parent;
     entry->size = size;
@@ -415,6 +423,7 @@ static void files_pane_reset_entries(files_pane_t *pane, const char *path)
     files_free(pane->entries);
     pane->entries = NULL;
     pane->count = 0;
+    pane->omitted = 0;
     pane->capacity = 0;
     pane->cursor = 0;
     pane->top = 0;
@@ -530,6 +539,7 @@ static esp_err_t files_pane_load(files_pane_t *pane, const char *path)
 
         char child[SOLAR_OS_STORAGE_PATH_MAX];
         if (!files_join_path(child, sizeof(child), normalized, entry->d_name)) {
+            pane->omitted++;
             continue;
         }
 
@@ -842,6 +852,27 @@ static void files_draw_list(files_pane_t *pane,
     }
 }
 
+static void files_draw_omitted(const files_pane_t *pane, size_t row, size_t col, size_t width)
+{
+    if (pane->omitted == 0) {
+        return;
+    }
+    char warning[40];
+    const unsigned count = (unsigned)pane->omitted;
+    snprintf(warning, sizeof(warning), " %u omitted: name/path too long", count);
+    if (strlen(warning) + 8U > width) {
+        snprintf(warning, sizeof(warning), " %u omitted", count);
+    }
+    if (strlen(warning) + 4U > width) {
+        snprintf(warning, sizeof(warning), "!%u", count);
+    }
+    const size_t len = strlen(warning);
+    if (len <= width) {
+        solar_os_tui_write_cell(&files.tui, row, col + width - len, len, warning,
+                                SOLAR_OS_TUI_ATTR_BOLD);
+    }
+}
+
 static void files_draw_pane(files_pane_t *pane,
                             size_t pane_index,
                             size_t row,
@@ -859,6 +890,7 @@ static void files_draw_pane(files_pane_t *pane,
     solar_os_tui_box(&files.tui, row, col, height, width, SOLAR_OS_TUI_ATTR_NORMAL);
     solar_os_tui_fill(&files.tui, row, col + 1, 1, width - 2U, ' ', title_attr);
     solar_os_tui_write_cell(&files.tui, row, col + 2, width - 4U, pane->path, title_attr);
+    files_draw_omitted(pane, row, col + 2U, width - 4U);
     files_draw_list(pane, pane_index, row + 1U, col + 1U, height - 2U, width - 2U, true);
 }
 
@@ -980,6 +1012,7 @@ static void files_draw_compact(size_t rows, size_t cols)
         const uint8_t attr = SOLAR_OS_TUI_ATTR_BOLD | SOLAR_OS_TUI_ATTR_INVERSE;
         solar_os_tui_fill(&files.tui, 0, 0, 1, cols, ' ', attr);
         solar_os_tui_write_cell(&files.tui, 0, 0, cols, title, attr);
+        files_draw_omitted(pane, 0, 0, cols);
     }
     files_draw_list(pane, files.active, header_rows, 0, rows - header_rows - footer_rows, cols, false);
     if (files.transaction.active) {
@@ -1277,7 +1310,8 @@ static void files_worker_publish(const char *path,
 }
 
 static bool files_worker_measure_tree(const char *path,
-                                      bool include_file_bytes)
+                                      bool include_file_bytes,
+                                      size_t path_capacity)
 {
     if (files_worker_should_cancel(NULL)) {
         errno = ECANCELED;
@@ -1312,12 +1346,12 @@ static bool files_worker_measure_tree(const char *path,
             continue;
         }
         char child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!files_join_path(child, sizeof(child), path, entry->d_name)) {
+        if (!files_join_path(child, path_capacity, path, entry->d_name)) {
             errno = ENAMETOOLONG;
             ok = false;
             break;
         }
-        if (!files_worker_measure_tree(child, include_file_bytes)) {
+        if (!files_worker_measure_tree(child, include_file_bytes, path_capacity)) {
             ok = false;
             break;
         }
@@ -1636,14 +1670,29 @@ static void files_worker_record_error(const char *path)
             sizeof(files.worker.error_path));
 }
 
-static bool files_worker_measure_sources(bool include_file_bytes)
+static bool files_worker_measure_sources(bool copy)
 {
     files.worker.total = 0U;
     for (size_t i = 0; i < files.worker.sources.count; i++) {
-        if (!files_worker_measure_tree(files.worker.sources.sources[i],
-                                       include_file_bytes)) {
+        const char *source = files.worker.sources.sources[i];
+        size_t path_capacity = SOLAR_OS_STORAGE_PATH_MAX;
+        if (copy) {
+            char destination[SOLAR_OS_STORAGE_PATH_MAX];
+            if (!files_worker_destination(source, destination, sizeof(destination))) {
+                errno = ENAMETOOLONG;
+                files_worker_record_error(source);
+                return false;
+            }
+            /* Descendants append the same suffix to both paths. */
+            const size_t src_len = strlen(source);
+            const size_t dst_len = strlen(destination);
+            if (dst_len > src_len) {
+                path_capacity -= dst_len - src_len;
+            }
+        }
+        if (!files_worker_measure_tree(source, copy, path_capacity)) {
             if (!files_worker_should_cancel(NULL)) {
-                files_worker_record_error(files.worker.sources.sources[i]);
+                files_worker_record_error(source);
             }
             return false;
         }
@@ -1928,7 +1977,10 @@ static void files_begin_delete(void)
     if (selected > 0) {
         snprintf(files.message, sizeof(files.message), "delete %u selected items? y/N", (unsigned)selected);
     } else {
-        snprintf(files.message, sizeof(files.message), "delete %s? y/N", entry->name);
+        const int len = snprintf(files.message, sizeof(files.message), "delete %s? y/N", entry->name);
+        if (len < 0 || (size_t)len >= sizeof(files.message)) {
+            files_set_message("delete current item? y/N");
+        }
     }
 }
 
@@ -2079,7 +2131,10 @@ static void files_begin_zip(void)
     files.input_mode = FILES_INPUT_ZIP;
     files_entry_t *name_entry = selected == 1 ? files_first_selected_entry(source_pane) : entry;
     if (selected <= 1 && name_entry != NULL && !name_entry->parent) {
-        snprintf(files.input, sizeof(files.input), "%s.zip", name_entry->name);
+        const int len = snprintf(files.input, sizeof(files.input), "%s.zip", name_entry->name);
+        if (len < 0 || (size_t)len >= sizeof(files.input)) {
+            files.input[0] = '\0';
+        }
     } else {
         strlcpy(files.input, "archive.zip", sizeof(files.input));
     }

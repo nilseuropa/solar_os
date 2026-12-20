@@ -1123,6 +1123,12 @@ Usage:
 files [--launcher] [path]
 ```
 
+Files lists names up to 95 bytes when the full path, including the mount
+point and separators, fits in 159 bytes. Each pane shows how many entries
+it omitted for exceeding either limit. On very narrow screens, `!3` means
+three entries were omitted. Rename these entries or shorten the parent path
+on another device to make them accessible in Files.
+
 `files --launcher` hides dot-prefixed entries, removes the message and function
 key bars, and expands one pane to the bottom of the terminal. Launcher mode is
 read-only: navigate with the arrows, open with `Enter`, refresh with `r`, move
@@ -1167,6 +1173,8 @@ Controls:
 - `Space` toggles a mark on the current file or directory and advances to the
   next item.
 - Copy, move, and delete operate on the current or marked entries.
+  Files checks all selected destination paths before copying or moving.
+  For directory copies it also checks nested paths before writing any files.
   Copy and recursive delete scan their source trees first, then show measured
   progress with the current entry. Move shows progress across the selected
   top-level entries.

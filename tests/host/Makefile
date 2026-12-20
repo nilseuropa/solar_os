@@ -17,7 +17,7 @@ KEYBOARD_LAYOUT_INPUTS := $(wildcard $(ROOT)/keymaps/layouts/*.json) $(ROOT)/scr
 
 .PHONY: all test clean
 
-TARGETS += file_search_test
+TARGETS += file_search_test files_paths_test
 TARGETS += lr11xx_test lr11xx_service_test
 TARGETS += usb_hid_input_test usb_hid_keyboard_report_test usb_hid_mouse_report_test usb_hid_joystick_report_test usb_service_test usb_service_no_cdc_test cdc_lifecycle_test
 TARGETS += usb_service_serial_test
@@ -946,6 +946,11 @@ file_search_test: file_search_test.c $(WRITER_DIR)/solar_os_file_search.h $(ROOT
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		file_search_test.c $(ROOT)/src/services/solar_os_text_search.c -o $@
 
+files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_files.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
+		-Ihid_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(WRITER_DIR) \
+		files_paths_test.c doc_test_support.c -Wl,--gc-sections -o $@
+
 file_shortcuts_test: file_shortcuts_test.c $(WRITER_DIR)/solar_os_file_shortcuts.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		file_shortcuts_test.c -o $@
@@ -1706,6 +1711,7 @@ test: $(TARGETS)
 	./writer_files_test
 	./file_shortcuts_test
 	./file_search_test
+	./files_paths_test
 	./sketch_canvas_test
 	./launcher_layout_test
 	./display_layout_test
