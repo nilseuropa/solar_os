@@ -1,5 +1,118 @@
 #include "tui_fixture.h"
 
+static void reset_wire(void)
+{
+    wire_length = 0;
+    wire[0] = '\0';
+}
+
+static void test_ansi_input_cells(void)
+{
+    const solar_os_port_handle_t port = {.index = 0, .token = 1};
+    solar_os_shell_io_t io;
+    solar_os_shell_io_init_port(&io, &port, 12, 8);
+    solar_os_shell_io_set_terminal_profile(&io, SOLAR_OS_SHELL_TERMINAL_PROFILE_ANSI);
+    solar_os_context_t ctx = {.shell_io = &io};
+    solar_os_tui_t tui;
+    fail_at = UINT_MAX;
+    reset_wire();
+    assert(solar_os_tui_screen_begin_minimum(&tui, &ctx, 12, 8) == ESP_OK);
+
+    solar_os_tui_input_state_t state = {.cursor = strlen("中")};
+    assert(!solar_os_tui_draw_input(&tui, 1, 0, 12, "Name: ", "中A", &state, 0));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, "Name: 中A") && io.cursor_row == 1 && io.cursor_col == 8);
+
+    reset_wire();
+    const char accent[] = "e\xcc\x81\xcc\xa3";
+    state.cursor = strlen(accent);
+    assert(!solar_os_tui_draw_input(&tui, 1, 0, 12, "Name: ", accent, &state, 0));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, accent) && io.cursor_col == 7);
+
+    reset_wire();
+    state.cursor = 1;
+    assert(!solar_os_tui_draw_input(&tui, 1, 0, 12, "Name: ", "e", &state, 0));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, "\x1b[2;7He") && !strstr(wire, accent) && io.cursor_col == 7);
+
+    reset_wire();
+    state.cursor = strlen("A中B");
+    assert(!solar_os_tui_draw_input(&tui, 2, 0, 4, "", "A中B", &state, 0));
+    solar_os_tui_refresh(&tui);
+    assert(state.view == 1 && strstr(wire, "中B") && io.cursor_col == 3);
+
+    reset_wire();
+    state.cursor = 1;
+    assert(!solar_os_tui_putch(&tui, 3, 3, 'Z', 0));
+    assert(!solar_os_tui_draw_input(&tui, 3, 0, 3, "", "A中中", &state, 0));
+    solar_os_tui_refresh(&tui);
+    assert(!state.view && strstr(wire, "A中Z") && io.cursor_col == 1);
+
+    reset_wire();
+    state.cursor = strlen(accent);
+    assert(!solar_os_tui_draw_input_ex(&tui, 4, 0, 12, "", accent, &state, 0, true));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, "***") && !strstr(wire, accent) && io.cursor_col == 3);
+
+    reset_wire();
+    solar_os_shell_io_set_charset(&io, SOLAR_OS_SHELL_CHARSET_ASCII);
+    state.cursor = strlen("中");
+    assert(!solar_os_tui_draw_input(&tui, 5, 0, 12, "", "中", &state, 0));
+    solar_os_tui_refresh(&tui);
+    assert(io.cursor_col == 1 && !strstr(wire, "中"));
+
+    reset_wire();
+    solar_os_shell_io_set_charset(&io, SOLAR_OS_SHELL_CHARSET_UTF8);
+    assert(!solar_os_tui_enable_diff(&tui, false));
+    state.cursor = strlen(accent);
+    assert(!solar_os_tui_draw_input(&tui, 5, 0, 12, "", accent, &state, 0));
+    const char *marks = strstr(wire, accent + 1);
+    assert(marks && io.cursor_col == 1);
+    /* Direct output can reset attributes between the base and its marks. */
+    while (marks > wire && marks[-1] != 'e' && marks[-1] != 'H') marks--;
+    assert(marks > wire && marks[-1] == 'e');
+    solar_os_tui_end(&tui);
+    assert(!live_allocations);
+}
+
+static void test_ansi_wide_viewport(void)
+{
+    const solar_os_port_handle_t port = {.index = 0, .token = 1};
+    solar_os_shell_io_t io;
+    solar_os_shell_io_init_port(&io, &port, 6, 4);
+    solar_os_shell_io_set_terminal_profile(&io, SOLAR_OS_SHELL_TERMINAL_PROFILE_ANSI);
+    solar_os_context_t ctx = {.shell_io = &io};
+    solar_os_tui_t tui;
+    reset_wire();
+    assert(!solar_os_tui_screen_begin_minimum(&tui, &ctx, 6, 4));
+    tui.minimum_cols = 14;
+    tui.view_navigation = true;
+    solar_os_tui_refresh(&tui);
+    reset_wire();
+    assert(!solar_os_tui_putch(&tui, 0, 5, 0x4e2dU, 0));
+    assert(!solar_os_tui_putch(&tui, 0, 7, 'T', 0));
+    solar_os_tui_refresh(&tui);
+    assert(!strstr(wire, "中"));
+
+    reset_wire();
+    tui.view_col = 6;
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, "\x1b[1;1H T") && !strstr(wire, "中"));
+
+    reset_wire();
+    tui.view_col = 5;
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, "中T"));
+
+    reset_wire();
+    assert(!solar_os_tui_putch(&tui, 0, 6, 'X', 0));
+    solar_os_tui_refresh(&tui);
+    assert(strstr(wire, "\x1b[1;1H") && strstr(wire, " X") && !strstr(wire, "中"));
+    solar_os_tui_end(&tui);
+    assert(!live_allocations);
+}
+
 int main(void)
 {
     const solar_os_port_handle_t port={.index=0,.token=1};
@@ -86,5 +199,7 @@ int main(void)
     solar_os_tui_end(&tui);assert(live_allocations==live_before && !attached_tui);
     solar_os_terminal_deinit(terminal);free(terminal);assert(!live_allocations);
     assert(attaches==2 && detaches==2);
+    test_ansi_input_cells();
+    test_ansi_wide_viewport();
     return 0;
 }

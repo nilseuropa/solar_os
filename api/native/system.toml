@@ -4795,23 +4795,23 @@ review = "1238149a08517496c722043492e16ed1f653091e8fa845575277cbc44a01a423"
 
 [internal.solar_os_tui_draw_progress_popup]
 reason = "Built-in apps share a progress dialog composed from the public popup and progress bar widgets."
-review = "b77c120b4b1f954b6e5fcd37062f23d97eb99a6530591ff69cfd80bcaac3b13d"
+review = "fd35af86dcdb0a45df0c1dfee08a3a3d0ae4645525acdec2421fea2ad91d8dc6"
 
 [internal.solar_os_tui_has_viewport]
 reason = "Core detects when a display can show a subset of the application screen."
-review = "8428613d6c8fcb50b8f4aae5da5f6edc44e70bca8f87a9b0a6f99e7cc8002972"
+review = "08ccde2a0dbf372c88881f6f496bfdf892374916ba12e64b0b1a3f5108fc5a93"
 
 [internal.solar_os_tui_pan]
 reason = "Core input moves the presented subset of the application screen."
-review = "e596fef738148752ab50c13564883e934580be0095aeef7ffdbbd60dd6148801"
+review = "fb735e00966efc9bf1546ae05d6a488c4e12d3bcdd046191606f6a80f974d54d"
 
 [internal.solar_os_tui_prefer_text]
 reason = "Built-in dual-mode apps choose their initial UI based on the display canvas."
-review = "2a68b3f003e6e619ec3cfa59560aa71714812a66ec21e6c93acf8fd83a6041a8"
+review = "9d355190667a984605b9cb3f3b185cedffb0e0d8cebdef97f7d7c188ccc3468f"
 
 [internal.solar_os_tui_screen_begin_minimum]
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
-review = "020d893b8f046ed0de8c64b13ffa4ff7f515c6d536af02143f03ee0289b1936e"
+review = "72feb5709fa8b4dc712cddbe3c43a10c8526eaf59ea10b10024fc6e3f9eeaf52"
 
 [internal.solar_os_wifi_radio_started]
 reason = "The host random generator checks whether Wi-Fi is powered before using radio-backed hardware entropy."

@@ -21,6 +21,12 @@ void *solar_os_memory_alloc(size_t size,solar_os_memory_class_t kind,const char 
 }
 void *solar_os_memory_calloc(size_t count,size_t size,solar_os_memory_class_t kind,const char *tag)
 { void *p=solar_os_memory_alloc(count*size,kind,tag);if(p)memset(p,0,count*size);return p; }
+void *solar_os_memory_realloc(void *ptr, size_t size, solar_os_memory_class_t kind, const char *tag)
+{
+    if (!ptr) return solar_os_memory_alloc(size, kind, tag);
+    if (allocations++ == fail_at) return NULL;
+    return realloc(ptr, size);
+}
 void solar_os_memory_free(void *p) { if(p){assert(live_allocations);--live_allocations;}free(p); }
 bool solar_os_port_handle_valid(const solar_os_port_handle_t *port)
 { return port && port->index==0 && port->token==1; }

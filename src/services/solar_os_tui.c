@@ -9,6 +9,7 @@
 #include "solar_os_sessions.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_terminal.h"
+#include "solar_os_tui_cells.h"
 
 #define TUI_BOX_H 0x2500U
 #define TUI_BOX_V 0x2502U
@@ -17,6 +18,10 @@
 #define TUI_BOX_BL 0x2514U
 #define TUI_BOX_BR 0x2518U
 #define TUI_SHADOW_INVALID 0xffffffffU
+#define TUI_CELL_CODEPOINT 0x1fffffU
+#define TUI_CELL_WIDE 0x200000U
+#define TUI_CELL_MARKED 0x400000U
+#define TUI_CELL_TRAIL 0x800000U
 
 static bool tui_valid(const solar_os_tui_t *tui)
 {
@@ -260,6 +265,10 @@ static void tui_free_diff_buffers(solar_os_tui_t *tui)
         solar_os_memory_free(tui->back_attrs);
         tui->back_attrs = NULL;
     }
+    solar_os_memory_free(tui->marks);
+    tui->marks = NULL;
+    tui->mark_count = 0;
+    tui->mark_capacity = 0;
     tui->diff_ready = false;
     tui->diff_cols = 0;
     tui->diff_rows = 0;
@@ -336,6 +345,7 @@ static void tui_buffer_clear(solar_os_tui_t *tui)
         tui->front_codepoints[i] = ' ';
         tui->front_attrs[i] = SOLAR_OS_TUI_ATTR_NORMAL;
     }
+    tui->mark_count = 0;
     tui->draw_row = 0;
     tui->draw_col = 0;
     tui->cursor_row = 0;
@@ -357,6 +367,40 @@ static void tui_buffer_track_cell(solar_os_tui_t *tui)
     }
     tui->cursor_row = tui->draw_row;
     tui->cursor_col = tui->draw_col;
+}
+
+static void tui_buffer_clear_glyph(solar_os_tui_t *tui, size_t index)
+{
+    if (tui->front_codepoints[index] == TUI_CELL_TRAIL) index--;
+    const uint32_t cell = tui->front_codepoints[index];
+    if (cell & TUI_CELL_MARKED) {
+        size_t count = 0;
+        for (size_t i = 0; i < tui->mark_count; i++) {
+            if (tui->marks[i].cell != index) tui->marks[count++] = tui->marks[i];
+        }
+        tui->mark_count = count;
+    }
+    if (cell & TUI_CELL_WIDE) {
+        tui->front_codepoints[index] = ' ';
+        tui->front_codepoints[index + 1U] = ' ';
+    }
+}
+
+static esp_err_t tui_buffer_append_mark(solar_os_tui_t *tui, size_t index, uint32_t codepoint)
+{
+    if (tui->front_codepoints[index] == TUI_CELL_TRAIL) index--;
+    if (tui->mark_count == tui->mark_capacity) {
+        if (tui->mark_capacity > SIZE_MAX / 2U / sizeof(*tui->marks)) return ESP_ERR_NO_MEM;
+        const size_t capacity = tui->mark_capacity ? tui->mark_capacity * 2U : 8U;
+        struct solar_os_tui_mark *marks = solar_os_memory_realloc(tui->marks,
+            capacity * sizeof(*marks), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "tui.marks");
+        if (!marks) return ESP_ERR_NO_MEM;
+        tui->marks = marks;
+        tui->mark_capacity = capacity;
+    }
+    tui->marks[tui->mark_count++] = (struct solar_os_tui_mark){.cell = index, .codepoint = codepoint};
+    tui->front_codepoints[index] |= TUI_CELL_MARKED;
+    return ESP_OK;
 }
 
 static esp_err_t tui_buffer_put_codepoint(solar_os_tui_t *tui, uint32_t codepoint)
@@ -403,6 +447,8 @@ static esp_err_t tui_buffer_put_codepoint(solar_os_tui_t *tui, uint32_t codepoin
     }
 
     const size_t index = (size_t)tui->draw_row * tui->diff_cols + tui->draw_col;
+    if (tui->front_codepoints[index] > TUI_CELL_CODEPOINT) tui_buffer_clear_glyph(tui, index);
+    if (codepoint > 0x10ffffU) codepoint = '?';
     tui->front_codepoints[index] = codepoint >= 0x20U ? codepoint : ' ';
     tui->front_attrs[index] = tui->draw_attr;
     tui_buffer_track_cell(tui);
@@ -699,6 +745,33 @@ static esp_err_t tui_emit_codepoint(solar_os_tui_t *tui, uint32_t codepoint)
     return err;
 }
 
+static esp_err_t tui_emit_cell(solar_os_tui_t *tui, size_t index, size_t remaining, size_t *span)
+{
+    const uint32_t cell = tui->front_codepoints[index];
+    *span = 1;
+    /* A viewport edge can cut through a wide glyph. Paint the exposed half as blank. */
+    if (cell == TUI_CELL_TRAIL || ((cell & TUI_CELL_WIDE) && remaining == 1))
+        return tui_emit_codepoint(tui, ' ');
+
+    esp_err_t err = tui_emit_codepoint(tui, cell & TUI_CELL_CODEPOINT);
+    if (err != ESP_OK) return err;
+    if (cell & TUI_CELL_WIDE) {
+        *span = 2;
+        if (solar_os_tui_uses_unicode_cells(tui)) tui_track_cell(tui);
+        else return tui_emit_codepoint(tui, ' ');
+    }
+    if ((cell & TUI_CELL_MARKED) && solar_os_tui_uses_unicode_cells(tui)) {
+        for (size_t i = 0; i < tui->mark_count; i++) {
+            if (tui->marks[i].cell != index) continue;
+            char bytes[4];
+            const size_t size = tui_encode_utf8(tui->marks[i].codepoint, bytes);
+            err = solar_os_shell_io_write_raw(tui->io, bytes, size);
+            if (err != ESP_OK) return err;
+        }
+    }
+    return ESP_OK;
+}
+
 static void tui_mark_shadow_invalid(solar_os_tui_t *tui)
 {
     if (!tui_diff_active(tui)) {
@@ -828,11 +901,12 @@ static esp_err_t tui_refresh_diff(solar_os_tui_t *tui)
                      tui->front_attrs[run_index] == tui->back_attrs[run_index])) {
                     break;
                 }
-                err = tui_emit_codepoint(tui, tui->front_codepoints[run_index]);
+                size_t span;
+                err = tui_emit_cell(tui, run_index, cols - col, &span);
                 if (err != ESP_OK) {
                     return err;
                 }
-                col++;
+                col += span;
             }
         }
     }
@@ -851,6 +925,10 @@ static esp_err_t tui_refresh_diff(solar_os_tui_t *tui)
     }
     memcpy(tui->back_codepoints, tui->front_codepoints, cells * sizeof(tui->front_codepoints[0]));
     memcpy(tui->back_attrs, tui->front_attrs, cells * sizeof(tui->front_attrs[0]));
+    /* Repaint marked glyphs as a unit, including when a later frame removes a mark. */
+    for (size_t i = 0; i < tui->mark_count; i++) {
+        tui->back_codepoints[tui->marks[i].cell] = TUI_SHADOW_INVALID;
+    }
     tui->presented_row = tui->view_row;
     tui->presented_col = tui->view_col;
     tui->presented_rows = rows;
@@ -951,12 +1029,31 @@ esp_err_t solar_os_tui_addstr(solar_os_tui_t *tui,
     return solar_os_tui_write(tui, text, attr);
 }
 
+static esp_err_t tui_append_mark(solar_os_tui_t *tui, size_t row, size_t col, uint32_t codepoint)
+{
+    if (row >= tui_rows(tui) || col > tui_cols(tui)) return ESP_ERR_INVALID_ARG;
+    if (col == 0) return ESP_OK;
+    if (tui_diff_active(tui)) {
+        return tui_buffer_append_mark(tui, row * tui->diff_cols + col - 1U, codepoint);
+    }
+    /* The direct writer appends a mark immediately after its base glyph. */
+    const size_t next_col = col == tui->io->cols ? 0 : col;
+    const size_t next_row = col == tui->io->cols && row + 1U < tui->io->rows ? row + 1U : row;
+    if (tui->io->cursor_row != next_row || tui->io->cursor_col != next_col) return ESP_ERR_INVALID_STATE;
+    char bytes[4];
+    const size_t size = tui_encode_utf8(codepoint, bytes);
+    return solar_os_shell_io_write_raw(tui->io, bytes, size);
+}
+
 esp_err_t solar_os_tui_putch(solar_os_tui_t *tui,
                              size_t row,
                              size_t col,
                              uint32_t codepoint,
                              uint8_t attr)
 {
+    const unsigned span = tui && solar_os_tui_uses_unicode_cells(tui) ?
+        solar_os_tui_unicode_cell_width(codepoint) : 1;
+    if (span == 0) return tui_append_mark(tui, row, col, codepoint);
     esp_err_t err = solar_os_tui_move(tui, row, col);
     if (err != ESP_OK) {
         return err;
@@ -968,9 +1065,22 @@ esp_err_t solar_os_tui_putch(solar_os_tui_t *tui,
     bool inverse = false;
     tui_save_attr(tui, &bold, &italic, &underline, &inverse);
     tui_set_attr(tui, attr);
-    const esp_err_t write_err = tui_write_codepoint(tui, codepoint);
+    const bool wide = span == 2 && tui_cols(tui) - col >= 2;
+    err = tui_write_codepoint(tui, span == 2 && !wide ? ' ' : codepoint);
+    if (err == ESP_OK && wide) {
+        if (tui_diff_active(tui)) {
+            err = tui_buffer_put_codepoint(tui, ' ');
+            if (err == ESP_OK) {
+                const size_t index = row * tui->diff_cols + col;
+                tui->front_codepoints[index] |= TUI_CELL_WIDE;
+                tui->front_codepoints[index + 1U] = TUI_CELL_TRAIL;
+            }
+        } else {
+            tui_track_cell(tui);
+        }
+    }
     tui_restore_attr(tui, bold, italic, underline, inverse);
-    return write_err;
+    return err;
 }
 
 esp_err_t solar_os_tui_hline(solar_os_tui_t *tui,
