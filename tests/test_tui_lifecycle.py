@@ -15,7 +15,7 @@ class TuiLifecycleTest(unittest.TestCase):
         sources += sorted((ROOT / 'fonts/build/u8g2').glob('u8g2_font_solar_os_default_*_tf.c'))
         sources += [ROOT / 'src/services' / name for name in ('solar_os_display_geometry.c',
             'solar_os_terminal_geometry.c', 'solar_os_terminal_preferences.c',
-            'solar_os_terminal.c', 'solar_os_tui.c', 'solar_os_tui_widgets.c')]
+            'solar_os_terminal.c', 'solar_os_tui.c', 'solar_os_tui_widgets.c', 'solar_os_utf8.c')]
         sources += [ROOT / 'src/services/solar_os_native_handles.c', ROOT / 'src/solar_os.c', ROOT / 'src/shell/solar_os_shell_io.c']
         sources += [ROOT / 'tests/host/application_delay.c']
         with tempfile.TemporaryDirectory() as directory:

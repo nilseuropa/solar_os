@@ -208,6 +208,25 @@ static void test_input(void)
     assert(text[0] == '\0');
     assert(solar_os_tui_input_key(text, sizeof(text), &state,
                                   SOLAR_OS_KEY_ENTER, 2) == SOLAR_OS_TUI_INPUT_SUBMIT);
+
+    strcpy(text, "e\xcc\x81!");
+    state.cursor = 3;
+    assert(solar_os_tui_input_key(text, sizeof(text), &state, '\b', 8) == SOLAR_OS_TUI_INPUT_CHANGED);
+    assert(state.cursor == 0 && !strcmp(text, "!"));
+}
+
+static void test_multiline_layout(void)
+{
+    solar_os_shell_io_t io = {.kind = SOLAR_OS_SHELL_IO_KIND_PORT,
+        .terminal_profile = SOLAR_OS_SHELL_TERMINAL_PROFILE_ANSI};
+    solar_os_tui_t tui = {.io = &io};
+    const char text[] = "中e\xcc\x81" "q\r\nz";
+    size_t end;
+    assert(solar_os_tui_text_line(&tui, text, sizeof(text) - 1U, 0, 3, &end) == 6U && end == 6U);
+    assert(solar_os_tui_text_columns(&tui, text, 0, end) == 3U);
+    assert(solar_os_tui_text_offset_at_column(&tui, text, 0, end, 1) == 0U);
+    assert(solar_os_tui_text_offset_at_column(&tui, text, 0, end, 2) == 3U);
+    assert(solar_os_tui_text_line(&tui, text, sizeof(text) - 1U, 6, 3, &end) == 9U && end == 7U);
 }
 
 static void test_masked_input_draw(void)
@@ -287,6 +306,7 @@ int main(void)
     test_layout();
     test_fullscreen_key();
     test_input();
+    test_multiline_layout();
     test_masked_input_draw();
     test_inline_form();
     puts("tui_widgets_test: ok");

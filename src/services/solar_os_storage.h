@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <dirent.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -8,6 +9,8 @@
 #include "esp_err.h"
 
 #define SOLAR_OS_STORAGE_PATH_MAX 160
+#define SOLAR_OS_STORAGE_FILENAME_UTF8_MAX 766U
+#define SOLAR_OS_STORAGE_LONG_PATH_MAX 1024U
 #define SOLAR_OS_STORAGE_BLOCK_NAME_MAX 12
 #define SOLAR_OS_STORAGE_FS_NAME_MAX 8
 #define SOLAR_OS_STORAGE_TYPE_NAME_MAX 12
@@ -147,9 +150,14 @@ esp_err_t solar_os_storage_resolve_path_at(const char *cwd,
                                            char *path,
                                            size_t path_len);
 esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len);
+/* Recover the old CP437 spelling of a path on a mounted FAT volume. */
+bool solar_os_storage_fat_legacy_path(const char *path, char *legacy, size_t capacity);
 const char *solar_os_storage_entry_type_name(solar_os_storage_entry_type_t type);
 esp_err_t solar_os_storage_stat(const char *path, solar_os_storage_metadata_t *metadata);
 esp_err_t solar_os_storage_exists(const char *path, bool *exists);
+/* Like readdir, but copies the whole filename into caller-owned storage.
+ * Returns 1 for an entry, 0 at end of directory, or -1 with errno set. */
+int solar_os_storage_read_dir(DIR *dir, char *name, size_t capacity, unsigned char *type);
 esp_err_t solar_os_storage_scandir(const char *path,
                                    size_t cursor,
                                    size_t limit,

@@ -245,6 +245,8 @@ static esp_err_t ftp_app_pane_add(ftp_app_pane_t *pane,
                                   bool parent,
                                   uint64_t size)
 {
+    const size_t bytes = strlen(name) + 1U;
+    if (bytes > sizeof(pane->entries[0].name)) return ESP_ERR_INVALID_SIZE;
     if (pane->count == pane->capacity) {
         const size_t capacity = pane->capacity > 0 ? pane->capacity * 2U : 32U;
         ftp_app_entry_t *entries = ftp_app_realloc(
@@ -257,7 +259,7 @@ static esp_err_t ftp_app_pane_add(ftp_app_pane_t *pane,
     }
     ftp_app_entry_t *entry = &pane->entries[pane->count++];
     memset(entry, 0, sizeof(*entry));
-    strlcpy(entry->name, name, sizeof(entry->name));
+    memcpy(entry->name, name, bytes);
     entry->is_directory = is_directory;
     entry->parent = parent;
     entry->size = size;

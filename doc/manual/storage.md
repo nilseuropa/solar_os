@@ -30,6 +30,12 @@ Relative paths start in the current shell directory. A leading slash starts at
 the default volume root. Use `/flash` or `/sdcard` to select a particular
 mounted volume. Check free space with `df` before a large copy or capture.
 
+FAT volumes use UTF-8 paths in SolarOS. Existing cards can be used as they are.
+FAT permits up to 255 UTF-16 code units per filename, which can occupy up to 765
+bytes in UTF-8. Files and Writer accept full paths of up to 1023 bytes. The shell
+command line and some application and transfer interfaces have shorter limits.
+On older firmware, names outside its code page may appear as short FAT aliases.
+
 ## Startup script
 
 Run `setterm startup` to see the script path. The selection is saved and takes

@@ -40,6 +40,8 @@ size_t strlcpy(char *dst, const char *src, size_t size)
 
 void *solar_os_memory_calloc(size_t count, size_t size, solar_os_memory_class_t kind, const char *tag)
 { (void)kind; (void)tag; return calloc(count, size); }
+void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(size); }
 void solar_os_memory_free(void *memory) { free(memory); }
 bool solar_os_disk_image_path_busy(const char *path) { (void)path; return false; }
 
@@ -115,6 +117,7 @@ int main(int argc, char **argv)
                 "-idirafter", str(ROOT / "include"),
                 str(source), str(ROOT / "src/shell/solar_os_shell_fs.c"),
                 str(ROOT / "src/services/solar_os_storage.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
                 "-Wl,--gc-sections,--wrap=solar_os_storage_path_mount_point",
                 "-o", str(binary),
             ], check=True)

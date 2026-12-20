@@ -324,10 +324,13 @@ esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
             break;
         }
         name[read_len] = '\0';
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-            strchr(name, '/') != NULL || strchr(name, '\\') != NULL ||
-            (size_t)read_len >= SOLAR_OS_SFTP_NAME_MAX) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
             continue;
+        }
+        if (strchr(name, '/') || strchr(name, '\\') || memchr(name, '\0', (size_t)read_len) ||
+            (size_t)read_len >= SOLAR_OS_SFTP_NAME_MAX) {
+            err = ESP_ERR_INVALID_SIZE;
+            break;
         }
         solar_os_sftp_entry_t entry = {0};
         strlcpy(entry.name, name, sizeof(entry.name));

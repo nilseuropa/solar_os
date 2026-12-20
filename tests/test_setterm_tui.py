@@ -176,6 +176,7 @@ int main(void) {
                     "-I" + str(ROOT / "src/services"), "-idirafter", str(ROOT / "include"),
                     "-I" + str(ROOT / "src/shell"),
                     str(path), str(ROOT / "src/services/solar_os_tui_widgets.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
                     "-Wl,--gc-sections", "-o", str(binary),
                 ], check=True)
                 subprocess.run([str(binary)], check=True)

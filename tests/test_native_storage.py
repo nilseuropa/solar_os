@@ -25,6 +25,7 @@ class NativeStorageTest(unittest.TestCase):
                 "-I", temporary, "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "src/services"),
                 str(ROOT / "tests/host/native_storage_test.c"),
+                str(ROOT / "src/services/solar_os_storage_dir.c"),
                 str(ROOT / "src/services/solar_os_native_storage.c"), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary), temporary], check=True)

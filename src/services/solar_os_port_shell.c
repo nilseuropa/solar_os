@@ -961,8 +961,7 @@ static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
     /* A UTF-8 continuation byte can have the same value as a VT100 key code. */
     if ((byte & 0xc0U) != 0x80U) {
         state->utf8_len = 0;
-        state->utf8_expected = byte >= 0xc2U && byte <= 0xdfU ? 2U :
-            byte >= 0xe0U && byte <= 0xefU ? 3U : byte >= 0xf0U && byte <= 0xf4U ? 4U : 0U;
+        state->utf8_expected = solar_os_ui_utf8_sequence_length(byte);
         if (state->utf8_expected > 0) {
             state->utf8[state->utf8_len++] = (char)byte;
         }
@@ -979,7 +978,7 @@ static bool port_shell_feed_byte(port_shell_state_t *state, uint8_t byte)
     const size_t len = state->utf8_len;
     state->utf8_len = 0;
     uint32_t codepoint;
-    if (solar_os_ui_utf8_decode_n(state->utf8, len, &codepoint) != len) {
+    if (solar_os_ui_utf8_decode_checked(state->utf8, len, &codepoint) != len) {
         return true;
     }
     solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};

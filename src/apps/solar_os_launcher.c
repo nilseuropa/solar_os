@@ -515,11 +515,9 @@ static esp_err_t launcher_make_requested_app_child(solar_os_context_t *ctx)
     }
     const solar_os_app_t *requested_app = ctx->requested_app;
     const int argc = ctx->argc;
-    char argv_storage[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
     char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
     for (int i = 0; i < argc; i++) {
-        strlcpy(argv_storage[i], ctx->argv[i], sizeof(argv_storage[i]));
-        argv[i] = argv_storage[i];
+        argv[i] = (char *)solar_os_context_argv(ctx, i);
     }
     return solar_os_context_request_launch_ex(
         ctx, requested_app, argc, argv, SOLAR_OS_LAUNCH_CHILD_RETURN);

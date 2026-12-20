@@ -750,7 +750,7 @@ static esp_err_t app_registry_request_native_launch(
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND && SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
 static esp_err_t app_registry_start_livescript(solar_os_context_t *ctx)
 {
-    const esp_err_t err = solar_os_shell_run_livescript(ctx, ctx->argv[1]);
+    const esp_err_t err = solar_os_shell_run_livescript(ctx, solar_os_context_argv(ctx, 1));
     solar_os_context_finish(ctx, err == ESP_OK ? 0 : 1,
                             err == ESP_OK ? NULL : "LiveScript could not run the script");
     return ESP_OK;
@@ -765,8 +765,8 @@ static const solar_os_app_t playground_livescript_app = {
 static esp_err_t app_registry_start_playground_command(solar_os_context_t *ctx)
 {
     char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
-    for (int i = 1; i < ctx->argc; ++i) argv[i - 1] = ctx->argv[i];
-    const esp_err_t err = solar_os_shell_run_playground_elf(ctx, ctx->argv[1],
+    for (int i = 1; i < ctx->argc; ++i) argv[i - 1] = (char *)solar_os_context_argv(ctx, i);
+    const esp_err_t err = solar_os_shell_run_playground_elf(ctx, solar_os_context_argv(ctx, 1),
         ctx->argc - 1, argv);
     solar_os_context_finish(ctx, err == ESP_OK ? 0 : 1,
                             err == ESP_OK ? NULL : "Playground could not run the application");

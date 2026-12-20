@@ -532,14 +532,12 @@ static bool ftp_emit_mlsd(ftp_list_parser_t *parser, char *line)
         return true;
     }
     *name++ = '\0';
-    while (*name == ' ') {
-        name++;
-    }
     if (*name == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
         return true;
     }
     solar_os_ftp_entry_t entry = {0};
-    strlcpy(entry.name, name, sizeof(entry.name));
+    if (strchr(name, '/') || strchr(name, '\\') ||
+        strlcpy(entry.name, name, sizeof(entry.name)) >= sizeof(entry.name)) return false;
     char *save = NULL;
     for (char *fact = strtok_r(line, ";", &save); fact != NULL;
          fact = strtok_r(NULL, ";", &save)) {
@@ -588,7 +586,8 @@ static bool ftp_emit_list(ftp_list_parser_t *parser, char *line)
         return true;
     }
     (void)ftp_parse_uint64(fields[4], &entry.size);
-    strlcpy(entry.name, p, sizeof(entry.name));
+    if (strchr(p, '/') || strchr(p, '\\') ||
+        strlcpy(entry.name, p, sizeof(entry.name)) >= sizeof(entry.name)) return false;
     const bool accepted = parser->callback == NULL ||
         parser->callback(&entry, parser->user);
     if (accepted) {
@@ -611,7 +610,7 @@ static bool ftp_list_feed(ftp_list_parser_t *parser, const uint8_t *data, size_t
             if (!keep) {
                 return false;
             }
-        } else if (parser->pending_len + 1U < sizeof(parser->pending)) {
+        } else if (data[i] != '\0' && parser->pending_len + 1U < sizeof(parser->pending)) {
             parser->pending[parser->pending_len++] = (char)data[i];
         } else {
             return false;
@@ -672,7 +671,7 @@ esp_err_t solar_os_ftp_list(solar_os_ftp_session_t *session,
     if (err == ESP_OK) {
         return ESP_OK;
     }
-    if (parser.emitted > 0) {
+    if (parser.emitted > 0 || err == ESP_ERR_INVALID_SIZE) {
         return err;
     }
     memset(&parser.pending, 0, sizeof(parser.pending));

@@ -33,6 +33,11 @@ int main(void)
     assert(solar_os_file_search_matches("résumé.txt", "r?sum?."));
     assert(solar_os_file_search_matches("résumé.txt", "*?sum?"));
     assert(!solar_os_file_search_matches("é", "??"));
+    assert(solar_os_file_search_matches("Ångström.md", "ång"));
+    assert(solar_os_file_search_matches("Straße.md", "STRASSE"));
+    assert(solar_os_utf8_glob_match("?.md", "e\xcc\x81.md"));
+    assert(solar_os_utf8_glob_match("?.md", "中.md"));
+    assert(!solar_os_utf8_glob_match("?.md", "中.md.bak"));
     assert(solar_os_file_search_matches("[notes]", "[n"));
     assert(solar_os_file_search_matches("{a,b}|c", "{a,b}|"));
     assert(solar_os_file_search_matches("", "**"));

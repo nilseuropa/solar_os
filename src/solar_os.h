@@ -65,7 +65,12 @@ typedef struct solar_os_context {
     char status_message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
     solar_os_app_class_t app_class;
     int argc;
-    char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
+    union {
+        char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
+        char packed_argv[SOLAR_OS_APP_ARG_MAX * SOLAR_OS_APP_ARG_LEN];
+    };
+    uint16_t argv_offsets[SOLAR_OS_APP_ARG_MAX];
+    bool argv_packed;
     /* Optional launch metadata. Apps copy it at start, like argc/argv. */
     char launch_cwd[SOLAR_OS_APP_ARG_LEN];
     /* Descriptor of the app whose lifecycle callback owns this context. */
@@ -206,6 +211,7 @@ bool solar_os_context_take_session_request(solar_os_context_t *ctx,
                                            solar_os_session_request_type_t *type,
                                            uint8_t *session_id);
 void solar_os_context_reboot(solar_os_context_t *ctx, const char *status);
+esp_err_t solar_os_context_set_arguments(solar_os_context_t *ctx, int argc, char **argv);
 int solar_os_context_argc(const solar_os_context_t *ctx);
 const char *solar_os_context_argv(const solar_os_context_t *ctx, int index);
 uint32_t solar_os_app_tick_interval_ms(const solar_os_app_t *app,

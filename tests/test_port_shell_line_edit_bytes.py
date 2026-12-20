@@ -16,6 +16,7 @@ class PortShellLineEditBytesTest(unittest.TestCase):
             "shell_visible_input_cols",
             "shell_can_redraw_input",
             "shell_dumb_backspace",
+            "shell_input_span_width",
             "shell_ensure_cursor_visible",
             "shell_render_input",
             "shell_replace_input",
@@ -42,6 +43,7 @@ class PortShellLineEditBytesTest(unittest.TestCase):
                 str(ROOT / "tests/host/port_shell_line_edit_bytes_test.c"),
                 str(ROOT / "src/shell/solar_os_shell_line.c"),
                 str(ROOT / "src/shell/solar_os_vt100.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
                 "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True, timeout=20)

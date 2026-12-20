@@ -1130,6 +1130,7 @@ sources = [
   "services/solar_os_sessions.c",
   "services/solar_os_splash.c",
   "services/solar_os_storage.c",
+  "services/solar_os_storage_dir.c",
   "services/solar_os_disk_image.c",
   "services/solar_os_terminal.c",
   "services/solar_os_terminal_geometry.c",
@@ -1138,6 +1139,7 @@ sources = [
   "services/solar_os_timezone.c",
   "services/solar_os_tui.c",
   "services/solar_os_tui_widgets.c",
+  "services/solar_os_utf8.c",
 ]
 requires = [
   "esp_driver_gpio",

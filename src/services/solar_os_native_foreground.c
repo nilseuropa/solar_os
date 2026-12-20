@@ -1150,7 +1150,13 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
     state->gfx = ctx->gfx;
     state->ctx = ctx;
     state->argc = ctx->argc;
-    memcpy(state->args, ctx->argv, sizeof(state->args));
+    for (int i = 1; i < state->argc; i++) {
+        if (strlcpy(state->args[i], solar_os_context_argv(ctx, i), sizeof(state->args[i])) >=
+            sizeof(state->args[i])) {
+            atomic_store(&((foreground_slot_t *)state->slot)->active, false);
+            return ESP_ERR_INVALID_SIZE;
+        }
+    }
     strlcpy(state->args[0], state->slot->path, sizeof(state->args[0]));
     memcpy(state->cwd, ctx->launch_cwd, sizeof(state->cwd));
     atomic_store(&state->done, false);

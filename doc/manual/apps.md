@@ -1127,11 +1127,11 @@ Usage:
 files [--launcher] [path]
 ```
 
-Files lists names up to 95 bytes when the full path, including the mount
-point and separators, fits in 159 bytes. Each pane shows how many entries
-it omitted for exceeding either limit. On very narrow screens, `!3` means
-three entries were omitted. Rename these entries or shorten the parent path
-on another device to make them accessible in Files.
+Files accepts UTF-8 filenames up to the mounted filesystem's filename limit.
+The full path, including the mount point and separators, can use up to 1023
+bytes. The pane reports any entries with paths beyond that limit. On very
+narrow screens, `!3` means three entries were omitted. Press `w` on a file
+to open it in Writer on a display that supports Writer.
 
 `files --launcher` hides dot-prefixed entries, removes the message and function
 key bars, and expands one pane to the bottom of the terminal. Launcher mode is

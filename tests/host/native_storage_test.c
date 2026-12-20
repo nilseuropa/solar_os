@@ -171,6 +171,25 @@ int main(int argc, char **argv)
     assert(!strcmp(entry.name,"api.h") && entry.bytes==6 && entry.flags==SOLAR_OS_NATIVE_STORAGE_ENTRY_FILE && !more);
     for(size_t i=strlen(entry.name)+1;i<sizeof(entry.name);++i)assert(!entry.name[i]);
     assert(current->directory_entry(current->context,path,1,&entry,&more)==-5);
+    assert(!remove(file));
+    char long_name[200];
+    memset(long_name, 'n', sizeof(long_name) - 1U);
+    memcpy(long_name + sizeof(long_name) - sizeof("é"), "é", sizeof("é"));
+    char long_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    assert(snprintf(long_path, sizeof(long_path), "%s/%s", path, long_name) < (int)sizeof(long_path));
+    put(long_path, "long name");
+    char listed[sizeof(long_name)];
+    size_t required = 0;
+    uint32_t name_bytes, flags;
+    assert(!current->directory_entry_name(current->context,path,0,NULL,0,&required,&name_bytes,&flags,&more));
+    assert(required == sizeof(long_name) && name_bytes == 9 && flags == SOLAR_OS_NATIVE_STORAGE_ENTRY_FILE && !more);
+    assert(current->directory_entry_name(current->context,path,0,listed,sizeof(listed)-1,
+        &required,&name_bytes,&flags,&more) == SOLAR_OS_NATIVE_ERROR_INVALID_SIZE);
+    assert(!current->directory_entry_name(current->context,path,0,listed,sizeof(listed),
+        &required,&name_bytes,&flags,&more) && !strcmp(listed,long_name));
+    assert(current->directory_entry(current->context,path,0,&entry,&more) == SOLAR_OS_NATIVE_ERROR_INVALID_SIZE);
+    assert(!current->remove_path(current->context,long_path,false));
+    put(file, "header");
     assert(current->directory_entry(current->context,"relative",0,&entry,&more)==-2);
     assert(current->make_directories(current->context,"relative",false)==-2);
     assert(current->remove_path(current->context,"relative",false)==-2);

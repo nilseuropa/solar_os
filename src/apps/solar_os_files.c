@@ -33,9 +33,10 @@
 #include "solar_os_tui_widgets.h"
 #include "solar_os_zip.h"
 
-#define FILES_NAME_MAX 96
+#define FILES_PROGRESS_NAME_MAX 96
+#define FILES_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define FILES_MESSAGE_MAX 96
-#define FILES_INPUT_MAX 80
+#define FILES_INPUT_MAX SOLAR_OS_STORAGE_FILENAME_UTF8_MAX
 #define FILES_INITIAL_CAPACITY 32U
 #define FILES_PANEL_MIN_WIDTH 18U
 #define FILES_ZIP_TASK_STACK 24576
@@ -47,7 +48,7 @@ SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(FILES_ZIP_TASK_STACK);
 static const char *TAG = "solar_os_files";
 
 typedef struct {
-    char name[FILES_NAME_MAX];
+    char *name;
     uint64_t size;
     bool is_dir;
     bool parent;
@@ -55,7 +56,7 @@ typedef struct {
 } files_entry_t;
 
 typedef struct {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[FILES_PATH_MAX];
     files_entry_t *entries;
     size_t count;
     size_t omitted;
@@ -85,7 +86,7 @@ typedef struct {
     files_transaction_kind_t kind;
     uint64_t done;
     uint64_t total;
-    char item[FILES_NAME_MAX];
+    char item[FILES_PROGRESS_NAME_MAX];
     bool active;
     bool total_known;
     bool cancelling;
@@ -93,7 +94,6 @@ typedef struct {
 
 typedef struct {
     const char **sources;
-    char (*paths)[SOLAR_OS_STORAGE_PATH_MAX];
     size_t count;
     size_t capacity;
 } files_source_list_t;
@@ -102,7 +102,7 @@ typedef struct {
     uint64_t done;
     uint64_t total;
     bool total_known;
-    char item[FILES_NAME_MAX];
+    char item[FILES_PROGRESS_NAME_MAX];
 } files_worker_event_t;
 
 typedef struct {
@@ -110,7 +110,7 @@ typedef struct {
     TaskHandle_t task;
     files_source_list_t sources;
     files_transaction_kind_t kind;
-    char destination[SOLAR_OS_STORAGE_PATH_MAX];
+    char destination[FILES_PATH_MAX];
     volatile bool cancel_requested;
     volatile bool task_done;
     bool running;
@@ -120,7 +120,7 @@ typedef struct {
     uint64_t done;
     uint64_t total;
     int error_no;
-    char error_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char error_path[FILES_PATH_MAX];
 } files_worker_t;
 
 typedef struct {
@@ -139,7 +139,7 @@ typedef struct {
     bool show_hidden;
     files_input_mode_t input_mode;
     char input[FILES_INPUT_MAX];
-    size_t input_len;
+    solar_os_tui_input_state_t input_state;
     solar_os_text_search_state_t search[2];
     bool alt_prefix_pending;
     char message[FILES_MESSAGE_MAX];
@@ -338,12 +338,18 @@ static int files_entry_cmp(const void *a, const void *b)
     return files_name_cmp(ea->name, eb->name);
 }
 
+static void files_pane_free_entries(files_pane_t *pane)
+{
+    for (size_t i = 0; i < pane->count; i++) files_free(pane->entries[i].name);
+    files_free(pane->entries);
+}
+
 static void files_pane_clear(files_pane_t *pane)
 {
     if (pane == NULL) {
         return;
     }
-    files_free(pane->entries);
+    files_pane_free_entries(pane);
     memset(pane, 0, sizeof(*pane));
 }
 
@@ -373,21 +379,16 @@ static esp_err_t files_pane_add(files_pane_t *pane,
                                 bool parent,
                                 uint64_t size)
 {
-    /* A shortened name could select a different file in the same directory. */
-    const size_t len = strlen(name);
-    if (len >= FILES_NAME_MAX) {
-        pane->omitted++;
-        return ESP_OK;
-    }
-
+    const size_t bytes = strlen(name) + 1U;
     esp_err_t err = files_pane_reserve(pane, pane->count + 1U);
-    if (err != ESP_OK) {
-        return err;
-    }
+    if (err != ESP_OK) return err;
 
+    char *copy = files_realloc(NULL, bytes);
+    if (!copy) return ESP_ERR_NO_MEM;
+    memcpy(copy, name, bytes);
     files_entry_t *entry = &pane->entries[pane->count++];
     memset(entry, 0, sizeof(*entry));
-    memcpy(entry->name, name, len + 1U);
+    entry->name = copy;
     entry->is_dir = is_dir;
     entry->parent = parent;
     entry->size = size;
@@ -420,7 +421,7 @@ static esp_err_t files_pane_add_mount(files_pane_t *pane, const char *mount_poin
 
 static void files_pane_reset_entries(files_pane_t *pane, const char *path)
 {
-    files_free(pane->entries);
+    files_pane_free_entries(pane);
     pane->entries = NULL;
     pane->count = 0;
     pane->omitted = 0;
@@ -432,7 +433,7 @@ static void files_pane_reset_entries(files_pane_t *pane, const char *path)
 
 static bool files_path_is_root(const char *path)
 {
-    char parent[SOLAR_OS_STORAGE_PATH_MAX];
+    char parent[FILES_PATH_MAX];
     if (!files_parent_path(path, parent, sizeof(parent))) {
         return true;
     }
@@ -496,71 +497,68 @@ static bool files_path_inside(const char *parent, const char *child)
         (child[parent_len] == '/' || child[parent_len] == '\0');
 }
 
-static esp_err_t files_pane_load(files_pane_t *pane, const char *path)
+typedef struct {
+    char normalized[FILES_PATH_MAX];
+    char child[FILES_PATH_MAX];
+    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+} files_directory_buffer_t;
+
+static esp_err_t files_pane_scan(files_pane_t *pane, DIR *dir, files_directory_buffer_t *buffer)
 {
-    if (pane == NULL || path == NULL || path[0] == '\0') {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (files_virtual_root_path(path)) {
-        return files_pane_load_virtual_root(pane);
-    }
-
-    char normalized[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t err = solar_os_storage_normalize_path(path, normalized, sizeof(normalized));
-    if (err != ESP_OK) {
-        return err;
+    files_pane_reset_entries(pane, buffer->normalized);
+    if (!files_path_is_root(buffer->normalized)) {
+        const esp_err_t err = files_pane_add(pane, "..", true, true, 0);
+        if (err != ESP_OK) return err;
     }
 
-    DIR *dir = opendir(normalized);
-    if (dir == NULL) {
-        pane->loaded = false;
-        pane->last_error = ESP_FAIL;
-        return ESP_FAIL;
-    }
+    int read_status;
+    while ((read_status = solar_os_storage_read_dir(dir, buffer->name, sizeof(buffer->name), NULL)) > 0) {
+        const char *name = buffer->name;
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (!files.show_hidden && files_is_hidden_name(name)) continue;
 
-    files_pane_reset_entries(pane, normalized);
-
-    if (!files_path_is_root(normalized)) {
-        err = files_pane_add(pane, "..", true, true, 0);
-        if (err != ESP_OK) {
-            closedir(dir);
-            return err;
-        }
-    }
-
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        if (!files.show_hidden && files_is_hidden_name(entry->d_name)) {
-            continue;
-        }
-
-        char child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!files_join_path(child, sizeof(child), normalized, entry->d_name)) {
+        if (!files_join_path(buffer->child, sizeof(buffer->child), buffer->normalized, name)) {
             pane->omitted++;
             continue;
         }
 
         struct stat st;
-        const bool stat_ok = stat(child, &st) == 0;
+        const bool stat_ok = stat(buffer->child, &st) == 0;
         const bool is_dir = stat_ok && S_ISDIR(st.st_mode);
         const uint64_t size = stat_ok && !is_dir ? (uint64_t)st.st_size : 0;
-        err = files_pane_add(pane, entry->d_name, is_dir, false, size);
-        if (err != ESP_OK) {
-            closedir(dir);
-            return err;
-        }
+        const esp_err_t err = files_pane_add(pane, name, is_dir, false, size);
+        if (err != ESP_OK) return err;
     }
-    closedir(dir);
+    if (read_status < 0) return errno == ENAMETOOLONG ? ESP_ERR_INVALID_SIZE : ESP_FAIL;
 
-    if (pane->count > 1U) {
+    if (pane->count > 1U)
         qsort(pane->entries, pane->count, sizeof(pane->entries[0]), files_entry_cmp);
-    }
     pane->loaded = true;
     pane->last_error = ESP_OK;
     return ESP_OK;
+}
+
+static esp_err_t files_pane_load(files_pane_t *pane, const char *path)
+{
+    if (!pane || !path || !*path) return ESP_ERR_INVALID_ARG;
+    if (files_virtual_root_path(path)) return files_pane_load_virtual_root(pane);
+
+    files_directory_buffer_t *buffer = files_realloc(NULL, sizeof(*buffer));
+    if (!buffer) return ESP_ERR_NO_MEM;
+    esp_err_t err = solar_os_storage_normalize_path(path, buffer->normalized, sizeof(buffer->normalized));
+    if (err == ESP_OK) {
+        DIR *dir = opendir(buffer->normalized);
+        if (!dir) {
+            pane->loaded = false;
+            pane->last_error = err = ESP_FAIL;
+        } else {
+            err = files_pane_scan(pane, dir, buffer);
+            closedir(dir);
+            if (err != ESP_OK) files_pane_clear(pane);
+        }
+    }
+    files_free(buffer);
+    return err;
 }
 
 static void files_set_message(const char *message)
@@ -747,7 +745,7 @@ static void files_draw_transaction(size_t rows, size_t cols)
         .width = cols,
     };
     solar_os_tui_rect_t popup = {0};
-    char text[FILES_NAME_MAX + 32U];
+    char text[FILES_PROGRESS_NAME_MAX + 32U];
     snprintf(text,
              sizeof(text),
              "%s %s\nEsc cancel",
@@ -791,15 +789,6 @@ static void files_draw_entry(files_pane_t *pane,
         return;
     }
 
-    char name[FILES_NAME_MAX + 2];
-    if (entry->parent) {
-        strlcpy(name, "../", sizeof(name));
-    } else if (entry->is_dir) {
-        snprintf(name, sizeof(name), "%s/", entry->name);
-    } else {
-        strlcpy(name, entry->name, sizeof(name));
-    }
-
     char size_text[12] = "";
     if (entry->is_dir) {
         strlcpy(size_text, entry->parent ? "" : "<DIR>", sizeof(size_text));
@@ -824,7 +813,13 @@ static void files_draw_entry(files_pane_t *pane,
                            marked ? '*' : ' ',
                            marked ? (base_attr | SOLAR_OS_TUI_ATTR_BOLD) : base_attr);
     }
-    solar_os_tui_write_cell(&files.tui, row, content_col, name_width, name, name_attr);
+    solar_os_tui_write_cell(&files.tui, row, content_col, name_width, entry->name, name_attr);
+    if (entry->is_dir) {
+        const size_t length = strlen(entry->name);
+        const size_t columns = solar_os_tui_text_columns(&files.tui, entry->name, 0, length);
+        if (columns < name_width)
+            solar_os_tui_putch(&files.tui, row, content_col + columns, '/', name_attr);
+    }
     if (size_width > 0) {
         solar_os_tui_write_cell(&files.tui, row, col + width - size_width, size_width, size_text, base_attr);
     }
@@ -924,20 +919,12 @@ static void files_draw_bottom(size_t rows, size_t cols, bool compact)
         files.input_mode == FILES_INPUT_SEARCH) {
         const char *label = files.input_mode == FILES_INPUT_ZIP ? "zip: " :
             files.input_mode == FILES_INPUT_SEARCH ? "search: " : "mkdir: ";
-        const char *value = files.input_mode == FILES_INPUT_SEARCH ?
-            files.search[files.active].input : files.input;
-        const size_t value_len = files.input_mode == FILES_INPUT_SEARCH ?
-            files.search[files.active].input_len : files.input_len;
-        const size_t label_width = cols > strlen(label) + 1U ? strlen(label) : 0U;
-        const size_t value_width = cols - label_width;
-        const size_t offset = value_len >= value_width ? value_len - value_width + 1U : 0U;
-        if (label_width > 0U) {
-            solar_os_tui_write_cell(&files.tui, msg_row, 0, label_width, label,
-                                    SOLAR_OS_TUI_ATTR_NORMAL);
-        }
-        solar_os_tui_write_cell(&files.tui, msg_row, label_width, value_width, value + offset,
-                                SOLAR_OS_TUI_ATTR_NORMAL);
-        solar_os_tui_move(&files.tui, msg_row, label_width + value_len - offset);
+        solar_os_text_search_state_t *search = &files.search[files.active];
+        solar_os_tui_input_state_t search_input = {.cursor = search->input_len};
+        const bool searching = files.input_mode == FILES_INPUT_SEARCH;
+        solar_os_tui_draw_input(&files.tui, msg_row, 0, cols, label,
+            searching ? search->input : files.input,
+            searching ? &search_input : &files.input_state, SOLAR_OS_TUI_ATTR_NORMAL);
     } else if (files.input_mode == FILES_INPUT_DELETE_CONFIRM) {
         const char *message = files.message;
         char prompt[32];
@@ -1003,7 +990,7 @@ static void files_draw_compact(size_t rows, size_t cols)
     const size_t footer_rows = files_compact_footer_rows();
     const size_t header_rows = files_compact_header_rows(rows, footer_rows);
     if (header_rows > 0U) {
-        char title[SOLAR_OS_STORAGE_PATH_MAX + 4];
+        char title[FILES_PATH_MAX + 4];
         if (files.launcher_mode) {
             strlcpy(title, pane->path, sizeof(title));
         } else {
@@ -1068,12 +1055,9 @@ static void files_render(solar_os_context_t *ctx)
     if (files.launcher_mode) {
         if (files.input_mode == FILES_INPUT_SEARCH) {
             const solar_os_text_search_state_t *search = &files.search[files.active];
-            char prompt[SOLAR_OS_TEXT_SEARCH_QUERY_MAX + 8U];
-            snprintf(prompt, sizeof(prompt), "search: %s", search->input);
-            solar_os_tui_write_cell(&files.tui, 0, 0, cols,
-                                    prompt, SOLAR_OS_TUI_ATTR_NORMAL);
-            const size_t cursor = 8U + search->input_len;
-            solar_os_tui_move(&files.tui, 0, cursor < cols ? cursor : cols - 1U);
+            solar_os_tui_input_state_t search_input = {.cursor = search->input_len};
+            solar_os_tui_draw_input(&files.tui, 0, 0, cols, "search: ", search->input,
+                                    &search_input, SOLAR_OS_TUI_ATTR_NORMAL);
         }
         files_draw_pane(&files.panes[0], 0, pane_row, 0, rows - pane_row, cols);
         solar_os_tui_refresh(&files.tui);
@@ -1094,7 +1078,7 @@ static void files_render(solar_os_context_t *ctx)
 
 static esp_err_t files_refresh_pane(files_pane_t *pane)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[FILES_PATH_MAX];
     size_t old_cursor = pane->cursor;
     strlcpy(path, pane->path, sizeof(path));
     esp_err_t err = files_pane_load(pane, path);
@@ -1151,7 +1135,7 @@ static void files_select_child_path(files_pane_t *pane, const char *child_path)
 
     for (size_t i = 0; i < pane->count; i++) {
         const files_entry_t *entry = &pane->entries[i];
-        char entry_path[SOLAR_OS_STORAGE_PATH_MAX];
+        char entry_path[FILES_PATH_MAX];
         if (entry->parent || !entry->is_dir ||
             !files_join_path(entry_path, sizeof(entry_path), pane->path, entry->name)) {
             continue;
@@ -1169,8 +1153,8 @@ static bool files_change_dir(files_pane_t *pane, const char *path)
         return false;
     }
 
-    char previous_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char previous_parent[SOLAR_OS_STORAGE_PATH_MAX];
+    char previous_path[FILES_PATH_MAX];
+    char previous_parent[FILES_PATH_MAX];
     strlcpy(previous_path, pane->path, sizeof(previous_path));
     const bool moving_to_parent =
         files_parent_path(previous_path, previous_parent, sizeof(previous_parent)) &&
@@ -1219,18 +1203,10 @@ static bool files_launch_app(solar_os_context_t *ctx,
         return false;
     }
 
-    char app_arg[SOLAR_OS_APP_ARG_LEN];
-    char option_arg[SOLAR_OS_APP_ARG_LEN];
-    char path_arg[SOLAR_OS_APP_ARG_LEN];
-    char *argv[3] = {app_arg, NULL, NULL};
+    char *argv[3] = {(char *)app_name};
     int argc = 1;
-    strlcpy(app_arg, app_name, sizeof(app_arg));
-    if (option != NULL && option[0] != '\0') {
-        strlcpy(option_arg, option, sizeof(option_arg));
-        argv[argc++] = option_arg;
-    }
-    strlcpy(path_arg, path, sizeof(path_arg));
-    argv[argc++] = path_arg;
+    if (option && *option) argv[argc++] = (char *)option;
+    argv[argc++] = (char *)path;
     const esp_err_t err = solar_os_context_request_launch_ex(ctx,
                                                              entry->app,
                                                              argc,
@@ -1261,7 +1237,7 @@ static void files_open_selected(solar_os_context_t *ctx)
 {
     files_pane_t *pane = files_active_pane();
     files_entry_t *entry = files_selected_entry(pane);
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[FILES_PATH_MAX];
 
     if (entry == NULL || !files_selected_path(pane, path, sizeof(path))) {
         return;
@@ -1309,6 +1285,27 @@ static void files_worker_publish(const char *path,
     (void)xQueueOverwrite(files.worker.events, &event);
 }
 
+/* Keep the scratch buffers off the recursive worker stack. */
+static char *files_worker_directory_buffer(DIR *dir, size_t paths_size)
+{
+    char *buffer = solar_os_memory_alloc(SOLAR_OS_STORAGE_FILENAME_UTF8_MAX + paths_size,
+                                        SOLAR_OS_MEMORY_TRANSIENT, "files.directory");
+    if (!buffer) {
+        closedir(dir);
+        errno = ENOMEM;
+    }
+    return buffer;
+}
+
+static bool files_worker_close_directory(DIR *dir, char *buffer, bool ok)
+{
+    const int error = errno;
+    closedir(dir);
+    solar_os_memory_free(buffer);
+    if (!ok) errno = error ? error : EIO;
+    return ok;
+}
+
 static bool files_worker_measure_tree(const char *path,
                                       bool include_file_bytes,
                                       size_t path_capacity)
@@ -1339,14 +1336,14 @@ static bool files_worker_measure_tree(const char *path,
     if (dir == NULL) {
         return false;
     }
+    char *name = files_worker_directory_buffer(dir, path_capacity);
+    if (!name) return false;
+    char *child = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
     bool ok = true;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        char child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!files_join_path(child, path_capacity, path, entry->d_name)) {
+    int status;
+    while ((status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
+        if (!files_join_path(child, path_capacity, path, name)) {
             errno = ENAMETOOLONG;
             ok = false;
             break;
@@ -1356,11 +1353,7 @@ static bool files_worker_measure_tree(const char *path,
             break;
         }
     }
-    const int operation_errno = ok ? 0 : errno;
-    closedir(dir);
-    if (!ok) {
-        errno = operation_errno != 0 ? operation_errno : EIO;
-    }
+    ok = files_worker_close_directory(dir, name, ok && status == 0);
     return ok;
 }
 
@@ -1410,17 +1403,16 @@ static bool files_worker_copy_recursive(const char *source, const char *dest)
         return false;
     }
 
+    char *name = files_worker_directory_buffer(dir, 2U * FILES_PATH_MAX);
+    if (!name) return false;
+    char *child_source = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
+    char *child_dest = child_source + FILES_PATH_MAX;
     bool ok = true;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-
-        char child_source[SOLAR_OS_STORAGE_PATH_MAX];
-        char child_dest[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!files_join_path(child_source, sizeof(child_source), source, entry->d_name) ||
-            !files_join_path(child_dest, sizeof(child_dest), dest, entry->d_name)) {
+    int status;
+    while ((status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
+        if (!files_join_path(child_source, FILES_PATH_MAX, source, name) ||
+            !files_join_path(child_dest, FILES_PATH_MAX, dest, name)) {
             errno = ENAMETOOLONG;
             ok = false;
             break;
@@ -1430,11 +1422,7 @@ static bool files_worker_copy_recursive(const char *source, const char *dest)
             break;
         }
     }
-    const int operation_errno = ok ? 0 : errno;
-    closedir(dir);
-    if (!ok) {
-        errno = operation_errno != 0 ? operation_errno : EIO;
-    }
+    ok = files_worker_close_directory(dir, name, ok && status == 0);
     return ok;
 }
 
@@ -1462,15 +1450,14 @@ static bool files_worker_remove_recursive(const char *path)
         return false;
     }
 
+    char *name = files_worker_directory_buffer(dir, FILES_PATH_MAX);
+    if (!name) return false;
+    char *child = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
     bool ok = true;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-
-        char child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!files_join_path(child, sizeof(child), path, entry->d_name)) {
+    int status;
+    while ((status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
+        if (!files_join_path(child, FILES_PATH_MAX, path, name)) {
             errno = ENAMETOOLONG;
             ok = false;
             break;
@@ -1480,11 +1467,7 @@ static bool files_worker_remove_recursive(const char *path)
             break;
         }
     }
-    const int operation_errno = ok ? 0 : errno;
-    closedir(dir);
-    if (!ok) {
-        errno = operation_errno != 0 ? operation_errno : EIO;
-    }
+    ok = files_worker_close_directory(dir, name, ok && status == 0);
     if (!ok || solar_os_storage_rmdir(path) != ESP_OK) {
         return false;
     }
@@ -1501,14 +1484,7 @@ static bool files_source_list_alloc(files_source_list_t *list, size_t capacity)
                                            sizeof(*list->sources),
                                            SOLAR_OS_MEMORY_TRANSIENT,
                                            "files.sources");
-    list->paths = solar_os_memory_calloc(list->capacity,
-                                         sizeof(*list->paths),
-                                         SOLAR_OS_MEMORY_TRANSIENT,
-                                         "files.paths");
-
-    if (list->sources == NULL || list->paths == NULL) {
-        solar_os_memory_free(list->sources);
-        solar_os_memory_free(list->paths);
+    if (!list->sources) {
         memset(list, 0, sizeof(*list));
         return false;
     }
@@ -1521,8 +1497,8 @@ static void files_source_list_free(files_source_list_t *list)
         return;
     }
 
+    for (size_t i = 0; i < list->count; i++) solar_os_memory_free((void *)list->sources[i]);
     solar_os_memory_free(list->sources);
-    solar_os_memory_free(list->paths);
     memset(list, 0, sizeof(*list));
 }
 
@@ -1531,11 +1507,11 @@ static bool files_source_list_add(files_source_list_t *list, const char *path)
     if (list == NULL || path == NULL || list->count >= list->capacity) {
         return false;
     }
-    if (strlcpy(list->paths[list->count], path, SOLAR_OS_STORAGE_PATH_MAX) >= SOLAR_OS_STORAGE_PATH_MAX) {
-        return false;
-    }
-    list->sources[list->count] = list->paths[list->count];
-    list->count++;
+    const size_t bytes = strlen(path) + 1U;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_TRANSIENT, "files.path");
+    if (!copy) return false;
+    memcpy(copy, path, bytes);
+    list->sources[list->count++] = copy;
     return true;
 }
 
@@ -1554,7 +1530,7 @@ static bool files_collect_sources(files_pane_t *pane,
     }
 
     if (selected == 0) {
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[FILES_PATH_MAX];
         files_entry_t *entry = files_selected_entry(pane);
         if (entry == NULL || entry->parent ||
             !files_entry_path(pane, entry, path, sizeof(path)) ||
@@ -1570,7 +1546,7 @@ static bool files_collect_sources(files_pane_t *pane,
 
     for (size_t i = 0; i < pane->count; i++) {
         files_entry_t *entry = &pane->entries[i];
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[FILES_PATH_MAX];
         if (!entry->selected || entry->parent) {
             continue;
         }
@@ -1675,9 +1651,9 @@ static bool files_worker_measure_sources(bool copy)
     files.worker.total = 0U;
     for (size_t i = 0; i < files.worker.sources.count; i++) {
         const char *source = files.worker.sources.sources[i];
-        size_t path_capacity = SOLAR_OS_STORAGE_PATH_MAX;
+        size_t path_capacity = FILES_PATH_MAX;
         if (copy) {
-            char destination[SOLAR_OS_STORAGE_PATH_MAX];
+            char destination[FILES_PATH_MAX];
             if (!files_worker_destination(source, destination, sizeof(destination))) {
                 errno = ENAMETOOLONG;
                 files_worker_record_error(source);
@@ -1724,7 +1700,7 @@ static void files_worker_task(void *arg)
         }
 
         if (files.worker.kind == FILES_TRANSACTION_COPY) {
-            char destination[SOLAR_OS_STORAGE_PATH_MAX];
+            char destination[FILES_PATH_MAX];
             if (!files_worker_destination(source, destination, sizeof(destination))) {
                 errno = ENAMETOOLONG;
                 ok = false;
@@ -1732,7 +1708,7 @@ static void files_worker_task(void *arg)
                 ok = files_worker_copy_recursive(source, destination);
             }
         } else if (files.worker.kind == FILES_TRANSACTION_MOVE) {
-            char destination[SOLAR_OS_STORAGE_PATH_MAX];
+            char destination[FILES_PATH_MAX];
             if (!files_worker_destination(source, destination, sizeof(destination))) {
                 errno = ENAMETOOLONG;
                 ok = false;
@@ -1778,7 +1754,7 @@ static bool files_worker_validate_destinations(files_transaction_kind_t kind,
     }
     for (size_t i = 0; i < sources->count; i++) {
         const char *source = sources->sources[i];
-        char destination[SOLAR_OS_STORAGE_PATH_MAX];
+        char destination[FILES_PATH_MAX];
         if (!files_join_path(destination,
                              sizeof(destination),
                              destination_dir,
@@ -1878,7 +1854,7 @@ static void files_worker_finish(void)
     const bool success = files.worker.success;
     const size_t completed = files.worker.completed;
     const int error_no = files.worker.error_no;
-    char error_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char error_path[FILES_PATH_MAX];
     strlcpy(error_path, files.worker.error_path, sizeof(error_path));
 
     files_worker_cleanup();
@@ -1954,7 +1930,7 @@ static void files_begin_mkdir(void)
         return;
     }
     files.input_mode = FILES_INPUT_MKDIR;
-    files.input_len = 0;
+    files.input_state = (solar_os_tui_input_state_t){0};
     files.input[0] = '\0';
     files_set_message("");
 }
@@ -1994,9 +1970,9 @@ static void files_delete_confirmed(void)
 static void files_create_directory(void)
 {
     files_pane_t *pane = files_active_pane();
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[FILES_PATH_MAX];
 
-    if (files.input_len == 0) {
+    if (!files.input[0]) {
         files.input_mode = FILES_INPUT_NONE;
         files_set_message("");
         return;
@@ -2014,11 +1990,11 @@ static void files_create_directory(void)
 
 static bool files_zip_archive_path(files_pane_t *dest_pane, char *out, size_t out_len)
 {
-    if (files.input_len == 0 || out == NULL || out_len == 0) {
+    if (!files.input[0] || out == NULL || out_len == 0) {
         return false;
     }
 
-    char requested[SOLAR_OS_STORAGE_PATH_MAX];
+    char requested[FILES_PATH_MAX];
     if (strlcpy(requested, files.input, sizeof(requested)) >= sizeof(requested)) {
         return false;
     }
@@ -2063,9 +2039,9 @@ static void files_create_zip(solar_os_context_t *ctx)
     files_pane_t *source_pane = files_active_pane();
     files_pane_t *dest_pane = files_other_pane();
     files_source_list_t sources;
-    char archive[SOLAR_OS_STORAGE_PATH_MAX];
+    char archive[FILES_PATH_MAX];
 
-    if (files.input_len == 0) {
+    if (!files.input[0]) {
         files.input_mode = FILES_INPUT_NONE;
         files_set_message("");
         return;
@@ -2138,7 +2114,7 @@ static void files_begin_zip(void)
     } else {
         strlcpy(files.input, "archive.zip", sizeof(files.input));
     }
-    files.input_len = strlen(files.input);
+    files.input_state = (solar_os_tui_input_state_t){.cursor = strlen(files.input)};
     files_set_message("");
 }
 
@@ -2209,17 +2185,9 @@ static bool files_input_event(solar_os_context_t *ctx, uint8_t ch)
             files_create_directory();
         }
         return true;
-    case '\b':
-    case 0x7f:
-        if (files.input_len > 0) {
-            files.input[--files.input_len] = '\0';
-        }
-        return true;
     default:
-        if ((isprint(ch) || ch >= 0xa0) && files.input_len + 1U < sizeof(files.input)) {
-            files.input[files.input_len++] = (char)ch;
-            files.input[files.input_len] = '\0';
-        }
+        solar_os_tui_input_key(files.input, sizeof(files.input), &files.input_state,
+                               ch, solar_os_tui_cols(&files.tui));
         return true;
     }
 }
@@ -2245,33 +2213,29 @@ static esp_err_t files_start(solar_os_context_t *ctx)
         return err;
     }
 
-    char start[SOLAR_OS_STORAGE_PATH_MAX];
-    err = solar_os_shell_resolve_path(ctx, arg, start, sizeof(start));
+    char *start = files_realloc(NULL, 2U * FILES_PATH_MAX);
+    if (!start) {
+        solar_os_tui_end(&files.tui);
+        return ESP_ERR_NO_MEM;
+    }
+    err = solar_os_shell_resolve_path(ctx, arg, start, FILES_PATH_MAX);
+    if (err == ESP_OK) {
+        struct stat st;
+        if (stat(start, &st) == 0 && !S_ISDIR(st.st_mode)) {
+            char *parent = start + FILES_PATH_MAX;
+            if (files_parent_path(start, parent, FILES_PATH_MAX))
+                strlcpy(start, parent, FILES_PATH_MAX);
+        }
+
+        err = files_pane_load(&files.panes[0], start);
+        if (err == ESP_OK && !files.launcher_mode) err = files_pane_load(&files.panes[1], start);
+    }
+    files_free(start);
     if (err != ESP_OK) {
+        files_pane_clear(&files.panes[0]);
+        files_pane_clear(&files.panes[1]);
         solar_os_tui_end(&files.tui);
         return err;
-    }
-
-    struct stat st;
-    if (stat(start, &st) == 0 && !S_ISDIR(st.st_mode)) {
-        char parent[SOLAR_OS_STORAGE_PATH_MAX];
-        if (files_parent_path(start, parent, sizeof(parent))) {
-            strlcpy(start, parent, sizeof(start));
-        }
-    }
-
-    err = files_pane_load(&files.panes[0], start);
-    if (err != ESP_OK) {
-        solar_os_tui_end(&files.tui);
-        return err;
-    }
-    if (!files.launcher_mode) {
-        err = files_pane_load(&files.panes[1], start);
-        if (err != ESP_OK) {
-            files_pane_clear(&files.panes[0]);
-            solar_os_tui_end(&files.tui);
-            return err;
-        }
     }
 
     files_set_message("");
@@ -2318,6 +2282,22 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {
         files_worker_poll(ctx);
+        return true;
+    }
+    if (event->type == SOLAR_OS_EVENT_TEXT) {
+        if (files.worker.running) return true;
+        const size_t length = strnlen(event->data.text, sizeof(event->data.text));
+        if (files.input_mode == FILES_INPUT_SEARCH) {
+            files_pane_t *pane = files_active_pane();
+            solar_os_file_search_text(&files.search[files.active], event->data.text, length,
+                                      pane->count, files_search_segment, pane, &pane->cursor);
+        } else if (files.input_mode == FILES_INPUT_MKDIR || files.input_mode == FILES_INPUT_ZIP) {
+            solar_os_tui_input_text(files.input, sizeof(files.input), &files.input_state,
+                                    event->data.text, length, solar_os_tui_cols(&files.tui));
+        } else {
+            return true;
+        }
+        files_render(ctx);
         return true;
     }
     solar_os_file_shortcut_t shortcut = SOLAR_OS_FILE_SHORTCUT_NONE;
@@ -2374,6 +2354,14 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         }
     }
 
+    const bool editing = files.input_mode == FILES_INPUT_SEARCH ||
+        files.input_mode == FILES_INPUT_MKDIR || files.input_mode == FILES_INPUT_ZIP;
+    if (editing && event->type == SOLAR_OS_EVENT_KEY && ch >= ' ' && ch < 0x7fU &&
+        (event->data.key.modifiers & (SOLAR_OS_INPUT_MOD_CTRL | SOLAR_OS_INPUT_MOD_LEFT_ALT)) == 0) {
+        /* A local printable key is followed by a composed text event. */
+        return true;
+    }
+
     if (files_input_event(ctx, ch)) {
         files_render(ctx);
         return true;
@@ -2414,7 +2402,7 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         break;
     case '\b':
     case 0x7f: {
-        char parent[SOLAR_OS_STORAGE_PATH_MAX];
+        char parent[FILES_PATH_MAX];
         if (files_parent_path(pane->path, parent, sizeof(parent))) {
             files_change_dir(pane, parent);
         }
@@ -2432,7 +2420,7 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     case SOLAR_OS_KEY_F3:
     case 'v':
     case 'V': {
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[FILES_PATH_MAX];
         files_entry_t *entry = files_selected_entry(pane);
         if (entry != NULL && !entry->is_dir && files_selected_path(pane, path, sizeof(path))) {
             files_open_file(ctx, path);
@@ -2441,14 +2429,16 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
     case SOLAR_OS_KEY_F4:
     case 'e':
-    case 'E': {
+    case 'E':
+    case 'w':
+    case 'W': {
         if (files.launcher_mode) {
             break;
         }
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[FILES_PATH_MAX];
         files_entry_t *entry = files_selected_entry(pane);
         if (entry != NULL && !entry->is_dir && files_selected_path(pane, path, sizeof(path))) {
-            files_launch_app(ctx, "edit", NULL, path);
+            files_launch_app(ctx, ch == 'w' || ch == 'W' ? "writer" : "edit", NULL, path);
         }
         break;
     }
@@ -2530,7 +2520,7 @@ const solar_os_app_t solar_os_files_app = {
     .name = "files",
     .summary = "file manager and launcher",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_KEY_EVENTS,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_KEY_EVENTS | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = files_start,
     .resume = files_resume,
     .stop = files_stop,

@@ -1,4 +1,5 @@
 #include "solar_os_shell_completion.h"
+#include "solar_os_native_client_ui_utf8.h"
 
 #include <ctype.h>
 #include <string.h>
@@ -103,6 +104,14 @@ bool solar_os_shell_completion_encode_token(const char *token,
 {
     if (token == NULL || encoded == NULL || encoded_len == 0U) {
         return false;
+    }
+
+    const size_t token_length = strlen(token);
+    for (size_t offset = 0; offset < token_length;) {
+        uint32_t codepoint;
+        const size_t count = solar_os_ui_utf8_decode_checked(token + offset, token_length - offset, &codepoint);
+        if (!count) return false;
+        offset += count;
     }
 
     bool needs_quotes = token[0] == '\0';

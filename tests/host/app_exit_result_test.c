@@ -1,9 +1,15 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "solar_os.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_memory.h"
+
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
+void solar_os_memory_free(void *ptr) { free(ptr); }
 
 esp_err_t solar_os_shell_resolve_path(solar_os_context_t *ctx,
     const char *arg, char *out, size_t size)
@@ -142,7 +148,16 @@ int main(void)
     char *relative_args[] = {"amiga", "kick13.rom", "workbench.adf"};
     assert(solar_os_context_request_launch(&ctx, &app, 3, relative_args) == ESP_OK);
     assert(strcmp(ctx.launch_cwd, "/sdcard/amiga") == 0);
-    assert(strcmp(ctx.argv[1], "kick13.rom") == 0 && strcmp(ctx.argv[2], "workbench.adf") == 0);
+    assert(strcmp(solar_os_context_argv(&ctx, 1), "kick13.rom") == 0 && strcmp(solar_os_context_argv(&ctx, 2), "workbench.adf") == 0);
+    char long_arg[900];
+    memset(long_arg, 'x', sizeof(long_arg) - 1U);
+    long_arg[sizeof(long_arg) - 1U] = '\0';
+    char *long_args[] = {"writer", long_arg};
+    assert(solar_os_context_request_launch(&ctx, &app, 2, long_args) == ESP_OK);
+    assert(strcmp(solar_os_context_argv(&ctx, 1), long_arg) == 0);
+    char *excess[] = {"writer", long_arg, long_arg};
+    assert(solar_os_context_request_launch(&ctx, &app, 3, excess) == ESP_ERR_INVALID_SIZE);
+    assert(strcmp(solar_os_context_argv(&ctx, 1), long_arg) == 0);
     puts("app exit result tests passed");
     return 0;
 }

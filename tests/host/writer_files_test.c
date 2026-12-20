@@ -6,6 +6,7 @@
 #include <unistd.h>
 
 #include "solar_os_writer_files.h"
+#include "solar_os_memory.h"
 
 static void write_plain(const char *path, const char *text)
 {
@@ -26,6 +27,9 @@ static void expect_plain(const char *path, const char *text)
     assert(memcmp(data, text, len) == 0);
 }
 
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
+void solar_os_memory_free(void *ptr) { free(ptr); }
 int main(void)
 {
     char temp[] = "/tmp/solaros-writer-test-XXXXXX";

@@ -51,6 +51,16 @@ esp_err_t solar_os_tui_write_cell(solar_os_tui_t *tui,
                                   size_t width,
                                   const char *text,
                                   uint8_t attr);
+esp_err_t solar_os_tui_write_cell_span(solar_os_tui_t *tui, size_t row, size_t col,
+                                      size_t width, const char *text, size_t length, uint8_t attr);
+
+/* A visual line excludes the hard newline, if any. next starts the next row. */
+size_t solar_os_tui_text_line(const solar_os_tui_t *tui, const char *text, size_t length,
+                             size_t start, size_t width, size_t *end);
+size_t solar_os_tui_text_columns(const solar_os_tui_t *tui, const char *text,
+                                size_t start, size_t end);
+size_t solar_os_tui_text_offset_at_column(const solar_os_tui_t *tui, const char *text,
+                                        size_t start, size_t end, size_t column);
 esp_err_t solar_os_tui_draw_title(solar_os_tui_t *tui,
                                   const char *title,
                                   const char *detail);

@@ -9,6 +9,8 @@
 #include "solar_os_shell_io.h"
 #include "solar_os_shell_launch.h"
 #include "solar_os_shell_line.h"
+#include "solar_os_tui_cells.h"
+#include "solar_os_utf8.h"
 #include "solar_os_shell_work.h"
 
 #include <ctype.h>
@@ -174,7 +176,7 @@ typedef struct {
 } shell_command_t;
 
 typedef struct {
-    char path[SHELL_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char scp_paths[2][SHELL_PATH_MAX];
 } shell_app_launch_storage_t;
 
@@ -4817,24 +4819,34 @@ static void shell_dumb_backspace(solar_os_context_t *ctx)
     solar_os_shell_io_put_char(io, '\b');
 }
 
+static size_t shell_input_span_width(const char *text, size_t start, size_t end,
+                                     bool unicode_cells)
+{
+    size_t cells = 0;
+    while (start < end) {
+        uint32_t codepoint;
+        start += solar_os_ui_utf8_decode_n(text + start, end - start, &codepoint);
+        cells += unicode_cells ? solar_os_tui_unicode_cell_width(codepoint) : 1U;
+    }
+    return cells;
+}
+
 static size_t shell_ensure_cursor_visible(solar_os_context_t *ctx)
 {
     solar_os_shell_session_t *session = shell_session(ctx);
     const size_t visible_cols = shell_visible_input_cols(ctx);
-
-    if (session->input_cursor < session->input_view_offset) {
+    const bool unicode_cells = solar_os_tui_io_uses_unicode_cells(shell_io(ctx));
+    if (session->input_cursor < session->input_view_offset)
         session->input_view_offset = session->input_cursor;
-    }
 
-    /* The editor stores byte offsets, and the terminal cursor uses columns. */
-    size_t cursor_col = 0;
-    for (size_t pos = session->input_view_offset; pos < session->input_cursor;
-         pos = solar_os_ui_utf8_next(session->input, pos)) {
-        cursor_col++;
-    }
-    while (cursor_col >= visible_cols) {
-        session->input_view_offset = solar_os_ui_utf8_next(session->input, session->input_view_offset);
-        cursor_col--;
+    size_t cursor_col = shell_input_span_width(session->input, session->input_view_offset,
+                                               session->input_cursor, unicode_cells);
+    while (cursor_col >= visible_cols && session->input_view_offset < session->input_cursor) {
+        const size_t next = solar_os_utf8_grapheme_next(session->input, session->input_cursor,
+                                                        session->input_view_offset);
+        cursor_col -= shell_input_span_width(session->input, session->input_view_offset,
+                                             next, unicode_cells);
+        session->input_view_offset = next;
     }
     return cursor_col;
 }
@@ -4850,9 +4862,15 @@ static void shell_render_input(solar_os_context_t *ctx)
     }
 
     const size_t cursor_col = shell_ensure_cursor_visible(ctx);
+    const bool unicode_cells = solar_os_tui_io_uses_unicode_cells(io);
     size_t end = session->input_view_offset;
-    for (size_t col = 0; col < visible_cols && end < session->input_len; col++) {
-        end = solar_os_ui_utf8_next(session->input, end);
+    size_t col = 0;
+    while (end < session->input_len) {
+        const size_t next = solar_os_utf8_grapheme_next(session->input, session->input_len, end);
+        const size_t width = shell_input_span_width(session->input, end, next, unicode_cells);
+        if (width > visible_cols - col) break;
+        col += width;
+        end = next;
     }
     (void)solar_os_shell_io_redraw_line(io,
                                         session->input_row,
@@ -4908,7 +4926,7 @@ static void shell_move_cursor_left(solar_os_context_t *ctx)
     }
 
     solar_os_shell_session_t *session = shell_session(ctx);
-    session->input_cursor = solar_os_ui_utf8_previous(session->input, session->input_cursor);
+    session->input_cursor = solar_os_utf8_grapheme_previous(session->input, session->input_cursor);
     shell_render_input(ctx);
 }
 
@@ -4922,7 +4940,7 @@ static void shell_move_cursor_right(solar_os_context_t *ctx)
     }
 
     solar_os_shell_session_t *session = shell_session(ctx);
-    session->input_cursor = solar_os_ui_utf8_next(session->input, session->input_cursor);
+    session->input_cursor = solar_os_utf8_grapheme_next(session->input, session->input_len, session->input_cursor);
     shell_render_input(ctx);
 }
 
@@ -4968,14 +4986,14 @@ static void shell_move_cursor_word_left(solar_os_context_t *ctx)
 
     const char *input = shell_session(ctx)->input;
     while (cursor > 0) {
-        const size_t previous = solar_os_ui_utf8_previous(input, cursor);
+        const size_t previous = solar_os_utf8_grapheme_previous(input, cursor);
         if (shell_word_char(input[previous])) {
             break;
         }
         cursor = previous;
     }
     while (cursor > 0) {
-        const size_t previous = solar_os_ui_utf8_previous(input, cursor);
+        const size_t previous = solar_os_utf8_grapheme_previous(input, cursor);
         if (!shell_word_char(input[previous])) {
             break;
         }
@@ -4997,10 +5015,10 @@ static void shell_move_cursor_word_right(solar_os_context_t *ctx)
     const char *input = shell_session(ctx)->input;
 
     while (cursor < shell_session(ctx)->input_len && shell_word_char(input[cursor])) {
-        cursor = solar_os_ui_utf8_next(input, cursor);
+        cursor = solar_os_utf8_grapheme_next(input, shell_session(ctx)->input_len, cursor);
     }
     while (cursor < shell_session(ctx)->input_len && !shell_word_char(input[cursor])) {
-        cursor = solar_os_ui_utf8_next(input, cursor);
+        cursor = solar_os_utf8_grapheme_next(input, shell_session(ctx)->input_len, cursor);
     }
 
     if (cursor != shell_session(ctx)->input_cursor) {
@@ -5091,7 +5109,7 @@ static void shell_backspace(solar_os_context_t *ctx)
     if (!can_redraw && session->input_cursor != session->input_len) {
         return;
     }
-    const size_t previous = solar_os_ui_utf8_previous(session->input, session->input_cursor);
+    const size_t previous = solar_os_utf8_grapheme_previous(session->input, session->input_cursor);
     memmove(session->input + previous, session->input + session->input_cursor,
             session->input_len - session->input_cursor + 1);
     session->input_len -= session->input_cursor - previous;
@@ -5110,7 +5128,7 @@ static void shell_delete_char(solar_os_context_t *ctx)
         return;
     }
 
-    const size_t next = solar_os_ui_utf8_next(session->input, session->input_cursor);
+    const size_t next = solar_os_utf8_grapheme_next(session->input, session->input_len, session->input_cursor);
     memmove(session->input + session->input_cursor, session->input + next,
             session->input_len - next + 1);
     session->input_len -= next - session->input_cursor;
@@ -5988,32 +6006,6 @@ static bool shell_arg_has_wildcards(const char *arg)
     return arg != NULL && (strchr(arg, '*') != NULL || strchr(arg, '?') != NULL);
 }
 
-static bool shell_wildcard_match(const char *pattern, const char *text)
-{
-    const char *star = NULL;
-    const char *retry = NULL;
-
-    while (*text != '\0') {
-        if (*pattern == '?' || *pattern == *text) {
-            pattern++;
-            text++;
-        } else if (*pattern == '*') {
-            star = pattern++;
-            retry = text;
-        } else if (star != NULL) {
-            pattern = star + 1;
-            text = ++retry;
-        } else {
-            return false;
-        }
-    }
-
-    while (*pattern == '*') {
-        pattern++;
-    }
-    return *pattern == '\0';
-}
-
 static bool shell_is_path_command(const char *command)
 {
     const solar_os_app_registry_entry_t *app = solar_os_app_registry_find(command);
@@ -6126,17 +6118,18 @@ static bool shell_path_is_dir(const char *path)
     return true;
 }
 
-static bool shell_path_entry_is_dir(const char *dir_path, const char *name)
+static bool shell_path_entry_is_dir(const char *dir_path, const char *name, unsigned char type)
 {
-    char full_path[SHELL_PATH_MAX];
-    join_path(full_path, sizeof(full_path), dir_path, name);
-    return shell_path_is_dir(full_path);
+    if (type != DT_UNKNOWN) return type == DT_DIR;
+    char full_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    return join_path_checked(full_path, sizeof(full_path), dir_path, name) &&
+        shell_path_is_dir(full_path);
 }
 
-static void shell_print_path_match(solar_os_shell_io_t *io, const char *dir_path, const char *name)
+static void shell_print_path_match(solar_os_shell_io_t *io, const char *name, bool is_dir)
 {
     solar_os_shell_io_write(io, name);
-    if (shell_path_entry_is_dir(dir_path, name)) {
+    if (is_dir) {
         solar_os_shell_io_put_char(io, '/');
     }
     solar_os_shell_io_put_char(io, '\n');
@@ -6332,13 +6325,14 @@ static bool shell_completion_parse_input(solar_os_context_t *ctx, shell_completi
 
 typedef struct {
     char original[SHELL_INPUT_MAX];
-    char token[SHELL_PATH_MAX];
-    char dir_arg[SHELL_PATH_MAX];
-    char dir_path[SHELL_PATH_MAX];
-    char base_arg[SHELL_PATH_MAX];
-    char match_name[SHELL_PATH_MAX];
-    char common_prefix[SHELL_PATH_MAX];
-    char completed_arg[SHELL_PATH_MAX];
+    char token[SHELL_INPUT_MAX];
+    char dir_arg[SHELL_INPUT_MAX];
+    char dir_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char base_arg[SHELL_INPUT_MAX];
+    char entry_name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char match_name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char common_prefix[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char completed_arg[SHELL_INPUT_MAX];
     char encoded_arg[SHELL_INPUT_MAX];
     char completed_line[SHELL_INPUT_MAX];
 } shell_path_completion_work_t;
@@ -6369,7 +6363,7 @@ static bool shell_path_entry_matches(const char *name, const char *prefix, bool 
         return false;
     }
     if (prefix_has_wildcards) {
-        return shell_wildcard_match(prefix, name);
+        return solar_os_utf8_glob_match(prefix, name);
     }
     return starts_with(name, prefix);
 }
@@ -6416,7 +6410,7 @@ static void shell_path_completion_add_match(shell_path_completion_work_t *work,
 }
 
 static void shell_print_path_matches(solar_os_context_t *ctx,
-                                     const shell_path_completion_work_t *work,
+                                     shell_path_completion_work_t *work,
                                      const char *prefix,
                                      bool prefix_has_wildcards,
                                      bool dirs_only)
@@ -6425,19 +6419,20 @@ static void shell_print_path_matches(solar_os_context_t *ctx,
     DIR *dir = opendir(work->dir_path);
 
     solar_os_shell_io_newline(io);
-    struct dirent *entry;
-    while (dir != NULL && (entry = readdir(dir)) != NULL) {
-        if (!shell_path_entry_matches(entry->d_name, prefix, prefix_has_wildcards) ||
-            shell_path_completion_is_mount(work, entry->d_name)) {
+    unsigned char type;
+    while (dir && solar_os_storage_read_dir(dir, work->entry_name,
+                                           sizeof(work->entry_name), &type) > 0) {
+        if (!shell_path_entry_matches(work->entry_name, prefix, prefix_has_wildcards) ||
+            shell_path_completion_is_mount(work, work->entry_name)) {
             continue;
         }
 
-        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, entry->d_name);
+        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, work->entry_name, type);
         if (dirs_only && !entry_is_dir) {
             continue;
         }
 
-        shell_print_path_match(io, work->dir_path, entry->d_name);
+        shell_print_path_match(io, work->entry_name, entry_is_dir);
     }
     if (dir != NULL) {
         closedir(dir);
@@ -6509,23 +6504,29 @@ static void shell_complete_path(solar_os_context_t *ctx,
     DIR *dir = opendir(work->dir_path);
 
     const bool prefix_has_wildcards = shell_arg_has_wildcards(prefix);
-    struct dirent *entry;
-    while (dir != NULL && (entry = readdir(dir)) != NULL) {
-        if (!shell_path_entry_matches(entry->d_name, prefix, prefix_has_wildcards) ||
-            shell_path_completion_is_mount(work, entry->d_name)) {
+    unsigned char type;
+    int read_status = 0;
+    while (dir && (read_status = solar_os_storage_read_dir(dir, work->entry_name,
+                                           sizeof(work->entry_name), &type)) > 0) {
+        if (!shell_path_entry_matches(work->entry_name, prefix, prefix_has_wildcards) ||
+            shell_path_completion_is_mount(work, work->entry_name)) {
             continue;
         }
 
-        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, entry->d_name);
+        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, work->entry_name, type);
         if (dirs_only && !entry_is_dir) {
             continue;
         }
 
-        shell_path_completion_add_match(work, entry->d_name, entry_is_dir,
+        shell_path_completion_add_match(work, work->entry_name, entry_is_dir,
                                          &match_count, &match_is_dir);
     }
     if (dir != NULL) {
         closedir(dir);
+    }
+    if (read_status < 0) {
+        solar_os_memory_free(work);
+        return;
     }
     solar_os_storage_mount_info_t mount;
     for (size_t i = 0; i < solar_os_storage_mount_count(); i++) {
@@ -10930,12 +10931,14 @@ static bool shell_prepare_app_launch_args(
                                                         argc,
                                                         argv);
     if (path_arg >= 0) {
+        const bool long_path = strcmp(app->name, "files") == 0 || strcmp(app->name, "writer") == 0 ||
+            strcmp(app->name, "edit") == 0;
         if (!solar_os_shell_resolve_path_for_command(ctx,
                                                      terminal(ctx),
                                                      app->name,
                                                      argv[path_arg],
                                                      storage->path,
-                                                     sizeof(storage->path))) {
+                                                     long_path ? sizeof(storage->path) : SHELL_PATH_MAX)) {
             return false;
         }
         launch_argv[path_arg] = storage->path;

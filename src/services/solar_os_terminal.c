@@ -1,3 +1,4 @@
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_terminal_internal.h"
 
 #include <ctype.h>
@@ -1192,55 +1193,36 @@ void solar_os_terminal_put_char(solar_os_terminal_t *terminal, char ch)
 
 void solar_os_terminal_utf8_reset(solar_os_terminal_t *terminal)
 {
-    if (terminal == NULL) {
-        return;
-    }
-
-    terminal->utf8_codepoint = 0;
-    terminal->utf8_remaining = 0;
-}
-
-static void terminal_utf8_emit_replacement(solar_os_terminal_t *terminal)
-{
-    solar_os_terminal_put_codepoint(terminal, '?');
+    if (terminal) terminal->utf8_length = 0;
 }
 
 void solar_os_terminal_put_utf8_byte(solar_os_terminal_t *terminal, uint8_t byte)
 {
-    if (terminal == NULL) {
-        return;
-    }
+    if (!terminal) return;
 
-    if (terminal->utf8_remaining == 0) {
-        if ((byte & 0x80) == 0) {
+    if (terminal->utf8_length && (byte & 0xc0U) != 0x80U) {
+        terminal->utf8_length = 0;
+        solar_os_terminal_put_codepoint(terminal, '?');
+    }
+    if (!terminal->utf8_length) {
+        if (byte < 0x80U) {
             solar_os_terminal_put_char(terminal, (char)byte);
-        } else if ((byte & 0xe0) == 0xc0) {
-            terminal->utf8_codepoint = byte & 0x1f;
-            terminal->utf8_remaining = 1;
-        } else if ((byte & 0xf0) == 0xe0) {
-            terminal->utf8_codepoint = byte & 0x0f;
-            terminal->utf8_remaining = 2;
-        } else if ((byte & 0xf8) == 0xf0) {
-            terminal->utf8_codepoint = byte & 0x07;
-            terminal->utf8_remaining = 3;
-        } else {
-            terminal_utf8_emit_replacement(terminal);
+            return;
         }
-        return;
+        terminal->utf8_expected = solar_os_ui_utf8_sequence_length(byte);
+        if (!terminal->utf8_expected) {
+            solar_os_terminal_put_codepoint(terminal, '?');
+            return;
+        }
     }
 
-    if ((byte & 0xc0) != 0x80) {
-        solar_os_terminal_utf8_reset(terminal);
-        terminal_utf8_emit_replacement(terminal);
-        solar_os_terminal_put_utf8_byte(terminal, byte);
-        return;
-    }
-
-    terminal->utf8_codepoint = (terminal->utf8_codepoint << 6) | (byte & 0x3f);
-    terminal->utf8_remaining--;
-    if (terminal->utf8_remaining == 0) {
-        solar_os_terminal_put_codepoint(terminal, terminal->utf8_codepoint);
-        terminal->utf8_codepoint = 0;
+    terminal->utf8_bytes[terminal->utf8_length++] = (char)byte;
+    if (terminal->utf8_length == terminal->utf8_expected) {
+        uint32_t codepoint;
+        const size_t decoded = solar_os_ui_utf8_decode_checked(
+            terminal->utf8_bytes, terminal->utf8_length, &codepoint);
+        terminal->utf8_length = 0;
+        solar_os_terminal_put_codepoint(terminal, decoded ? codepoint : '?');
     }
 }
 

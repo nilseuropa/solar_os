@@ -20,6 +20,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_task.h"
 #include "solar_os_zip.h"
+#include "solar_os_utf8.h"
 
 #define SHELL_PATH_MAX SOLAR_OS_STORAGE_PATH_MAX
 #define SHELL_CAT_MAX_BYTES 4096
@@ -54,32 +55,6 @@ static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
 static bool shell_arg_has_wildcards(const char *arg)
 {
     return arg != NULL && (strchr(arg, '*') != NULL || strchr(arg, '?') != NULL);
-}
-
-static bool shell_wildcard_match(const char *pattern, const char *text)
-{
-    const char *star = NULL;
-    const char *retry = NULL;
-
-    while (*text != '\0') {
-        if (*pattern == '?' || *pattern == *text) {
-            pattern++;
-            text++;
-        } else if (*pattern == '*') {
-            star = pattern++;
-            retry = text;
-        } else if (star != NULL) {
-            pattern = star + 1;
-            text = ++retry;
-        } else {
-            return false;
-        }
-    }
-
-    while (*pattern == '*') {
-        pattern++;
-    }
-    return *pattern == '\0';
 }
 
 static const char *shell_path_basename(const char *path)
@@ -209,7 +184,7 @@ static size_t shell_for_each_wildcard_match(solar_os_context_t *ctx,
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
             continue;
         }
-        if (!shell_wildcard_match(wildcard.name_pattern, entry->d_name)) {
+        if (!solar_os_utf8_glob_match(wildcard.name_pattern, entry->d_name)) {
             continue;
         }
 
@@ -370,19 +345,19 @@ static void shell_list_directory(solar_os_shell_io_t *term,
         return;
     }
 
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        char child_path[SHELL_PATH_MAX];
-        if ((options == NULL || !options->show_all) && shell_ls_hidden_name(entry->d_name)) {
+    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    int status;
+    while ((status = solar_os_storage_read_dir(dir, name, sizeof(name), NULL)) > 0) {
+        char child_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+        if ((options == NULL || !options->show_all) && shell_ls_hidden_name(name)) continue;
+        if (!join_path_checked(child_path, sizeof(child_path), path, name)) {
+            solar_os_shell_io_table_printf(term, "%8s %s\n", "?", name);
             continue;
         }
-        if (!join_path_checked(child_path, sizeof(child_path), path, entry->d_name)) {
-            solar_os_shell_io_table_printf(term, "%8s %s\n", "?", entry->d_name);
-            continue;
-        }
-
-        shell_ls_print_entry_with_options(term, child_path, entry->d_name, options);
+        shell_ls_print_entry_with_options(term, child_path, name, options);
     }
+    if (status < 0)
+        solar_os_shell_io_table_printf(term, "ls: cannot finish listing %s: %s\n", path, strerror(errno));
 
     closedir(dir);
 }
@@ -457,7 +432,7 @@ void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    char path[SHELL_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (path_arg != NULL && shell_arg_has_wildcards(path_arg)) {
         bool had_error = false;
         const size_t match_count =
@@ -562,7 +537,7 @@ void solar_os_shell_cmd_cat(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    char path[SHELL_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (!solar_os_shell_resolve_path_for_command(ctx, term, "cat", argv[1], path, sizeof(path))) {
         return;
     }
@@ -601,7 +576,7 @@ void solar_os_shell_cmd_mkdir(solar_os_context_t *ctx, int argc, char **argv)
             continue;
         }
 
-        char path[SHELL_PATH_MAX];
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         if (!solar_os_shell_resolve_path_for_command(ctx, term, "mkdir", argv[i], path, sizeof(path))) {
             continue;
         }
@@ -1065,7 +1040,7 @@ static void shell_copy_or_move_path(shell_copy_move_action_t *action,
                                     const char *source_display,
                                     const char *name)
 {
-    char final_dest[SHELL_PATH_MAX];
+    char final_dest[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const char *target_path = action->dest_path;
 
     if (action->dest_is_dir) {
@@ -1172,7 +1147,7 @@ static void shell_cmd_copy_move(solar_os_context_t *ctx, int argc, char **argv, 
         return;
     }
 
-    char dest[SHELL_PATH_MAX];
+    char dest[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (!solar_os_shell_resolve_path_for_command(ctx, term, command, dest_arg, dest, sizeof(dest))) {
         return;
     }
@@ -1210,7 +1185,7 @@ static void shell_cmd_copy_move(solar_os_context_t *ctx, int argc, char **argv, 
         return;
     }
 
-    char source[SHELL_PATH_MAX];
+    char source[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (!solar_os_shell_resolve_path_for_command(ctx, term, command, source_arg, source, sizeof(source))) {
         return;
     }

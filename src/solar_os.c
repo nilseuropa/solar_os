@@ -268,6 +268,7 @@ void solar_os_context_init(solar_os_context_t *ctx,
     ctx->argc = 0;
     ctx->launch_cwd[0] = '\0';
     ctx->app = NULL;
+    ctx->argv_packed = false;
     memset(ctx->argv, 0, sizeof(ctx->argv));
 }
 
@@ -467,6 +468,40 @@ bool solar_os_context_take_status_message(solar_os_context_t *ctx,
     return true;
 }
 
+esp_err_t solar_os_context_set_arguments(solar_os_context_t *ctx, int argc, char **argv)
+{
+    if (!ctx || argc < 0 || argc > SOLAR_OS_APP_ARG_MAX || (argc && !argv))
+        return ESP_ERR_INVALID_ARG;
+    uint16_t offsets[SOLAR_OS_APP_ARG_MAX] = {0};
+    size_t sizes[SOLAR_OS_APP_ARG_MAX];
+    size_t used = 0;
+    bool overlaps = false;
+    for (int i = 0; i < argc; i++) {
+        if (!argv[i]) return ESP_ERR_INVALID_ARG;
+        sizes[i] = strlen(argv[i]) + 1U;
+        if (sizes[i] > sizeof(ctx->packed_argv) - used) return ESP_ERR_INVALID_SIZE;
+        offsets[i] = (uint16_t)used;
+        used += sizes[i];
+        const uintptr_t address = (uintptr_t)argv[i];
+        const uintptr_t buffer = (uintptr_t)ctx->packed_argv;
+        if (address >= buffer && address - buffer < sizeof(ctx->packed_argv)) overlaps = true;
+    }
+    char *packed = ctx->packed_argv;
+    if (overlaps) {
+        packed = solar_os_memory_alloc(used, SOLAR_OS_MEMORY_TRANSIENT, "app.arguments");
+        if (!packed) return ESP_ERR_NO_MEM;
+    }
+    for (int i = 0; i < argc; i++) memcpy(packed + offsets[i], argv[i], sizes[i]);
+    if (overlaps) {
+        memcpy(ctx->packed_argv, packed, used);
+        solar_os_memory_free(packed);
+    }
+    memcpy(ctx->argv_offsets, offsets, sizeof(offsets));
+    ctx->argc = argc;
+    ctx->argv_packed = true;
+    return ESP_OK;
+}
+
 esp_err_t solar_os_context_request_launch(solar_os_context_t *ctx,
                                           const solar_os_app_t *app,
                                           int argc,
@@ -493,23 +528,14 @@ esp_err_t solar_os_context_request_launch_ex(solar_os_context_t *ctx,
         return ESP_ERR_INVALID_ARG;
     }
 
-    for (int i = 0; i < argc; i++) {
-        if (argv == NULL || argv[i] == NULL || strlen(argv[i]) >= SOLAR_OS_APP_ARG_LEN) {
-            return ESP_ERR_INVALID_ARG;
-        }
-    }
-
     char launch_cwd[sizeof(ctx->launch_cwd)] = {0};
     if (ctx->shell_session != NULL) {
         const esp_err_t error = solar_os_shell_resolve_path(ctx, NULL, launch_cwd, sizeof(launch_cwd));
         if (error != ESP_OK) return error;
     }
 
-    memset(ctx->argv, 0, sizeof(ctx->argv));
-    for (int i = 0; i < argc; i++) {
-        strlcpy(ctx->argv[i], argv[i], sizeof(ctx->argv[i]));
-    }
-    ctx->argc = argc;
+    const esp_err_t args_error = solar_os_context_set_arguments(ctx, argc, argv);
+    if (args_error != ESP_OK) return args_error;
     memcpy(ctx->launch_cwd, launch_cwd, sizeof(ctx->launch_cwd));
     ctx->requested_app = app;
     ctx->launch_policy = policy;
@@ -738,7 +764,7 @@ const char *solar_os_context_argv(const solar_os_context_t *ctx, int index)
         return NULL;
     }
 
-    return ctx->argv[index];
+    return ctx->argv_packed ? ctx->packed_argv + ctx->argv_offsets[index] : ctx->argv[index];
 }
 
 uint32_t solar_os_app_tick_interval_ms(const solar_os_app_t *app,

@@ -3,35 +3,50 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Bounded UTF-8 decoding. NUL ends a span; malformed/truncated sequences
- * consume one byte and yield '?'. No byte past length is inspected. */
-static inline size_t solar_os_ui_utf8_decode_n(const char *text, size_t length,
+static inline size_t solar_os_ui_utf8_sequence_length(unsigned char lead)
+{
+    if (lead < 0x80U) return 1U;
+    if (lead >= 0xc2U && lead <= 0xdfU) return 2U;
+    if (lead >= 0xe0U && lead <= 0xefU) return 3U;
+    if (lead >= 0xf0U && lead <= 0xf4U) return 4U;
+    return 0;
+}
+
+/* Return the byte count for one valid scalar in a NUL-terminated span. */
+static inline size_t solar_os_ui_utf8_decode_checked(const char *text, size_t length,
     uint32_t *codepoint)
 {
     const unsigned char *p = (const unsigned char *)text;
     if (!p || !length || !codepoint || !p[0]) return 0;
     if (p[0] < 0x80U) { *codepoint = p[0]; return 1; }
-    size_t count = p[0] >= 0xc2U && p[0] <= 0xdfU ? 2 :
-        p[0] >= 0xe0U && p[0] <= 0xefU ? 3 :
-        p[0] >= 0xf0U && p[0] <= 0xf4U ? 4 : 0;
+    const size_t count = solar_os_ui_utf8_sequence_length(p[0]);
     bool valid = count && count <= length;
     for (size_t i = 1; valid && i < count; i++) valid = (p[i] & 0xc0U) == 0x80U;
     if (valid && count >= 3) valid =
         (p[0] != 0xe0U || p[1] >= 0xa0U) && (p[0] != 0xedU || p[1] < 0xa0U) &&
         (p[0] != 0xf0U || p[1] >= 0x90U) && (p[0] != 0xf4U || p[1] < 0x90U);
-    if (!valid) { *codepoint = '?'; return 1; }
+    if (!valid) return 0;
     uint32_t value = p[0] & (count == 2 ? 0x1fU : count == 3 ? 0x0fU : 0x07U);
     for (size_t i = 1; i < count; i++) value = (value << 6) | (p[i] & 0x3fU);
     *codepoint = value;
     return count;
 }
 
+/* Display decoding substitutes for malformed bytes and continues. */
+static inline size_t solar_os_ui_utf8_decode_n(const char *text, size_t length,
+    uint32_t *codepoint)
+{
+    const size_t count = solar_os_ui_utf8_decode_checked(text, length, codepoint);
+    if (count || !text || !length || !codepoint || !*text) return count;
+    *codepoint = '?';
+    return 1;
+}
+
 static inline size_t solar_os_ui_utf8_decode(const char *text, uint32_t *codepoint)
 {
     if (!text || !codepoint || !*text) return 0;
     const unsigned char lead = (unsigned char)*text;
-    const size_t needed = lead >= 0xc2U && lead <= 0xdfU ? 2 :
-        lead >= 0xe0U && lead <= 0xefU ? 3 : lead >= 0xf0U && lead <= 0xf4U ? 4 : 1;
+    const size_t needed = solar_os_ui_utf8_sequence_length(lead);
     size_t length = 1;
     while (length < needed && text[length]) length++;
     return solar_os_ui_utf8_decode_n(text, length, codepoint);

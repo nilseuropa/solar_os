@@ -17,7 +17,7 @@ class NotesTest(unittest.TestCase):
             "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
             "-ffunction-sections", "-fdata-sections", "-include", "tests/host/compat.h",
             "-Itests/host", "-Isrc", "-Isrc/apps", "-Isrc/services", "-Isrc/shell",
-            "-idirafter", "include", "src/services/solar_os_tui_widgets.c",
+            "-idirafter", "include", "src/services/solar_os_tui_widgets.c", "src/services/solar_os_utf8.c",
             "tests/host/notes_app_test.c", "-Wl,--gc-sections", "-o", self.binary,
         ], cwd=ROOT, check=True)
 

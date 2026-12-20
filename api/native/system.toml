@@ -2727,51 +2727,51 @@ review = "1a7389def98a608c00c1fce08e12d147b7deefa921e354e84aca4b2af1e79be9"
 
 [internal.solar_os_app_start]
 reason = "The Core launcher validates the descriptor, allocates cold state and invokes start under its application scope. Applications supply the canonical lifecycle callback table and request launches through the application service."
-review = "1742e5720c17275a03b0a99e772ae201399bcbf8a2a1c7649be3a09a516acfa4"
+review = "90bc1a30bf2c38ebb74f98dd3c03446426e5c4ee974bbd751ff599ff8456e2b3"
 
 [internal.solar_os_app_stop]
 reason = "The Core launcher waits for stop and owned-resource teardown before releasing its context. Applications provide stop callbacks; they do not directly run kernel teardown on a raw context."
-review = "26d02d1f3df13492e31f594dd25129251d922609b7155989a17c78844d82e11f"
+review = "7f615a90d21bb148da10f02ed0390c830f061dc6d93fcc2e48f92542a638caaf"
 
 [internal.solar_os_app_stop_checked]
 reason = "Session hosts use this kernel teardown guard to retain context and code while workers or owned resources remain busy. Public applications provide lifecycle callbacks and request session closure."
-review = "2d344fb87a6e978772dec9b3453a28971f0fc3b034d61e4db6cd90dc5ca09b5b"
+review = "9540a46c9058f464c2d2aca87759ffe4cbe60bb1e15d34bc56c2a446ec3091ff"
 
 [internal.solar_os_app_event]
 reason = "The session host dispatches a canonical event while installing and restoring the receiving application scope. Packages implement the event callback rather than invoking this raw-context dispatcher."
-review = "9763081dd31a00da1cfaa42eb90b585a7e91a9cbb127a9070a373410275c0bc2"
+review = "576a8d4ab694d7a14fa4702c9e6b4c3d5fa74b8ca095cd2e4ce4d1f4ae66ba31"
 
 [internal.solar_os_app_suspend]
 reason = "The session host dispatches suspension under the retained application scope. Applications supply the suspend callback and use the application service for suspension requests."
-review = "fe0f2a48eabd85172ad707d45762d4d6e36f2ddc4788e1bfe6c19da6d5e45e09"
+review = "9bf040013528b43d252eb4a8a517c74788866878fcbf259d7909b0810179fb42"
 
 [internal.solar_os_app_resume]
 reason = "The session host dispatches resume under the retained application scope. Applications supply the resume callback; raw host contexts and focus restoration stay in Core."
-review = "d116269eecd3439585a62c302892d3c1a15e27fe758176b34acd5eeaf2604140"
+review = "4b8ad0131af542c82d4cad02bfb10c93d7d0d2470699ecbfca074f57fe8c29ce"
 
 [internal.solar_os_app_title]
 reason = "The session host dispatches the title callback with a borrowed output buffer under the application scope. Packages supply that callback through the canonical lifecycle table."
-review = "9ccd59748e4774f40acf7f250700c827b8b6e480a32d233b17e50a6b076f4d87"
+review = "40a2b64bc1b6fcec81554cf05b89d5b71886c042db8e01fc32777fc1923198c4"
 
 [internal.solar_os_app_tick_interval_ms]
 reason = "The Core scheduler applies default cadence and invokes the descriptor interval query in a read-only state scope. Applications declare their interval/query in the canonical lifecycle table."
-review = "df92e43deb78585b5890e78abd595ddc9bd20f6975983b035f663a0ccc1b1bc7"
+review = "f18d7dc2a0aef834e3881e562c3a116729e468f281f88ec4f441392db63d8985"
 
 [internal.solar_os_application_scope_enter]
 reason = "Only trusted kernel dispatchers and ABI adapters install task-local application identity around callbacks. Packages cannot substitute raw host contexts; state and rendering access use the application service."
-review = "fb778e77de7f25dd6929ec3302525136e147fe37edadb9d653d307c23e660975"
+review = "394c4ebc7697dbbe73ef6bed9d9f3fb526e0efa52db867d0716404337ee8493f"
 
 [internal.solar_os_application_scope_leave]
 reason = "Kernel dispatchers restore the previous task-local identity after nested callbacks. Scope restoration is host machinery, not an application service operation."
-review = "5796d626957d70facff48721080cb7085245e29b860a61b2fd003f0719e002f3"
+review = "1664da7990dbec923d44733332c7a49d6669bf4d34d5c60e9b9bfc08c6f48298"
 
 [internal.solar_os_application_context]
 reason = "ABI adapters borrow the kernel context installed by the lifecycle dispatcher. Its layout remains private; package callbacks receive an opaque context and use the application service for operations."
-review = "6077bfbf161cdd550cc620da446a21a534dda2415d833ec71dbf2ad61e5aa854"
+review = "29e38127428e7d0555b0c663b5aec0d0048868eb004d0a68f7522872c23f2366"
 
 [internal.solar_os_application_descriptor]
 reason = "ABI adapters read the current Core descriptor for scoped properties and resource ownership. Packages use application service properties and supply their own canonical callback table."
-review = "9a73fc5087038a6f1f77d0c962c9b26e29377b2e29c219e73130e0bb2352ae38"
+review = "28c0d4de976f6686678f34c9b37dc012ca99d82619848bb209e0a4f453480e16"
 
 [internal.solar_os_sessions_init]
 reason = "Main initializes the session scheduler and installs private terminal and overlay hooks before application dispatch starts."
@@ -2847,31 +2847,31 @@ review = "44777f6836d870aa7c9e8cf1a7fa5f432ae4aff5fffacc8aad86fa6eed10fd28"
 
 [internal.solar_os_context_take_launch_request]
 reason = "The session and port-shell hosts consume a pending launch descriptor from the current context. Applications enqueue launches through application.launch and application.open."
-review = "ed6fad470e607df56495236ef18ddf123cf5a210be08fb08c0cc44c8d021cb34"
+review = "283248ce7172bb4f392d99d7f90006829ae3c7941f4ea305e756e8027515d8d8"
 
 [internal.solar_os_context_take_launch_policy]
 reason = "The session host consumes the launch policy associated with a queued launch. Applications supply their chosen policy in application.launch."
-review = "e525fd464dbf6b05214a60ded1a5a210581646abfc0b2fca1da42d73d416c79d"
+review = "9856c71f73f634aab313244cf10f0ed944c5f5e6d7ab992bc8a12a04740cfc36"
 
 [internal.solar_os_context_take_exit_request]
 reason = "The runtime consumes the request to close a foreground callback session. Application code requests completion through application.finish."
-review = "cb6cf46224a02c52dad491ad7ec2d39df837304dca3ae7e3d89a7738dc42a796"
+review = "819d7c0670a8486b64dcf49c0d722e52eb7b8aa8777f9f79fcc6690b08da8197"
 
 [internal.solar_os_context_take_sleep_request]
 reason = "The scheduler consumes the request to enter light sleep. Application code can enqueue it through application.sleep."
-review = "0970cf3ff0f2fb542a0e15081157913325d690d83173680ce7ac3d0c0806a56d"
+review = "14460fe04718a568ddf70375bb8aa86f4953c02cc8c7b028b09e098942603803"
 
 [internal.solar_os_context_take_deep_sleep_request]
 reason = "Main consumes the request for deep sleep on the runtime owner task. Application code can enqueue it through application.deep_sleep."
-review = "4ba30f17b3b6e4532eecc10c2e2ecad705b4a01d2fecaac974b9e9f82938f929"
+review = "9ad7a634ef5f3f14981d0b7d822290ce07ed4d610a2ab998fde43ed5898d7833"
 
 [internal.solar_os_context_take_suspend_request]
 reason = "Session hosts consume the request to suspend a foreground session. Application code can enqueue it through application.suspend."
-review = "692beafe963df9269bb6aa2a3a31c0ebd759e992b18bd85bbef5efe12151c827"
+review = "b6376664e0c7956151cb6ac807665044ab3332f528963db9617ddf03752eedd1"
 
 [internal.solar_os_context_take_session_request]
 reason = "The session owner consumes queued list, focus and close requests. Applications submit these actions through the application table."
-review = "a670004f0271af00ff2e4107d662a28179437604329c2f0ddf63d4942d49b9c0"
+review = "e42972dd90eac14a0c3a460b2e4c033d9b27c452276d6c314dcc1f73dde09649"
 
 [internal.solar_os_display_restore_canvas]
 reason = "The session owner restores a previously captured native rectangle after a failed terminal reflow. Applications set a canvas through display.set_canvas."
@@ -2919,15 +2919,15 @@ review = "b1db2d6d248f5f7e397d8c7562080d7073eb3a656039988eea5294aafb0bf5b9"
 
 [internal.solar_os_disk_image_close_owner]
 reason = "The native foreground host closes images owned by its private context before freeing that context."
-review = "8c89d5fc5fb1d1413b3b4ecf5d7bf58372732bd7dff710bc63c193cdc65f81cc"
+review = "4e4228d7234e8faf2065a3d1c6e4fd3ab25b826304a8e9d1cb2dccc308d54e25"
 
 [internal.solar_os_disk_image_registry_lock]
 reason = "Storage, filesystem and USB service operations serialize registry transitions before exposing a result."
-review = "e0b2b8448f135b66e45c868d9a33c4cff4657c3ff918216767200facd0295cef"
+review = "5e30211aa59427f8a41141035e916c3de61aec51595003707e03e985b2e19d02"
 
 [internal.solar_os_disk_image_registry_unlock]
 reason = "Storage, filesystem and USB service operations release the private disk registry lock after a serialized transition."
-review = "4c89c38b249057eff21b917ee6592dad7696197321c415920f9e572b1b8c131f"
+review = "0be11aaddea3c744ec92c23e13b8c8c576b996ce657174b4025e75fa82fa68f0"
 
 [internal.solar_os_native_controllers_get_service]
 reason = "The root resolver dispatches controller service discovery through this provider. Clients discover controllers from the root table."
@@ -3135,11 +3135,11 @@ review = "42689f20ae20c8fd2d4372e7d48950b8e5f51db46b14185db5025623f9461dae"
 
 [internal.solar_os_storage_init]
 reason = "The boot coordinator discovers storage providers and applies Core mount policy."
-review = "2dbbbc8226877a42f5f830fda5e1f4d5b1762e200f1b0f2657e7c952c51e45c6"
+review = "aec0e7127cf48a1a9a0eaf961c7734aaaa458767d34ce4a804ba5c08ed06efc2"
 
 [internal.solar_os_storage_prepare_shutdown]
 reason = "System shutdown drains storage operations before unmounting and releasing backends."
-review = "33e1fa5c2ed1bb8c2ef64d2ca1340e31b95e7e12454e63697f6dc9bbc27e5023"
+review = "59b1dd9f118ab1d6871c7eca5972d8ee0fc314e7d1aa9a4008e7b9c554f7a21b"
 
 [internal.solar_os_stream_init]
 reason = "Boot initializes the common endpoint registry before registering providers."
@@ -3155,7 +3155,7 @@ review = "d1887a1ca89ed2ee16c58a53026d518ca55e9ccb7e318a42e778ffced33b8b80"
 
 [internal.solar_os_usb_storage_init]
 reason = "The storage service initializes its USB volume integration before exposing mounts."
-review = "6709f002e483fa2cc5ff85cb90ec4e9a44de7f888b175a5473c6a2ca1cac457b"
+review = "8db924fe93b4f29f71f23a7391560189e99780d9bab2748cf502fb61f9921b27"
 
 [internal.solar_os_wifi_init]
 reason = "Boot creates the Wi-Fi transport and its event coordination before clients use network services."
@@ -3167,7 +3167,7 @@ review = "d3cae8e3a9778f9b09685b9b7b9388efc46274b427df3784d2ab3736baefea62"
 
 [internal.solar_os_context_init]
 reason = "The runtime initializes application context storage before dispatch. Clients receive the active scope from the application service."
-review = "08c280d2cd926c595ca13c8e484afccc7a3860e01bc6c2b15d519c511acd7442"
+review = "82880707c996db0d5dedc97b98c4746e25d2e0f808d1c7a0006efdf859da3c67"
 
 [internal.solar_os_tick_stats_reset]
 reason = "Session and job owners reset scheduler-private deadline counters at lifecycle boundaries."
@@ -3431,27 +3431,27 @@ review = "c139500a53ca08384d996c234d9ea2f55fed9973175ae6f4f42aa61b78c35dab"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
-review = "8eb25b93c9cdadc4840c3ce4983c55884302633cf7eeec59f5cbf53f3b04cf19"
+review = "58f7836c892b3b88fbd9f5dac5b5580d3ae5b51d6b363d9b648f0e4fb956cb75"
 
 [internal.solar_os_module_source_get]
 reason = "The package shell reports the repository trust configuration."
-review = "e7947c25bec4c5c38b3f57b2d4773df6d06e217fe0622bdc3c010fe7e0e0df39"
+review = "9c36a05b7c5cd3a1c22fd00c4e5cc699fb69ea3e44c628974cc093dd5f450480"
 
 [internal.solar_os_module_source_set]
 reason = "The package shell explicitly selects a repository and authorizes its public key."
-review = "c755e9f19fdf3263a48d23f3c188036180210edb24c9b6c4193b50a9855a4d59"
+review = "31bef3b7c80e1b9523e7c37d0a28abda34b7015ce298d8d1d6988827787921db"
 
 [internal.solar_os_module_source_reset]
 reason = "The package shell restores the firmware's built-in repository trust configuration."
-review = "afa82b3c068203783d8bb04844d96897cbcebb0140abe1c6f0cedc31cbc93aa5"
+review = "cdf3b2e851532d728bc6c463ea5e35084b82f1e055deb30dbd48159b79704b4e"
 
 [internal.solar_os_module_catalog_is_current]
 reason = "The package browser discards a catalog snapshot after the operator switches repository trust."
-review = "49ce9ef03e3d8151d24cc3581b7a7d63a0fb295ba23446a9cc02e880d39ade3f"
+review = "a607807465964accb3f861dc86967f3c3e9058556b544388695828db97a5dde8"
 
 [internal.solar_os_module_package_install_from_catalog]
 reason = "The package browser binds confirmation to the repository used to display the module. Native callers install by ID from the active repository."
-review = "3d87c100a020c6d71d9996684344f2559243d836430cc2564e56e79514c92503"
+review = "756649fd948d77ce063571f2886905126e0dd2c0e0b272ce81acf84c77f9dd07"
 
 [internal.solar_os_onewire_init]
 reason = "Boot and the bus service initialize the private OneWire registry and driver dependencies before transfers."
@@ -3487,7 +3487,7 @@ review = "9ee0b17d3e9dd3b7acab8df7606be0d3c75f02d8af0e020e9d01b5eebe25ac38"
 
 [internal.solar_os_storage_shutdown_hardware]
 reason = "The final shutdown stage powers off storage hardware after the storage service has drained and unmounted filesystems."
-review = "cea3548553e17dc2b569c39b99b7fd91308f2150c4c545e696f0b776a57d1990"
+review = "53e6e9eb6ebada7eaac0830c9bcfe874955776c984f92718e4d9ae119fdb2667"
 
 [internal.solar_os_wifi_prepare_sleep]
 reason = "The power coordinator quiesces the Wi-Fi station across the system sleep and shutdown sequence."
@@ -3855,11 +3855,11 @@ review = "0ee340ed1f18fff195a7669dc05bb16eeb60a1dbf93fd9f83f124f734d2d621a"
 
 [internal.solar_os_usb_storage_start]
 reason = "The USB role owner enables the mass-storage worker before opening enumeration and rolls it back on failure."
-review = "02c29ebd2e50e19873c895bd2a526d755a4afb2df9355359e737241c8efd6b0f"
+review = "e25532e35a92d226b3175a88b8fd11f71a9958846b91c4e3b4642bdbbc392b34"
 
 [internal.solar_os_usb_storage_stop]
 reason = "The USB role owner joins the storage worker, protects open volume users and releases the class driver."
-review = "4ad613646efcf5f584669e713fe374554e7ae38d2f19d579dff2e26d45d3dbde"
+review = "6a82986b016b1574d764159c4ccdd922ec678481fb201b5890495d3a45c16643"
 
 [internal.solar_os_board_usb_set_vbus]
 reason = "The board backend switches its VBUS GPIO at the appropriate point in the USB role transition."
@@ -4151,47 +4151,47 @@ review = "402ae2f0d9a85f8f50bffcdeaa9321f46aa6e6785367b146d50f037e84eababb"
 
 [internal.solar_os_context_set_gfx]
 reason = "The session owner binds its borrowed graphics object when preparing or restoring the firmware context. Applications use application.gfx or the surface of a display lease."
-review = "8699e12cc8ea18e2e3783fdd3cb8edd812b34d7bab72e5bf98c6c46d64889eef"
+review = "5666029cdd02583b7c5cc36e423dc5e4f1819bd713ed49c5eeac748cafe7e935"
 
 [internal.solar_os_context_set_shell_session]
 reason = "The console and port session hosts bind their private command interpreter state before entering a shell callback."
-review = "dcdf91083ed0c45291b8707682cba8f0ddb4a7235d1631e678d29b2293927670"
+review = "572810e518d47fd1e6cfcbd0e50934b69fef4feb48499866106f6e487b6635da"
 
 [internal.solar_os_context_shell_session]
 reason = "The shell dispatcher identifies its current command parser and prompt state. The pointer belongs to the session host for the duration of its callback."
-review = "72919c413c54d1fd9e3ee2b57e232b1258e2c3c5e163002da8ef8a355195a0c5"
+review = "33122b8128505cc6771bf8e67ee90d2e41cf6bcddd6847cabe33b4e3154e26b9"
 
 [internal.solar_os_context_detach_shell_session]
 reason = "The display and port session hosts invalidate their interpreter and shell I/O references before releasing the shell state."
-review = "1bdd893160f9d07c33a9d9540361f5697ddc8a3dcea665c3b14438a9c912e819"
+review = "cba109a3db4ca816b24d99f98f1e5fb7336e767491c87584216e5e4870d55141"
 
 [internal.solar_os_context_set_output_handler]
 reason = "The session host installs an output mirror with scheduler-owned state when it routes a display shell or restores its context."
-review = "7b162b57a517d3c5b58f682077d50a54e3a582ed390487621979097bc8f80a13"
+review = "8be5c3102d6e98e79180bd37be011306679c4d943f950bac1c8408ccd12af0a5"
 
 [internal.solar_os_context_output_handler]
 reason = "The shell I/O implementation borrows the current session host mirror callback when attaching a channel to a firmware context."
-review = "e543e7c1f11e0b80c709d44c8fab5cb0c37449d99ed3868e00fc0166b6327d2a"
+review = "94d03956acfe20b60e8603d6ef7c056470d8b429ab6a05313de81c1ab57a5012"
 
 [internal.solar_os_context_take_terminal_preserve]
 reason = "Display and port session hosts consume and clear the terminal preservation request while transitioning between applications and their shells."
-review = "4986ae25a9bfb952f5e5632a7b863fbf4fe7d161a6c2397e66926181de7cef66"
+review = "3254836b4aad1056cc0ca1bf0e273311448e608cb3d67dffa568cb4a1db9b62e"
 
 [internal.solar_os_context_take_status_message]
 reason = "The shell host consumes the completed application status message once for its own console output. Application completion is submitted through application.finish."
-review = "6541d0d3533b70d3893814a84ce79d8865f91d6b39ad2b227403e6825af4d248"
+review = "a1b95e0347992e01f1c4aaceb686fb7b915102e4512176a3b75175afd7d7a272"
 
 [internal.solar_os_context_take_exit_result]
 reason = "The shell and session hosts consume the exit result once while unwinding application execution and updating their command state."
-review = "42cd944c7113eb9a759665d5ed2e82cf4c6fed8ff4fdaf9071ab2d29236feacc"
+review = "4ae740a5b3ceaf7cdb0e5003b35a5474ed17ee8e2bfe30f3dbb57eb0b75e0cf5"
 
 [internal.solar_os_context_set_session_list_handler]
 reason = "Session initialization installs the private formatter used when the active shell requests its session list."
-review = "564d64c424e0258534e8ca6685a737fae93836b60b4df689a12c3b804b23193c"
+review = "4bd612344831b9464809186fe396944c8b8068c03149c80d21e801f0c15e2083"
 
 [internal.solar_os_context_copy_session_handlers]
 reason = "Port and telnet hosts inherit their parent context formatter during construction of a new shell context."
-review = "f1cfab30b384db665778737a2636252642b891c88e1452ad62324de991c031fe"
+review = "ca846d17cbb84c67db0674094fc75daa704bb4ef016f1567b395db8ccd0fb6c4"
 
 [internal.solar_os_task_create_pinned]
 reason = "Kernel callers allocate a raw FreeRTOS task under memory and priority admission policy. Native applications use a joinable thread worker."
@@ -4235,7 +4235,7 @@ review = "8bf07c957de8d85f657343c80a043a66ecfa6c14a52074ca03039defae02630d"
 
 [internal.solar_os_context_set_shell_io]
 reason = "The shell and application host install or detach their channel when entering a firmware context or constructing a terminal fallback."
-review = "6109a507a7065cd2bd7ec34676c4e6f6d3e910a5220bdb22caefeba9abe850be"
+review = "89918e0cc1aa6f29512ee0e8b6fb10815e08c72d87894402d2d71a526dbef43b"
 
 [internal.solar_os_sessions_mark_foreground_dirty]
 reason = "The dispatcher invalidates the current or fallback terminal after an input or display change. Applications invalidate their own terminal through terminal.invalidate_render."
@@ -4295,35 +4295,35 @@ review = "97b28dc004c81984f49b359dd3fdc98fe02bd8974111c517a80a3fe7a1ccb0bf"
 
 [internal.solar_os_playground_build_package]
 reason = "Builds verified source in the private installer staging directory before the app is published."
-review = "1335f00cf74c175704db4acd6d10f94b5b1203b8facd2643754eff02852b52f1"
+review = "fbe06264b6d379112cf6281af39d0effe45aac8378c0e57bff533a836d34fd75"
 
 [internal.solar_os_playground_compiler_available]
 reason = "The installer checks whether the required on-device compiler is present. Public callers use the app compatibility record."
-review = "9a29fded7a4faba150670e5c5b2591c548891657e1218730e5e9cbc5b80b9841"
+review = "c1c7288cd0de2e603c5226e4d8fb133ef5ba18d4ed73c05ece51ec005830d6af"
 
 [internal.solar_os_playground_install_with_detail]
 reason = "The built-in browser receives compiler phases and diagnostics from the same transaction as the public install operation."
-review = "1a606334da2c115df68a55ad04fa8cee162adade5cc2008af538bbb902d6747b"
+review = "6ae6bdd2054961457f2c9d9e7cfbaff3145641b88d67a126db4ec0278c622bb5"
 
 [internal.solar_os_playground_livescript_binary]
 reason = "Validates the local compiled artifact and rebuilds it from the installed source under Core transaction ownership."
-review = "6807797661eb0c29206bffbb3b251230acea5f01f284a8566be3474e491affa6"
+review = "baefc0e8de28522025bae9dd2794cea34f2e7b2a511358ef7f35e5102b480b82"
 
 [internal.solar_os_playground_prepare_livescript]
 reason = "The launch path uses the Core transaction lock while validating or rebuilding a compiled LiveScript entry."
-review = "ee5f7d4ace2211a7b32225a0b56eeb7626993179250d3c69c0507f079da94d5c"
+review = "2ff5644100631032eb9f4b08648528d47eeec3eab733ccfddfa017d879c873fb"
 
 [internal.solar_os_playground_init]
 reason = "The Core service initializes stored Playground source and storage preferences and refreshes shell aliases. The public preference and catalog operations initialize it on demand."
-review = "387511e46dd2515f38998e1a6881ba629734952738521990f245b6061c641e50"
+review = "7bc2fff36a3ef097bba1ecb4d6f3321c72cd93b0e92236f75a6e82bdcc650659"
 
 [internal.solar_os_playground_runtime_available]
 reason = "Core checks the interpreter or compiler required by a Playground app. The public catalog API reports compatibility in its app records."
-review = "0a94da4c2784abfac0b2ebcb0c40ab0d4416b5091eb9f56059a5678d0fdeedfa"
+review = "c3245c141abe8869a424f03ef0bacc55409a235ef3e639626881d982eca4a4ac"
 
 [internal.solar_os_playground_get_app_metadata]
 reason = "The Playground browser reads catalog records while arranging rows. The public catalog API also checks the installed runtime."
-review = "f0fcd4f62613258ce5678fab390e6407a00299da1266d64063ea79ec594fcbd3"
+review = "cc8559713a72a2de8fe08de5e9709bca5d68989169ce4cc54f6cc3afe42e26b5"
 
 [internal.solar_os_aogmaneo_active]
 reason = "Interpreter teardown checks whether its local AoGmaNeo adapter is executing a library call before terminating the interpreter task."
@@ -4795,7 +4795,7 @@ review = "1238149a08517496c722043492e16ed1f653091e8fa845575277cbc44a01a423"
 
 [internal.solar_os_tui_draw_progress_popup]
 reason = "Built-in apps share a progress dialog composed from the public popup and progress bar widgets."
-review = "fd35af86dcdb0a45df0c1dfee08a3a3d0ae4645525acdec2421fea2ad91d8dc6"
+review = "c7772da587f06a9cda651dec2beeaa0c115f941fb65b90cec4d79d948f9ade66"
 
 [internal.solar_os_tui_has_viewport]
 reason = "Core detects when a display can show a subset of the application screen."
@@ -4807,11 +4807,11 @@ review = "fb735e00966efc9bf1546ae05d6a488c4e12d3bcdd046191606f6a80f974d54d"
 
 [internal.solar_os_tui_prefer_text]
 reason = "Built-in dual-mode apps choose their initial UI based on the display canvas."
-review = "9d355190667a984605b9cb3f3b185cedffb0e0d8cebdef97f7d7c188ccc3468f"
+review = "45b39ca705405099cb9933392537856062330184f5b76c87ba4294883983dba3"
 
 [internal.solar_os_tui_screen_begin_minimum]
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
-review = "72feb5709fa8b4dc712cddbe3c43a10c8526eaf59ea10b10024fc6e3f9eeaf52"
+review = "499753c6af3f872a83562618ac26ab418ca259cf36475b0a2ae06cf1b5e9b30f"
 
 [internal.solar_os_wifi_radio_started]
 reason = "The host random generator checks whether Wi-Fi is powered before using radio-backed hardware entropy."
@@ -4844,3 +4844,55 @@ review = "d7ace1acd9c1729d66b45186234c91bc49991ed75e7e876ef2d2ee2eb2b75c68"
 [internal.solar_os_port_flush]
 reason = "Shell and TUI paths flush port-backed output at frame and prompt boundaries. Terminal identity and size probes flush before waiting for a reply. The optional port flush callback drains transport-buffered output without changing the public stream API; ports with a NULL flush callback treat the operation as a no-op."
 review = "1df78635c8e59683e05d2af4553a4f880ac01f9edea583872faab49e85519ab0"
+
+[internal.solar_os_storage_fat_legacy_path]
+reason = "Writer migration reads recovery keys made from the old local FAT filename encoding."
+review = "d52be9030ca9894d1ae1097e1510c45ac6942efd971b03d84146d974214e529d"
+
+[internal.solar_os_storage_read_dir]
+reason = "Core filesystem consumers enumerate exact names through their task-owned VFS directory streams."
+review = "d66ded48f08cd50e2625813669b981b10fb55d7322b1daeb64bc9e0507439e06"
+
+[internal.solar_os_text_search_match_prefix]
+reason = "Built-in file managers share the document search case folding for literal runs in filename patterns."
+review = "215aaf244aabcbcbecc0bae66bfbf404dc48ca64e6842522ecbd40b1ba37e00d"
+
+[internal.solar_os_tui_write_cell_span]
+reason = "Built-in TUI multiline rendering shares bounded buffer spans and the active terminal cell layout."
+review = "437c816f6d9ca42915aaf3c4b86e59e14ddc87f2dafe1da8355d226b7147b15c"
+
+[internal.solar_os_tui_text_line]
+reason = "Built-in TUI multiline controls share visual line boundaries with the active renderer."
+review = "aa07ca659ddfe07a52f2c8750951d4c828b59f914478a6c7161651c75f81de26"
+
+[internal.solar_os_tui_text_columns]
+reason = "Core TUI controls calculate cursor columns with the active renderer's width policy."
+review = "51e7629756013fa439318bb6d29ce1f3450e2732230f3abb376640ee51453283"
+
+[internal.solar_os_tui_text_offset_at_column]
+reason = "Built-in multiline controls map visual columns to grapheme-safe byte offsets."
+review = "5dd81e15a457dae1535835eefa7f9a70e274ef48c78e5386c3037551ed3faa74"
+
+[internal.solar_os_utf8_grapheme_next]
+reason = "Core text editing uses byte-to-grapheme boundaries before dispatching app UI operations."
+review = "2cbba3c7851a57027128fe393b569bb72dc8dac3d3947e4d41bac2d52ce75948"
+
+[internal.solar_os_utf8_grapheme_previous]
+reason = "Core text editing finds the preceding grapheme boundary in the caller's text."
+review = "e6daf9799c820d87ac0b810e5e118f11fd253b3f85e19509976793c443b2629d"
+
+[internal.solar_os_context_set_arguments]
+reason = "The foreground launcher packs and owns the active context's copied arguments."
+review = "beafc588aa0a63c43658ae4f7bd2604c1e8263c5017c84304ce3d098e749eee3"
+
+[internal.solar_os_utf8_grapheme_next_split]
+reason = "Writer uses the shared grapheme iterator directly on its split document buffer."
+review = "67d721cf94d2346b66d5e8d797608b77080988ccbe19a47185fa99b8a1470099"
+
+[internal.solar_os_utf8_grapheme_previous_split]
+reason = "Writer uses past grapheme boundaries across its split document buffer."
+review = "9443b98e70af8fe6ac3ff0438a6e7ed312643d6fda0e9bd390a68bcf8857fdaf"
+
+[internal.solar_os_utf8_glob_match]
+reason = "Shell file operations and completion share filename wildcard matching at grapheme boundaries."
+review = "83e9dfef64d977b17b6deb66a05913224fc1741a31b8783a92bced54735b9234"

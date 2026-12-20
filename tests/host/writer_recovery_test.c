@@ -11,6 +11,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_writer_buffer.h"
 #include "solar_os_writer_files.h"
+#include "solar_os_memory.h"
 
 #define WRITER_MAX_ZOOM 4
 
@@ -45,7 +46,9 @@ int writer_test_rename(const char *src, const char *dst)
 }
 
 static size_t writer_scroll_anchor(void) { return writer.cursor; }
-static void solar_os_memory_free(void *ptr) { free(ptr); }
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
+void solar_os_memory_free(void *ptr) { free(ptr); }
 #include "writer_recovery.inc"
 
 static void expect_file(const char *path, const char *expected)
