@@ -10,10 +10,17 @@ members = [
   "core_fs_commands",
   "service_system_api",
   "service_native_modules",
-  "service_plumb",
   "app_ltop",
   "job_gesture_listener",
 ]
+
+[groups.service_plumb]
+label = "Plumb dispatcher"
+category = "System"
+# Opt-in only: the consumer poll costs a directory scan and two stat calls
+# per tick, so flavors must enable it explicitly.
+triggers = []
+members = ["service_plumb"]
 
 [groups.hardware_shell]
 label = "Hardware shell commands"

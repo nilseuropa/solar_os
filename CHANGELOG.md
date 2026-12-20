@@ -2,9 +2,10 @@
 
 ## [Unreleased]
 
-- Added the Plumb dispatcher: programs route open requests to each other by
-  writing a small text message to `/.plumb/drop`, and the shell service
-  resolves destinations through `/.plumb/routes` and `/.plumb/targets` — by
+- Added the Plumb dispatcher as an opt-in package: programs route open
+  requests to each other by writing a small text message to
+  `/.plumb/drop`, and the shell service resolves destinations through
+  `/.plumb/routes` and `/.plumb/targets` — by
   explicit `to:` address, URI scheme, or file extension — and stages the
   request as an `open` file into the target's data directory (or launches it
   with command-line arguments for targets without the open-file convention).
@@ -25,7 +26,11 @@
   Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
   `.epub` to `reader`) and argv-only targets are seeded on first start
   when the operator has not created `/.plumb/routes` or
-  `/.plumb/targets`. See `doc/design/plumb.md`.
+  `/.plumb/targets`. The consumer runs at 1 Hz — or immediately after a
+  producer posts — stat-checks the routing tables and only re-reads them
+  when they change, and keeps its tables, drop text, parsed message, and
+  open-request scratch in the dispatcher state rather than the task
+  stack. See `doc/design/plumb.md`.
 
 ## 4.x
 

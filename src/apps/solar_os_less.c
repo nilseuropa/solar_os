@@ -643,6 +643,7 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
 static char less_plumb_nonce[9];
 static int less_plumb_pending;
 
@@ -723,6 +724,22 @@ static void less_edit_current(solar_os_context_t *ctx)
     less_plumb_pending = 1;
     less_set_message("handed to editor");
 }
+
+#else
+static void less_plumb_poll(void)
+{
+}
+
+static void less_edit_current(solar_os_context_t *ctx)
+{
+    (void)ctx;
+    if (less_state.path[0] == '\0') {
+        less_set_message("not a file");
+        return;
+    }
+    less_set_message("[ NO PLUMB ]");
+}
+#endif
 
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {

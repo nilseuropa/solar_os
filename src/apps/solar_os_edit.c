@@ -1440,6 +1440,7 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
     /* Optional open position from plumb: +LINE:COL or a +CURSOR byte
      * offset. Applied once over state restoration; afterwards normal
      * editing resumes. */
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
     if (argc == 3) {
         size_t value = 0;
         size_t column = 0;
@@ -1459,6 +1460,7 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
             }
         }
     }
+#endif
 
     editor_render(ctx);
     return ESP_OK;

@@ -539,6 +539,7 @@ static void web_set_status(const char *status)
     web.redraw = true;
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
 /* Ctrl+U: hand the current page source to the editor through plumb.
  * Dispatch is asynchronous; the outcome is correlated by the id nonce
  * from the routing log on subsequent ticks. */
@@ -618,6 +619,17 @@ static void web_view_source(void)
     web_plumb_pending = 1;
     web_set_status("source sent to editor");
 }
+
+#else
+static void web_plumb_poll(void)
+{
+}
+
+static void web_view_source(void)
+{
+    web_set_status("[ NO PLUMB ]");
+}
+#endif
 
 static bool web_send_event(const web_event_t *event)
 {
