@@ -247,7 +247,7 @@ static const solar_os_app_registry_entry_t registered_apps[] = {
     APP_ENTRY("com", "serial terminal", &solar_os_com_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "com [--autobaud] [--hex] [port]", 1, 4),
 #endif
 #if SOLAR_OS_PACKAGE_APP_EDIT
-    APP_ENTRY("edit", "text editor", &solar_os_edit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "edit <file> [+LINE:COL|+CURSOR]", 2, 3),
+    APP_ENTRY("edit", "text editor", &solar_os_edit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "edit [file] [+LINE:COL|+CURSOR]", 1, 3),
     APP_ENTRY("hexedit", "two-pane hex editor", &solar_os_hexedit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "hexedit <file> [+CURSOR]", 2, 3),
 #endif
 #if SOLAR_OS_PACKAGE_APP_DOCS

@@ -1368,6 +1368,145 @@ static esp_err_t editor_open_file(void)
     return ESP_OK;
 }
 
+/* The plumb open-file contract, filesystem edition: the dispatcher (when
+ * the package is installed) and direct-staging producers write
+ * <default-volume>/.edit/open with a staged rename; the editor consumes it
+ * here at boot, at resume, and on a delivery wake — applying the keys it
+ * understands (path, line, col, cursor) and deleting the file. A pending
+ * request never clobbers unsaved work: with a dirty buffer the request
+ * stays staged and the editor says so. */
+static bool edit_open_request_path(char *open_path, size_t open_size,
+    char *dir, size_t dir_size)
+{
+    if (solar_os_storage_default_path(".edit", dir, dir_size) != ESP_OK) {
+        return false;
+    }
+    const int written = snprintf(open_path, open_size, "%s/open", dir);
+    return written > 0 && (size_t)written < open_size;
+}
+
+static void edit_apply_position(size_t value, size_t column, bool line_col)
+{
+    if (line_col && editor.mode == EDITOR_MODE_TEXT) {
+        editor.cursor = editor_index_for_line(value > 0 ? value - 1 : 0);
+        size_t skipped = 1;
+        while (editor.cursor < editor.len &&
+            editor.buffer[editor.cursor] != '\n' && skipped < column) {
+            editor.cursor = editor_next(editor.cursor);
+            skipped++;
+        }
+        return;
+    }
+    if (value <= editor.len) {
+        editor.cursor = value;
+    }
+}
+
+static bool edit_consume_open(solar_os_context_t *ctx)
+{
+    char dir[SOLAR_OS_STORAGE_PATH_MAX];
+    char open_path[SOLAR_OS_STORAGE_PATH_MAX + 8];
+    if (!solar_os_storage_is_mounted() ||
+        !edit_open_request_path(open_path, sizeof(open_path), dir,
+            sizeof(dir))) {
+        return false;
+    }
+    char text[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
+    size_t length = 0;
+    if (solar_os_storage_read_file(open_path, text, sizeof(text) - 1,
+            &length) != ESP_OK || length == 0) {
+        return false;
+    }
+    text[length] = '\0';
+
+    if (editor.dirty) {
+        snprintf(editor.message, sizeof(editor.message),
+            "handoff waiting: save first");
+        return false;
+    }
+
+    /* Lenient target-side read: keys one per line before the body, values
+     * trimmed; unknown keys are ignored by contract. */
+    char path[SOLAR_OS_STORAGE_PATH_MAX] = "";
+    size_t line = 0, column = 0, offset = 0;
+    bool have_line = false, have_col = false, have_cursor = false;
+    char *cursor = text;
+    while (*cursor != '\0') {
+        char *end = strchr(cursor, '\n');
+        const size_t span = end != NULL ? (size_t)(end - cursor) : strlen(cursor);
+        if (span == 0) {
+            break; /* blank line: the body follows; ignore it */
+        }
+        char *colon = memchr(cursor, ':', span);
+        if (colon != NULL) {
+            const size_t key_len = (size_t)(colon - cursor);
+            const char *value = colon + 1;
+            size_t value_len = span - key_len - 1;
+            while (value_len > 0 && *value == ' ') {
+                value++;
+                value_len--;
+            }
+            while (value_len > 0 &&
+                (value[value_len - 1] == ' ' || value[value_len - 1] == '\r')) {
+                value_len--;
+            }
+            if (key_len == 4 && strncmp(cursor, "path", 4) == 0) {
+                const size_t copy = value_len < sizeof(path) - 1 ?
+                    value_len : sizeof(path) - 1;
+                memcpy(path, value, copy);
+                path[copy] = '\0';
+            } else if (key_len == 4 && strncmp(cursor, "line", 4) == 0) {
+                line = (size_t)strtoul(value, NULL, 10);
+                have_line = true;
+            } else if (key_len == 3 && strncmp(cursor, "col", 3) == 0) {
+                column = (size_t)strtoul(value, NULL, 10);
+                have_col = true;
+            } else if (key_len == 6 && strncmp(cursor, "cursor", 6) == 0) {
+                offset = (size_t)strtoul(value, NULL, 10);
+                have_cursor = true;
+            }
+        }
+        if (end == NULL) {
+            break;
+        }
+        cursor = end + 1;
+    }
+
+    if (path[0] == '\0') {
+        /* Not a request this editor can act on: drop it honestly. */
+        (void)solar_os_storage_remove(open_path);
+        return false;
+    }
+
+    const esp_err_t path_err = solar_os_storage_resolve_path(path,
+        editor.path, sizeof(editor.path));
+    if (path_err != ESP_OK) {
+        (void)solar_os_storage_remove(open_path);
+        snprintf(editor.message, sizeof(editor.message), "handoff path invalid");
+        return false;
+    }
+    strlcpy(editor.display_name, path, sizeof(editor.display_name));
+    editor.syntax = editor.mode == EDITOR_MODE_TEXT ?
+        solar_os_syntax_language_for_path(editor.path) :
+        SOLAR_OS_SYNTAX_NONE;
+    const esp_err_t err = editor_open_file();
+    (void)solar_os_storage_remove(open_path);
+    if (err != ESP_OK) {
+        char message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
+        snprintf(message, sizeof(message), "%s: %s", editor_app_name(),
+            editor.message);
+        solar_os_context_finish(ctx, 1, message);
+        return true;
+    }
+    editor.dirty = false;
+    if (have_cursor) {
+        edit_apply_position(offset, 0, false);
+    } else if (have_line || have_col) {
+        edit_apply_position(line, column, true);
+    }
+    return true;
+}
+
 static esp_err_t edit_start(solar_os_context_t *ctx)
 {
     memset(&editor, 0, sizeof(editor));
@@ -1400,6 +1539,17 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
     editor_capture_text_size();
 
     if (argc != 2 && argc != 3) {
+        /* A bare launch with a staged open request takes the request as
+         * its file: the dispatcher launches open-dir targets with no
+         * argv, and direct-staging producers leave the request behind. */
+        if (argc == 1 && editor.mode == EDITOR_MODE_TEXT &&
+            edit_consume_open(ctx)) {
+            if (editor.buffer == NULL) {
+                return ESP_OK;
+            }
+            editor_render(ctx);
+            return ESP_OK;
+        }
         char usage[sizeof(editor.message)];
         snprintf(usage, sizeof(usage), "usage: %s <file> [+LINE:COL|+CURSOR]",
                  editor_app_name());
@@ -1480,7 +1630,12 @@ static void edit_stop(solar_os_context_t *ctx)
 
 static void edit_resume(solar_os_context_t *ctx)
 {
-    editor_render(ctx);
+    if (editor.mode == EDITOR_MODE_TEXT && editor.buffer != NULL) {
+        (void)edit_consume_open(ctx);
+    }
+    if (editor.buffer != NULL) {
+        editor_render(ctx);
+    }
 }
 
 static void edit_title(solar_os_context_t *ctx, char *buffer, size_t buffer_len)
@@ -1733,6 +1888,16 @@ static bool edit_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
     if (event == NULL) {
         return false;
+    }
+    if (event->type == SOLAR_OS_EVENT_RESUME) {
+        /* The delivery wake: a staged request arrived while running. */
+        if (editor.mode == EDITOR_MODE_TEXT && editor.buffer != NULL) {
+            (void)edit_consume_open(ctx);
+            if (editor.buffer != NULL) {
+                editor_render(ctx);
+            }
+        }
+        return true;
     }
     if (event->type == SOLAR_OS_EVENT_TEXT && editor.mode == EDITOR_MODE_TEXT) {
         const char *text = event->data.text;
