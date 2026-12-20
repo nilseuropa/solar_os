@@ -121,26 +121,6 @@ static int plumb_fs_mkdir(void *user, const char *path)
     return plumb_result(plumb_fs->mkdir(path, true, true));
 }
 
-static const solar_os_plumb_sessions_t plumb_sessions_adapter = {
-    .user = NULL,
-    .state_of = plumb_session_state,
-    .wake = plumb_session_wake,
-    .foreground = plumb_session_foreground,
-    .create = plumb_session_create,
-};
-
-static const solar_os_plumb_io_t plumb_fs_io = {
-    .user = NULL,
-    .exists = plumb_fs_exists,
-    .list = plumb_fs_list,
-    .read = plumb_fs_read,
-    .write = plumb_fs_write,
-    .rename = plumb_fs_rename,
-    .remove = plumb_fs_remove,
-    .mkdir = plumb_fs_mkdir,
-    .rom_slug = plumb_service_rom_slug,
-};
-
 /* ------------------------------------------------------------------ */
 /* Sessions adapter                                                    */
 
@@ -328,6 +308,18 @@ static int plumb_service_rom_slug(void *user, const char *slug,
     return SOLAR_OS_PLUMB_OK;
 }
 
+static const solar_os_plumb_io_t plumb_fs_io = {
+    .user = NULL,
+    .exists = plumb_fs_exists,
+    .list = plumb_fs_list,
+    .read = plumb_fs_read,
+    .write = plumb_fs_write,
+    .rename = plumb_fs_rename,
+    .remove = plumb_fs_remove,
+    .mkdir = plumb_fs_mkdir,
+    .rom_slug = plumb_service_rom_slug,
+};
+
 static const solar_os_plumb_sessions_t plumb_sessions_adapter = {
     .user = NULL,
     .state_of = plumb_session_state,
@@ -370,7 +362,7 @@ static void plumb_seed_default_table(const char *path, const char *content)
     if (plumb_fs->exists(path, &exists) != SOLAR_OS_NATIVE_OK || exists) {
         return; /* never overwrite operator edits */
     }
-    (void)plumb_fs->write(path, content, strlen(content));
+    (void)plumb_fs->write(path, content, strlen(content), false);
 }
 
 solar_os_plumb_t *solar_os_plumb_service(void)
