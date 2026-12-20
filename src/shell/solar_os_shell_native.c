@@ -69,14 +69,18 @@ static bool native_shell_cancelled(void *user)
     solar_os_context_t *ctx = user;
     if (ctx->exit_requested || ctx->sleep_requested || ctx->deep_sleep_requested) return true;
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
-    /* The command holds up the task that draws this screen. Show what it wrote while it waits. */
-    if (solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
-        solar_os_terminal_needs_draw(io->terminal)) (void)solar_os_shell_io_flush(io);
     char keys[16]; size_t count = 0;
     const esp_err_t code = solar_os_shell_io_poll_input(io, (uint8_t *)keys, sizeof(keys), &count);
     if (code != ESP_OK && code != ESP_ERR_TIMEOUT) return true;
     for (size_t i = 0; i < count; ++i)
         if ((uint8_t)keys[i] == SOLAR_OS_KEY_APP_EXIT || keys[i] == 0x1d || keys[i] == 0x03) return true;
+
+    /* The command is blocking the shell's regular redraw. */
+    if (!solar_os_context_graphics_active(ctx) &&
+        solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
+        solar_os_terminal_needs_draw(io->terminal)) {
+        (void)solar_os_shell_io_flush(io);
+    }
     return false;
 }
 

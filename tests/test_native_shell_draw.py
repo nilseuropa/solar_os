@@ -19,9 +19,13 @@ enum { ESP_OK, ESP_ERR_TIMEOUT, ESP_ERR_INVALID_STATE };
 typedef enum { SOLAR_OS_SHELL_IO_KIND_TERMINAL, SOLAR_OS_SHELL_IO_KIND_PORT } solar_os_shell_io_kind_t;
 typedef struct { bool dirty; } solar_os_terminal_t;
 typedef struct { solar_os_shell_io_kind_t kind; solar_os_terminal_t *terminal; } solar_os_shell_io_t;
-typedef struct { bool exit_requested, sleep_requested, deep_sleep_requested; solar_os_shell_io_t *io; } solar_os_context_t;
+typedef struct {
+    bool exit_requested, sleep_requested, deep_sleep_requested, graphics_active;
+    solar_os_shell_io_t *io;
+} solar_os_context_t;
 static unsigned drawn; static char key;
 static solar_os_shell_io_t *solar_os_shell_command_io(solar_os_context_t *ctx) { return ctx->io; }
+static bool solar_os_context_graphics_active(const solar_os_context_t *ctx) { return ctx->graphics_active; }
 static solar_os_shell_io_kind_t solar_os_shell_io_kind(const solar_os_shell_io_t *io) { return io->kind; }
 static bool solar_os_terminal_needs_draw(const solar_os_terminal_t *t) { return t->dirty; }
 static esp_err_t solar_os_shell_io_flush(solar_os_shell_io_t *io)
@@ -36,9 +40,15 @@ int main(void)
     solar_os_context_t ctx = {.io = &screen};
     assert(!native_shell_cancelled(&ctx) && drawn == 1); /* written text appears while the command waits */
     assert(!native_shell_cancelled(&ctx) && drawn == 1); /* nothing new: not drawn again */
-    terminal.dirty = true; key = 0x03;
-    assert(native_shell_cancelled(&ctx) && drawn == 2);  /* Ctrl+C still ends it */
-    key = 0; ctx.io = &port;
+    terminal.dirty = true;
+    key = 0x03;
+    assert(native_shell_cancelled(&ctx) && drawn == 1 && terminal.dirty);
+    key = 0;
+    ctx.graphics_active = true;
+    assert(!native_shell_cancelled(&ctx) && drawn == 1 && terminal.dirty);
+    ctx.graphics_active = false;
+    assert(!native_shell_cancelled(&ctx) && drawn == 2 && !terminal.dirty);
+    ctx.io = &port;
     assert(!native_shell_cancelled(&ctx) && drawn == 2); /* a serial shell has no screen */
     return 0;
 }
