@@ -200,6 +200,12 @@ static void key(uint8_t ch)
     const solar_os_event_t event = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)ch};
     assert(solar_os_contacts_app.event(&context, &event));
 }
+static void text(const char *value)
+{
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
+    assert(strlcpy(event.data.text, value, sizeof(event.data.text)) < sizeof(event.data.text));
+    assert(solar_os_contacts_app.event(&context, &event));
+}
 static void tick(void)
 {
     const solar_os_event_t event = {.type = SOLAR_OS_EVENT_TICK};
@@ -211,6 +217,46 @@ static void select_contact(solar_os_contact_id_t id)
     for (size_t i = 0; i < state.visible_count; i++)
         if (state.contacts[state.visible[i]].id == id) { state.cursor = i; contacts_app_render(); return; }
     assert(!"contact hidden");
+}
+
+static void test_utf8_input(void)
+{
+    assert(solar_os_contacts_app.flags & SOLAR_OS_APP_FLAG_TEXT_EVENTS);
+    select_contact(1); text("r");
+    text("ł"); text("界"); text("😀");
+    assert(!strcmp(state.edit, "Contact 1Xł界😀"));
+    key(SOLAR_OS_KEY_LEFT); key('\b'); key(SOLAR_OS_KEY_DELETE);
+    assert(!strcmp(state.edit, "Contact 1Xł"));
+    text("Ż"); text("Ї"); key('\r');
+    assert(!strcmp(records[0].display_name, "Contact 1XłŻЇ"));
+    key('\r');
+
+    text("/"); text("ż"); text("ї");
+    assert(state.visible_count == 1U && state.contacts[state.visible[0]].id == 1U);
+    assert(cursor_col == 11U);
+    key(SOLAR_OS_KEY_LEFT); text("ó");
+    assert(!strcmp(state.search, "żóї") && state.visible_count == 0U);
+    key('\b'); assert(!strcmp(state.search, "żї") && state.visible_count == 1U);
+    key(SOLAR_OS_KEY_DELETE); key('\n');
+    assert(!state.searching && !strcmp(state.search, "ż"));
+    key('/'); text("q"); assert(!strcmp(state.search, "żq") && !context.exit_requested);
+    key(SOLAR_OS_KEY_ESCAPE);
+
+    /* A rejected character must leave the last two bytes available. */
+    select_contact(1); key('r');
+    for (size_t i = strlen(state.edit); i < SOLAR_OS_CONTACT_NAME_MAX - 2U; i++) key('x');
+    text("界"); text("ó"); text("a");
+    assert(strlen(state.edit) == SOLAR_OS_CONTACT_NAME_MAX);
+    assert(!strcmp(state.edit + SOLAR_OS_CONTACT_NAME_MAX - 2U, "ó"));
+    key(SOLAR_OS_KEY_ESCAPE);
+
+    text("/");
+    for (size_t i = 0; i < SOLAR_OS_CONTACT_NAME_MAX - 1U; i++) key('x');
+    text("ł"); assert(strlen(state.search) == SOLAR_OS_CONTACT_NAME_MAX - 1U);
+    key('\b'); text("ł");
+    assert(!strcmp(state.search + SOLAR_OS_CONTACT_NAME_MAX - 2U, "ł"));
+    assert(cursor_col == cols - 1U);
+    key(SOLAR_OS_KEY_ESCAPE);
 }
 
 int main(void)
@@ -234,7 +280,7 @@ int main(void)
     assert(cursor_visible && cursor_row == rows - 1U && cursor_col == cols - 1U);
     key('\r'); assert(!cursor_visible);
     key('/'); assert(cursor_visible && cursor_col == cols - 1U);
-    key(SOLAR_OS_KEY_ESCAPE); assert(!cursor_visible && state.search_len == 0U);
+    key(SOLAR_OS_KEY_ESCAPE); assert(!cursor_visible && !state.search[0]);
     key('?'); assert(state.mode == CONTACTS_HELP);
     key(SOLAR_OS_KEY_END); assert(state.menu.top > 0U);
     key(SOLAR_OS_KEY_ESCAPE);
@@ -271,11 +317,12 @@ int main(void)
     key('\r'); mutation_error = ESP_ERR_NOT_FOUND; key('t'); key('\r');
     assert(state.mode == CONTACTS_NOTICE && strstr(state.notice, "NOT_FOUND"));
     mutation_error = ESP_OK; key('\r');
+    test_utf8_input();
 
 #if SOLAR_OS_PACKAGE_APP_CHAT
     /* Chat uses the selected contact and opens its conversation as a child. */
     const unsigned before_chat = mutations;
-    select_contact(2); key('c');
+    select_contact(2); text("c");
     assert(direct_opens == 1U && chat_launches == 1U && chat_contact == 2U);
     assert(state.mode == CONTACTS_BROWSE && !context.exit_requested);
     solar_os_contacts_app.resume(&context);
@@ -360,7 +407,7 @@ int main(void)
 
     select_contact(3); key('d'); const unsigned before_remove = mutations;
     key('\r'); key('n'); assert(mutations == before_remove && records[2].id == 3U);
-    key('d'); key('y'); assert(affected == 3U && records[2].id == 0U); key('\r');
+    text("d"); text("y"); assert(affected == 3U && records[2].id == 0U); key('\r');
 
     /* Losing an open contact returns to an empty list; shortcuts stay inert. */
     select_contact(1); key('\r'); assert(state.detail);
@@ -398,10 +445,10 @@ int main(void)
         contacts_app_mode(CONTACTS_BROWSE);
         state.searching = true;
         memset(state.search, 'x', SOLAR_OS_CONTACT_NAME_MAX);
-        state.search_len = SOLAR_OS_CONTACT_NAME_MAX;
-        state.search[state.search_len] = '\0';
+        state.search[SOLAR_OS_CONTACT_NAME_MAX] = '\0';
+        state.input = (solar_os_tui_input_state_t){.cursor = SOLAR_OS_CONTACT_NAME_MAX};
         contacts_app_render();
-        const size_t end = 9U + state.search_len;
+        const size_t end = 9U + SOLAR_OS_CONTACT_NAME_MAX;
         assert(cursor_visible && cursor_row == rows - 1U && cursor_col == (end < cols ? end : cols - 1U));
         key(SOLAR_OS_KEY_ESCAPE); assert(!cursor_visible);
     }
