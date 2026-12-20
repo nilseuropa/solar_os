@@ -26,7 +26,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/base64.h"
-#include "mbedtls/sha256.h"
+#include "solar_os_crypto.h"
 #include "mbedtls/ssl.h"
 #include "mbedtls/pk.h"
 #include "solar_os_config.h"
@@ -364,7 +364,7 @@ static bool pin_matches(void)
         return false;
     }
     unsigned char hash[32];
-    if (mbedtls_sha256(der + sizeof(der) - (size_t)n, (size_t)n, hash, 0) != 0) {
+    if (solar_os_crypto_sha256_once(der + sizeof(der) - (size_t)n, (size_t)n, hash) != ESP_OK) {
         return false;
     }
     unsigned char b64[48];

@@ -41,7 +41,7 @@
 
 /* module_fetch_body reserves one additional byte for the NUL terminator. */
 #define MODULE_CATALOG_MAX_BYTES (SOLAR_OS_HTTP_BUFFERED_MAX_BODY - 1U)
-#define MODULE_CATALOG_SCHEMA_VERSION 3U
+#define MODULE_CATALOG_SCHEMA_VERSION 4U
 #define MODULE_SIGNATURE_MAX_BYTES 512U
 #define MODULE_HTTP_TIMEOUT_MS 15000U
 #define MODULE_HTTP_DEADLINE_MS 60000U
@@ -444,7 +444,8 @@ static esp_err_t module_parse_package(const solar_os_json_value_t *value,
 
 static esp_err_t module_parse_catalog(const uint8_t *body,
                                       size_t body_len,
-                                      const char *release_url,
+                                      const char *repository_url,
+                                      bool require_running_version,
                                       solar_os_module_catalog_t *catalog)
 {
     solar_os_json_doc_t *document = NULL;
@@ -484,15 +485,20 @@ static esp_err_t module_parse_catalog(const uint8_t *body,
                                             &catalog->native_abi);
     }
     if (err != ESP_OK || strcmp(schema, "solaros.module_catalog") != 0 ||
-        (schema_version != 2U && schema_version != MODULE_CATALOG_SCHEMA_VERSION) ||
+        (schema_version < 2U || schema_version > MODULE_CATALOG_SCHEMA_VERSION) ||
         strcmp(project, "SolarOS") != 0 ||
-        catalog->host_version[0] == '\0' || catalog->source_commit[0] == '\0' ||
-        catalog->target[0] == '\0' ||
-        strcmp(catalog->host_version, SOLAR_OS_VERSION) != 0 ||
+        !module_name_valid(catalog->host_version) || catalog->source_commit[0] == '\0' ||
+        (require_running_version && strcmp(catalog->host_version, SOLAR_OS_VERSION) != 0) ||
         strcmp(catalog->target, CONFIG_IDF_TARGET) != 0 ||
         catalog->native_abi != SOLAR_OS_NATIVE_ABI_VERSION) {
         solar_os_json_free(document);
         return ESP_ERR_NOT_SUPPORTED;
+    }
+    char release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
+    err = module_join_url(repository_url, catalog->host_version, release_url, sizeof(release_url));
+    if (err != ESP_OK) {
+        solar_os_json_free(document);
+        return err;
     }
 
     const solar_os_json_value_t *modules = solar_os_json_path_get(root, "modules");
@@ -527,13 +533,14 @@ static esp_err_t module_parse_catalog(const uint8_t *body,
         }
     }
     catalog->count = count;
+    err = module_parse_bundles(catalog, modules, schema_version);
     solar_os_json_free(document);
-    return module_catalog_requirements(catalog);
+    return err == ESP_OK ? module_catalog_requirements(catalog) : err;
 }
 
 static esp_err_t module_catalog_decode(const void *body, size_t body_len,
-    const char *signature, const char *release_url,
-    const module_source_t *source, solar_os_module_catalog_t **out_catalog,
+    const char *signature, const module_source_t *source, bool require_running_version,
+    solar_os_module_catalog_t **out_catalog,
     char *detail, size_t detail_len)
 {
     if (!out_catalog) return ESP_ERR_INVALID_ARG;
@@ -547,7 +554,7 @@ static esp_err_t module_catalog_decode(const void *body, size_t body_len,
     solar_os_module_catalog_t *catalog = solar_os_memory_calloc(
         1U, sizeof(*catalog), SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "modules.catalog");
     if (catalog == NULL) return ESP_ERR_NO_MEM;
-    err = module_parse_catalog(body, body_len, release_url, catalog);
+    err = module_parse_catalog(body, body_len, source->url, require_running_version, catalog);
     if (err != ESP_OK) {
         solar_os_module_catalog_free(catalog);
         module_set_detail(detail, detail_len, err == ESP_ERR_NOT_SUPPORTED ?
@@ -622,7 +629,7 @@ static esp_err_t module_catalog_fetch(
     }
 
     err = module_catalog_decode(catalog_response.body, catalog_response.body_len,
-        (const char *)signature_response.body, release_url, &source, out_catalog, detail, detail_len);
+        (const char *)signature_response.body, &source, true, out_catalog, detail, detail_len);
     if (err == ESP_OK) {
         /* A storage failure must not discard a successfully verified online
          * catalog; the previous saved pair remains available. */
@@ -934,7 +941,8 @@ static esp_err_t module_install_one_ex(const solar_os_module_package_t *package,
                                           solar_os_module_install_result_t *result,
                                           char *detail,
                                           size_t detail_len,
-                                          bool stage_only)
+                                          bool stage_only,
+                                          const char *bundle_owner)
 {
     const char *id = package->id;
     esp_err_t err = ESP_OK;
@@ -1062,7 +1070,7 @@ static esp_err_t module_install_one_ex(const solar_os_module_package_t *package,
         resident_activated = err != ESP_OK;
     }
     if (err == ESP_OK) {
-        err = module_publish_install(package, staged_path, active_path, backup_path, stage_only);
+        err = module_publish_install(package, staged_path, active_path, backup_path, stage_only, bundle_owner);
     }
     if (err != ESP_OK) {
         if (resident_activated) {
@@ -1103,7 +1111,7 @@ static esp_err_t module_install_one(const solar_os_module_package_t *package,
     const solar_os_module_install_options_t *options,
     solar_os_module_install_result_t *result, char *detail, size_t detail_len)
 {
-    return module_install_one_ex(package, options, result, detail, detail_len, false);
+    return module_install_one_ex(package, options, result, detail, detail_len, false, NULL);
 }
 
 /* A dependency is reusable only when its bytes match the signed catalog.
@@ -1138,6 +1146,11 @@ static bool module_installed_matches(const solar_os_module_package_t *package,
     return err == ESP_OK && total == package->artifact_size &&
         solar_os_crypto_sha256_matches_hex(digest, package->artifact_sha256);
 }
+
+static esp_err_t module_install_bundle(solar_os_module_catalog_t *catalog, size_t root,
+    const uint8_t *order, const bool *reuse, size_t count,
+    const solar_os_module_install_options_t *options, solar_os_module_install_result_t *result,
+    char *detail, size_t detail_len);
 
 esp_err_t solar_os_module_package_install_from_catalog(const char *id,
                                           const solar_os_module_catalog_t *viewed_catalog,
@@ -1177,6 +1190,8 @@ esp_err_t solar_os_module_package_install_from_catalog(const char *id,
         module_set_detail(detail, detail_len, "module is not present in the catalog");
         goto done;
     }
+    if (!component) root = (int)module_bundle_root(catalog, (size_t)root);
+    const bool bundle = root >= 0 && module_has_bundle_members(catalog, (size_t)root);
     uint8_t state[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX] = {0};
     uint8_t order[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX];
     bool reuse[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX] = {0};
@@ -1200,6 +1215,12 @@ esp_err_t solar_os_module_package_install_from_catalog(const char *id,
         }
         const solar_os_component_t *provided = solar_os_component_find(SOLAR_OS_MODULE_TYPE_INVALID, package->id);
         reuse[i] = (provided || order[i] != root) && module_installed_matches(package, options);
+        if (reuse[i] && catalog->bundle_owner[order[i]]) {
+            solar_os_module_receipt_t receipt;
+            char owner[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
+            reuse[i] = module_receipt_read(package->type, package->id, &receipt, owner) == ESP_OK &&
+                !strcmp(owner, module_bundle_owner_id(catalog, order[i]));
+        }
         if (provided && !reuse[i]) {
             module_set_detail(detail, detail_len, "compiled component has a different version or type");
             err = ESP_ERR_NOT_SUPPORTED;
@@ -1212,6 +1233,10 @@ esp_err_t solar_os_module_package_install_from_catalog(const char *id,
             err = ESP_ERR_INVALID_STATE;
             goto done;
         }
+    }
+    if (bundle) {
+        err = module_install_bundle(catalog, root, order, reuse, count, options, result, detail, detail_len);
+        goto done;
     }
     for (size_t i = 0; i < count; ++i) {
         if (module_download_cancelled((void *)options)) { err = ESP_ERR_TIMEOUT; break; }
@@ -1237,6 +1262,7 @@ esp_err_t solar_os_module_package_install(const char *id,
 }
 
 #include "solar_os_module_upgrade.inc"
+#include "solar_os_module_bundle_remove.inc"
 
 esp_err_t solar_os_module_package_remove(const char *id,
                                          char *detail,
@@ -1305,6 +1331,17 @@ esp_err_t solar_os_module_package_remove(const char *id,
     if (matches == 0U) {
         module_set_detail(detail, detail_len, "module is not installed");
         err = ESP_ERR_NOT_FOUND;
+        goto done;
+    }
+    solar_os_module_receipt_t receipt;
+    char bundle_owner[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
+    if (module_receipt_read(matched_type, id, &receipt, bundle_owner) == ESP_OK && bundle_owner[0]) {
+        if (!strcmp(bundle_owner, id)) {
+            err = module_bundle_remove(matched_type, id, detail, detail_len);
+        } else {
+            if (detail && detail_len) snprintf(detail, detail_len, "remove bundle %s instead", bundle_owner);
+            err = ESP_ERR_INVALID_STATE;
+        }
         goto done;
     }
     if (matched_type == SOLAR_OS_MODULE_TYPE_APP && solar_os_native_foreground_active(id)) {

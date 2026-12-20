@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 class WriterRecoveryTest(unittest.TestCase):
     def test_repeated_fatfs_snapshots_and_failed_replacement(self):
         source = (ROOT / "src/apps/solar_os_writer.c").read_text()
-        names = ("writer_save_metadata", "writer_write_recovery")
+        names = ("writer_save_metadata", "writer_restore_offset", "writer_load_metadata",
+                 "writer_write_recovery")
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "writer_recovery.inc").write_text(production_functions(source, names))
             binary = Path(tmp, "writer-recovery")

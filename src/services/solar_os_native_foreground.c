@@ -1132,7 +1132,9 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
     atomic_init(&state->axis_reset, false);
     atomic_init(&state->stop_requested, false);
     atomic_init(&state->redraw_requested, false);
-    atomic_init(&state->resumable,
+    /* Command binaries have no lifecycle-2 manifest of their own. An older
+     * binary must call enable_suspend() before we wait for a checkpoint. */
+    atomic_init(&state->resumable, !state->slot->command &&
         (state->slot->manifest.flags & SOLAR_OS_NATIVE_APP_RESUMABLE));
     atomic_init(&state->suspend_requested, false);
     atomic_init(&state->suspended, false);
@@ -1551,7 +1553,10 @@ esp_err_t solar_os_native_foreground_resolve_livescript(const char *path,
         .lifecycle_abi = SOLAR_OS_NATIVE_APP_LIFECYCLE_ABI,
         .struct_size = sizeof(manifest),
         .app_class = SOLAR_OS_NATIVE_APP_CLASS_TUI,
-        .flags = SOLAR_OS_NATIVE_APP_CONSOLE,
+        /* Pointer events: scripts read touch through read_pointer(), routed to
+         * their display and rotated with it. */
+        .flags = SOLAR_OS_NATIVE_APP_CONSOLE | SOLAR_OS_NATIVE_APP_POINTER_EVENTS |
+            SOLAR_OS_NATIVE_APP_RESUMABLE,
         .worker_stack_bytes = 16384U,
         .worker_priority = 2U,
         .tick_interval_ms = 10U,

@@ -14,6 +14,8 @@ typedef struct {
     int din_pin;
     int dout_pin;
     int pa_pin;
+    bool have_pa_line;
+    solar_os_gpio_line_ref_t pa_line;
 } audio_codec_bindings_t;
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
@@ -45,12 +47,17 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             else if (strcmp(binding->role, "din") == 0) parsed->din_pin = binding->value;
             else if (strcmp(binding->role, "dout") == 0) parsed->dout_pin = binding->value;
             else if (strcmp(binding->role, "pa") == 0) parsed->pa_pin = binding->value;
+        } else if (binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO_LINE &&
+                   strcmp(binding->role, "pa_line") == 0) {
+            parsed->have_pa_line = true;
+            parsed->pa_line.line = (uint8_t)binding->value;
+            strlcpy(parsed->pa_line.controller, binding->target, sizeof(parsed->pa_line.controller));
         }
     }
     return parsed->i2c_bus != NULL && parsed->i2s_port >= 0 &&
         parsed->mclk_pin >= 0 && parsed->bclk_pin >= 0 &&
         parsed->ws_pin >= 0 && parsed->din_pin >= 0 &&
-        parsed->dout_pin >= 0 ?
+        parsed->dout_pin >= 0 && !(parsed->have_pa_line && parsed->pa_pin >= 0) ?
         ESP_OK : ESP_ERR_INVALID_ARG;
 }
 
@@ -81,6 +88,8 @@ static esp_err_t attach_codec(const char *name,
         .din_pin = parsed.din_pin,
         .dout_pin = parsed.dout_pin,
         .pa_pin = parsed.pa_pin,
+        .have_pa_line = parsed.have_pa_line,
+        .pa_line = parsed.pa_line,
     };
     return audio_codec_board_attach(name, &config);
 }
@@ -108,6 +117,8 @@ static const solar_os_expansion_binding_spec_t binding_specs[] = {
     {.key = "din", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "din", .required = true},
     {.key = "dout", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "dout", .required = true},
     {.key = "pa", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "pa", .required = false},
+    {.key = "pa_line", .value_hint = "gpio|controller:line",
+     .kind = SOLAR_OS_EXPANSION_BINDING_GPIO_LINE, .role = "pa_line"},
 };
 
 const solar_os_expansion_driver_t solar_os_es8311_es7210_expansion_driver = {

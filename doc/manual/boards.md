@@ -22,7 +22,7 @@ The current tree includes these board targets:
 | `seeed_sensecap_watcher` | `seeed_sensecap_watcher` | [Seeed Studio SenseCAP Watcher](https://wiki.seeedstudio.com/watcher_hardware_overview/) | 412x412 SPD2010 QSPI display and touch, Himax HX6538 JPEG camera sampling, ES8311/ES7243E audio, microSD, battery ADC, PCF8563 RTC, wheel with push switch, one RGB LED, Wi-Fi, BLE keyboard input, and an optional USB-to-UART console. J2 exposes GPIO19/20 and shared I2C; Grove carries the same I2C bus. See [Watcher](watcher.md). |
 | `solar_term` | `solar_term` | [SolarTerm](https://github.com/nilseuropa/solar_term), built from the Waveshare ESP32-S3-RLCD-4.2 | Primary ST7305 reflective display target with SDMMC, CDC, UART, RTC, SHTC3, battery ADC, ES8311/ES7210 audio, expansion I2C/SPI/UART/GPIO/ADC/PWM, and runtime-routable SPI3 on GPIO1/GPIO2/GPIO3/GPIO17. SolarOS refers to this hardware configuration as SolarTerm. |
 | `solar_writer` | `solar_writer` | SolarWriter, built from the Elecrow CrowPanel 5.79-inch | 792x272 dual-SSD1683 display, ICS-43432 microphone, shared PCM5102A line output and MAX98357A speaker output, DAC/amp power enabled by default on GPIO21, MAX17048G fuel gauge, DS3231MZ RTC, microSD, and CH340/UART console. GPIO18/19/20/38 belong to the I/O board's USB host wiring. |
-| `solar_synth` | `solar_synth` | [Solar Synth](#solar-synth-pin-map), built from the ESP32-S3-DevKitC-1-N16R8 | 480x320 landscape ILI9488 and XPT2046 resistive touch on the LCDWIKI MSP3520, PCM5102 stereo line output, UART MIDI IN/OUT, and six navigation buttons. |
+| `solar_synth` | `solar_synth` | [Solar Synth](#solar-synth-pin-map), built from the ESP32-S3-DevKitC-1-N16R8 | 480x320 landscape ILI9488 and XPT2046 resistive touch on the LCDWIKI MSP3520, PCM5102 stereo line output, UART MIDI IN/OUT, and rotary navigation with push buttons. |
 | `freenove_esp32_s3_display_4_0` | `freenove_esp32_s3_display_4_0` | Freenove ESP32-S3 Display 4.0-inch (FNK0104S) | Integrated 480x320 ST7796 display, FT6336 capacitive pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B RGB LED, native USB CDC/host switching, and UART/I2C/GPIO expansion connectors. |
 | `qdtech_es3c28p` | `qdtech_es3c28p` | [QDtech ES3C28P 2.8-inch ESP32-S3 Touch Display](https://www.lcdwiki.com/2.8inch_ESP32-S3_Display) | Capacitive-touch ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 landscape ILI9341V display, FT6336 pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B, native USB CDC, and UART/I2C/GPIO expansion connectors. |
 | `qdtech_es3n28p` | `qdtech_es3n28p` | [QDtech ES3N28P 2.8-inch ESP32-S3 Display](https://www.lcdwiki.com/2.8inch_ESP32-S3_Display) | Non-touch ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 landscape ILI9341V display, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B, native USB CDC, and UART/I2C/GPIO expansion connectors. |
@@ -43,14 +43,27 @@ The current tree includes these board targets:
 | `qemu_esp32s3_mono` | `qemu_esp32s3_mono` | QEMU ESP32-S3 with 300x400 monochrome display | A 1bpp `display0`, native HID keyboard, absolute touch or relative mouse input through `input0`, and host networking through `eth0`, reported as Wi-Fi. Includes host storage, audio playback, and a separate UART0 console. The desktop window defaults to 600x800 at 2x zoom. [Running SolarOS in QEMU](qemu.md). |
 | `qemu_esp32s3_mono_120x32` | `qemu_esp32s3_mono_120x32` | QEMU ESP32-S3 with 120x32 monochrome display (temporary) | A 1bpp `display0` for small-screen testing. The desktop window defaults to 480x128 at 4x zoom. [Running SolarOS in QEMU](qemu.md). |
 | `qemu_esp32s3_rgb` | `qemu_esp32s3_rgb` | QEMU ESP32-S3 with 480x320 RGB display | An RGB565 color `display0` with indexed and monochrome graphics, native HID keyboard, absolute touch or relative mouse input through `input0`, and host networking through `eth0`, reported as Wi-Fi. Includes host storage, audio playback, and a separate UART0 console. The desktop window defaults to 960x640 at 2x zoom. [Running SolarOS in QEMU](qemu.md). |
-| `goouuu_esp32_s3cam` | `goouuu_esp32_s3cam` | GOOUUU ESP32-S3CAM | Headless ESP32-S3 camera target with 16 MB flash, 8 MB PSRAM, native USB CDC, CH340/UART console, one-bit SDMMC, an onboard WS2812, Wi-Fi, BLE, and fixed DVP/SCCB camera wiring. Its required `driver.camera-esp32` package exposes OV2640/OV5640 detection and bounded QVGA/VGA JPEG capture through `service.camera`; `cam-webd` adds a single-client MJPEG stream and JPEG snapshots with optional authentication over the shared HTTP server. |
+| `goouuu_esp32_s3cam` | `goouuu_esp32_s3cam` | GOOUUU ESP32-S3CAM | Headless ESP32-S3 camera target with 16 MB flash, 8 MB PSRAM, native USB CDC, CH340/UART console, one-bit SDMMC, an onboard WS2812, Wi-Fi, BLE, and fixed DVP/SCCB camera wiring. Supports OV2640 and OV5640 detection and JPEG or RGB565 capture. Run `camera resolutions` for supported sizes. The `cam-webd` job serves a single-client MJPEG stream and JPEG snapshots with optional authentication over the shared HTTP server. |
+| `waveshare_esp32_s3_cam` | `waveshare_esp32_s3_cam` | [Waveshare ESP32-S3-CAM-OVxxxx V1.1](https://docs.waveshare.com/ESP32-S3-CAM-OVxxxx) | Headless ESP32-S3R8 with 16 MB flash and 8 MB PSRAM, DVP camera, USB Serial/JTAG console, one-bit SDMMC, ES8311 speaker output, ES7210 microphone capture, Wi-Fi, and BLE. |
 | `esp32_devkitc_v4_wrover` | `esp32_devkitc_v4_wrover` | Espressif ESP32-DevKitC V4 with ESP32-WROVER-E | Headless classic ESP32 target with PSRAM, UART, Wi-Fi, BLE, a GPIO0 BOOT/KEY button, expansion I2C/SPI/UART/GPIO/ADC/PWM/I2S, graphics through attachable display targets, and no built-in peripherals. |
 | `devkitc1_epaper_workbench` | `esp32_s3_devkitc1_n16r8` with `SOLAR_OS_BOARD=devkitc1_epaper_workbench` | ESP32-S3 DevKitC-1 E-paper Workbench | Manifest-generated development target with fixed CardKB, 400x300 SSD1683 display, and SDSPI storage attachments. |
 | `t_lora_pager` | `t_lora_pager` | LilyGO T-LoRa-Pager (SX1262) | ESP32-S3-WROOM-1-N16R8 target with a 480x222 ST7796 display, a TCA8418 4x10 matrix keyboard, an SX1262 LoRa radio, PCF85063 RTC, microSD over SDSPI, ES8311 audio, a BQ27220 battery gauge, a BQ25896 charger, a rotary encoder, an XL9555 I2C GPIO controller for integrated power rails, a MIA-M10Q GNSS receiver, an ST25R3916 NFC-A reader, a BHI260AP IMU, a DRV2605 haptic controller, native USB CDC, Wi-Fi, BLE, and expansion I2C/SPI/UART/GPIO/ADC/PWM. SD power and its external pull-up start enabled; GNSS and NFC power start disabled and are enabled with `gnss power on` and `nfc power on`. Use `haptic play EFFECT` for DRV2605 ROM effects 1 through 117. The Pager fixes BQ25896 fast-charge current at 704 mA during attachment; inspect or explicitly change charger settings with `charger`. |
-| `thinknode_m9` | `thinknode_m9` | [Elecrow ThinkNode M9](https://www.elecrow.com/wiki/ThinkNode_M9_Meshtastic_Communication_Terminal_with_Full_Keyboard.html) | ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 ST7789 display, a 37-key STC8H-scanned QWERTY keypad with backlight, microSD over SDSPI, PCF8563 RTC, ATGM336H or BM72A GNSS over NMEA, battery ADC, passive buzzer, CH340C-class (CH340K) USB/UART console, Wi-Fi, and BLE. The keypad I2C address identifies the board revision (0x6c is v1.0, 0x6d is v1.1). The GNSS enable rail is active-low on v1.0, which the manifest declares; a v1.1 board, active-high, sets `active = 1` on `gnss0`. GNSS power starts disabled and is enabled with `gnss power on`. The keypad's Home key exits the foreground app, Back is escape, Messages/Maps/Pin are F1/F2/F3, long-press Pin is F4, and the Message key arms the one-shot compose layer that supplies tab, pipe, backslash, brackets, and the other characters the keypad cannot type directly. Composed up and down page through the scrollback and composed right is tab (see the `stc8h-keyboard` driver reference). The onboard LR1110 LoRa radio is driven by the `lr11xx` driver as `radio0` on the shared SPI bus, declared at 915 MHz with a 3.3 V TCXO and the board's own DIO5/DIO6 antenna-switch table; an 868 MHz unit changes the `freq` binding. It has exchanged LoRa packets with an RNode on the bench; 2.4 GHz, GNSS scanning, and Wi-Fi scanning are out of scope (the board has a separate ATGM336H GNSS receiver). |
+| `thinknode_m9` | `thinknode_m9` | [Elecrow ThinkNode M9](https://www.elecrow.com/wiki/ThinkNode_M9_Meshtastic_Communication_Terminal_with_Full_Keyboard.html) | ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 ST7789 display, a 37-key STC8H-scanned QWERTY keypad with backlight, microSD over SDSPI, PCF8563 RTC, ATGM336H or BM72A GNSS over NMEA, battery ADC, passive buzzer, CH340C-class (CH340K) USB/UART console, Wi-Fi, and BLE. The keypad I2C address identifies the board revision (0x6c is v1.0, 0x6d is v1.1). The GNSS enable rail is active-low on v1.0, which the manifest declares; a v1.1 board, active-high, sets `active = 1` on `gnss0`. GNSS power starts disabled and is enabled with `gnss power on`. The keypad's Home key exits the foreground app, Back is escape, Messages/Maps/Pin are F1/F2/F3, long-press Pin is F4, and from an empty display-shell prompt Home opens the launcher, Messages the chat, Maps the manual, and Pin the contacts (fixed board key actions). The Message key arms the one-shot compose layer that supplies tab, pipe, backslash, brackets, and the other characters the keypad cannot type directly, and Ctrl+A/C/F/O/S/V/X/Y/Z from those letters. Composed up and down page through the scrollback, composed right is tab, and composed backspace is delete (see the `stc8h-keyboard` driver reference). The onboard LR1110 LoRa radio is driven by the `lr11xx` driver as `radio0` on the shared SPI bus, declared at 915 MHz with a 3.3 V TCXO and the board's own DIO5/DIO6 antenna-switch table; an 868 MHz unit changes the `freq` binding. It has exchanged LoRa packets with an RNode on the bench; 2.4 GHz, GNSS scanning, and Wi-Fi scanning are out of scope (the board has a separate ATGM336H GNSS receiver). |
 | `t_deck_plus` | `t_deck_plus` | LilyGO T-Deck Plus | ESP32-S3FN16R8 target with a 320x240 ST7789 display, GT911 touch, I2C keyboard, five-way trackball, separate I2S speaker output and ES7210 microphone capture, SX1262 LoRa radio, microSD over SDSPI, battery ADC, internal GPS UART, native USB CDC, Wi-Fi, and BLE. |
+| `lilygo_t_hmi` | `lilygo_t_hmi` | [LilyGO T-HMI](https://github.com/Xinyuan-LilyGO/T-HMI) | ESP32-S3R8 with 16 MB flash, 8 MB PSRAM, a 320x240 parallel ST7789 LCD with PWM brightness, XPT2046 resistive touch, microSD over one-bit SDMMC, battery voltage, USB Serial/JTAG, Wi-Fi, and BLE. Grove1 and Grove2 expose GPIO15–18. Grove3 exposes UART0. The ON/OFF button requests shutdown on a short press. |
 | `waveshare_esp32_s3_sim7670g_4g` | `waveshare_esp32_s3_sim7670g_4g` | [Waveshare ESP32-S3-SIM7670G-4G V2.0](https://www.waveshare.com/esp32-s3-sim7670g-4g.htm) | Headless ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, CH343/UART console, SIM7670G AT, GNSS, and IPv4 PPP access over UART1, MAX17048 battery gauge, one-bit SDMMC, one WS2812B, Wi-Fi, BLE, and expansion GPIO/ADC/PWM/SPI/I2S. Set the DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. With CAM off, the unused camera signal pins are available as expansion GPIOs and can form runtime SPI or I2S buses; GPIO15/GPIO16 remain the shared MAX17048 I2C bus and GPIO46 remains blocked as an input-only strapping pin. SolarOS drives GPIO21 active-high to control the modem VBAT rail; leave the 4G switch OFF to avoid contention and permit software power-off/reset. The modem UART belongs exclusively to PPP while connected; disconnect it before AT or GNSS use. Camera support is not included. |
-| `waveshare_esp32_s3_sim7670g_4g_epaper` | `solar_term_lte` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2 and M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14. The rotary switch provides Up on GPIO41, Down on GPIO40, and KEY on GPIO39. |
+| `waveshare_esp32_s3_sim7670g_4g_epaper` | `solar_term_lte` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2, M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14, and a quadrature encoder on GPIO41 and GPIO40 with its KEY switch on GPIO39. |
+
+The Waveshare ESP32-S3-CAM V1.1 shell runs on USB-C through `cdc0`.
+The J11 UART header shares GPIO43 and GPIO44 with the microSD slot, so keep
+that header disconnected during storage use. J6 exposes shared `i2c0`.
+Use `camera status` to identify the installed sensor and `camera capture FILE`
+for a JPEG. OV5640 and OV3660 encode JPEG in hardware. GC2145 and GC0308
+use software JPEG encoding up to VGA. To save an uncompressed frame, use
+`camera capture /frame.rgb565 qvga --format rgb565`. Run `camera resolutions`
+to check the sizes available for each format. The full flavor includes `cam-webd`
+for HTTP snapshots and MJPEG streaming. The optional LCD/touch panel and
+battery telemetry are outside this profile.
 
 Build `pio run -e cl_32` for either CL-32 screen. The board-owned
 `cl32-display` adapter identifies ST7305 RLCD or SSD1685 e-paper at startup and
@@ -1317,7 +1330,7 @@ serial partition layouts as the base CrowPanel.
 ## Solar Synth pin map
 
 Build with `pio run -e solar_synth`. At boot, SolarOS brings up the 480x320
-landscape display, touch, stereo DAC, and six fixed GPIO buttons. Start the
+landscape display, touch, stereo DAC, and rotary navigation controls. Start the
 MIDI worker with `job start midi midi0`, then run `synth` in the default `full`
 flavor. The ILI9488 uses rotation 3. The XPT2046 swaps its axes and inverts
 the resulting vertical axis to match.
@@ -1351,12 +1364,12 @@ pin numbers and labels follow the [LCDWIKI module manual](https://www.lcdwiki.co
 | PCM5102 (`I2S1`) | LRCK / LCK / WS | 21 | J3-18 |
 | MIDI (`UART1`, 31,250 baud) | TX → MIDI OUT driver | 17 | J1-10 |
 | MIDI (`UART1`, 31,250 baud) | RX ← MIDI IN receiver | 18 | J1-11 |
-| Button | Up | 1 | J3-4 |
-| Button | Down | 47 | J3-17 |
-| Button | Left | 39 | J3-9 |
-| Button | Right | 40 | J3-8 |
-| Button | Enter | 41 | J3-7 |
-| Button | Escape | 42 | J3-6 |
+| Vertical encoder | A | 1 | J3-4 |
+| Vertical encoder | B | 47 | J3-17 |
+| Horizontal encoder | A | 39 | J3-9 |
+| Horizontal encoder | B | 40 | J3-8 |
+| Encoder push button | Enter | 41 | J3-7 |
+| Encoder push button | Esc → Tab | 42 | J3-6 |
 
 - Set the J1 power jumper on the MSP3520 PCB to open for 5 V VCC or bridged
   for 3.3 V VCC. Use 3.3 V logic with either supply. The module has an onboard
@@ -1368,16 +1381,20 @@ pin numbers and labels follow the [LCDWIKI module manual](https://www.lcdwiki.co
   left and right line outputs. See the [PCM5102A datasheet](https://www.ti.com/lit/ds/symlink/pcm5102a.pdf).
 - For DIN MIDI, use an optoisolated input receiver with a 3.3 V logic output and
   a current-limited output driver. See the [MIDI DIN electrical specification](https://midi.org/5-pin-din-electrical-specs).
-- Wire each normally open button between its GPIO and ground. SolarOS enables
-  the internal pull-ups. The four switches on GPIO39–42 occupy the external
-  JTAG signals. GPIO2 (J3-5) is available for expansion GPIO, ADC, or PWM.
+- SolarOS decodes the two quadrature phases of each KY-040 together and emits
+  one direction key per detent. The vertical encoder sends Up/Down and the
+  horizontal encoder sends Left/Right. Wire each normally open push button
+  between its GPIO and ground. SolarOS enables internal pull-ups on all six
+  inputs. GPIO39–42 occupy the external JTAG signals. GPIO2 (J3-5) is available
+  for expansion GPIO, ADC, or PWM.
 
 ## Waveshare 4G E-paper
 
 Build SolarTerm LTE with `pio run -e solar_term_lte`.
 
-The rotary switch has active-low Up, Down, and KEY inputs with internal
-pull-ups. Use the BOOT button on GPIO0 to wake from system sleep.
+The KY-040 sends Up/Down through its quadrature inputs on GPIO41 (A) and
+GPIO40 (B). Its active-low push switch is the system KEY on GPIO39. Use the
+BOOT button on GPIO0 to wake from system sleep.
 
 The `waveshare_esp32_s3_sim7670g_4g_epaper` target uses the monochrome
 Waveshare 4.2-inch V2/revision-2.2 SSD1683 profile at 400x300. It starts in

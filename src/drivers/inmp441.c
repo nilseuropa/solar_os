@@ -2,7 +2,7 @@
 
 #include "driver/gpio.h"
 #include "freertos/task.h"
-#include "soc/soc_caps.h"
+#include "solar_os_i2s_ports.h"
 #include "solar_os_board.h"
 #include <string.h>
 
@@ -57,7 +57,7 @@ static void release_channels(solar_os_inmp441_t *d) {
 
 esp_err_t solar_os_inmp441_init(solar_os_inmp441_t *d,
                                 const solar_os_inmp441_config_t *c) {
-    if (d == NULL || c == NULL || c->port < 0 || c->port >= SOC_I2S_NUM ||
+    if (d == NULL || c == NULL || c->port < 0 || c->port >= SOLAR_OS_I2S_PORT_COUNT ||
         (SOLAR_OS_BOARD_RUNTIME_I2S_PORT_MASK & (1U << c->port)) == 0U ||
         c->slot > 1U || !GPIO_IS_VALID_OUTPUT_GPIO(c->bck) ||
         !GPIO_IS_VALID_OUTPUT_GPIO(c->ws) || !GPIO_IS_VALID_GPIO(c->din) ||

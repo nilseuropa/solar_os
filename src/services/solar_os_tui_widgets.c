@@ -7,8 +7,51 @@
 #include "solar_os_keys.h"
 #include "solar_os_gfx.h"
 #include "solar_os_terminal.h"
+#include "solar_os_tui_cells.h"
 
 #define SOLAR_OS_TUI_AUTO_FULLSCREEN_MAX_ROWS 10U
+
+typedef struct {
+    uint32_t first;
+    uint32_t last;
+} tui_unicode_range_t;
+
+#include "solar_os_tui_cell_width.inc"
+
+static bool tui_codepoint_in_ranges(uint32_t codepoint, const tui_unicode_range_t *ranges, size_t count)
+{
+    size_t low = 0;
+    while (low < count) {
+        const size_t middle = low + (count - low) / 2U;
+        if (codepoint < ranges[middle].first) count = middle;
+        else if (codepoint > ranges[middle].last) low = middle + 1U;
+        else return true;
+    }
+    return false;
+}
+
+unsigned solar_os_tui_unicode_cell_width(uint32_t codepoint)
+{
+    if (codepoint < 0x300U) return 1;
+    if (tui_codepoint_in_ranges(codepoint, tui_nonspacing_ranges,
+            sizeof(tui_nonspacing_ranges) / sizeof(tui_nonspacing_ranges[0]))) return 0;
+    return codepoint >= 0x1100U &&
+        tui_codepoint_in_ranges(codepoint, tui_wide_ranges,
+            sizeof(tui_wide_ranges) / sizeof(tui_wide_ranges[0])) ? 2 : 1;
+}
+
+static size_t tui_text_cells(const char *text, bool unicode_cells, size_t limit)
+{
+    size_t cells = 0;
+    while (*text) {
+        uint32_t codepoint;
+        text += solar_os_ui_utf8_decode(text, &codepoint);
+        const unsigned width = unicode_cells ? solar_os_tui_unicode_cell_width(codepoint) : 1;
+        if (width > limit - cells) break;
+        cells += width;
+    }
+    return cells;
+}
 
 bool solar_os_tui_prefer_text(solar_os_context_t *ctx)
 {
@@ -223,15 +266,18 @@ esp_err_t solar_os_tui_write_cell(solar_os_tui_t *tui,
     esp_err_t err = solar_os_tui_fill(tui, row, col, 1, width, ' ', attr);
     if (err != ESP_OK) return err;
 
+    const bool unicode_cells = solar_os_tui_uses_unicode_cells(tui);
     size_t cell = 0;
-    while (*text != '\0' && cell < width) {
+    while (*text) {
         uint32_t codepoint = 0;
-        const size_t consumed = solar_os_ui_utf8_decode(text, &codepoint);
-        if (consumed == 0) break;
+        text += solar_os_ui_utf8_decode(text, &codepoint);
+        const unsigned span = unicode_cells ? solar_os_tui_unicode_cell_width(codepoint) : 1;
+        if (span > width - cell) break;
+        /* A leading mark must not attach to text outside this field. */
+        if (span == 0 && cell == 0) continue;
         err = solar_os_tui_putch(tui, row, col + cell, codepoint, attr);
         if (err != ESP_OK) return err;
-        text += consumed;
-        cell++;
+        cell += span;
     }
     return ESP_OK;
 }
@@ -245,8 +291,8 @@ esp_err_t solar_os_tui_draw_title(solar_os_tui_t *tui,
     esp_err_t err = solar_os_tui_write_cell(tui, 0, 0, cols, title,
         SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD);
     if (err != ESP_OK || detail == NULL || detail[0] == '\0') return err;
-    size_t detail_width = solar_os_ui_utf8_width(detail);
-    if (detail_width > cols) detail_width = cols;
+    const size_t detail_width = tui_text_cells(detail, solar_os_tui_uses_unicode_cells(tui), cols);
+    if (detail_width == 0) return ESP_OK;
     return solar_os_tui_write_cell(tui, 0, cols - detail_width, detail_width, detail,
                                    SOLAR_OS_TUI_ATTR_INVERSE);
 }
@@ -379,6 +425,35 @@ esp_err_t solar_os_tui_draw_input(solar_os_tui_t *tui,
                                       false);
 }
 
+static size_t tui_input_scroll(const char *text, solar_os_tui_input_state_t *state,
+                               size_t text_cells, bool unicode_cells)
+{
+    const size_t length = strlen(text);
+    if (state->cursor > length) state->cursor = length;
+    unsigned reserve = 1;
+    if (unicode_cells && state->cursor < length) {
+        uint32_t codepoint = 0;
+        solar_os_ui_utf8_decode(text + state->cursor, &codepoint);
+        if (text_cells >= 2 && solar_os_tui_unicode_cell_width(codepoint) == 2) reserve = 2;
+    }
+    size_t view = state->cursor;
+    size_t cells = 0;
+    while (view) {
+        const size_t previous = solar_os_ui_utf8_previous(text, view);
+        unsigned span = 1;
+        if (unicode_cells) {
+            uint32_t codepoint = 0;
+            solar_os_ui_utf8_decode(text + previous, &codepoint);
+            span = solar_os_tui_unicode_cell_width(codepoint);
+        }
+        if (span > text_cells - reserve - cells) break;
+        cells += span;
+        view = previous;
+    }
+    state->view = view;
+    return cells;
+}
+
 esp_err_t solar_os_tui_draw_input_ex(solar_os_tui_t *tui,
                                      size_t row,
                                      size_t col,
@@ -392,10 +467,13 @@ esp_err_t solar_os_tui_draw_input_ex(solar_os_tui_t *tui,
     if (tui == NULL || label == NULL || text == NULL || state == NULL || width == 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    size_t label_cells = solar_os_ui_utf8_width(label);
-    if (label_cells >= width) label_cells = width - 1U;
+    const size_t cols = solar_os_tui_cols(tui);
+    if (col >= cols) return ESP_ERR_INVALID_ARG;
+    if (width > cols - col) width = cols - col;
+    const bool unicode_cells = solar_os_tui_uses_unicode_cells(tui);
+    const size_t label_cells = tui_text_cells(label, unicode_cells, width - 1U);
     const size_t text_cells = width - label_cells;
-    solar_os_ui_input_reconcile(text, state, text_cells);
+    const size_t cursor_cells = tui_input_scroll(text, state, text_cells, unicode_cells && !masked);
     esp_err_t err = solar_os_tui_write_cell(tui, row, col, width, "", attr);
     if (err != ESP_OK) return err;
     if (label_cells > 0) {
@@ -403,27 +481,14 @@ esp_err_t solar_os_tui_draw_input_ex(solar_os_tui_t *tui,
         if (err != ESP_OK) return err;
     }
     const char *display_text = text + state->view;
-    char masked_text[SOLAR_OS_TERMINAL_MAX_COLS + 1U];
     if (masked) {
-        size_t masked_len = 0;
-        for (size_t pos = state->view;
-             text[pos] != '\0' && masked_len < text_cells &&
-                 masked_len < sizeof(masked_text) - 1U;
-             masked_len++) {
-            masked_text[masked_len] = '*';
-            pos = solar_os_ui_utf8_next(text, pos);
-        }
-        masked_text[masked_len] = '\0';
-        display_text = masked_text;
+        const size_t count = tui_text_cells(display_text, false, text_cells);
+        err = solar_os_tui_fill(tui, row, col + label_cells, 1, count, '*', attr);
+    } else {
+        err = solar_os_tui_write_cell(tui, row, col + label_cells, text_cells,
+                                      display_text, attr);
     }
-    err = solar_os_tui_write_cell(tui, row, col + label_cells, text_cells,
-                                  display_text, attr);
     if (err != ESP_OK) return err;
-    size_t cursor_cells = 0;
-    for (size_t pos = state->view; pos < state->cursor; cursor_cells++) {
-        pos = solar_os_ui_utf8_next(text, pos);
-    }
-    if (cursor_cells >= text_cells) cursor_cells = text_cells - 1U;
     err = solar_os_tui_move(tui, row, col + label_cells + cursor_cells);
     if (err == ESP_OK) err = solar_os_tui_set_cursor_visible(tui, true);
     return err;

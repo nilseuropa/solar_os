@@ -19,12 +19,8 @@ SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"ILI9488"'
 SOLAR_OS_BOARD_DISPLAY_WIDTH = "480"
 SOLAR_OS_BOARD_DISPLAY_HEIGHT = "320"
 SOLAR_OS_BOARD_BUTTONS = '''{ \
-  {.pin = GPIO_NUM_1,  .name = "UP",     .key = SOLAR_OS_KEY_UP,     .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
-  {.pin = GPIO_NUM_47, .name = "DOWN",   .key = SOLAR_OS_KEY_DOWN,   .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
-  {.pin = GPIO_NUM_39, .name = "LEFT",   .key = SOLAR_OS_KEY_LEFT,   .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
-  {.pin = GPIO_NUM_40, .name = "RIGHT",  .key = SOLAR_OS_KEY_RIGHT,  .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
   {.pin = GPIO_NUM_41, .name = "ENTER",  .key = SOLAR_OS_KEY_ENTER,  .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, \
-  {.pin = GPIO_NUM_42, .name = "ESCAPE", .key = SOLAR_OS_KEY_ESCAPE, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP} \
+  {.pin = GPIO_NUM_42, .name = "ESCAPE", .key = '\t',               .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP} \
 }'''
 
 [runtime]
@@ -58,10 +54,20 @@ driver = "pcm5102"
 name = "audio0"
 bindings = { i2s = 1, bck = 6, din = 7, rck = 21 }
 
+[[devices]]
+driver = "rotary-encoder"
+name = "wheel0"
+bindings = { a = 1, b = 47 }
+
+[[devices]]
+driver = "rotary-encoder"
+name = "wheel1"
+bindings = { a = 39, b = 40, horizontal = 1 }
+
 [[pins]]
 gpio = 1
 policy = "fixed"
-role = "Up button"
+role = "Vertical encoder phase A"
 adc = false
 pwm = false
 
@@ -144,13 +150,13 @@ pwm = false
 [[pins]]
 gpio = 39
 policy = "fixed"
-role = "Left button"
+role = "Horizontal encoder phase A"
 pwm = false
 
 [[pins]]
 gpio = 40
 policy = "fixed"
-role = "Right button"
+role = "Horizontal encoder phase B"
 pwm = false
 
 [[pins]]
@@ -162,11 +168,11 @@ pwm = false
 [[pins]]
 gpio = 42
 policy = "fixed"
-role = "Escape button"
+role = "Escape button (Tab)"
 pwm = false
 
 [[pins]]
 gpio = 47
 policy = "fixed"
-role = "Down button"
+role = "Vertical encoder phase B"
 pwm = false

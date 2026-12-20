@@ -6,8 +6,15 @@
 
 #include "driver/spi_master.h"
 #include "esp_err.h"
+#include "solar_os_config.h"
 #include "solar_os_display_surface.h"
 #include "u8g2.h"
+
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+#include "esp_lcd_io_i80.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,16 +49,29 @@ typedef struct {
      * it is applied (e.g. 20 gives five user-facing levels). 0 = no snapping. */
     uint8_t backlight_step_percent;
     const u8g2_cb_t *rotation;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+    int i80_wr_pin;
+    int i80_data_pins[8];
+    uint32_t i80_clock_hz;
+#endif
 } tft_ili9341_config_t;
+
+struct ili9488_color_cache;
 
 typedef struct {
     spi_device_handle_t spi;
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+    esp_lcd_i80_bus_handle_t i80_bus;
+    esp_lcd_panel_io_handle_t i80_io;
+    SemaphoreHandle_t i80_transfers_done;
+#endif
     u8g2_t u8g2;
     uint8_t *buffer;
     uint8_t *shadow;
     uint8_t *line_buffer;
     uint8_t *line_buffer_alt;
     uint8_t *frame_scratch;
+    struct ili9488_color_cache *color_cache;
     size_t buffer_size;
     size_t shadow_size;
     size_t line_buffer_size;

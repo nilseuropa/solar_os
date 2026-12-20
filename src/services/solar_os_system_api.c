@@ -129,6 +129,12 @@ static const solar_os_native_code_api_v1_t native_code_api = {
 };
 #endif
 
+static int *native_errno_location(void) { return &errno; }
+static uint32_t native_parse_unsigned(const char *text, char **end, int base)
+{ return (uint32_t)strtoul(text, end, base); }
+static const char *native_error_name(int32_t error) { return esp_err_to_name(error); }
+extern int __xpg_strerror_r(int error, char *out, size_t capacity);
+
 static const solar_os_native_libc_api_v1_t native_libc_api = {
     .abi_version = SOLAR_OS_NATIVE_LIBC_ABI, .struct_size = sizeof(native_libc_api),
     .format = vsnprintf, .parse_float = strtof, .floor_value = floor,
@@ -137,6 +143,8 @@ static const solar_os_native_libc_api_v1_t native_libc_api = {
     .parse_double = strtod,
     .scale_double = ldexp,
     .explicit_bzero = explicit_bzero,
+    .errno_location = native_errno_location, .parse_unsigned = native_parse_unsigned,
+    .error_text = __xpg_strerror_r, .error_name = native_error_name,
 };
 
 static uint32_t native_system_service_count(void);
@@ -251,6 +259,13 @@ static int native_thread_worker_join(void *value)
     solar_os_memory_free(worker);
     return 0;
 }
+static uint32_t native_compare_exchange_32(volatile uint32_t *word, uint32_t *expected, uint32_t desired)
+{ return __atomic_compare_exchange_n(word, expected, desired, false, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST); }
+static uint32_t native_exchange_32(volatile uint32_t *word, uint32_t value)
+{ return __atomic_exchange_n(word, value, __ATOMIC_SEQ_CST); }
+static uint32_t native_fetch_add_32(volatile uint32_t *word, uint32_t value)
+{ return __atomic_fetch_add(word, value, __ATOMIC_SEQ_CST); }
+
 static const solar_os_native_thread_api_v1_t native_thread_api = {
     .abi_version = SOLAR_OS_NATIVE_THREAD_ABI, .struct_size = sizeof(native_thread_api),
     .mutex_create = native_thread_mutex_create, .mutex_lock = native_thread_mutex_lock,
@@ -262,6 +277,8 @@ static const solar_os_native_thread_api_v1_t native_thread_api = {
     .condition_broadcast = native_thread_condition_broadcast,
     .condition_destroy = native_thread_condition_destroy,
     .worker_start = native_thread_worker_start, .worker_join = native_thread_worker_join,
+    .compare_exchange_32 = native_compare_exchange_32,
+    .exchange_32 = native_exchange_32, .fetch_add_32 = native_fetch_add_32,
 };
 
 static const void *native_job_get_service(const char *name,

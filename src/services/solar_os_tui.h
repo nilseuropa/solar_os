@@ -36,6 +36,9 @@ typedef struct solar_os_tui {
     uint32_t *back_codepoints;
     uint8_t *front_attrs;
     uint8_t *back_attrs;
+    struct solar_os_tui_mark *marks;
+    size_t mark_count;
+    size_t mark_capacity;
     uint16_t minimum_cols;
     uint16_t minimum_rows;
     size_t view_row;

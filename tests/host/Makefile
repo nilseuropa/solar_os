@@ -6,7 +6,7 @@ override CFLAGS += -idirafter $(ROOT)/include
 WRITER_DIR := $(ROOT)/src/apps
 GAMEBOY_DIR := $(ROOT)/modules/gameboy/main
 UXN_DIR := $(ROOT)/modules/uxn/main/vendor/uxn
-TARGETS := writer_buffer_test writer_files_test file_shortcuts_test sketch_canvas_test launcher_layout_test display_layout_test gfx_icons_test text_search_test doc_layout_test shell_parse_test shell_launch_test shell_line_test shell_completion_test shell_diag_test shell_startup_policy_test scheduler_test schedule_test script_lifecycle_test app_file_types_test gameboy_support_test storage_mounts_test json_scan_test native_elf_test keys_test input_test unistroke_test graffiti_test board_caps_test hid_keyboard_report_test ble_keyboard_scan_policy_test ps2_keyboard_test ps2_mouse_test cardkb_codec_test inputronic_keyboard_test matrix_keyboard_test input_keymap_service_test cl32_keyboard_test battery_service_test battery_trend_test charger_service_test sensors_service_test midi_codec_test midi_service_test parameters_test controls_test osc_test dsp_test stream_test resources_test gpio_controller_test expansion_registry_test expansion_command_test audio_codec_test webradio_catalog_test uxn_core_test uxn_workspace_test uxn_adapter_test gif_decode_stack_test nvs_backup_test agent_reference_test manual_external_metadata_test terminal_geometry_test app_exit_result_test terminal_preferences_test tui_widgets_test wireguard_crypto_test meshcore_channel_key_test meshcore_stream_codec_test meshcore_ble_protocol_test link_repeater_test time_timezone_test rtc_service_test rtc_pcf85063_test ubx_test gnss_service_test modem_service_test haptic_service_test imu_service_test bhi260ap_codec_test qmi8658_test drv2605_test bq25896_test axp2101_test max17048_test mgc3130_test sim7670_test xl9555_test m5ioe1_test m5pm1_test rtc_rx8130_test st25r3916_test nfc_service_test
+TARGETS := writer_buffer_test writer_files_test file_shortcuts_test sketch_canvas_test launcher_layout_test display_layout_test gfx_icons_test text_search_test doc_layout_test shell_parse_test shell_launch_test shell_line_test shell_completion_test shell_diag_test shell_startup_policy_test scheduler_test schedule_test script_lifecycle_test app_file_types_test gameboy_support_test storage_mounts_test json_scan_test native_elf_test keys_test input_test unistroke_test graffiti_test board_caps_test hid_keyboard_report_test ble_keyboard_scan_policy_test ps2_keyboard_test ps2_mouse_test cardkb_codec_test stc8h_compose_test inputronic_keyboard_test matrix_keyboard_test input_keymap_service_test cl32_keyboard_test battery_service_test battery_trend_test charger_service_test sensors_service_test midi_codec_test midi_service_test parameters_test controls_test osc_test dsp_test stream_test resources_test gpio_controller_test expansion_registry_test expansion_command_test audio_codec_test webradio_catalog_test uxn_core_test uxn_workspace_test uxn_adapter_test gif_decode_stack_test nvs_backup_test agent_reference_test manual_external_metadata_test terminal_geometry_test app_exit_result_test terminal_preferences_test tui_widgets_test wireguard_crypto_test meshcore_channel_key_test meshcore_stream_codec_test meshcore_ble_protocol_test link_repeater_test time_timezone_test rtc_service_test rtc_pcf85063_test ubx_test gnss_service_test modem_service_test haptic_service_test imu_service_test bhi260ap_codec_test qmi8658_test drv2605_test bq25896_test axp2101_test max17048_test mgc3130_test sim7670_test xl9555_test m5ioe1_test m5pm1_test rtc_rx8130_test st25r3916_test nfc_service_test
 
 MANUAL_GENERATED_DIR := generated/solar_os
 MANUAL_GENERATED_HEADER := $(MANUAL_GENERATED_DIR)/solar_os_manual_data.h
@@ -17,7 +17,7 @@ KEYBOARD_LAYOUT_INPUTS := $(wildcard $(ROOT)/keymaps/layouts/*.json) $(ROOT)/scr
 
 .PHONY: all test clean
 
-TARGETS += file_search_test
+TARGETS += file_search_test files_paths_test
 TARGETS += lr11xx_test lr11xx_service_test
 TARGETS += usb_hid_input_test usb_hid_keyboard_report_test usb_hid_mouse_report_test usb_hid_joystick_report_test usb_service_test usb_service_no_cdc_test cdc_lifecycle_test
 TARGETS += usb_service_serial_test
@@ -114,7 +114,6 @@ TARGETS += gesture_command_test
 can_twai_test: can_twai_test.c $(ROOT)/src/drivers/can_twai.c $(ROOT)/src/services/solar_os_can.c $(wildcard can_stubs/driver/*.h)
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ican_stubs -Iepd_stubs -Iexpansion_stubs -I. -I$(ROOT)/src/drivers -I$(ROOT)/src/services $(filter %.c,$^) -o $@
 
-TARGETS += reticulum_hdlc_test lxmf_format_test lxmf_stamp_test reticulum_lora_frame_test
 TARGETS += ble_service_test ble_multi_peer_test ble_nimble_test ble_hid_test ble_lua_bindings_test ble_server_test ble_coc_test
 TARGETS += input_action_match_test gesture_completion_test touch_gesture_test keyboard_layout_test
 TARGETS += input_keymap_layout_test
@@ -590,11 +589,12 @@ irc_protocol_test: irc_protocol_test.c $(ROOT)/src/services/solar_os_irc_protoco
 
 messages_app_test: $(ROOT)/src/apps/solar_os_messages.c $(ROOT)/src/services/solar_os_tui_widgets.c
 messages_app_test: $(ROOT)/src/shell/solar_os_shell_parse.c
-messages_app_test: override CFLAGS += -I$(ROOT)/src/apps -I$(ROOT)/src/shell -DSOLAR_OS_PACKAGE_SERVICE_LXMF=1
+messages_app_test: override CFLAGS += -I$(ROOT)/src/apps -I$(ROOT)/src/shell
+messages_app_test: private MESSAGES_DISCOVERY =
 messages_app_test: private MESSAGES_WIDGETS = $(ROOT)/src/services/solar_os_tui_widgets.c
 messages_app_test: private MESSAGES_WORKER_PARSE = $(ROOT)/src/shell/solar_os_shell_parse.c
 
-messaging_service_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_MESSAGING=1 -DSOLAR_OS_PACKAGE_SERVICE_CONTACTS=1 -DSOLAR_OS_TEST_NATIVE_MESSAGE_PROVIDER=1
+messaging_service_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_MESSAGING=1 -DSOLAR_OS_PACKAGE_SERVICE_CONTACTS=1 -DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES=1 -DSOLAR_OS_TEST_NATIVE_MESSAGE_PROVIDER=1
 messaging_service_test: private MESSAGES_NATIVE = $(ROOT)/src/services/solar_os_native_messages.c \
         $(ROOT)/src/services/solar_os_native_contacts.c $(ROOT)/src/services/solar_os_native_message_provider.c \
         $(ROOT)/src/services/solar_os_native_handles.c
@@ -612,12 +612,14 @@ meshcore_instances_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_MESHCORE=
 meshcore_instances_test: private MESSAGES_NATIVE = $(ROOT)/src/services/solar_os_native_meshcore.c
 meshcore_instances_test: $(ROOT)/src/services/solar_os_native_meshcore.c $(ROOT)/include/solar_os_native_meshcore_abi.h
 
+MESSAGES_DISCOVERY = $(ROOT)/src/services/solar_os_messaging_discovery.c
+
 messaging_service_test gateway_config_test link_messaging_test chat_settings_test meshcore_instances_test messages_app_test: %: %.c $(ROOT)/src/services/solar_os_contacts.c \
         $(ROOT)/modules/meshcore/engine/solar_os_meshcore_instances.c $(ROOT)/modules/meshcore/engine/meshcore_instances.h $(ROOT)/src/services/solar_os_meshcore_instances.h \
         $(ROOT)/src/services/solar_os_saved_config.h $(ROOT)/src/services/solar_os_credentials.c \
         $(ROOT)/src/services/solar_os_link_messaging.c $(ROOT)/src/services/solar_os_link_messaging.h \
         $(ROOT)/src/services/solar_os_chat.c messaging_service_test.c \
-        $(ROOT)/src/services/solar_os_messaging.c $(ROOT)/src/services/solar_os_messaging_history.inc $(ROOT)/src/services/solar_os_messaging_registry.inc $(ROOT)/src/services/solar_os_messaging_rooms.inc $(ROOT)/src/services/solar_os_messaging_types.c \
+        $(ROOT)/src/services/solar_os_messaging.c $(ROOT)/src/services/solar_os_messaging_discovery.c $(ROOT)/src/services/solar_os_messaging_history.inc $(ROOT)/src/services/solar_os_messaging_registry.inc $(ROOT)/src/services/solar_os_messaging_rooms.inc $(ROOT)/src/services/solar_os_messaging_types.c \
         $(ROOT)/src/services/solar_os_contacts.h $(ROOT)/src/services/solar_os_messaging.h \
         $(ROOT)/src/services/solar_os_messaging_types.h messaging_stubs/freertos/semphr.h \
         $(ROOT)/include/solar_os_messaging_types_v1.h $(ROOT)/include/solar_os_native_messages_abi.h \
@@ -628,6 +630,7 @@ messaging_service_test gateway_config_test link_messaging_test chat_settings_tes
 		-Imessaging_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		-I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		$< $(MESSAGES_WIDGETS) $(MESSAGES_WORKER_PARSE) $(MESSAGES_NATIVE) $(ROOT)/src/services/solar_os_messaging_types.c \
+		$(MESSAGES_DISCOVERY) \
 		$(ROOT)/src/services/solar_os_storage.c -Wl,--gc-sections \
 		-Wl,--wrap=solar_os_storage_is_mounted,--wrap=solar_os_storage_sd_is_mounted \
 		-Wl,--wrap=solar_os_storage_flash_is_mounted,--wrap=solar_os_storage_flash_mount_point \
@@ -943,6 +946,11 @@ file_search_test: file_search_test.c $(WRITER_DIR)/solar_os_file_search.h $(ROOT
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		file_search_test.c $(ROOT)/src/services/solar_os_text_search.c -o $@
 
+files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_files.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
+		-Ihid_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(WRITER_DIR) \
+		files_paths_test.c doc_test_support.c -Wl,--gc-sections -o $@
+
 file_shortcuts_test: file_shortcuts_test.c $(WRITER_DIR)/solar_os_file_shortcuts.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		file_shortcuts_test.c -o $@
@@ -1056,7 +1064,7 @@ storage_mounts_test storage_usb_mounts_test: storage_mounts_test.c $(ROOT)/src/s
 		$(if $(filter storage_usb_mounts_test,$@),-DSOLAR_OS_PACKAGE_SERVICE_USB_STORAGE=1,) \
 		-I. -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c \
-		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename -o $@
+		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
 
 json_scan_test: json_scan_test.c $(ROOT)/src/services/solar_os_json_scan.c $(ROOT)/src/services/solar_os_json_scan.h esp_err.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
@@ -1148,6 +1156,10 @@ ps2_mouse_test: ps2_mouse_test.c $(ROOT)/src/services/solar_os_ps2_mouse.c $(ROO
 cardkb_codec_test: cardkb_codec_test.c $(ROOT)/src/services/solar_os_cardkb_codec.c $(ROOT)/src/services/solar_os_cardkb_codec.h
 	$(CC) $(CFLAGS) -I$(ROOT)/src/services \
 		cardkb_codec_test.c $(ROOT)/src/services/solar_os_cardkb_codec.c -o $@
+
+stc8h_compose_test: stc8h_compose_test.c $(ROOT)/src/services/solar_os_stc8h_compose.c $(ROOT)/src/services/solar_os_stc8h_compose.h
+	$(CC) $(CFLAGS) -I$(ROOT)/src/services \
+		stc8h_compose_test.c $(ROOT)/src/services/solar_os_stc8h_compose.c -o $@
 
 $(KEYMAP_GENERATED_HEADERS) &: $(KEYMAP_INPUTS)
 	python3 $(ROOT)/scripts/generate_keymaps.py --output-dir $(MANUAL_GENERATED_DIR)
@@ -1491,6 +1503,7 @@ expansion_registry_test: expansion_registry_test.c bound_driver_test.inc \
 		$(ROOT)/src/services/solar_os_expansion.c \
 		$(ROOT)/src/services/solar_os_native_expansion.c \
 		$(ROOT)/src/services/solar_os_expansion.h \
+		$(ROOT)/src/drivers/solar_os_i2s_ports.h \
 		$(ROOT)/include/solar_os_native_expansion_abi.h \
 		$(ROOT)/include/solar_os_expansion_types_v1.h \
 		$(ROOT)/src/services/solar_os_memory.h \
@@ -1500,7 +1513,7 @@ expansion_registry_test: expansion_registry_test.c bound_driver_test.inc \
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 -DSOLAR_OS_PACKAGE_SERVICE_SENSORS=1 \
 		-DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES=1 -DSOLAR_OS_TEST_BOUND_DRIVER -ffunction-sections -fdata-sections \
 		-include compat.h -Iexpansion_stubs -I. -I$(ROOT)/include \
-		-I$(ROOT)/src -I$(ROOT)/src/services \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
 		$(filter-out %/sht40_driver.c,$(filter %.c,$^)) -Wl,--gc-sections -o $@
 
 expansion_command_test: expansion_command_test.c \
@@ -1620,34 +1633,6 @@ meshcore_ble_protocol_test: meshcore_ble_protocol_test.c \
 		meshcore_ble_protocol_test.c \
 		$(ROOT)/modules/meshcore/engine/solar_os_meshcore_ble_protocol.c -o $@
 
-lxmf_format_test: lxmf_format_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c \
-		$(ROOT)/src/services/solar_os_lxmf_format.h
-	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
-		lxmf_format_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c -o $@
-
-lxmf_stamp_test: lxmf_stamp_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_stamp.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_stamp.h
-	$(CC) $(CFLAGS) -Imodel_bundle_stubs -I. -I$(ROOT)/src/services \
-		-I$(ROOT)/modules/reticulum/engine lxmf_stamp_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_lxmf_stamp.c -lcrypto -o $@
-
-reticulum_hdlc_test: reticulum_hdlc_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_hdlc.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_hdlc.h
-	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
-		-I$(ROOT)/modules/reticulum/engine reticulum_hdlc_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_hdlc.c -o $@
-
-reticulum_lora_frame_test: reticulum_lora_frame_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_lora_frame.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_lora_frame.h
-	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services \
-		-I$(ROOT)/modules/reticulum/engine reticulum_lora_frame_test.c \
-		$(ROOT)/modules/reticulum/engine/solar_os_reticulum_lora_frame.c -o $@
-
 link_repeater_test: link_repeater_test.c \
 		$(ROOT)/src/services/solar_os_link_repeater.c \
 		$(ROOT)/src/services/solar_os_link_repeater.h \
@@ -1726,6 +1711,7 @@ test: $(TARGETS)
 	./writer_files_test
 	./file_shortcuts_test
 	./file_search_test
+	./files_paths_test
 	./sketch_canvas_test
 	./launcher_layout_test
 	./display_layout_test
@@ -1775,6 +1761,7 @@ test: $(TARGETS)
 	./ps2_keyboard_job_test
 	./ps2_mouse_test
 	./cardkb_codec_test
+	./stc8h_compose_test
 	./inputronic_keyboard_test
 	./tab5_keyboard_test
 	./matrix_keyboard_test
@@ -1856,10 +1843,6 @@ test: $(TARGETS)
 	./meshcore_channel_key_test
 	./meshcore_stream_codec_test
 	./meshcore_ble_protocol_test
-	./lxmf_format_test
-	./lxmf_stamp_test
-	./reticulum_hdlc_test
-	./reticulum_lora_frame_test
 	./link_repeater_test
 	./time_timezone_test
 	./rtc_service_test
@@ -1922,7 +1905,6 @@ test: $(TARGETS)
 
 clean:
 	$(RM) $(TARGETS) model_bundle_test inference_lua_json_test zoo_test himax_model_test playground_install_test
-	$(RM) -r reticulum_obj reticulum_service_test lxmf_sync_test
 	$(RM) -r generated
 
 # ---------------------------------------------------------------------------
@@ -2045,6 +2027,7 @@ sc2_provider_test: sc2_provider_test.c messaging_service_test.c $(SC2E_DIR)/sola
         $(SC2E_DIR)/solar_os_sc2_provider.h $(ROOT)/src/services/solar_os_contacts.c \
         $(ROOT)/src/services/solar_os_native_sc2_profile.c $(ROOT)/src/services/generated/native_sc2_profile_dispatch.inc \
         $(ROOT)/src/services/solar_os_messaging.c $(ROOT)/src/services/solar_os_messaging_registry.inc \
+        $(ROOT)/src/services/solar_os_messaging_discovery.c \
         $(ROOT)/src/services/solar_os_messaging_types.c $(ROOT)/src/services/solar_os_messaging.h \
         $(ROOT)/src/services/solar_os_messaging_types.h messaging_stubs/freertos/semphr.h \
         $(ROOT)/src/services/solar_os_storage.c $(ROOT)/src/services/solar_os_storage.h
@@ -2053,6 +2036,7 @@ sc2_provider_test: sc2_provider_test.c messaging_service_test.c $(SC2E_DIR)/sola
 		-Imessaging_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(SC2_DIR)/include \
 		-I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		$< $(ROOT)/src/services/solar_os_messaging_types.c $(SC2_DIR)/src/sc2_codec.c \
+        $(ROOT)/src/services/solar_os_messaging_discovery.c \
         $(ROOT)/src/services/solar_os_native_sc2_profile.c \
 		$(ROOT)/src/services/solar_os_storage.c -Wl,--gc-sections \
 		-Wl,--wrap=solar_os_storage_is_mounted,--wrap=solar_os_storage_sd_is_mounted \
@@ -2168,100 +2152,3 @@ epd_it8951_test epd_ssd1680_test epd_uc8179_test epd_uc8279_test: $(ROOT)/src/se
 # Reticulum: the job against a scripted service, and the service and job on
 # the real microReticulum, whose crypto overlay needs mbedTLS (the ESP-IDF
 # copy that PlatformIO installs; set RETICULUM_MBEDTLS_DIR= to skip).
-RETICULUM_STUBS := reticulum_stubs
-# Threads and a C++ library: always under the sanitizers (RETICULUM_SANITIZE=
-# to build without).
-RETICULUM_SANITIZE ?= -fsanitize=address,undefined -fno-omit-frame-pointer
-# c++, not make's g++: the dev container's c++ sends sanitized builds to clang.
-RETICULUM_CXX ?= c++
-RETICULUM_INC := $(RETICULUM_SANITIZE) -D_GNU_SOURCE -include $(RETICULUM_STUBS)/host_compat.h -idirafter $(ROOT)/include \
-	-I$(RETICULUM_STUBS) -I. -I$(ROOT)/src -I$(ROOT)/src/jobs -I$(ROOT)/src/services \
-	-I$(ROOT)/modules/reticulum/engine
-RETICULUM_FREERTOS := $(RETICULUM_STUBS)/host_platform.c $(RETICULUM_STUBS)/host_platform.h \
-	$(wildcard $(RETICULUM_STUBS)/freertos/*.h)
-
-reticulum_job_test: reticulum_job_test.c $(ROOT)/src/jobs/solar_os_reticulum_job.c $(RETICULUM_FREERTOS)
-	$(CC) $(CFLAGS) $(RETICULUM_INC) reticulum_job_test.c \
-		$(RETICULUM_STUBS)/host_platform.c -lpthread -o $@
-
-TARGETS += reticulum_job_test
-
-RETICULUM_MBEDTLS_DIR ?= $(firstword $(wildcard $(HOME)/.platformio/packages/framework-espidf/components/mbedtls/mbedtls))
-RNS_DIR := $(ROOT)/src/vendor/microreticulum
-RNS_OBJ := reticulum_obj
-# RNS_RESOURCE_MAX_TRANSFER_SIZE matches the external module build.
-RNS_DEFS := -DUSTORE_USE_UNIVERSALFS=1 -DRNS_USE_FS=1 -DRNS_LOG_LEVEL=4 \
-	-DRNS_PERSIST_PATHS=0 -DRNS_PERSIST_KNOWN_DESTINATIONS=0 \
-	-DRNS_PERSIST_HASHLIST=0 \
-	-DRNS_RESOURCE_MAX_TRANSFER_SIZE=131072 \
-	'-DMBEDTLS_CONFIG_FILE="rns_mbedtls_config.h"'
-# microReticulum's own idiom, RNS::Link({RNS::Type::NONE}), draws clang's
-# braced-scalar warning in the code that uses it.
-RNS_INC := $(RETICULUM_INC) -Wno-braced-scalar-init -isystem $(RNS_DIR) -isystem $(RETICULUM_MBEDTLS_DIR)/include \
-	-I$(ROOT)/components/wireguard_lwip/src
-RNS_CXXFLAGS := $(filter-out -std=% -Werror,$(CFLAGS)) -std=gnu++17 -w
-RNS_LIB_SRCS := $(shell find $(RNS_DIR) -name '*.cpp' 2>/dev/null)
-RNS_C_SRCS := $(shell find $(RNS_DIR) -name '*.c' 2>/dev/null) \
-	$(addprefix $(ROOT)/src/vendor/meshcore/ed25519/,add_scalar.c fe.c ge.c key_exchange.c keypair.c sc.c sha512.c sign.c verify.c) \
-	$(ROOT)/components/wireguard_lwip/src/crypto/refc/x25519.c
-RNS_MBEDTLS_SRCS := $(addprefix $(RETICULUM_MBEDTLS_DIR)/library/,md.c sha256.c sha512.c aes.c platform_util.c constant_time.c)
-RNS_LIB_OBJS := $(patsubst $(ROOT)/%.cpp,$(RNS_OBJ)/%.o,$(RNS_LIB_SRCS)) \
-	$(patsubst $(ROOT)/%.c,$(RNS_OBJ)/%.o,$(RNS_C_SRCS)) \
-	$(addprefix $(RNS_OBJ)/mbedtls/,$(notdir $(RNS_MBEDTLS_SRCS:.c=.o)))
-RETICULUM_SERVICE_SRCS := $(addprefix $(ROOT)/modules/reticulum/engine/,solar_os_reticulum.cpp \
-	solar_os_reticulum_lora.cpp solar_os_reticulum_tcp.cpp)
-RETICULUM_SERVICE_C_SRCS := $(addprefix $(ROOT)/modules/reticulum/engine/,solar_os_reticulum_lora_frame.c \
-	solar_os_reticulum_hdlc.c) $(ROOT)/src/jobs/solar_os_reticulum_job.c
-
-$(RNS_OBJ)/%.o: $(ROOT)/%.cpp $(RETICULUM_STUBS)/rns_mbedtls_config.h
-	@mkdir -p $(dir $@)
-	$(RETICULUM_CXX) $(RNS_CXXFLAGS) $(RNS_DEFS) $(RNS_INC) -c $< -o $@
-
-# orlp's Ed25519 shifts negative limbs on purpose, as MeshCore's copy does.
-$(RNS_OBJ)/%.o: $(ROOT)/%.c $(RETICULUM_STUBS)/rns_mbedtls_config.h
-	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -Werror,$(CFLAGS)) -w $(RNS_DEFS) $(RNS_INC) -fno-sanitize=shift -c $< -o $@
-
-$(RNS_OBJ)/mbedtls/%.o: $(RETICULUM_MBEDTLS_DIR)/library/%.c $(RETICULUM_STUBS)/rns_mbedtls_config.h
-	@mkdir -p $(dir $@)
-	$(CC) $(filter-out -Werror,$(CFLAGS)) -w $(RNS_DEFS) $(RNS_INC) -c $< -o $@
-
-# The SolarOS sources under test keep -Werror; the library does not.
-RETICULUM_TEST_C_SRCS := $(RETICULUM_SERVICE_C_SRCS) $(RETICULUM_STUBS)/host_platform.c
-RETICULUM_TEST_C_OBJS := $(addprefix $(RNS_OBJ)/test/,$(notdir $(RETICULUM_TEST_C_SRCS:.c=.o)))
-define RETICULUM_TEST_C_RULE
-$(RNS_OBJ)/test/$(notdir $(1:.c=.o)): $(1) $(RETICULUM_FREERTOS) $(wildcard $(ROOT)/modules/reticulum/engine/solar_os_reticulum*.h) $(ROOT)/src/services/solar_os_reticulum.h
-	@mkdir -p $(RNS_OBJ)/test
-	$$(CC) $$(CFLAGS) $$(RETICULUM_INC) -c $(1) -o $$@
-endef
-$(foreach s,$(RETICULUM_TEST_C_SRCS),$(eval $(call RETICULUM_TEST_C_RULE,$(s))))
-
-reticulum_service_test: reticulum_service_test.cpp $(RETICULUM_SERVICE_SRCS) \
-		$(RETICULUM_TEST_C_OBJS) $(RNS_LIB_OBJS) \
-		$(wildcard $(ROOT)/modules/reticulum/engine/solar_os_reticulum*.h) $(ROOT)/src/services/solar_os_reticulum.h
-	@test -n "$(RETICULUM_MBEDTLS_DIR)" || { echo "set RETICULUM_MBEDTLS_DIR to an mbedTLS 3.x source tree"; exit 1; }
-	$(RETICULUM_CXX) $(filter-out -std=%,$(CFLAGS)) -std=gnu++17 $(RNS_DEFS) $(RNS_INC) \
-		reticulum_service_test.cpp $(RETICULUM_SERVICE_SRCS) \
-		$(RETICULUM_TEST_C_OBJS) $(RNS_LIB_OBJS) -lpthread -o $@
-
-# The LXMF service is included whole, so a test reaches its internals.
-LXMF_SYNC_C_SRCS := $(ROOT)/modules/reticulum/engine/solar_os_lxmf_format.c
-LXMF_SYNC_C_OBJS := $(addprefix $(RNS_OBJ)/test/,$(notdir $(LXMF_SYNC_C_SRCS:.c=.o)))
-$(foreach s,$(LXMF_SYNC_C_SRCS),$(eval $(call RETICULUM_TEST_C_RULE,$(s))))
-
-lxmf_sync_test: lxmf_sync_test.cpp $(ROOT)/modules/reticulum/engine/solar_os_lxmf.cpp \
-		$(LXMF_SYNC_C_OBJS) $(RNS_OBJ)/test/host_platform.o $(RNS_LIB_OBJS) \
-		$(wildcard $(ROOT)/modules/reticulum/engine/solar_os_lxmf*.h) $(wildcard $(ROOT)/src/services/solar_os_lxmf*.h)
-	@test -n "$(RETICULUM_MBEDTLS_DIR)" || { echo "set RETICULUM_MBEDTLS_DIR to an mbedTLS 3.x source tree"; exit 1; }
-	$(RETICULUM_CXX) $(filter-out -std=%,$(CFLAGS)) -std=gnu++17 -Wno-deprecated-declarations \
-		-Wno-missing-field-initializers -Wno-extra -DSOLAR_OS_RETICULUM_EXTERNAL=1 $(RNS_DEFS) $(RNS_INC) \
-		lxmf_sync_test.cpp $(LXMF_SYNC_C_OBJS) $(RNS_OBJ)/test/host_platform.o \
-		$(RNS_LIB_OBJS) -lpthread -o $@
-
-.PHONY: reticulum-test
-reticulum-test: reticulum_job_test $(if $(RETICULUM_MBEDTLS_DIR),reticulum_service_test lxmf_sync_test)
-	./reticulum_job_test
-	$(if $(RETICULUM_MBEDTLS_DIR),./reticulum_service_test)
-	$(if $(RETICULUM_MBEDTLS_DIR),./lxmf_sync_test)
-
-test: reticulum-test

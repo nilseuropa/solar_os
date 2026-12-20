@@ -16,6 +16,7 @@
 #include "solar_os_cardkb_codec.h"
 #include "solar_os_input.h"
 #include "solar_os_keys.h"
+#include "solar_os_stc8h_compose.h"
 #include "solar_os_task.h"
 
 /*
@@ -34,7 +35,8 @@
 #define STC8H_LONG_PRESS_DEFAULT_MS 700U
 
 /* Keycap codes measured on ThinkNode M9 revision 1.0 hardware. The alt and
- * triangle keys intermittently emit 0x88 and 0x90; both are ignored. */
+ * triangle keys intermittently emit 0x88 and 0x90; both are ignored. A held
+ * backspace repeats 0x08 and never reports DELETE_LONG there. */
 #define STC8H_KEY_MESSAGES 0x81U
 #define STC8H_KEY_HOME 0x82U
 #define STC8H_KEY_MESSAGE 0x83U
@@ -44,8 +46,6 @@
 #define STC8H_KEY_PIN_LONG 0x87U
 #define STC8H_KEY_INVALID 0x88U
 #define STC8H_KEY_DELETE_LONG 0x89U
-
-#define STC8H_COMPOSE_TIMEOUT_US 2000000LL
 
 #define STC8H_POLL_MS 15U
 /* Must match the display backlight's frequency: all PWM pins share one LEDC timer. */
@@ -64,8 +64,7 @@ typedef struct {
     bool backlight_active;
     solar_os_input_source_t input_source;
     TaskHandle_t worker_task;
-    bool compose_armed;
-    int64_t compose_deadline_us;
+    solar_os_stc8h_compose_t compose;
     uint32_t keys;
     uint32_t unsupported;
     uint32_t dropped;
@@ -183,62 +182,6 @@ static bool stc8h_decode(uint8_t value, uint8_t *key)
     return solar_os_cardkb_decode(value, key);
 }
 
-/* The STC8H scanner cannot emit tab, pipe, backslash, brackets, or several
- * other programmer characters: its sym layer is fixed in the keypad MCU and
- * the modifier keys are invisible to the host. The Message key therefore
- * arms a one-shot compose layer for the next key. The pairings follow the
- * character's US-keyboard shift position or its mnemonic. */
-static bool stc8h_compose(uint8_t key, uint8_t *composed)
-{
-    switch (key) {
-    case ' ':
-    case 't':
-        *composed = '\t';
-        return true;
-    case 'p':
-        *composed = '|';
-        return true;
-    case 'b':
-        *composed = '\\';
-        return true;
-    case 'e':
-        *composed = '=';
-        return true;
-    case '5':
-        *composed = '%';
-        return true;
-    case '6':
-        *composed = '^';
-        return true;
-    case '9':
-        *composed = '[';
-        return true;
-    case '0':
-        *composed = ']';
-        return true;
-    case '(':
-        *composed = '{';
-        return true;
-    case ')':
-        *composed = '}';
-        return true;
-    case ',':
-        *composed = '<';
-        return true;
-    case '.':
-        *composed = '>';
-        return true;
-    case 'g':
-        *composed = '`';
-        return true;
-    case 'n':
-        *composed = '~';
-        return true;
-    default:
-        return false;
-    }
-}
-
 static void process_pending_key(solar_os_stc8h_device_t *device,
                                 bool *bus_error_reported)
 {
@@ -265,13 +208,8 @@ static void process_pending_key(solar_os_stc8h_device_t *device,
         return;
     }
     if (value == STC8H_KEY_MESSAGE) {
-        /* The Message key arms the one-shot compose layer; a second press
-         * before the timeout disarms it. An expired layer counts as
-         * disarmed, so the press re-arms it. */
-        const int64_t now_us = esp_timer_get_time();
-        device->compose_armed = !device->compose_armed ||
-            now_us >= device->compose_deadline_us;
-        device->compose_deadline_us = now_us + STC8H_COMPOSE_TIMEOUT_US;
+        /* The Message key arms the compose layer for the next key. */
+        solar_os_stc8h_compose_message(&device->compose, esp_timer_get_time());
         return;
     }
     uint8_t key = 0U;
@@ -279,35 +217,7 @@ static void process_pending_key(solar_os_stc8h_device_t *device,
         device->unsupported++;
         return;
     }
-    if (device->compose_armed) {
-        if (esp_timer_get_time() >= device->compose_deadline_us) {
-            device->compose_armed = false;
-        } else if (key == SOLAR_OS_KEY_UP || key == SOLAR_OS_KEY_DOWN ||
-                   key == SOLAR_OS_KEY_RIGHT) {
-            /* Composed up and down page through the scrollback and
-             * composed right sends tab. The layer stays armed so repeated
-             * presses keep working. */
-            switch (key) {
-            case SOLAR_OS_KEY_UP:
-                key = SOLAR_OS_KEY_PAGE_UP;
-                break;
-            case SOLAR_OS_KEY_DOWN:
-                key = SOLAR_OS_KEY_PAGE_DOWN;
-                break;
-            default:
-                key = (uint8_t)'\t';
-                break;
-            }
-            device->compose_deadline_us =
-                esp_timer_get_time() + STC8H_COMPOSE_TIMEOUT_US;
-        } else {
-            device->compose_armed = false;
-            uint8_t composed = 0U;
-            if (stc8h_compose(key, &composed)) {
-                key = composed;
-            }
-        }
-    }
+    key = solar_os_stc8h_compose_key(&device->compose, key, esp_timer_get_time());
     if (solar_os_input_write_char(device->input_source,
                                   (char)key) != ESP_OK) {
         device->dropped++;

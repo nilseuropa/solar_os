@@ -47,13 +47,29 @@ solar_os_apply_sdkconfig_minimums()
 include(scripts/classic_psram_sdkconfig.cmake)
 solar_os_enable_classic_psram_workaround()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
-idf_build_set_property(
-    COMPILE_DEFINITIONS
-    "ESP_IDF_LWIP_HOOK_FILENAME=\"${CMAKE_CURRENT_LIST_DIR}/src/services/solar_os_lwip_hooks.h\""
-    APPEND
-)
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    # libssh2's PSA backend is pending upstream release (libssh2#2284).
+    FetchContent_Declare(solar_os_libssh2_source
+        URL https://codeload.github.com/mike-rogers/libssh2/tar.gz/b6bbdd225eaa9aa546f70ff5a023fcd3694c1f6e
+        URL_HASH SHA256=5b5f05cec9f4ce946625b5a24783cd15f098611b9d8d537951ce23a73933daf6
+        SOURCE_DIR "${CMAKE_BINARY_DIR}/_deps/libssh2")
+    FetchContent_GetProperties(solar_os_libssh2_source)
+    if(NOT solar_os_libssh2_source_POPULATED)
+        FetchContent_Populate(solar_os_libssh2_source)
+    endif()
+    set(ENV{SOLAR_OS_LIBSSH2_SOURCE_DIR} "${solar_os_libssh2_source_SOURCE_DIR}")
+endif()
 idf_build_set_property(COMPILE_DEFINITIONS "MEMP_NUM_PPP_PCB=2" APPEND)
 project(solar_os)
+get_property(solar_os_lwip_routing GLOBAL PROPERTY SOLAR_OS_LWIP_ROUTING)
+if(solar_os_lwip_routing)
+    idf_component_get_property(solar_os_lwip lwip COMPONENT_LIB)
+    target_compile_definitions(${solar_os_lwip} PRIVATE
+        "ESP_IDF_LWIP_HOOK_FILENAME=\"${CMAKE_CURRENT_LIST_DIR}/src/services/solar_os_lwip_hooks.h\"")
+    # lwIP calls the hook from outside the application component's link order.
+    idf_build_get_property(solar_os_elf EXECUTABLE)
+    target_link_options(${solar_os_elf} PRIVATE "-Wl,--undefined=solar_os_lwip_ip4_route_src_hook")
+endif()
 include(cmake/solar_os_native_api.cmake)
 solar_os_check_classic_psram_workaround()
 idf_build_get_property(solar_os_elf EXECUTABLE)

@@ -22,6 +22,14 @@ typedef struct {
     bool (*tick)(uint32_t now_ms);
 } solar_os_native_job_descriptor_v1_t;
 
+/* Pass &base with base.struct_size set to sizeof(this descriptor) to give
+ * the job a public name independent of the installed artifact ID. The
+ * scheduler owns a copy of the name and rejects duplicate job names. */
+typedef struct {
+    solar_os_native_job_descriptor_v1_t base;
+    const char *name;
+} solar_os_native_named_job_descriptor_v1_t;
+
 typedef struct {
     uint32_t abi_version;
     uint32_t struct_size;

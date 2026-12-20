@@ -15,6 +15,7 @@ struct solar_os_net_session {
     void *user;
     char owner[24];
     uint32_t channels;
+    bool tcp_poll_seen;
 };
 static const solar_os_native_net_api_v1_t *api;
 static unsigned allocations,events,visits;
@@ -42,6 +43,21 @@ esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *state,const c
     assert(!strcmp(host,"peer") && port==443 && timeout==37);
     if(state->cancel(state->user))return ESP_ERR_TIMEOUT;
     state->channels|=1;*out=1;return ESP_OK;
+}
+esp_err_t solar_os_net_session_tcp_begin(solar_os_net_session_t *state, const char *host,
+    uint16_t port, bool no_delay, bool keepalive, uint32_t *out)
+{
+    assert(no_delay && keepalive);
+    state->tcp_poll_seen = false;
+    return solar_os_net_session_tcp_connect(state, host, port, 37, out);
+}
+esp_err_t solar_os_net_session_tcp_poll(solar_os_net_session_t *state, uint32_t channel, bool *connected)
+{
+    if (channel != 1 || !(state->channels & 1U)) return ESP_ERR_INVALID_ARG;
+    if (state->cancel(state->user)) return ESP_ERR_INVALID_STATE;
+    *connected = state->tcp_poll_seen;
+    state->tcp_poll_seen = true;
+    return ESP_OK;
 }
 esp_err_t solar_os_net_session_tls_connect(solar_os_net_session_t *state, const char *host,
     uint16_t port, uint32_t timeout, uint32_t *out)
@@ -148,6 +164,17 @@ int main(void)
     assert(events==1 && ping.interrupted && ping.received==1 && ping.loss_percent==66);
     assert(!api->cancel(context,false));
     assert(!api->tcp_connect(context,"peer",443,37,&channel) && channel==1);
+    assert(!api->channel_close(context, channel));
+    bool connected = true;
+    assert(api->tcp_begin(context, "peer", 443, 4U, &channel) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(!channel);
+    const uint32_t tcp_flags = SOLAR_OS_NATIVE_NET_TCP_NO_DELAY | SOLAR_OS_NATIVE_NET_TCP_KEEPALIVE;
+    assert(!api->tcp_begin(context, "peer", 443, tcp_flags, &channel) && channel == 1);
+    assert(!api->tcp_poll(context, channel, &connected) && !connected);
+    assert(!api->cancel(context, true));
+    assert(api->tcp_poll(context, channel, &connected) == SOLAR_OS_NATIVE_ERROR_CANCELLED && !connected);
+    assert(!api->cancel(context, false));
+    assert(!api->tcp_poll(context, channel, &connected) && connected);
     assert(!api->udp_open(context,55,&channel) && channel==2);
     assert(!api->websocket_connect(context,"wss://peer/ws","proto",37,&channel) && channel==3);
     for(unsigned kind=1;kind<=3;++kind) {

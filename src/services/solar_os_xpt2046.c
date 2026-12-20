@@ -44,7 +44,8 @@ static esp_err_t xpt_transfer(void *context, const uint8_t tx[3], uint8_t rx[3])
     return err;
 }
 
-static esp_err_t xpt_parse(const solar_os_expansion_binding_t *bindings, size_t count, xpt_device_t *d)
+static esp_err_t xpt_parse(const solar_os_expansion_binding_t *bindings, size_t count,
+    xpt_device_t *d, solar_os_input_pointer_calibration_t *fallback)
 {
     if (!bindings) return ESP_ERR_INVALID_ARG;
     d->cs = d->irq = -1; d->clock_hz = 2000000U;
@@ -66,13 +67,20 @@ static esp_err_t xpt_parse(const solar_os_expansion_binding_t *bindings, size_t 
             d->clock_hz = (uint32_t)b->value * 1000U;
         } else if (b->kind == SOLAR_OS_EXPANSION_BINDING_PARAMETER && !strcmp(b->role, "pressure") && b->value >= 1 && b->value <= 4095) {
             d->pressure = b->value;
-        } else if (b->kind == SOLAR_OS_EXPANSION_BINDING_PARAMETER && (b->value == 0 || b->value == 1)) {
-            if (!strcmp(b->role, "swap_xy")) d->swap_xy = b->value;
-            else if (!strcmp(b->role, "invert_x")) d->invert_x = b->value;
-            else if (!strcmp(b->role, "invert_y")) d->invert_y = b->value;
+        } else if (b->kind == SOLAR_OS_EXPANSION_BINDING_PARAMETER &&
+                   b->value >= 0 && b->value <= (int)SOLAR_OS_XPT2046_ADC_MAX) {
+            if (!strcmp(b->role, "min_x")) fallback->min_x = b->value;
+            else if (!strcmp(b->role, "max_x")) fallback->max_x = b->value;
+            else if (!strcmp(b->role, "min_y")) fallback->min_y = b->value;
+            else if (!strcmp(b->role, "max_y")) fallback->max_y = b->value;
+            else if (!strcmp(b->role, "swap_xy") && b->value <= 1) d->swap_xy = b->value;
+            else if (!strcmp(b->role, "invert_x") && b->value <= 1) d->invert_x = b->value;
+            else if (!strcmp(b->role, "invert_y") && b->value <= 1) d->invert_y = b->value;
             else return ESP_ERR_INVALID_ARG;
         } else return ESP_ERR_INVALID_ARG;
     }
+    if (fallback->min_x >= fallback->max_x || fallback->min_y >= fallback->max_y)
+        return ESP_ERR_INVALID_ARG;
     return d->bus[0] && d->target[0] && d->cs >= 0 && d->cs != d->irq &&
         (!cs_bus || !cs_bus[0] || !strcmp(cs_bus, d->bus)) ? ESP_OK : ESP_ERR_INVALID_ARG;
 }
@@ -152,13 +160,15 @@ static esp_err_t xpt_attach_locked(const char *name, const solar_os_expansion_bi
         if (!strcmp(d->name, name)) return ESP_ERR_INVALID_STATE;
     xpt_device_t *d = solar_os_memory_calloc(1, sizeof(*d), SOLAR_OS_MEMORY_TRANSIENT, "xpt2046.device");
     if (!d) return ESP_ERR_NO_MEM;
-    esp_err_t err = xpt_parse(bindings, count, d);
+    solar_os_input_pointer_calibration_t fallback = {
+        .max_x = SOLAR_OS_XPT2046_ADC_MAX, .max_y = SOLAR_OS_XPT2046_ADC_MAX,
+    };
+    esp_err_t err = xpt_parse(bindings, count, d, &fallback);
     solar_os_display_target_t target;
     solar_os_bus_info_t bus;
     if (err == ESP_OK && (!solar_os_bus_find(d->bus, SOLAR_OS_BUS_PROTOCOL_SPI, &bus) ||
         bus.config.spi.miso_pin < 0)) err = ESP_ERR_INVALID_ARG;
     if (err == ESP_OK && (!solar_os_display_find_target(d->target, &target) || !target.ready)) err = ESP_ERR_NOT_FOUND;
-    solar_os_input_pointer_calibration_t fallback = {.min_x = 0, .max_x = 4095, .min_y = 0, .max_y = 4095};
     if (err == ESP_OK) {
         fallback.width = target.native_width ? target.native_width : target.width;
         fallback.height = target.native_height ? target.native_height : target.height;
@@ -167,7 +177,7 @@ static esp_err_t xpt_attach_locked(const char *name, const solar_os_expansion_bi
     }
     if (err == ESP_OK && d->irq >= 0) {
         const gpio_config_t irq = {.pin_bit_mask = 1ULL << (unsigned)d->irq,
-            .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_DISABLE,
+            .mode = GPIO_MODE_INPUT, .pull_up_en = GPIO_PULLUP_ENABLE,
             .pull_down_en = GPIO_PULLDOWN_DISABLE, .intr_type = GPIO_INTR_DISABLE};
         err = gpio_config(&irq);
     }
@@ -237,6 +247,8 @@ static const solar_os_expansion_binding_spec_t specs[] = {
     {.key = "irq", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "irq"},
     PARAM("clock", 100, 2000), PARAM("pressure", 1, 4095),
     PARAM("swap_xy", 0, 1), PARAM("invert_x", 0, 1), PARAM("invert_y", 0, 1),
+    PARAM("min_x", 0, 4095), PARAM("max_x", 0, 4095),
+    PARAM("min_y", 0, 4095), PARAM("max_y", 0, 4095),
 };
 #undef PARAM
 

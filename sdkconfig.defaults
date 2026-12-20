@@ -1,4 +1,6 @@
 # ESP32-S3-RLCD-4.2 baseline from Waveshare's ESP-IDF examples.
+# Native modules use the Newlib C ABI.
+CONFIG_LIBC_NEWLIB=y
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y

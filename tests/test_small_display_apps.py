@@ -14,20 +14,29 @@ class SmallDisplayAppsTest(unittest.TestCase):
         declarations = source[source.index("typedef enum {"):source.index("typedef struct {\n  bool active;")]
         view_end = source.index("} synth_view_t;") + len("} synth_view_t;")
         declarations += source[source.rindex("typedef struct {", 0, view_end):view_end]
+        presenter_end = source.index("} synth_presenter_t;") + len("} synth_presenter_t;")
+        declarations += source[source.rindex("typedef struct {", 0, presenter_end):presenter_end]
         functions = production_functions(source, (
             "synth_add_touch_target", "synth_touch_target_at",
             "synth_envelope_value_index", "synth_filter_cutoff_value_index",
             "synth_draw_knob", "synth_draw_envelope", "synth_draw_volume_button",
             "synth_draw_piano", "synth_bottom_height", "synth_editor_bottom",
             "synth_play_graph_height", "synth_tab_button_rect", "synth_tab_at",
-            "synth_tab_name", "synth_piano_note_at", "synth_draw_bottom", "synth_draw_header",
+            "synth_tab_name", "synth_tab_button_font", "synth_draw_button",
+            "synth_piano_note_at", "synth_draw_bottom",
+            "synth_panel_toggle_rect", "synth_draw_header",
             "synth_use_compact_layout", "synth_use_micro_layout", "synth_clear_region",
             "synth_play_wave_panel", "synth_draw_play_waveform", "synth_draw_play",
             "synth_draw_filter_response", "synth_format_frequency", "synth_draw_filter_editor",
             "synth_draw_oscillator_panel", "synth_draw_oscillator2_editor",
-            "synth_draw_wave_editor", "synth_draw_preset_editor", "synth_draw_mode_editor",
+            "synth_draw_wave_editor", "synth_preset_button_rect", "synth_draw_preset_editor",
+            "synth_mode_label",
+            "synth_arp_pattern_label", "synth_mode_value", "synth_arp_bar_position",
+            "synth_draw_arp_bar", "synth_mode_bar_y", "synth_draw_mode_editor",
             "synth_draw_scope_trace", "synth_draw_scope", "synth_draw_editor",
-            "synth_scope_visible", "synth_play_damage", "synth_draw_live_scope",
+            "synth_centered_text_x", "synth_draw_compact_header", "synth_draw_compact_meter",
+            "synth_scope_visible", "synth_present_busy", "synth_present",
+            "synth_play_damage", "synth_draw_live_scope",
             "synth_render", "synth_render_tick"))
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)

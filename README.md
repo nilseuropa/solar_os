@@ -80,6 +80,9 @@ latest results and implement their own display, logging, or application
 behavior. Models and pipelines can outlive the scripts that create them;
 stop or destroy pipelines and explicitly unload models when finished.
 Local cameras are exclusive, so stop another camera owner before opening one.
+Use `camera resolutions` to see which still-image sizes are available for
+JPEG and, on supported sensors, uncompressed RGB565. See
+[Hardware and time commands](doc/manual/commands.hardware.md).
 
 See [Computer vision](doc/manual/vision.md),
 [Model inference](doc/manual/inference.md), and
@@ -93,6 +96,8 @@ and drivers. Use `pkg` to browse a compatible module catalog and install
 modules on storage. Foreground apps appear in the app registry and launch by
 name or through `session create`; resumable apps retain their state when
 switching sessions and release display and audio for the selected app.
+After a firmware update, `pkg` can still list and remove installed modules
+offline. See [Native ELF modules](doc/manual/native-modules.md).
 
 [Apple II Plus](doc/manual/app.apple2.md) and
 [Game Boy](doc/manual/app.gameboy.md) are external foreground apps. Install
@@ -119,8 +124,8 @@ and the suspend/resume contract.
 
 ## Build
 
-SolarOS requires PlatformIO Core 6.2.0 or newer and uses ESP-IDF 5.5.5 through
-the pinned pioarduino Espressif32 platform release `55.03.312-1`.
+SolarOS requires PlatformIO Core 6.2.0 or newer and uses ESP-IDF 6.1.1 through
+the pinned pioarduino Espressif32 platform release `61.04.00`.
 Upgrade Core in the Python environment that provides your `pio` command:
 
 ```sh
@@ -139,6 +144,7 @@ pio run -e qdtech_es3n28p
 pio run -e cl_32
 pio run -e t_lora_pager
 pio run -e t_deck_plus
+pio run -e lilygo_t_hmi
 pio run -e thinknode_m9
 pio run -e waveshare_esp32_s3_sim7670g_4g
 pio run -e waveshare_esp32_s3_epaper_3_97
@@ -154,6 +160,7 @@ pio run -e esp32_devkitc_v4_wrover
 pio run -e ttgo_vga32_v14
 pio run -e esp32_s3_devkitc1_n16r8
 pio run -e goouuu_esp32_s3cam
+pio run -e waveshare_esp32_s3_cam
 pio run -t upload
 pio device monitor -b 115200
 ```
@@ -306,7 +313,7 @@ components remain applicable and must be preserved in redistributions.
 | [U8g2 `e4a5822`](https://github.com/olikraus/u8g2/commit/e4a582214cd4489307917e5decc8d3ee9597eb4a) | Monochrome graphics, text rendering, and selected display drivers | BSD-2-Clause; olikraus and contributors. See the retained [`LICENSE`](components/u8g2/LICENSE), including its separate font notices. |
 | [libwebp `3757b8a`](https://github.com/webmproject/libwebp/commit/3757b8afeb54e305eaef18502812a9a88b7ed662) | WebP decoding | BSD-3-Clause; Google and contributors. See the retained [`AUTHORS`](components/webp_decoder/libwebp/AUTHORS), [`COPYING`](components/webp_decoder/libwebp/COPYING), and [`PATENTS`](components/webp_decoder/libwebp/PATENTS). |
 | [MeshCore `03b6ef4`](https://github.com/meshcore-dev/MeshCore/commit/03b6ef4b0de98fc70b49ef10a6d0d61f8381fb7a) | Mesh packet, identity, contact, channel, and chat protocol subset | Separate notices are retained for MeshCore, `rweather/Crypto`, and Ed25519. See the [provenance and notice index](src/vendor/meshcore/README.solaros.md). |
-| [microReticulum `3087cc7`](https://github.com/zerokelvin-dev/microReticulum/commit/3087cc741f310443d3cb0cd1fb2e5ba6ca86cfc2) with microStore, MsgPack, ArxContainer, ArxTypeTraits, DebugLog and ArduinoJson | Reticulum networking and LXMF messaging | Apache-2.0 for microReticulum and microStore (Chad Attermann and contributors); ISC for the bundled heatshrink; LGPL-2.1-or-later for microStore's Arduino-core `Print.h` and `Stream.h`; MIT for the rest. See [provenance and pins](src/vendor/microreticulum/README.solaros.md) and the retained `LICENSE.*` files. |
+| [solaros-reticulum](https://github.com/vulcanlogic/solaros-reticulum) | External Reticulum and LXMF module with its own vendored sources. | See the module repository. |
 | [Peanut-GB `8e65698`](https://github.com/deltabeard/Peanut-GB/commit/8e656982f08663785794b84823d3e27f856fdb7f) | External Game Boy module emulation and `minigb_apu` audio | MIT; Mahyar Koshkouei, Alex Baines, and contributors. See the retained [provenance and notices](modules/gameboy/main/vendor/peanut_gb/README.solaros.md). |
 | [Reinette II Plus `b272efd`](modules/apple2/README.md) | External Apple II Plus module and 6502 interpreter | MIT; Arthur Ferreira and contributors. See the retained [license and notices](modules/apple2/main/vendor/LICENSE). |
 | [Espressif esp32-doom `085f21b`](modules/doom/README.md) | External DOOM foreground module based on PrBoom 2.5.0 | GPL-2.0-or-later; id Software, PrBoom authors and Espressif. See the retained [license](modules/doom/main/vendor/prboom/COPYING) and [authors](modules/doom/main/vendor/prboom/AUTHORS). |

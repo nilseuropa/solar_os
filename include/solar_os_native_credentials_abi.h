@@ -50,4 +50,6 @@ typedef struct {
     int (*remove_provider)(solar_os_messaging_provider_id_t provider);
     void (*wipe)(void *buffer, size_t size);
     const char *(*kind_name)(solar_os_credential_kind_t kind);
+    /* Borrow the host's storage location label for diagnostics. */
+    const char *(*location)(void);
 } solar_os_native_credentials_api_v1_t;

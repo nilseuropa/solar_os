@@ -6,7 +6,11 @@ file(MAKE_DIRECTORY "${git_gen}")
 set(GIT_ARCH_32 1)
 set(GIT_REGEX_BUILTIN 1)
 set(GIT_SHA1_COLLISIONDETECT 1)
-set(GIT_SHA256_MBEDTLS 1)
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
+    set(GIT_SHA256_BUILTIN 1)
+else()
+    set(GIT_SHA256_MBEDTLS 1)
+endif()
 set(GIT_COMPRESSION_ZLIB 1)
 set(GIT_HTTPPARSER_BUILTIN 1)
 set(GIT_IO_POLL 1)
@@ -51,14 +55,22 @@ foreach(patched IN LISTS git_patched_sources)
     list(REMOVE_ITEM git_sources "${git_src}/${patched}")
     list(APPEND git_sources "${git_gen}/${name}")
 endforeach()
-list(APPEND git_sources "${git_src}/src/util/hash/collisiondetect.c"
-    "${git_src}/src/util/hash/mbedtls.c")
+list(APPEND git_sources "${git_src}/src/util/hash/collisiondetect.c")
+if(GIT_SHA256_BUILTIN)
+    list(APPEND git_sources "${git_src}/src/util/hash/builtin.c"
+        "${git_src}/src/util/hash/rfc6234/sha224-256.c")
+else()
+    list(APPEND git_sources "${git_src}/src/util/hash/mbedtls.c")
+endif()
 idf_component_register(SRCS ${git_sources} solar_os_git_port.c solar_os_git_state.c
     INCLUDE_DIRS "${git_src}/include" "${git_gen}" include
     PRIV_INCLUDE_DIRS . "${git_src}/src/libgit2" "${git_src}/src/libgit2/transports" "${git_src}/src/util"
         "${git_src}/deps/llhttp" "${git_src}/deps/pcre2" "${git_src}/deps/zlib" "${git_src}/deps/xdiff"
     PRIV_REQUIRES mbedtls esp_hw_support lwip
     LDFRAGMENTS git_memory.lf)
+# Use the Git allocator for the bundled zlib's windows and hash tables.
+set_source_files_properties("${git_src}/deps/zlib/zutil.c" PROPERTIES
+    COMPILE_DEFINITIONS MY_ZCALLOC)
 target_compile_options(${COMPONENT_LIB} PRIVATE
     "-include${CMAKE_CURRENT_LIST_DIR}/solar_os_git_port.h"
     -Wno-error -Wno-unused-function -Wno-unused-variable

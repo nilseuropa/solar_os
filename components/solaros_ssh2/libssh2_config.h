@@ -1,0 +1,12 @@
+#pragma once
+
+#define HAVE_INTTYPES_H
+#define HAVE_UNISTD_H
+#define HAVE_SYS_SELECT_H
+#define HAVE_SYS_SOCKET_H
+#define HAVE_SYS_TIME_H
+#define HAVE_GETTIMEOFDAY
+#define HAVE_STRTOLL
+#define HAVE_SNPRINTF
+#define HAVE_EXPLICIT_BZERO
+#define HAVE_O_NONBLOCK

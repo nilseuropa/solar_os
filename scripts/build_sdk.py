@@ -5,6 +5,13 @@ from pathlib import Path
 import subprocess
 
 
+def check_private_cxx_runtime(compiler):
+    """Keep the bundled GCC/Newlib runtime on verified toolchain releases."""
+    version = subprocess.check_output([compiler, "-dumpfullversion"], text=True).strip()
+    if version not in {"14.2.0", "15.2.0"}:
+        raise ValueError(f"Review the private C++ runtime for GCC {version}")
+
+
 def prepare(root, environment, module):
     from solaros_build_lock import acquire_project_build_lock
 

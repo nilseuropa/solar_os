@@ -165,6 +165,7 @@ st7305 = true
 ili9341 = true
 st7796 = true
 st7789 = true
+st7789_i80 = true
 gc9a01 = true
 ili9488 = true
 spd2010 = true

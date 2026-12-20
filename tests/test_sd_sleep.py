@@ -28,6 +28,7 @@ class SdSleepTest(unittest.TestCase):
 #define GPIO_NUM_NC -1
 #define GPIO_MODE_OUTPUT 2
 #define GPIO_PULLUP_DISABLE 0
+#define GPIO_PULLUP_ENABLE 1
 #define GPIO_PULLDOWN_DISABLE 0
 #define GPIO_INTR_DISABLE 0
 #define SPI_DMA_CH_AUTO 3
@@ -47,6 +48,7 @@ typedef struct {
 } solar_os_bus_spi_config_t;
 typedef struct { int mosi_io_num, miso_io_num, sclk_io_num, quadwp_io_num, quadhd_io_num, max_transfer_sz; } spi_bus_config_t;
 static bool output[64], sleep_switch[64];
+static bool pullup[64];
 static unsigned level[64], config_calls, bus_starts;
 static int fail_retention = -1;
 static bool storage_power_configured;
@@ -55,8 +57,12 @@ static uint64_t gpio_pin_mask(int pin) { return gpio_valid(pin) ? 1ULL << pin : 
 static esp_err_t gpio_config(const gpio_config_t *config) {
     config_calls++;
     assert(config->mode == GPIO_MODE_OUTPUT);
-    for (int pin = 0; pin < 64; pin++)
-        if (config->pin_bit_mask & (1ULL << pin)) output[pin] = true;
+    for (int pin = 0; pin < 64; pin++) {
+        if (config->pin_bit_mask & (1ULL << pin)) {
+            output[pin] = true;
+            pullup[pin] = config->pull_up_en == GPIO_PULLUP_ENABLE;
+        }
+    }
     return ESP_OK;
 }
 static esp_err_t gpio_set_level(int pin, unsigned value) {
@@ -91,6 +97,7 @@ static esp_err_t spi_bus_initialize(int host, const spi_bus_config_t *bus, int d
         source += r'''
 static void reset(void) {
     memset(output, 0, sizeof(output));
+    memset(pullup, 0, sizeof(pullup));
     memset(level, 0, sizeof(level));
     /* ESP-IDF's GPIO reset workaround isolates pins during light sleep. */
     memset(sleep_switch, 1, sizeof(sleep_switch));
@@ -112,6 +119,8 @@ int main(void) {
     assert(ili9341_configure_control_pins(&display) == ESP_OK);
     assert(gpio_set_level(BACKLIGHT_PIN, 1) == ESP_OK);
     assert(solar_os_routed_spi_start(&bus, false, &initialized) == ESP_OK && initialized);
+    /* A released SPI device can leave its chip select high impedance. */
+    for (size_t i = 0; i < 3; i++) assert(pullup[selects[i]]);
     for (unsigned cycle = 0; cycle < 5; cycle++) {
         /* Retain the card's power and SPI session while FAT stays mounted. */
         assert(driven_during_sleep(10, 1));

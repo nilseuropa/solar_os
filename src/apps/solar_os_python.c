@@ -6658,6 +6658,7 @@ static mp_obj_t solaros_messages_instances(void)
 MP_DEFINE_CONST_FUN_OBJ_0(solaros_messages_instances_obj, solaros_messages_instances);
 static mp_obj_t solaros_messages_classes(void)
 {
+    (void)solar_os_messaging_discover();
     mp_obj_t list = mp_obj_new_list(0, NULL);
     char cursor[16] = ""; solar_os_messaging_class_status_t status;
     while (solar_os_messaging_class_next(cursor, &status)) {

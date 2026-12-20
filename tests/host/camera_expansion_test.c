@@ -6,6 +6,7 @@
 #include "sdkconfig.h"
 #include "driver/gpio.h"
 #include "esp_camera.h"
+#include "img_converters.h"
 #include "i2c_bus.h"
 #include "solar_os_buses.h"
 #include "solar_os_board.h"
@@ -17,7 +18,11 @@
 #include "solar_os_resources.h"
 #include "solar_os_stream.h"
 
-const camera_sensor_info_t camera_sensor[] = {{0x26, "OV2640", FRAMESIZE_VGA}, {OV5640_PID, "OV5640", FRAMESIZE_VGA}};
+const camera_sensor_info_t camera_sensor[] = {
+    {OV2640_PID, "OV2640", FRAMESIZE_VGA, true},
+    {OV5640_PID, "OV5640", FRAMESIZE_VGA, true},
+    {GC2145_PID, "GC2145", FRAMESIZE_VGA, false},
+};
 const resolution_info_t resolution[] = {{320, 240}, {320, 320}, {640, 480}};
 static sensor_t sensor = {.id.PID = 0x26};
 static sensor_t reconfigured_sensor;
@@ -28,10 +33,13 @@ static bool fail_reconfigure;
 static unsigned reconfigurations;
 static camera_config_t native;
 static uint8_t jpeg[] = {0xff, 0xd8, 0xff, 0xd9};
+static uint8_t rgb565[320 * 240 * 2];
 static camera_fb_t fb = {.buf = jpeg, .len = sizeof(jpeg), .format = PIXFORMAT_JPEG,
                         .timestamp = {.tv_sec = 1, .tv_usec = 1234}};
 static unsigned starts, stops, releases, allocations;
 static bool fail_start, fail_stop, fail_capture;
+static bool fail_jpeg_allocation;
+static unsigned jpeg_rejections;
 static unsigned bus_lookups, bus_locks;
 static bool bus_locked;
 static esp_err_t bus_result = ESP_OK;
@@ -148,6 +156,15 @@ void *solar_os_memory_calloc(size_t count, size_t size,
     allocations++;
     return calloc(count, size);
 }
+void *solar_os_memory_realloc(void *ptr, size_t size,
+                             solar_os_memory_class_t cls, const char *tag)
+{
+    assert(cls == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
+    assert(strcmp(tag, "camera.jpeg") == 0);
+    if (fail_jpeg_allocation) return NULL;
+    if (ptr == NULL) allocations++;
+    return realloc(ptr, size);
+}
 void solar_os_memory_free(void *ptr) { assert(allocations > 0U); allocations--; free(ptr); }
 esp_err_t esp_camera_init(const camera_config_t *config)
 {
@@ -160,6 +177,10 @@ esp_err_t esp_camera_init(const camera_config_t *config)
     xclk_routed = true;
     xclk_low = xclk_output = false;
     if (fail_start) return ESP_ERR_NO_MEM;
+    if (sensor.id.PID == GC2145_PID && config->pixel_format == PIXFORMAT_JPEG) {
+        jpeg_rejections++;
+        return ESP_ERR_NOT_SUPPORTED;
+    }
     starts++;
     if (!sensor.id.PID && active_sensor) sensor.id.PID = active_sensor->id.PID;
     active_sensor = &sensor;
@@ -169,6 +190,9 @@ esp_err_t esp_camera_init(const camera_config_t *config)
     sensor.status.framesize = native.frame_size;
     fb.width = resolution[native.frame_size].width;
     fb.height = resolution[native.frame_size].height;
+    fb.format = config->pixel_format;
+    fb.buf = fb.format == PIXFORMAT_RGB565 ? rgb565 : jpeg;
+    fb.len = fb.format == PIXFORMAT_RGB565 ? sizeof(rgb565) : sizeof(jpeg);
     return ESP_OK;
 }
 esp_err_t esp_camera_deinit(void)
@@ -217,6 +241,14 @@ esp_err_t solar_os_log_write(solar_os_log_level_t level, const char *tag,
 camera_fb_t *esp_camera_fb_get(void)
 { assert(xclk_routed); return fail_capture ? NULL : &fb; }
 void esp_camera_fb_return(camera_fb_t *frame) { assert(frame == &fb); releases++; }
+
+bool frame2jpg_cb(camera_fb_t *frame, uint8_t quality, jpg_out_cb cb, void *arg)
+{
+    assert(frame == &fb && frame->format == PIXFORMAT_RGB565 && quality == 82U);
+    const size_t written = cb(arg, 0, jpeg, 2);
+    (void)cb(arg, written, jpeg + 2, 2);
+    return true;
+}
 
 static esp_err_t pending_open(void *user, const char *owner,
                                const solar_os_stream_open_options_t *options,
@@ -547,6 +579,82 @@ int main(void)
     assert(solar_os_stream_release_frame(&handle, &frame) == ESP_OK);
     assert(solar_os_stream_close_ex(&handle) == ESP_OK);
     assert_xclk_stopped();
+    assert(driver->detach("camera0") == ESP_OK);
+    solar_os_resource_release_owner("camera0");
+    assert(allocations == 0U && solar_os_resource_claim_count() == 0U);
+    /* A raw-only sensor still publishes JPEG and returns its DMA buffer even
+     * when encoding fails. The software output owns a separate frame lease. */
+    sensor.id.PID = GC2145_PID;
+    assert(driver->attach("camera0", pins, 16U) == ESP_OK);
+    assert(solar_os_stream_open("camera0", "viewer", &handle) == ESP_OK);
+    assert(native.pixel_format == PIXFORMAT_RGB565 && jpeg_rejections == 1U);
+    const unsigned before_raw = releases;
+    fail_jpeg_allocation = true;
+    assert(solar_os_stream_acquire_frame(&handle, &frame) == ESP_ERR_NO_MEM);
+    assert(releases == before_raw + 1U && allocations == 1U);
+    fail_jpeg_allocation = false;
+    assert(solar_os_stream_acquire_frame(&handle, &frame) == ESP_OK);
+    assert(frame.length == sizeof(jpeg) && memcmp(frame.data, jpeg, sizeof(jpeg)) == 0);
+    assert(frame.width == 320U && frame.height == 240U && frame.timestamp_us == 1001234U);
+    assert(releases == before_raw + 2U && allocations == 2U);
+    assert(solar_os_stream_release_frame(&handle, &frame) == ESP_OK && allocations == 1U);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    assert(solar_os_stream_open("camera0", "viewer", &handle) == ESP_OK);
+    assert(native.pixel_format == PIXFORMAT_RGB565 && jpeg_rejections == 1U);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    /* Explicit raw capture leases the original buffer and never calls the
+     * encoder. A JPEG caller can only capture after starting its own format. */
+    assert(solar_os_camera_get_format_resolutions(
+        SOLAR_OS_CAMERA_FORMAT_RGB565, modes, 3, &count) == ESP_OK && count == 3U);
+    assert(modes[0].width == 320U && modes[2].width == 640U);
+    assert(solar_os_camera_acquire("raw", &owner) == ESP_OK);
+    const solar_os_camera_config_t config = solar_os_camera_default_config();
+    assert(solar_os_camera_start(&owner, &config) == ESP_OK);
+    const unsigned before_format_change = starts;
+    assert(solar_os_camera_start_format(&owner, &config, SOLAR_OS_CAMERA_FORMAT_RGB565) == ESP_OK);
+    assert(starts == before_format_change + 1U);
+    solar_os_camera_format_t format;
+    assert(solar_os_camera_get_status_with_format(&status, &format) == ESP_OK &&
+           format == SOLAR_OS_CAMERA_FORMAT_RGB565);
+    const solar_os_camera_frame_t *raw_frame = NULL;
+    const unsigned before_raw_frame = releases;
+    assert(solar_os_camera_capture(&owner, &raw_frame) == ESP_ERR_INVALID_STATE);
+    fail_jpeg_allocation = true;
+    rgb565[0] = 0xf8;
+    rgb565[1] = 0x00;
+    assert(solar_os_camera_capture_format(&owner, SOLAR_OS_CAMERA_FORMAT_RGB565, &raw_frame) == ESP_OK);
+    assert(raw_frame->data == rgb565 && raw_frame->length == sizeof(rgb565));
+    assert(raw_frame->data[0] == 0xf8 && raw_frame->data[1] == 0x00);
+    assert(releases == before_raw_frame && allocations == 1U);
+    assert(solar_os_camera_start(&owner, &config) == ESP_ERR_INVALID_STATE);
+    assert(solar_os_camera_release_frame(&owner, raw_frame) == ESP_OK);
+    assert(releases == before_raw_frame + 1U && allocations == 1U);
+    assert(solar_os_camera_release_owner(&owner) == ESP_OK);
+    fail_jpeg_allocation = false;
+    assert(solar_os_stream_open("camera0", "viewer", &handle) == ESP_OK);
+    assert(solar_os_stream_acquire_frame(&handle, &frame) == ESP_OK);
+    assert(frame.length == sizeof(jpeg) && memcmp(frame.data, jpeg, sizeof(jpeg)) == 0);
+    assert(solar_os_stream_release_frame(&handle, &frame) == ESP_OK);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    assert(driver->detach("camera0") == ESP_OK);
+    solar_os_resource_release_owner("camera0");
+
+    /* OV5640 can start directly in RGB565. Its low-byte-first pixels are
+     * normalized in place. Switching back restores native JPEG capture. */
+    sensor.id.PID = OV5640_PID;
+    assert(driver->attach("camera0", pins, 16U) == ESP_OK);
+    assert(solar_os_camera_acquire("raw", &owner) == ESP_OK);
+    assert(solar_os_camera_start_format(&owner, &config, SOLAR_OS_CAMERA_FORMAT_RGB565) == ESP_OK);
+    rgb565[0] = 0x00;
+    rgb565[1] = 0xf8;
+    assert(solar_os_camera_capture_format(&owner, SOLAR_OS_CAMERA_FORMAT_RGB565, &raw_frame) == ESP_OK);
+    assert(raw_frame->data == rgb565 && raw_frame->data[0] == 0xf8 && raw_frame->data[1] == 0x00);
+    assert(solar_os_camera_release_frame(&owner, raw_frame) == ESP_OK);
+    assert(solar_os_camera_start(&owner, &config) == ESP_OK && native.pixel_format == PIXFORMAT_JPEG);
+    assert(solar_os_camera_capture(&owner, &raw_frame) == ESP_OK && raw_frame->data == jpeg);
+    assert(solar_os_camera_release_frame(&owner, raw_frame) == ESP_OK);
+    assert(solar_os_camera_stop(&owner) == ESP_OK);
+    assert(solar_os_camera_release_owner(&owner) == ESP_OK);
     assert(driver->detach("camera0") == ESP_OK);
     solar_os_resource_release_owner("camera0");
     assert(allocations == 0U && solar_os_resource_claim_count() == 0U);

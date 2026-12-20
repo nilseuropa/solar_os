@@ -30,12 +30,15 @@
 #define OSCILLATOR_MIX_STEP 1024U
 #define OSCILLATOR_WAVE_CROSSFADE_STEP 1024U
 #define OSCILLATOR_PITCH_RAMP_FRAMES 64U
+#define VOICE_RETRIGGER_MS 2U
+#define VOICE_VELOCITY_SCALE 128U
 #define VOICE_RENDER_LOCK_WAIT_MS 1U
 #define MONO_HELD_MAX 16U
 
 typedef enum {
     VOICE_STAGE_OFF = 0,
     VOICE_STAGE_ATTACK,
+    VOICE_STAGE_REATTACK,
     VOICE_STAGE_DECAY,
     VOICE_STAGE_SUSTAIN,
     VOICE_STAGE_RELEASE,
@@ -44,7 +47,9 @@ typedef enum {
 typedef struct {
     bool active;
     uint32_t frequency_hz;
-    uint8_t velocity;
+    uint16_t velocity_gain;
+    uint16_t velocity_target;
+    uint16_t velocity_step;
     solar_os_synth_voice_config_t config;
     voice_stage_t stage;
     uint32_t envelope;
@@ -56,6 +61,7 @@ typedef struct {
     uint32_t phase_step;
     uint32_t phase_step_target;
     uint32_t glide_frames_remaining;
+    uint32_t initial_glide_from_hz;
     uint32_t oscillator2_phase;
     uint32_t oscillator2_phase_step;
     uint32_t oscillator2_phase_step_target;
@@ -275,6 +281,13 @@ static uint32_t envelope_step(uint32_t distance,
     return step > UINT32_MAX ? UINT32_MAX : (uint32_t)step;
 }
 
+static uint32_t attack_time_ms(voice_stage_t stage, uint32_t attack_ms)
+{
+    return stage == VOICE_STAGE_REATTACK && attack_ms < VOICE_RETRIGGER_MS
+               ? VOICE_RETRIGGER_MS
+               : attack_ms;
+}
+
 static uint32_t sustain_level(const synth_voice_t *voice)
 {
     return ((uint32_t)voice->config.sustain_percent * ENVELOPE_MAX) / 100U;
@@ -358,8 +371,9 @@ static void voice_enter_stage(synth_voice_t *voice,
     voice->stage = stage;
     switch (stage) {
     case VOICE_STAGE_ATTACK:
+    case VOICE_STAGE_REATTACK:
         voice->envelope_step = envelope_step(ENVELOPE_MAX - voice->envelope,
-                                             voice->config.attack_ms,
+                                             attack_time_ms(stage, voice->config.attack_ms),
                                              sample_rate);
         break;
     case VOICE_STAGE_DECAY: {
@@ -389,9 +403,10 @@ static void voice_enter_filter_stage(synth_voice_t *voice,
     voice->filter_stage = stage;
     switch (stage) {
     case VOICE_STAGE_ATTACK:
+    case VOICE_STAGE_REATTACK:
         voice->filter_envelope_step = envelope_step(
             ENVELOPE_MAX - voice->filter_envelope,
-            voice->config.filter.attack_ms,
+            attack_time_ms(stage, voice->config.filter.attack_ms),
             sample_rate);
         break;
     case VOICE_STAGE_DECAY: {
@@ -441,23 +456,37 @@ static uint32_t voice_oscillator2_phase_step_for_frequency(
                       (double)sample_rate);
 }
 
+static void voice_update_velocity_step(synth_voice_t *voice)
+{
+    const uint32_t distance = voice->velocity_target > voice->velocity_gain
+                                  ? voice->velocity_target - voice->velocity_gain
+                                  : voice->velocity_gain - voice->velocity_target;
+    voice->velocity_step = (uint16_t)envelope_step(distance, VOICE_RETRIGGER_MS,
+                                                  voice->sample_rate);
+}
+
+static void voice_set_frequency(synth_voice_t *voice,
+                                uint32_t frequency_hz,
+                                uint16_t glide_ms);
+
 static void voice_prepare_rate(synth_voice_t *voice, uint32_t sample_rate)
 {
     if (voice->sample_rate == sample_rate) {
         return;
     }
     voice->sample_rate = sample_rate;
-    voice->phase_step_target =
-        voice_phase_step_for_frequency(voice->frequency_hz, sample_rate);
-    voice->phase_step = voice->phase_step_target;
-    voice->oscillator2_phase_step_target =
-        voice_oscillator2_phase_step_for_frequency(voice->frequency_hz,
-                                                   sample_rate);
-    voice->oscillator2_phase_step = voice->oscillator2_phase_step_target;
-    voice->glide_frames_remaining = 0U;
-    voice->oscillator2_pitch_ramp_remaining = 0U;
+    const uint32_t from_hz = voice->initial_glide_from_hz;
+    if (from_hz != 0U) {
+        voice->phase_step = voice_phase_step_for_frequency(from_hz, sample_rate);
+        voice->oscillator2_phase_step =
+            voice_oscillator2_phase_step_for_frequency(from_hz, sample_rate);
+        voice->initial_glide_from_hz = 0U;
+    }
+    voice_set_frequency(voice, voice->frequency_hz,
+                        from_hz != 0U ? voice_state.performance.glide_ms : 0U);
     voice_enter_stage(voice, voice->stage, sample_rate);
     voice_enter_filter_stage(voice, voice->filter_stage, sample_rate);
+    voice_update_velocity_step(voice);
     voice->filter_coefficient_index = UINT16_MAX;
     voice->filter_control_countdown = 0;
 }
@@ -466,6 +495,7 @@ static void voice_advance_envelope(synth_voice_t *voice, uint32_t sample_rate)
 {
     switch (voice->stage) {
     case VOICE_STAGE_ATTACK:
+    case VOICE_STAGE_REATTACK:
         if (voice->envelope_step >= ENVELOPE_MAX - voice->envelope) {
             voice->envelope = ENVELOPE_MAX;
             voice_enter_stage(voice, VOICE_STAGE_DECAY, sample_rate);
@@ -501,6 +531,7 @@ static void voice_advance_filter_envelope(synth_voice_t *voice,
 {
     switch (voice->filter_stage) {
     case VOICE_STAGE_ATTACK:
+    case VOICE_STAGE_REATTACK:
         if (voice->filter_envelope_step >=
             ENVELOPE_MAX - voice->filter_envelope) {
             voice->filter_envelope = ENVELOPE_MAX;
@@ -531,6 +562,22 @@ static void voice_advance_filter_envelope(synth_voice_t *voice,
         break;
     default:
         break;
+    }
+}
+
+static void voice_advance_velocity(synth_voice_t *voice)
+{
+    if (voice->velocity_gain == voice->velocity_target) {
+        return;
+    }
+    const int32_t difference = (int32_t)voice->velocity_target - voice->velocity_gain;
+    const int32_t step = voice->velocity_step;
+    if (difference > step) {
+        voice->velocity_gain += voice->velocity_step;
+    } else if (difference < -step) {
+        voice->velocity_gain -= voice->velocity_step;
+    } else {
+        voice->velocity_gain = voice->velocity_target;
     }
 }
 
@@ -922,11 +969,12 @@ static void voice_render(int16_t *samples,
              * constant, which would otherwise convert negative PCM to a large
              * positive value before division and clip it to +INT16_MAX. */
             const int32_t velocity_sample =
-                (wave * (int32_t)voice->velocity) /
-                (int32_t)SOLAR_OS_SYNTH_VOICE_VELOCITY_MAX;
+                (wave * (int32_t)voice->velocity_gain) /
+                (int32_t)(SOLAR_OS_SYNTH_VOICE_VELOCITY_MAX * VOICE_VELOCITY_SCALE);
             mixed += (int32_t)(((int64_t)velocity_sample * voice->envelope) >> 16);
             active_voices++;
             envelope_total += voice->envelope;
+            voice_advance_velocity(voice);
             voice_advance_filter_envelope(voice, sample_rate);
             voice_advance_envelope(voice, sample_rate);
         }
@@ -1279,7 +1327,7 @@ static void voice_start(synth_voice_t *voice,
     memset(voice, 0, sizeof(*voice));
     voice->active = true;
     voice->frequency_hz = frequency_hz;
-    voice->velocity = velocity;
+    voice->velocity_gain = voice->velocity_target = velocity * VOICE_VELOCITY_SCALE;
     voice->config = voice_state.config;
     voice->noise = NOISE_SEED ^ frequency_hz;
     voice->oscillator2_noise = NOISE_SEED ^ frequency_hz ^ 0xa5a5a5a5U;
@@ -1289,32 +1337,50 @@ static void voice_start(synth_voice_t *voice,
     voice_enter_filter_stage(voice, VOICE_STAGE_ATTACK, 0);
 }
 
+static void voice_retrigger(synth_voice_t *voice, uint8_t velocity)
+{
+    /* Continue the ringing oscillators and filter from their current state.
+     * Smooth a new strike even when its configured attack is instantaneous. */
+    voice->velocity_target = velocity * VOICE_VELOCITY_SCALE;
+    voice_update_velocity_step(voice);
+    voice->age = ++voice_state.next_age;
+    voice_enter_stage(voice, VOICE_STAGE_REATTACK, voice->sample_rate);
+    voice_enter_filter_stage(voice, VOICE_STAGE_REATTACK, voice->sample_rate);
+}
+
 static void voice_mono_retarget(synth_voice_t *voice,
-                                const mono_held_note_t *note)
+                                const mono_held_note_t *note,
+                                bool glide_across_gate)
 {
     const bool retrigger = voice->stage == VOICE_STAGE_RELEASE;
-    voice->velocity = note->velocity;
+    const uint16_t glide_ms = retrigger && !glide_across_gate
+                                  ? 0U : voice_state.performance.glide_ms;
     voice->config = voice_state.config;
-    voice->age = ++voice_state.next_age;
-    voice_set_frequency(voice,
-                        note->frequency_hz,
-                        retrigger ? 0U : voice_state.performance.glide_ms);
+    /* A repeated arp step can continue the slide already in progress. */
+    if (!glide_across_gate || glide_ms == 0U || voice->frequency_hz != note->frequency_hz) {
+        voice_set_frequency(voice, note->frequency_hz, glide_ms);
+    }
     if (retrigger) {
-        voice_enter_stage(voice, VOICE_STAGE_ATTACK, voice->sample_rate);
-        voice_enter_filter_stage(voice,
-                                 VOICE_STAGE_ATTACK,
-                                 voice->sample_rate);
+        voice_retrigger(voice, note->velocity);
+    } else {
+        voice->velocity_gain = voice->velocity_target =
+            note->velocity * VOICE_VELOCITY_SCALE;
+        voice->age = ++voice_state.next_age;
     }
     voice->filter_coefficient_index = UINT16_MAX;
     voice->filter_control_countdown = 0U;
 }
 
-esp_err_t solar_os_synth_voice_note_on(const char *owner,
-                                       uint32_t frequency_hz,
-                                       uint8_t velocity)
+esp_err_t solar_os_synth_voice_note_on_from(const char *owner,
+                                           uint32_t frequency_hz,
+                                           uint8_t velocity,
+                                           uint32_t previous_frequency_hz)
 {
     if (frequency_hz < SOLAR_OS_SYNTH_VOICE_FREQUENCY_MIN_HZ ||
         frequency_hz > SOLAR_OS_SYNTH_VOICE_FREQUENCY_MAX_HZ ||
+        (previous_frequency_hz != 0U &&
+         (previous_frequency_hz < SOLAR_OS_SYNTH_VOICE_FREQUENCY_MIN_HZ ||
+          previous_frequency_hz > SOLAR_OS_SYNTH_VOICE_FREQUENCY_MAX_HZ)) ||
         velocity == 0 || velocity > SOLAR_OS_SYNTH_VOICE_VELOCITY_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -1331,8 +1397,10 @@ esp_err_t solar_os_synth_voice_note_on(const char *owner,
         if (voice == NULL) {
             voice = &voice_state.voices[0];
             voice_start(voice, frequency_hz, velocity);
+            if (previous_frequency_hz != frequency_hz)
+                voice->initial_glide_from_hz = previous_frequency_hz;
         } else {
-            voice_mono_retarget(voice, note);
+            voice_mono_retarget(voice, note, previous_frequency_hz != 0U);
         }
         voice_unlock();
         return ESP_OK;
@@ -1343,8 +1411,13 @@ esp_err_t solar_os_synth_voice_note_on(const char *owner,
     for (size_t i = 0; i < SOLAR_OS_SYNTH_VOICE_MAX; i++) {
         synth_voice_t *voice = &voice_state.voices[i];
         if (voice->active && voice->frequency_hz == frequency_hz) {
-            selected = voice;
-            break;
+            if (voice->envelope == 0U) {
+                voice_start(voice, frequency_hz, velocity);
+            } else {
+                voice_retrigger(voice, velocity);
+            }
+            voice_unlock();
+            return ESP_OK;
         }
         if (!voice->active && selected == NULL) {
             selected = voice;
@@ -1364,6 +1437,13 @@ esp_err_t solar_os_synth_voice_note_on(const char *owner,
     voice_start(selected, frequency_hz, velocity);
     voice_unlock();
     return ESP_OK;
+}
+
+esp_err_t solar_os_synth_voice_note_on(const char *owner,
+                                       uint32_t frequency_hz,
+                                       uint8_t velocity)
+{
+    return solar_os_synth_voice_note_on_from(owner, frequency_hz, velocity, 0U);
 }
 
 esp_err_t solar_os_synth_voice_note_off(const char *owner,
@@ -1392,7 +1472,7 @@ esp_err_t solar_os_synth_voice_note_off(const char *owner,
         if (voice != NULL && voice->frequency_hz == frequency_hz) {
             const mono_held_note_t *latest = voice_mono_held_latest();
             if (latest != NULL) {
-                voice_mono_retarget(voice, latest);
+                voice_mono_retarget(voice, latest, false);
             } else if (voice->stage != VOICE_STAGE_RELEASE) {
                 voice_enter_stage(voice,
                                   VOICE_STAGE_RELEASE,

@@ -8,10 +8,14 @@
 typedef enum { FRAMESIZE_QVGA, FRAMESIZE_320X320, FRAMESIZE_VGA, FRAMESIZE_INVALID } framesize_t;
 typedef struct { uint16_t width, height; } resolution_info_t;
 extern const resolution_info_t resolution[];
-enum { PIXFORMAT_JPEG, CAMERA_FB_IN_PSRAM, CAMERA_GRAB_WHEN_EMPTY, CAMERA_GRAB_LATEST };
-#define CAMERA_MODEL_MAX 2
+enum { PIXFORMAT_JPEG, PIXFORMAT_RGB565, CAMERA_FB_IN_PSRAM, CAMERA_GRAB_WHEN_EMPTY, CAMERA_GRAB_LATEST };
+#define CAMERA_MODEL_MAX 3
+#define OV2640_PID 0x26
+#define OV3660_PID 0x3660
 #define OV5640_PID 0x5640
-typedef struct { int pid; const char *name; framesize_t max_size; } camera_sensor_info_t;
+#define GC0308_PID 0x9b
+#define GC2145_PID 0x2145
+typedef struct { int pid; const char *name; framesize_t max_size; bool support_jpeg; } camera_sensor_info_t;
 extern const camera_sensor_info_t camera_sensor[CAMERA_MODEL_MAX];
 typedef struct sensor_s {
     struct { uint16_t PID; } id;

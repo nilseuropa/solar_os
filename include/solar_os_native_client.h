@@ -126,6 +126,7 @@
 #include "solar_os_native_rtc_provider_abi.h"
 #include "solar_os_native_rtsp_auth_abi.h"
 #include "solar_os_native_rtsp_client_abi.h"
+#include "solar_os_native_saved_config_abi.h"
 #include "solar_os_native_sc2_abi.h"
 #include "solar_os_native_sc2_profile_abi.h"
 #include "solar_os_native_sc2_relay_abi.h"

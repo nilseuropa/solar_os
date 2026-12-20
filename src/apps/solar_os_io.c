@@ -1105,7 +1105,7 @@ static esp_err_t io_bus_create_command(const solar_os_bus_info_t *bus,
         if (host == NULL) {
             return ESP_ERR_INVALID_ARG;
         }
-        char miso[12];
+        char miso[16];
         if (bus->config.spi.miso_pin >= 0) {
             snprintf(miso, sizeof(miso), "gpio%d", bus->config.spi.miso_pin);
         } else {

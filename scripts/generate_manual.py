@@ -93,7 +93,6 @@ DERIVED_ALIAS_OWNERS = {
     ("command.link", "link"): "link",
     ("command.meshcore", "meshcore"): "meshcore",
     ("command.motor", "motor"): "motor",
-    ("command.reticulum", "reticulum"): "reticulum",
     ("command.mqtt", "mqtt"): "network",
     ("command.network", "network"): "network",
     ("command.neopixel", "neopixel"): "expansion",
