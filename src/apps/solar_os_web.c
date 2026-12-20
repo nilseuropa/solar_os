@@ -621,13 +621,53 @@ static void web_view_source(void)
 }
 
 #else
+/* Without the dispatcher package the handoff rides the open-file
+ * contract alone: the page source lands where it always did, and the
+ * request is staged straight into the editor's data directory. */
 static void web_plumb_poll(void)
 {
 }
 
 static void web_view_source(void)
 {
-    web_set_status("[ NO PLUMB ]");
+    if (web.html == NULL || web.html_len == 0) {
+        web_set_status("no page to source");
+        return;
+    }
+    char dir[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    if (solar_os_storage_default_path(".web", dir, sizeof(dir)) != ESP_OK ||
+        solar_os_storage_makedirs(dir, true) != ESP_OK ||
+        solar_os_storage_join_path(dir, "source.html", path,
+            sizeof(path)) != ESP_OK ||
+        solar_os_storage_write_file(path, web.html, web.html_len,
+            false) != ESP_OK) {
+        web_set_status("source save failed");
+        return;
+    }
+    char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
+    char open_path[SOLAR_OS_STORAGE_PATH_MAX + 8];
+    char staged[SOLAR_OS_STORAGE_PATH_MAX + 16];
+    if (solar_os_storage_default_path(".edit", edit_dir, sizeof(edit_dir)) !=
+            ESP_OK ||
+        solar_os_storage_makedirs(edit_dir, true) != ESP_OK) {
+        web_set_status("source save failed");
+        return;
+    }
+    snprintf(open_path, sizeof(open_path), "%s/open", edit_dir);
+    snprintf(staged, sizeof(staged), "%s/open.tmp", edit_dir);
+    char request[SOLAR_OS_STORAGE_PATH_MAX + 64];
+    const int written = snprintf(request, sizeof(request),
+        "to: edit\npath: %s\nfocus: yes\n", path);
+    if (written <= 0 || (size_t)written >= sizeof(request) ||
+        solar_os_storage_write_file(staged, request, (size_t)written,
+            false) != ESP_OK ||
+        solar_os_storage_rename(staged, open_path) != ESP_OK) {
+        (void)solar_os_storage_remove(staged);
+        web_set_status("source save failed");
+        return;
+    }
+    web_set_status("source staged; open edit");
 }
 #endif
 

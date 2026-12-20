@@ -24,13 +24,17 @@
   (`<volume>/sys/app/<slug>/<slug>.rom`, the Volvelle install convention)
   are plumb targets launched with workspace-relative argv deep links.
   Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
-  `.epub` to `reader`) and argv-only targets are seeded on first start
+  `.epub` to `reader`) and targets are seeded on first start
   when the operator has not created `/.plumb/routes` or
-  `/.plumb/targets`. The consumer runs at 1 Hz — or immediately after a
-  producer posts — stat-checks the routing tables and only re-reads them
-  when they change, and keeps its tables, drop text, parsed message, and
-  open-request scratch in the dispatcher state rather than the task
-  stack. See `doc/design/plumb.md`.
+  `/.plumb/targets`; the seeded `edit` target registers its data
+  directory as the open-file convention, so builds without the
+  dispatcher package deliver the same handoff through direct staging.
+  The consumer runs at 1 Hz — or immediately after a
+  producer posts — and pulses: one stat of the drop directory and the
+  two routing tables per tick, draining only when one moved, a producer
+  nudged, or a 30 s fallback elapsed. Tables, drop text, parsed message,
+  and the open-request scratch live in the dispatcher state rather than
+  the task stack. See `doc/design/plumb.md`.
 
 ## 4.x
 

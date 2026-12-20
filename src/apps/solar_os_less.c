@@ -643,6 +643,21 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+static size_t less_current_line(void)
+{
+    /* The top of the viewport, counted in logical lines; close enough for
+     * an editor handoff even when long lines wrap. */
+    size_t line = 1;
+    const size_t limit = less_state.top_offset < less_state.len ?
+        less_state.top_offset : less_state.len;
+    for (size_t i = 0; i < limit; i++) {
+        if (less_state.buffer[i] == '\n') {
+            line++;
+        }
+    }
+    return line;
+}
+
 #if SOLAR_OS_PACKAGE_SERVICE_PLUMB
 static char less_plumb_nonce[9];
 static int less_plumb_pending;
@@ -674,21 +689,6 @@ static void less_plumb_poll(void)
         less_plumb_pending = 0;
         less_set_message("plumb: no response");
     }
-}
-
-static size_t less_current_line(void)
-{
-    /* The top of the viewport, counted in logical lines; close enough for
-     * an editor handoff even when long lines wrap. */
-    size_t line = 1;
-    const size_t limit = less_state.top_offset < less_state.len ?
-        less_state.top_offset : less_state.len;
-    for (size_t i = 0; i < limit; i++) {
-        if (less_state.buffer[i] == '\n') {
-            line++;
-        }
-    }
-    return line;
 }
 
 static void less_edit_current(solar_os_context_t *ctx)
@@ -726,6 +726,9 @@ static void less_edit_current(solar_os_context_t *ctx)
 }
 
 #else
+/* Without the dispatcher package the handoff rides the open-file
+ * contract alone: the request is staged straight into the editor's
+ * data directory, with the viewed line for the position handoff. */
 static void less_plumb_poll(void)
 {
 }
@@ -737,7 +740,30 @@ static void less_edit_current(solar_os_context_t *ctx)
         less_set_message("not a file");
         return;
     }
-    less_set_message("[ NO PLUMB ]");
+    char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
+    char open_path[SOLAR_OS_STORAGE_PATH_MAX + 8];
+    char staged[SOLAR_OS_STORAGE_PATH_MAX + 16];
+    if (solar_os_storage_default_path(".edit", edit_dir, sizeof(edit_dir)) !=
+            ESP_OK ||
+        solar_os_storage_makedirs(edit_dir, true) != ESP_OK) {
+        less_set_message("handoff failed");
+        return;
+    }
+    snprintf(open_path, sizeof(open_path), "%s/open", edit_dir);
+    snprintf(staged, sizeof(staged), "%s/open.tmp", edit_dir);
+    char request[SOLAR_OS_STORAGE_PATH_MAX + 96];
+    const int written = snprintf(request, sizeof(request),
+        "to: edit\npath: %s\nline: %u\nfocus: yes\n",
+        less_state.path, (unsigned)less_current_line());
+    if (written <= 0 || (size_t)written >= sizeof(request) ||
+        solar_os_storage_write_file(staged, request, (size_t)written,
+            false) != ESP_OK ||
+        solar_os_storage_rename(staged, open_path) != ESP_OK) {
+        (void)solar_os_storage_remove(staged);
+        less_set_message("handoff failed");
+        return;
+    }
+    less_set_message("staged; open edit to continue");
 }
 #endif
 
