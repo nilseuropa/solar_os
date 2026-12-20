@@ -351,7 +351,7 @@ static int files_list(solar_os_native_handle_t id, const char *path,
     if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
     native_file_visitor_t bridge = {visitor, user};
     int result = state->session.connection ?
-        files_result(state, solar_os_remote_files_list(&state->session, path, files_entry, &bridge)) :
+        files_result(state, solar_os_remote_files_list(&state->session, path, files_entry, &bridge, NULL)) :
         SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     solar_os_native_handle_release(id); return result;
 }

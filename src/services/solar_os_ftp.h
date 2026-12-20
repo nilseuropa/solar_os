@@ -32,7 +32,8 @@ const char *solar_os_ftp_last_reply(const solar_os_ftp_session_t *session);
 esp_err_t solar_os_ftp_list(solar_os_ftp_session_t *session,
                             const char *path,
                             solar_os_ftp_entry_fn_t on_entry,
-                            void *entry_user);
+                            void *entry_user,
+                            size_t *omitted);
 esp_err_t solar_os_ftp_download(solar_os_ftp_session_t *session,
                                 const char *remote_path,
                                 const char *local_path,

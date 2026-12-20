@@ -52,7 +52,8 @@ static int solua_ftp_list(lua_State *L)
     const esp_err_t err = solar_os_ftp_list(session,
                                             path,
                                             solua_ftp_list_entry,
-                                            &result);
+                                            &result,
+                                            NULL);
     solar_os_ftp_disconnect(session);
     (void)solua_check_esp(L, err);
     return 1;

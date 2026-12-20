@@ -54,7 +54,8 @@ static mp_obj_t solaros_ftp_list(size_t n_args, const mp_obj_t *args)
     const esp_err_t err = solar_os_ftp_list(session,
                                             path,
                                             python_ftp_list_entry,
-                                            &result);
+                                            &result,
+                                            NULL);
     solar_os_ftp_disconnect(session);
     python_check_esp(err);
     return result.list;

@@ -47,8 +47,10 @@ esp_err_t solar_os_remote_files_connect(solar_os_remote_files_t *session,
     solar_os_remote_file_cancel_fn should_cancel, void *cancel_user);
 void solar_os_remote_files_disconnect(solar_os_remote_files_t *session);
 const char *solar_os_remote_files_error(const solar_os_remote_files_t *session);
+/* A browser may accept a partial listing and display the omitted count.
+ * Pass NULL to require a complete listing, e.g. before recursive transfers. */
 esp_err_t solar_os_remote_files_list(solar_os_remote_files_t *session, const char *path,
-    solar_os_remote_file_entry_fn on_entry, void *user);
+    solar_os_remote_file_entry_fn on_entry, void *user, size_t *omitted);
 esp_err_t solar_os_remote_files_download(solar_os_remote_files_t *session, const char *remote,
     const char *local, solar_os_remote_file_progress_fn progress, void *user);
 esp_err_t solar_os_remote_files_upload(solar_os_remote_files_t *session, const char *local,

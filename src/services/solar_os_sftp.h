@@ -38,7 +38,8 @@ const char *solar_os_sftp_last_error(const solar_os_sftp_session_t *session);
 esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
                              const char *path,
                              solar_os_sftp_entry_fn_t on_entry,
-                             void *entry_user);
+                             void *entry_user,
+                             size_t *omitted);
 esp_err_t solar_os_sftp_download(solar_os_sftp_session_t *session,
                                  const char *remote_path,
                                  const char *local_path,
