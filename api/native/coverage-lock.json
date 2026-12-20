@@ -1,4 +1,10 @@
 {
   "schema": 1,
-  "sha256": "f0e793fa9e76ebc4859f042a9947d2319db2cbcc9a79528c281b9e1f4a1fa462"
+<<<<<<< HEAD
+  "sha256": "ee16ec47744604a5a1ebec1c932da221fb5693a4ae46ce2487fb4a81921750d1"
+||||||| parent of 98abc14c (Review plumb declarations in the system ABI coverage lock)
+  "sha256": "a3ab86262b08164624384c946911a0a8a76470a817454be24bf4371bb46fdf5b"
+=======
+  "sha256": "b9dde27fd6741f5df20aeff6cff8b15171093a8ad1cc46240c27f1470775db0c"
+>>>>>>> 98abc14c (Review plumb declarations in the system ABI coverage lock)
 }
