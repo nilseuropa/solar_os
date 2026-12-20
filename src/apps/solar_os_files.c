@@ -142,6 +142,7 @@ typedef struct {
     solar_os_tui_input_state_t input_state;
     solar_os_text_search_state_t search[2];
     bool alt_prefix_pending;
+    bool suppress_shortcut_text;
     char message[FILES_MESSAGE_MAX];
     files_transaction_t transaction;
     files_worker_t worker;
@@ -2284,28 +2285,28 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         files_worker_poll(ctx);
         return true;
     }
-    if (event->type == SOLAR_OS_EVENT_TEXT) {
-        if (files.worker.running) return true;
-        const size_t length = strnlen(event->data.text, sizeof(event->data.text));
+    solar_os_file_shortcut_t shortcut;
+    if (!solar_os_file_shortcut_event(event, &files.suppress_shortcut_text, &shortcut)) return true;
+
+    if (event->type == SOLAR_OS_EVENT_TEXT && !files.worker.running) {
         if (files.input_mode == FILES_INPUT_SEARCH) {
             files_pane_t *pane = files_active_pane();
-            solar_os_file_search_text(&files.search[files.active], event->data.text, length,
+            solar_os_file_search_text(&files.search[files.active], event->data.text,
+                                      strnlen(event->data.text, sizeof(event->data.text)),
                                       pane->count, files_search_segment, pane, &pane->cursor);
-        } else if (files.input_mode == FILES_INPUT_MKDIR || files.input_mode == FILES_INPUT_ZIP) {
-            solar_os_tui_input_text(files.input, sizeof(files.input), &files.input_state,
-                                    event->data.text, length, solar_os_tui_cols(&files.tui));
-        } else {
+            files_render(ctx);
             return true;
         }
-        files_render(ctx);
-        return true;
+        if (files.input_mode == FILES_INPUT_MKDIR || files.input_mode == FILES_INPUT_ZIP) {
+            (void)solar_os_tui_input_event(files.input, sizeof(files.input), &files.input_state, event);
+            files_render(ctx);
+            return true;
+        }
     }
-    solar_os_file_shortcut_t shortcut = SOLAR_OS_FILE_SHORTCUT_NONE;
     uint8_t ch = 0U;
-    if (event->type == SOLAR_OS_EVENT_CHAR) {
-        ch = (uint8_t)event->data.ch;
+    if (solar_os_tui_event_key(event, &ch)) {
+        /* Character input and single-ASCII text shortcuts share this path. */
     } else if (event->type == SOLAR_OS_EVENT_KEY) {
-        shortcut = solar_os_file_shortcut_from_key_event(&event->data.key);
         if (event->data.key.action == SOLAR_OS_INPUT_KEY_RELEASE) {
             return true;
         }
@@ -2319,6 +2320,7 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
             }
             return true;
         }
+        if (shortcut == SOLAR_OS_FILE_SHORTCUT_NONE && solar_os_tui_key_defers_text(&event->data.key)) return true;
         ch = event->data.key.key;
     } else {
         return true;
@@ -2354,13 +2356,7 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         }
     }
 
-    const bool editing = files.input_mode == FILES_INPUT_SEARCH ||
-        files.input_mode == FILES_INPUT_MKDIR || files.input_mode == FILES_INPUT_ZIP;
-    if (editing && event->type == SOLAR_OS_EVENT_KEY && ch >= ' ' && ch < 0x7fU &&
-        (event->data.key.modifiers & (SOLAR_OS_INPUT_MOD_CTRL | SOLAR_OS_INPUT_MOD_LEFT_ALT)) == 0) {
-        /* A local printable key is followed by a composed text event. */
-        return true;
-    }
+    if (shortcut == SOLAR_OS_FILE_SHORTCUT_SEARCH) return true;
 
     if (files_input_event(ctx, ch)) {
         files_render(ctx);

@@ -1729,9 +1729,9 @@ static bool recorder_event(solar_os_context_t *ctx,
             if (recorder_handle_filename_text(event->data.text)) recorder_render(ctx);
             return true;
         }
-        if ((unsigned char)event->data.text[0] < 0x20U ||
-            (unsigned char)event->data.text[0] >= 0x7fU || event->data.text[1]) return false;
-        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = event->data.text[0]};
+        uint8_t key;
+        if (!solar_os_tui_event_key(event, &key)) return false;
+        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)key};
         event = &shortcut;
     }
     if (event->type == SOLAR_OS_EVENT_RESUME) {

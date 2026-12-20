@@ -662,15 +662,11 @@ static void email_app_compose_event(const solar_os_event_t *event)
     char *text = field == 0U ? draft->recipients : field == 1U ? draft->subject : draft->text;
     const size_t capacity = field == 0U ? sizeof(draft->recipients) :
                             field == 1U ? sizeof(draft->subject) : sizeof(draft->text);
-    const size_t width = field == 2U ? sizeof(draft->text) : cols - (field == 0U ? 4U : 6U);
-    if (is_text) {
-        if (solar_os_tui_input_text(text, capacity, &email_app.edits[field], event->data.text,
-                                    strnlen(event->data.text, sizeof(event->data.text)), width) ==
-                SOLAR_OS_TUI_INPUT_CHANGED && field == 2U) email_app.compose_at_wrap_end = false;
-    } else if (field == 2U) {
+    if (!is_text && field == 2U) {
         email_app_edit_body(key, cols);
-    } else {
-        (void)solar_os_tui_input_key(text, capacity, &email_app.edits[field], key, width);
+    } else if (solar_os_tui_input_event(text, capacity, &email_app.edits[field], event) ==
+               SOLAR_OS_TUI_INPUT_CHANGED && field == 2U) {
+        email_app.compose_at_wrap_end = false;
     }
 }
 
@@ -756,10 +752,11 @@ static bool email_app_event(solar_os_context_t *ctx, const solar_os_event_t *eve
         return false;
     }
     solar_os_event_t command;
+    uint8_t shortcut;
     if (event->type == SOLAR_OS_EVENT_TEXT &&
         (email_app.view != EMAIL_APP_COMPOSE || email_app.confirm_send) &&
-        event->data.text[0] && event->data.text[1] == '\0') {
-        command = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = event->data.text[0]};
+        solar_os_tui_event_key(event, &shortcut)) {
+        command = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)shortcut};
         event = &command;
     }
     if (event->type == SOLAR_OS_EVENT_TICK) {

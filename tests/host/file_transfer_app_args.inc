@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "solar_os_ftp.h"
+#include "solar_os_tui_types_v1.h"
 #include "solar_os_sftp.h"
 
 #define SOLAR_OS_PACKAGE_APP_FTP 1

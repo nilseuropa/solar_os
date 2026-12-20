@@ -17,6 +17,7 @@
 #include "solar_os_scp.h"
 #include "solar_os_shell.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_tui_widgets.h"
 #include "solar_os_ssh.h"
 #include "solar_os_ssh_keys.h"
 #include "solar_os_storage.h"
@@ -47,7 +48,6 @@ typedef struct {
     char local_path[SOLAR_OS_STORAGE_PATH_MAX];
     char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
     char password[SCP_PASSWORD_PROMPT_MAX];
-    size_t password_len;
     uint16_t port;
     int last_percent;
     uint64_t last_progress_step;
@@ -67,12 +67,6 @@ static void *scp_app_state;
 static solar_os_shell_io_t *scp_io(solar_os_context_t *ctx)
 {
     return solar_os_shell_io_with_fallback(ctx, &scp_fallback_io, true);
-}
-
-static bool scp_is_printable(char ch)
-{
-    const unsigned char value = (unsigned char)ch;
-    return isprint(value) || value >= 0xa0;
 }
 
 static void scp_request_close(solar_os_context_t *ctx,
@@ -298,7 +292,6 @@ static esp_err_t scp_begin_transfer(solar_os_context_t *ctx)
 
     const esp_err_t err = solar_os_scp_start(&scp_app.config, &scp_app.session);
     memset(scp_app.password, 0, sizeof(scp_app.password));
-    scp_app.password_len = 0;
     if (err != ESP_OK) {
         solar_os_shell_io_printf(io, "scp start failed: %s\n", esp_err_to_name(err));
         solar_os_shell_io_flush(io);
@@ -484,11 +477,9 @@ static bool scp_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         scp_drain_events(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const char ch = event->data.ch;
+    uint8_t input_key;
+    if (!solar_os_tui_event_key(event, &input_key) && event->type != SOLAR_OS_EVENT_TEXT) return false;
+    const char ch = (char)input_key;
     if ((uint8_t)ch == SOLAR_OS_KEY_APP_EXIT) {
         const bool was_running = scp_app.session != NULL;
         if (was_running) {
@@ -506,21 +497,12 @@ static bool scp_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 
     switch (scp_app.mode) {
     case SCP_APP_PASSWORD:
-        if (ch == '\b') {
-            if (scp_app.password_len > 0) {
-                scp_app.password_len--;
-                scp_app.password[scp_app.password_len] = '\0';
-                solar_os_shell_io_write(scp_io(ctx), "\b \b");
-                solar_os_shell_io_flush(scp_io(ctx));
-            }
-        } else if (ch == '\r' || ch == '\n') {
+        if (ch == '\r' || ch == '\n') {
             solar_os_shell_io_newline(scp_io(ctx));
             (void)scp_begin_transfer(ctx);
-        } else if (scp_is_printable(ch) && scp_app.password_len + 1 < sizeof(scp_app.password)) {
-            scp_app.password[scp_app.password_len++] = ch;
-            scp_app.password[scp_app.password_len] = '\0';
-            solar_os_shell_io_put_char(scp_io(ctx), '*');
-            solar_os_shell_io_flush(scp_io(ctx));
+        } else {
+            solar_os_tui_edit_password(scp_io(ctx), scp_app.password,
+                                       sizeof(scp_app.password), event);
         }
         break;
     case SCP_APP_RUNNING:
@@ -537,7 +519,7 @@ const solar_os_app_t solar_os_scp_app = {
     .name = "scp",
     .summary = "SCP file copy",
     .app_class = SOLAR_OS_APP_CLASS_COMMAND,
-    .flags = SOLAR_OS_APP_FLAG_SHELL_INLINE,
+    .flags = SOLAR_OS_APP_FLAG_SHELL_INLINE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = scp_start,
     .stop = scp_stop,
     .event = scp_event,

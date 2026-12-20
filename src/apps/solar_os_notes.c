@@ -1050,24 +1050,11 @@ static void notes_cancel_input(void)
 
 static bool notes_handle_input(const solar_os_event_t *event)
 {
-    const size_t cols = solar_os_tui_cols(&notes.tui);
-    const size_t label_width = strlen(notes_input_label());
-    const size_t width = cols > label_width ? cols - label_width : 1U;
     solar_os_tui_input_state_t state = {
         .cursor = notes.input_cursor, .view = notes.input_view_offset,
     };
-    solar_os_tui_input_action_t action;
-    if (event->type == SOLAR_OS_EVENT_TEXT) {
-        const char *text = event->data.text;
-        const size_t len = strnlen(text, sizeof(event->data.text));
-        if (len == sizeof(event->data.text)) {
-            return true;
-        }
-        action = solar_os_tui_input_text(notes.input, sizeof(notes.input), &state, text, len, width);
-    } else {
-        action = solar_os_tui_input_key(notes.input, sizeof(notes.input), &state,
-                                        (uint8_t)event->data.ch, width);
-    }
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(notes.input, sizeof(notes.input), &state, event);
     notes.input_cursor = state.cursor;
     notes.input_view_offset = state.view;
     notes.input_len = strlen(notes.input);
@@ -1480,12 +1467,8 @@ static bool notes_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         return handled;
     }
 
-    /* Local keyboards also deliver printable ASCII shortcuts as text. */
-    const bool is_text = event->type == SOLAR_OS_EVENT_TEXT;
-    const uint8_t ch = (uint8_t)(is_text ? event->data.text[0] : event->data.ch);
-    if (is_text && (ch < 0x20U || ch >= 0x7fU || event->data.text[1] != '\0')) {
-        return true;
-    }
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch)) return true;
     switch (ch) {
     case SOLAR_OS_KEY_ESCAPE:
     case 'q':

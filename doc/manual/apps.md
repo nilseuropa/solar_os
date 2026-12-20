@@ -329,8 +329,9 @@ after leaving the app or rebooting. `agent delete SLOT` removes one conversation
 without changing provider credentials. Responses uses its saved provider
 continuation ID; Chat Completions uses bounded local history. Slots are `1` to
 `3` on internal flash or `1` to `8` on SD; the oldest is reused when full.
-`agent ask` performs one unsaved foreground request. `Esc` or the app-exit key
-cancels an active request.
+The interactive prompt accepts UTF-8. Left and Right move by a visible character,
+including its combining marks. `agent ask` performs one unsaved foreground
+request. `Esc` or the app-exit key cancels an active request.
 
 ### Image input
 
@@ -742,6 +743,9 @@ Usage:
 chat [instance|class|conversation-id]
 ```
 
+Chat accepts UTF-8 in the message field. Left and Right move by a visible
+character, including its combining marks.
+
 With no selector, Chat opens a unified view and initially selects the newest
 unread conversation. An instance name or provider class filters the list. A decimal conversation
 ID opens exactly that conversation.
@@ -1024,7 +1028,7 @@ edit <file>
 
 Controls:
 
-- Left/Right move the cursor by Unicode code point in UTF-8 text.
+- Left/Right move the cursor by a visible character in UTF-8 text.
   Up/Down move between lines.
 - `Ctrl+Left`/`Ctrl+Right` move by words.
 - `Shift+Arrows` extend selection.
@@ -2036,7 +2040,7 @@ to cancel.
 
 Controls:
 
-- Left/Right move by UTF-8 codepoint; Up/Down move to the adjacent editable
+- Left/Right move by a visible character in UTF-8 text. Up/Down move to the adjacent editable
   visual line or Markdown block, including directly adjacent headings.
   `Ctrl+Left`/`Ctrl+Right` move by word. The insertion cursor blinks while idle.
 - `Shift` with arrows, Page Up/Page Down, Home/End, or document movement extends

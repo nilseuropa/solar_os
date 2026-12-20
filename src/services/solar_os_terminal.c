@@ -14,6 +14,7 @@
 #include "solar_os_fonts.h"
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
+#include "solar_os_terminal_cells.h"
 #include "solar_os_terminal_geometry.h"
 #include "solar_os_terminal_preferences.h"
 #include "solar_os_terminal_text_sizes.h"
@@ -384,15 +385,6 @@ static bool terminal_is_printable(char ch)
     return isprint(value) || value >= 0xa0;
 }
 
-static bool terminal_is_combining_codepoint(uint32_t codepoint)
-{
-    return (codepoint >= 0x0300 && codepoint <= 0x036f) ||
-        (codepoint >= 0x1ab0 && codepoint <= 0x1aff) ||
-        (codepoint >= 0x1dc0 && codepoint <= 0x1dff) ||
-        (codepoint >= 0x20d0 && codepoint <= 0x20ff) ||
-        (codepoint >= 0xfe20 && codepoint <= 0xfe2f);
-}
-
 static bool terminal_is_printable_codepoint(uint32_t codepoint)
 {
     return (codepoint >= 0x20 && codepoint <= 0x7e) ||
@@ -402,7 +394,7 @@ static bool terminal_is_printable_codepoint(uint32_t codepoint)
 
 static solar_os_terminal_cell_t terminal_cell_for_codepoint(uint32_t codepoint)
 {
-    if (terminal_is_combining_codepoint(codepoint)) {
+    if (solar_os_terminal_ignores_combining_codepoint(codepoint)) {
         return 0;
     }
     if (codepoint > 0xffff) {

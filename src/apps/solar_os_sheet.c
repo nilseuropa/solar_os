@@ -17,6 +17,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
+#include "solar_os_text_search.h"
 
 #define SHEET_MAX_COLS 32U
 #define SHEET_CELL_MAX 72U
@@ -59,7 +60,7 @@ typedef struct {
     size_t col_offset;
     char message[SHEET_MESSAGE_MAX];
     char formula[SHEET_FORMULA_LEN];
-    size_t formula_len;
+    solar_os_tui_input_state_t formula_input;
     char line[SHEET_LINE_MAX];
     char cells[SHEET_MAX_COLS][SHEET_CELL_MAX];
 } sheet_state_t;
@@ -73,11 +74,6 @@ static sheet_state_t *sheet_alloc_state(void)
                                   sizeof(sheet_state_t),
                                   SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
                                   "sheet.state");
-}
-
-static bool sheet_is_printable(uint8_t ch)
-{
-    return isprint(ch) || ch >= 0xa0;
 }
 
 static void sheet_set_message(const char *message)
@@ -375,9 +371,15 @@ static const char *sheet_current_cell_text(void)
 static void sheet_render_footer(void)
 {
     char footer[SHEET_LINE_MAX];
+    const size_t rows = solar_os_tui_rows(&sheet.tui);
+    if (rows == 0) return;
     if (sheet.input_mode == SHEET_INPUT_FORMULA) {
-        snprintf(footer, sizeof(footer), "=%s_", sheet.formula);
-    } else if (sheet.message[0] != '\0') {
+        (void)solar_os_tui_draw_input(&sheet.tui, rows - 1U, 0,
+            solar_os_tui_cols(&sheet.tui), "=", sheet.formula, &sheet.formula_input,
+            SOLAR_OS_TUI_ATTR_INVERSE);
+        return;
+    }
+    if (sheet.message[0] != '\0') {
         strlcpy(footer, sheet.message, sizeof(footer));
     } else {
         const char *header =
@@ -393,17 +395,10 @@ static void sheet_render_footer(void)
                  sheet_current_cell_text());
     }
 
-    const size_t rows = solar_os_tui_rows(&sheet.tui);
-    if (rows > 0) {
-        if (!solar_os_tui_screen_fullscreen(&sheet.tui)) {
-            solar_os_tui_draw_help(&sheet.tui, footer);
-        } else if (sheet.input_mode == SHEET_INPUT_FORMULA) {
-            solar_os_tui_write_cell(&sheet.tui, rows - 1U, 0U,
-                                    solar_os_tui_cols(&sheet.tui), footer,
-                                    SOLAR_OS_TUI_ATTR_INVERSE);
-        } else {
-            solar_os_tui_draw_footer(&sheet.tui, sheet.message, NULL);
-        }
+    if (!solar_os_tui_screen_fullscreen(&sheet.tui)) {
+        solar_os_tui_draw_help(&sheet.tui, footer);
+    } else {
+        solar_os_tui_draw_footer(&sheet.tui, sheet.message, NULL);
     }
 }
 
@@ -496,17 +491,8 @@ static char *sheet_trim(char *text)
 
 static bool sheet_name_equals(const char *a, const char *b)
 {
-    if (a == NULL || b == NULL) {
-        return false;
-    }
-    while (*a != '\0' && *b != '\0') {
-        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) {
-            return false;
-        }
-        a++;
-        b++;
-    }
-    return *a == '\0' && *b == '\0';
+    const size_t length = strlen(a);
+    return length != 0 && solar_os_text_search_match_prefix(a, length, b, strlen(b)) == length;
 }
 
 static bool sheet_parse_number(const char *text, double *value)
@@ -755,7 +741,7 @@ static void sheet_eval_formula(void)
 static void sheet_start_formula(uint8_t ch)
 {
     sheet.input_mode = SHEET_INPUT_FORMULA;
-    sheet.formula_len = 0;
+    sheet.formula_input = (solar_os_tui_input_state_t){0};
     sheet.formula[0] = '\0';
     if (ch != '=' && ch != 'f' && ch != 'F') {
         return;
@@ -763,34 +749,17 @@ static void sheet_start_formula(uint8_t ch)
     sheet_set_message("");
 }
 
-static bool sheet_handle_formula_input(solar_os_context_t *ctx, uint8_t ch)
+static bool sheet_handle_formula_input(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    switch (ch) {
-    case SOLAR_OS_KEY_ESCAPE:
+    const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+        sheet.formula, sizeof(sheet.formula), &sheet.formula_input, event);
+    if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
         sheet.input_mode = SHEET_INPUT_NORMAL;
-        sheet.formula_len = 0;
-        sheet.formula[0] = '\0';
         sheet_set_message("");
-        break;
-    case '\r':
-    case '\n':
+    } else if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
         sheet.input_mode = SHEET_INPUT_NORMAL;
         sheet_eval_formula();
-        break;
-    case '\b':
-    case 0x7f:
-        if (sheet.formula_len > 0) {
-            sheet.formula[--sheet.formula_len] = '\0';
-        }
-        break;
-    default:
-        if (sheet_is_printable(ch) && sheet.formula_len + 1U < sizeof(sheet.formula)) {
-            sheet.formula[sheet.formula_len++] = (char)ch;
-            sheet.formula[sheet.formula_len] = '\0';
-        }
-        break;
     }
-
     sheet_render(ctx);
     return true;
 }
@@ -885,18 +854,16 @@ static bool sheet_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         sheet_render(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || sheet.input_mode != SHEET_INPUT_FORMULA)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
     }
 
     if (sheet.input_mode == SHEET_INPUT_FORMULA) {
-        return sheet_handle_formula_input(ctx, ch);
+        return sheet_handle_formula_input(ctx, event);
     }
 
     switch (ch) {
@@ -957,6 +924,7 @@ const solar_os_app_t solar_os_sheet_app = {
     .name = "sheet",
     .summary = "CSV sheet viewer",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
+    .flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = sheet_start,
     .stop = sheet_stop,
     .event = sheet_event,

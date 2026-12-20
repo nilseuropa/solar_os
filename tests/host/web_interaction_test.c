@@ -9,6 +9,8 @@
 #include "solar_os_key_codes.h"
 #include "solar_os_mjpeg.h"
 #include "solar_os_text_search.h"
+#include "solar_os_tui_widgets.h"
+#include "solar_os_utf8.h"
 
 typedef void *TaskHandle_t;
 typedef void *QueueHandle_t;
@@ -39,7 +41,7 @@ static solar_os_gfx_icon_t drawn_icons[3];
 static size_t icon_count;
 static solar_os_gfx_font_t current_font;
 
-static size_t strlcpy(char *out, const char *in, size_t capacity)
+size_t strlcpy(char *out, const char *in, size_t capacity)
 {
     const size_t len = strlen(in);
     if (capacity > 0) {
@@ -95,8 +97,8 @@ static bool web_open_selected(solar_os_context_t *ctx)
 { (void)ctx; opened++; return true; }
 static void web_select_next_item(solar_os_gfx_t *gfx, int delta)
 { (void)gfx; (void)delta; }
-static bool web_handle_edit_key(uint8_t key) { (void)key; return web.editing; }
-static bool web_handle_search_input(uint8_t key) { (void)key; return true; }
+static bool web_handle_search_input(uint8_t key, const solar_os_event_t *event)
+{ (void)key; (void)event; return true; }
 static bool web_find_next(void) { return true; }
 static void web_update_image_line_heights(void) {}
 static void web_parse_html(void)
@@ -243,6 +245,43 @@ static void test_address(void)
     assert(context.exit_requested);
 }
 
+static void text(const char *value)
+{
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
+    strlcpy(event.data.text, value, sizeof(event.data.text));
+    assert(web_event(&context, &event));
+}
+
+static void test_utf8_editing(void)
+{
+    reset();
+    key(0x0c);
+    assert(web.address_selected);
+    text("caf");
+    text("e");
+    text("\xcc\x81");
+    text("中");
+    key(SOLAR_OS_KEY_LEFT);
+    key('\b');
+    assert(strcmp(web.address, "caf中") == 0);
+    key(SOLAR_OS_KEY_DELETE);
+    assert(strcmp(web.address, "caf") == 0);
+    key(SOLAR_OS_KEY_ESCAPE);
+
+    web.control_count = 1;
+    controls[0].type = WEB_CONTROL_TEXT;
+    strlcpy(controls[0].value, "A", sizeof(controls[0].value));
+    web_begin_edit(0);
+    text("e");
+    text("\xcc\x81");
+    text("中");
+    key(SOLAR_OS_KEY_LEFT);
+    key('\b');
+    assert(strcmp(controls[0].value, "A中") == 0);
+    key(SOLAR_OS_KEY_ESCAPE);
+    assert(strcmp(controls[0].value, "A") == 0);
+}
+
 static void test_toolbar_and_links(void)
 {
     const int widths[] = {128, 160, 240, 320, 480, 800};
@@ -387,6 +426,7 @@ static void test_short_display(void)
 int main(void)
 {
     test_address();
+    test_utf8_editing();
     test_toolbar_and_links();
     test_stop_and_history();
     test_zoom_and_focus();

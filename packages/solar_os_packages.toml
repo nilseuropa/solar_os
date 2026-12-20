@@ -3688,14 +3688,14 @@ capabilities = ["psram"]
 
 [packages.app_playground]
 label = "app.playground"
-depends = ["service_playground"]
+depends = ["service_playground", "service_text_search"]
 sources = ["apps/solar_os_playground_app.c"]
 capabilities = ["psram", "wifi"]
 
 
 [packages.app_zoo]
 label = "app.zoo"
-depends = ["service_inference", "service_download", "service_http_client", "service_zip", "service_json", "service_crypto"]
+depends = ["service_inference", "service_download", "service_http_client", "service_zip", "service_json", "service_crypto", "service_text_search"]
 sources = ["apps/solar_os_zoo_app.c", "apps/solar_os_zoo.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
@@ -3849,6 +3849,7 @@ capabilities = ["gfx"]
 
 [packages.app_sheet]
 label = "app.sheet"
+depends = ["service_text_search"]
 sources = ["apps/solar_os_sheet.c"]
 
 [packages.job_model_upload]

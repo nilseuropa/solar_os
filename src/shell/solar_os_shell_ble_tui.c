@@ -1235,11 +1235,9 @@ static bool ble_tui_event(solar_os_context_t *ctx, const solar_os_event_t *event
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !(ble_tui.editing_write))) return false;
     if (ble_tui.operation != BLE_TUI_OPERATION_NONE) {
         return true;
     }
@@ -1251,13 +1249,8 @@ static bool ble_tui_event(solar_os_context_t *ctx, const solar_os_event_t *event
         return true;
     }
     if (ble_tui.editing_write) {
-        const size_t width = solar_os_tui_cols(&ble_tui.tui);
-        const solar_os_tui_input_action_t action = solar_os_tui_input_key(
-            ble_tui.write_text,
-            sizeof(ble_tui.write_text),
-            &ble_tui.write_input,
-            key,
-            width > 5U ? width - 5U : 1U);
+        const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+            ble_tui.write_text, sizeof(ble_tui.write_text), &ble_tui.write_input, event);
         if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
             ble_tui.editing_write = false;
             memset(ble_tui.write_text, 0, sizeof(ble_tui.write_text));
@@ -1310,7 +1303,7 @@ static const solar_os_app_t ble_tui_app = {
     .name = "ble",
     .summary = "BLE inspector and settings",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = ble_tui_start,
     .suspend = ble_tui_suspend,
     .resume = ble_tui_resume,

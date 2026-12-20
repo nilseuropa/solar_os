@@ -944,20 +944,10 @@ static void modem_tui_stop(solar_os_context_t *ctx)
     solar_os_tui_end(&modem_tui.tui);
 }
 
-static bool modem_tui_input_event(uint8_t key)
+static bool modem_tui_input_event(const solar_os_event_t *event)
 {
-    const size_t cols = solar_os_tui_cols(&modem_tui.tui);
-    const char *label = modem_tui.input == MODEM_TUI_INPUT_APN ? "APN: " :
-        modem_tui.input == MODEM_TUI_INPUT_DNS ? "DNS: " :
-        modem_tui.input == MODEM_TUI_INPUT_USERNAME ? "username: " :
-                                                       "password: ";
-    const size_t label_width = strlen(label);
-    const solar_os_tui_input_action_t action = solar_os_tui_input_key(
-        modem_tui.edit,
-        modem_tui_input_capacity(),
-        &modem_tui.edit_state,
-        key,
-        cols > label_width ? cols - label_width : 1U);
+    const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+        modem_tui.edit, modem_tui_input_capacity(), &modem_tui.edit_state, event);
     if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
         secure_zero(modem_tui.edit, sizeof(modem_tui.edit));
         modem_tui.edit_state = (solar_os_tui_input_state_t){0};
@@ -993,16 +983,15 @@ static bool modem_tui_event(solar_os_context_t *ctx,
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !(modem_tui.view == MODEM_TUI_VIEW_INPUT))) return false;
     if (key == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(modem_tui.ctx, 0, NULL);
         return true;
     }
     if (modem_tui.view == MODEM_TUI_VIEW_INPUT) {
-        return modem_tui_input_event(key);
+        return modem_tui_input_event(event);
     }
     if (key == SOLAR_OS_KEY_ESCAPE) {
         solar_os_context_finish(modem_tui.ctx, 0, NULL);
@@ -1063,6 +1052,7 @@ static const solar_os_app_t modem_tui_app = {
     .name = "modem",
     .summary = "Cellular modem control",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
+    .flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = modem_tui_start,
     .stop = modem_tui_stop,
     .event = modem_tui_event,

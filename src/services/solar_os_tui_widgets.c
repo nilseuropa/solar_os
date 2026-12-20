@@ -531,6 +531,84 @@ static size_t tui_input_scroll(const char *text, solar_os_tui_input_state_t *sta
     return cells;
 }
 
+void solar_os_tui_edit_prompt(solar_os_shell_io_t *io, size_t row, size_t col,
+                              char *text, size_t capacity, solar_os_tui_input_state_t *state,
+                              const solar_os_event_t *event)
+{
+    const bool redraw = solar_os_shell_io_is_cursor_addressable(io);
+    const bool unicode_cells = solar_os_tui_io_uses_unicode_cells(io);
+    const size_t length = strlen(text);
+    const size_t old_cursor = state->cursor;
+    size_t erase = 0;
+    if (!redraw) {
+        state->cursor = length;
+        if (event->type == SOLAR_OS_EVENT_CHAR) {
+            const uint8_t key = (uint8_t)event->data.ch;
+            if (key == '\b' || key == 0x7fU) {
+                const size_t previous = solar_os_utf8_grapheme_previous(text, length);
+                erase = tui_span_columns(text, previous, length, unicode_cells);
+            } else if (key < 0x20U || key >= 0x7fU) {
+                return;
+            }
+        }
+    }
+
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(text, capacity, state, event);
+    if (action != SOLAR_OS_TUI_INPUT_CHANGED && state->cursor == old_cursor) return;
+    if (!redraw) {
+        if (action == SOLAR_OS_TUI_INPUT_CHANGED && state->cursor < length) {
+            while (erase-- > 0) solar_os_shell_io_write(io, "\b \b");
+        } else if (action == SOLAR_OS_TUI_INPUT_CHANGED) {
+            solar_os_shell_io_write(io, text + length);
+        }
+    } else {
+        const size_t cols = solar_os_shell_io_cols(io);
+        const size_t width = cols > col ? cols - col : 1U;
+        const size_t cursor_col = tui_input_scroll(text, state, width, unicode_cells);
+        const size_t new_length = strlen(text);
+        size_t end = state->view;
+        size_t used = 0;
+        while (end < new_length) {
+            const size_t next = solar_os_utf8_grapheme_next(text, new_length, end);
+            const size_t cells = tui_span_columns(text, end, next, unicode_cells);
+            if (cells > width - used) break;
+            used += cells;
+            end = next;
+        }
+        const char *visible = text + state->view;
+        const size_t visible_length = end - state->view;
+        if (solar_os_shell_io_redraw_line(io, row, col, visible, visible_length, cursor_col) ==
+            ESP_ERR_INVALID_SIZE) {
+            solar_os_shell_io_clear_line_from(io, row, col);
+            solar_os_shell_io_write_len(io, visible, visible_length);
+            solar_os_shell_io_set_cursor(io, row, col + cursor_col);
+        }
+    }
+    solar_os_shell_io_flush(io);
+}
+
+static size_t tui_grapheme_count(const char *text)
+{
+    const size_t length = strlen(text);
+    size_t count = 0;
+    for (size_t offset = 0; offset < length; count++) {
+        offset = solar_os_utf8_grapheme_next(text, length, offset);
+    }
+    return count;
+}
+
+void solar_os_tui_edit_password(solar_os_shell_io_t *io, char *text, size_t capacity,
+                                const solar_os_event_t *event)
+{
+    const size_t previous = tui_grapheme_count(text);
+    if (!solar_os_tui_input_tail_event(text, capacity, event)) return;
+    const size_t current = tui_grapheme_count(text);
+    for (size_t i = previous; i < current; i++) solar_os_shell_io_put_char(io, '*');
+    for (size_t i = current; i < previous; i++) solar_os_shell_io_write(io, "\b \b");
+    solar_os_shell_io_flush(io);
+}
+
 esp_err_t solar_os_tui_draw_input_ex(solar_os_tui_t *tui,
                                      size_t row,
                                      size_t col,

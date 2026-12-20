@@ -16,7 +16,7 @@ static inline bool solar_os_tui_io_uses_unicode_cells(const solar_os_shell_io_t 
 
 static inline bool solar_os_tui_uses_unicode_cells(const solar_os_tui_t *tui)
 {
-    return solar_os_tui_io_uses_unicode_cells(tui->io);
+    return tui && solar_os_tui_io_uses_unicode_cells(tui->io);
 }
 
 unsigned solar_os_tui_unicode_cell_width(uint32_t codepoint);

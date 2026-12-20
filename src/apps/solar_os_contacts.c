@@ -802,13 +802,9 @@ static void contacts_app_input_event(const solar_os_event_t *event)
     const bool search = contacts_app.searching;
     char *text = search ? contacts_app.search : contacts_app.edit;
     const size_t capacity = search ? sizeof(contacts_app.search) : sizeof(contacts_app.edit);
-    const size_t cols = solar_os_tui_cols(&contacts_app.tui);
-    const size_t label = search ? 9U : 6U;
-    const size_t width = cols > label ? cols - label : 1U;
-    const solar_os_tui_input_action_t action = event->type == SOLAR_OS_EVENT_TEXT ?
-        solar_os_tui_input_text(text, capacity, &contacts_app.input, event->data.text,
-            strnlen(event->data.text, sizeof(event->data.text)), width) :
-        solar_os_tui_input_key(text, capacity, &contacts_app.input, (uint8_t)event->data.ch, width);
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(text, capacity, &contacts_app.input, event);
+
 
     if (!search) {
         if (action == SOLAR_OS_TUI_INPUT_CANCEL) contacts_app_back();
@@ -848,18 +844,7 @@ static bool contacts_app_event(solar_os_context_t *ctx,
     }
     const bool editing = contacts_app.searching || contacts_app.mode == CONTACTS_RENAME;
     uint8_t ch;
-    if (event->type == SOLAR_OS_EVENT_CHAR) {
-        ch = (uint8_t)event->data.ch;
-    } else if (event->type == SOLAR_OS_EVENT_TEXT) {
-        /* Only single printable ASCII characters can be shortcuts. */
-        ch = (uint8_t)event->data.text[0];
-        if (ch < 0x20U || ch >= 0x7fU || event->data.text[1] != '\0') {
-            if (!editing) return false;
-            ch = 0U;
-        }
-    } else {
-        return false;
-    }
+    if (!solar_os_tui_event_key(event, &ch) && (event->type != SOLAR_OS_EVENT_TEXT || !editing)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(ctx, 0, NULL);
         return true;

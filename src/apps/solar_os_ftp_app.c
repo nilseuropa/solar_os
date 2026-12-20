@@ -164,9 +164,10 @@ typedef struct {
     bool show_hidden;
     ftp_app_input_t input_mode;
     char input[FTP_APP_INPUT_MAX];
-    size_t input_len;
+    solar_os_tui_input_state_t create_input;
     solar_os_text_search_state_t search[2];
     bool alt_prefix_pending;
+    bool suppress_shortcut_text;
     char message[FTP_APP_MESSAGE_MAX];
     char host[SOLAR_OS_NET_HOST_MAX];
     char username[64];
@@ -1222,8 +1223,8 @@ static void ftp_app_draw_message(size_t row, size_t cols, bool compact)
         const char *label = search ? "search: " : "mkdir: ";
         const char *value = search ? ftp_app.search[ftp_app.active].input : ftp_app.input;
         solar_os_tui_input_state_t viewport = {.cursor = strlen(value)};
-        (void)solar_os_tui_draw_input(&ftp_app.tui, row, 0, cols, label, value, &viewport,
-                                      SOLAR_OS_TUI_ATTR_NORMAL);
+        (void)solar_os_tui_draw_input(&ftp_app.tui, row, 0, cols, label, value,
+                                      search ? &viewport : &ftp_app.create_input, SOLAR_OS_TUI_ATTR_NORMAL);
     } else if (compact && ftp_app.input_mode == FTP_APP_INPUT_DELETE) {
         const size_t selected = ftp_app_selection_count(&ftp_app.panes[ftp_app.active]);
         char prompt[24];
@@ -1698,7 +1699,7 @@ static void ftp_app_delete(void)
 
 static void ftp_app_create_directory(void)
 {
-    if (ftp_app.input_len == 0 || strchr(ftp_app.input, '/') != NULL) {
+    if (ftp_app.input[0] == '\0' || strchr(ftp_app.input, '/') != NULL) {
         ftp_app_set_message("enter one directory name");
         return;
     }
@@ -1718,7 +1719,7 @@ static void ftp_app_create_directory(void)
             sizeof(request.remote_directory));
     ftp_app.input_mode = FTP_APP_INPUT_NONE;
     ftp_app.input[0] = '\0';
-    ftp_app.input_len = 0;
+    ftp_app.create_input = (solar_os_tui_input_state_t){0};
     (void)ftp_app_submit(&request, "creating directory...");
 }
 
@@ -2061,7 +2062,7 @@ static void ftp_app_begin_search(void)
     ftp_app_set_message("");
 }
 
-static bool ftp_app_input_event(uint8_t ch)
+static bool ftp_app_input_event(uint8_t ch, const solar_os_event_t *event)
 {
     if (ftp_app.input_mode == FTP_APP_INPUT_CONNECT) {
         if (ch == SOLAR_OS_KEY_ESCAPE) {
@@ -2097,18 +2098,20 @@ static bool ftp_app_input_event(uint8_t ch)
         (void)label;
         (void)masked;
         if (value != NULL) {
-            (void)solar_os_tui_input_key(
-                value,
-                capacity,
-                &ftp_app.connection.input[ftp_app.connection.field],
-                ch,
-                40U);
+            (void)solar_os_tui_input_event(value, capacity,
+                &ftp_app.connection.input[ftp_app.connection.field], event);
         }
         return true;
     }
     if (ftp_app.input_mode == FTP_APP_INPUT_SEARCH) {
         ftp_app_pane_t *pane = &ftp_app.panes[ftp_app.active];
         solar_os_text_search_state_t *search = &ftp_app.search[ftp_app.active];
+        if (event->type == SOLAR_OS_EVENT_TEXT) {
+            solar_os_file_search_text(search, event->data.text,
+                strnlen(event->data.text, sizeof(event->data.text)),
+                pane->count, ftp_app_search_segment, pane, &pane->cursor);
+            return true;
+        }
         const bool handled = solar_os_file_search_key(search, ch, pane->count,
                                                       ftp_app_search_segment,
                                                       pane, &pane->cursor);
@@ -2135,13 +2138,8 @@ static bool ftp_app_input_event(uint8_t ch)
         ftp_app_set_message("");
     } else if (ch == '\r' || ch == '\n') {
         ftp_app_create_directory();
-    } else if (ch == '\b' || ch == 0x7fU) {
-        if (ftp_app.input_len > 0) {
-            ftp_app.input[--ftp_app.input_len] = '\0';
-        }
-    } else if (isprint(ch) && ftp_app.input_len + 1U < sizeof(ftp_app.input)) {
-        ftp_app.input[ftp_app.input_len++] = (char)ch;
-        ftp_app.input[ftp_app.input_len] = '\0';
+    } else {
+        (void)solar_os_tui_input_event(ftp_app.input, sizeof(ftp_app.input), &ftp_app.create_input, event);
     }
     return true;
 }
@@ -2171,12 +2169,15 @@ static bool ftp_app_event(solar_os_context_t *ctx, const solar_os_event_t *event
         ftp_app_poll(ctx);
         return true;
     }
-    solar_os_file_shortcut_t shortcut = SOLAR_OS_FILE_SHORTCUT_NONE;
+    solar_os_file_shortcut_t shortcut;
+    if (!solar_os_file_shortcut_event(event, &ftp_app.suppress_shortcut_text, &shortcut)) return true;
     uint8_t ch = 0U;
-    if (event->type == SOLAR_OS_EVENT_CHAR) {
+    if (event->type == SOLAR_OS_EVENT_TEXT) {
+        if (!solar_os_tui_event_key(event, &ch) && ftp_app.input_mode != FTP_APP_INPUT_CONNECT &&
+            ftp_app.input_mode != FTP_APP_INPUT_MKDIR && ftp_app.input_mode != FTP_APP_INPUT_SEARCH) return false;
+    } else if (event->type == SOLAR_OS_EVENT_CHAR) {
         ch = (uint8_t)event->data.ch;
     } else if (event->type == SOLAR_OS_EVENT_KEY) {
-        shortcut = solar_os_file_shortcut_from_key_event(&event->data.key);
         if (event->data.key.action == SOLAR_OS_INPUT_KEY_RELEASE) {
             return true;
         }
@@ -2190,6 +2191,7 @@ static bool ftp_app_event(solar_os_context_t *ctx, const solar_os_event_t *event
             }
             return true;
         }
+        if (shortcut == SOLAR_OS_FILE_SHORTCUT_NONE && solar_os_tui_key_defers_text(&event->data.key)) return true;
         ch = event->data.key.key;
     } else {
         return true;
@@ -2217,7 +2219,8 @@ static bool ftp_app_event(solar_os_context_t *ctx, const solar_os_event_t *event
             return true;
         }
     }
-    if (ftp_app_input_event(ch)) {
+    if (shortcut == SOLAR_OS_FILE_SHORTCUT_SEARCH) return true;
+    if (ftp_app_input_event(ch, event)) {
         ftp_app_render();
         return true;
     }
@@ -2327,7 +2330,7 @@ static bool ftp_app_event(solar_os_context_t *ctx, const solar_os_event_t *event
     case 'K':
         ftp_app.input_mode = FTP_APP_INPUT_MKDIR;
         ftp_app.input[0] = '\0';
-        ftp_app.input_len = 0;
+        ftp_app.create_input = (solar_os_tui_input_state_t){0};
         break;
     case SOLAR_OS_KEY_F8:
     case SOLAR_OS_KEY_DELETE:
@@ -2412,7 +2415,7 @@ static void ftp_app_release_cleanup(void)
     .name = command, \
     .summary = summary_text, \
     .app_class = SOLAR_OS_APP_CLASS_TUI, \
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_KEY_EVENTS, \
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_KEY_EVENTS | SOLAR_OS_APP_FLAG_TEXT_EVENTS, \
     .start = ftp_app_start, \
     .resume = ftp_app_resume, \
     .stop = ftp_app_stop, \

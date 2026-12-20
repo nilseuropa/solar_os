@@ -4795,7 +4795,7 @@ review = "1238149a08517496c722043492e16ed1f653091e8fa845575277cbc44a01a423"
 
 [internal.solar_os_tui_draw_progress_popup]
 reason = "Built-in apps share a progress dialog composed from the public popup and progress bar widgets."
-review = "c7772da587f06a9cda651dec2beeaa0c115f941fb65b90cec4d79d948f9ade66"
+review = "f63b575cd8276e2fe2ad6ab28838833ec4240d608b3ca2f4209946986679c36b"
 
 [internal.solar_os_tui_has_viewport]
 reason = "Core detects when a display can show a subset of the application screen."
@@ -4807,11 +4807,11 @@ review = "fb735e00966efc9bf1546ae05d6a488c4e12d3bcdd046191606f6a80f974d54d"
 
 [internal.solar_os_tui_prefer_text]
 reason = "Built-in dual-mode apps choose their initial UI based on the display canvas."
-review = "45b39ca705405099cb9933392537856062330184f5b76c87ba4294883983dba3"
+review = "af51f3e45635da1b471fa6ecefc6d3b9b8a862bcb1267d48cc0e076b064a4573"
 
 [internal.solar_os_tui_screen_begin_minimum]
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
-review = "499753c6af3f872a83562618ac26ab418ca259cf36475b0a2ae06cf1b5e9b30f"
+review = "07e0a24744627b134b0b0bc367ed135e391481833645b7749f4ae3eff986d444"
 
 [internal.solar_os_wifi_radio_started]
 reason = "The host random generator checks whether Wi-Fi is powered before using radio-backed hardware entropy."
@@ -4859,19 +4859,19 @@ review = "215aaf244aabcbcbecc0bae66bfbf404dc48ca64e6842522ecbd40b1ba37e00d"
 
 [internal.solar_os_tui_write_cell_span]
 reason = "Built-in TUI multiline rendering shares bounded buffer spans and the active terminal cell layout."
-review = "437c816f6d9ca42915aaf3c4b86e59e14ddc87f2dafe1da8355d226b7147b15c"
+review = "64769706171aca4483592a13667f561a4e00b2080659c68045580966628e59aa"
 
 [internal.solar_os_tui_text_line]
 reason = "Built-in TUI multiline controls share visual line boundaries with the active renderer."
-review = "aa07ca659ddfe07a52f2c8750951d4c828b59f914478a6c7161651c75f81de26"
+review = "5ca3868647dbddab27ecd0fd40a686713a4a33cb57111525d5a7620e07b2672e"
 
 [internal.solar_os_tui_text_columns]
 reason = "Core TUI controls calculate cursor columns with the active renderer's width policy."
-review = "51e7629756013fa439318bb6d29ce1f3450e2732230f3abb376640ee51453283"
+review = "1736f040b52e79e97bd6a4ce246afb0784cb2cd7ef9c0184e7f26a05ee3649ac"
 
 [internal.solar_os_tui_text_offset_at_column]
 reason = "Built-in multiline controls map visual columns to grapheme-safe byte offsets."
-review = "5dd81e15a457dae1535835eefa7f9a70e274ef48c78e5386c3037551ed3faa74"
+review = "31f23a0a2c624ac0383e1deec666e8a499fe39c04a3a748a9cdc9a3d91ecc943"
 
 [internal.solar_os_utf8_grapheme_next]
 reason = "Core text editing uses byte-to-grapheme boundaries before dispatching app UI operations."
@@ -4896,3 +4896,11 @@ review = "9443b98e70af8fe6ac3ff0438a6e7ed312643d6fda0e9bd390a68bcf8857fdaf"
 [internal.solar_os_utf8_glob_match]
 reason = "Shell file operations and completion share filename wildcard matching at grapheme boundaries."
 review = "83e9dfef64d977b17b6deb66a05913224fc1741a31b8783a92bced54735b9234"
+
+[internal.solar_os_tui_edit_prompt]
+reason = "Built-in scrolling prompts reuse the TUI editor with shell I/O cursor and viewport state."
+review = "e84c47c4a4bf00b6a714677e6f1e5768bbef985efdadb9f58cdf67232f369f93"
+
+[internal.solar_os_tui_edit_password]
+reason = "Built-in network clients reuse bounded UTF-8 editing and mask credential echo."
+review = "d186d4f62077bef4ecb6e755da9ea6f7df062cde15777c66391fa49c42e47ca8"

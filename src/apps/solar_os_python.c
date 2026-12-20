@@ -331,8 +331,7 @@ typedef struct {
     bool repl_input_active;
     size_t repl_input_row;
     size_t repl_input_col;
-    size_t repl_input_len;
-    size_t repl_input_cursor;
+    solar_os_tui_input_state_t repl_editor;
     char repl_input[PYTHON_REPL_LINE_MAX];
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     solar_os_gfx_t *claimed_gfx;
@@ -585,12 +584,6 @@ int solar_os_micropython_resolve_path(const char *input,
 static const char *python_mode_name(void)
 {
     return python_app.mode == PYTHON_MODE_REPL ? "repl" : "script";
-}
-
-static bool python_is_printable_char(char ch)
-{
-    const unsigned char value = (unsigned char)ch;
-    return isprint(value) || value >= 0xa0;
 }
 
 static uint8_t *python_alloc_psram_first(size_t len)
@@ -9011,106 +9004,6 @@ static void python_finish_handoff(solar_os_context_t *ctx)
     }
 }
 
-static size_t python_repl_max_input_len(solar_os_context_t *ctx)
-{
-    solar_os_shell_io_t *io = python_io(ctx);
-    const size_t cols = solar_os_shell_io_cols(io);
-    const size_t visible_cols = cols > python_app.repl_input_col ?
-        cols - python_app.repl_input_col :
-        0;
-    const size_t buffer_cols = sizeof(python_app.repl_input) - 1;
-
-    return visible_cols < buffer_cols ? visible_cols : buffer_cols;
-}
-
-static void python_repl_render_input(solar_os_context_t *ctx)
-{
-    solar_os_shell_io_t *io = python_io(ctx);
-
-    solar_os_shell_io_clear_line_from(io,
-                                      python_app.repl_input_row,
-                                      python_app.repl_input_col);
-    solar_os_shell_io_set_cursor(io,
-                                 python_app.repl_input_row,
-                                 python_app.repl_input_col);
-    for (size_t i = 0; i < python_app.repl_input_len; i++) {
-        const unsigned char ch = (unsigned char)python_app.repl_input[i];
-        solar_os_shell_io_put_char(io, isprint(ch) || ch >= 0xa0 ? (char)ch : '.');
-    }
-    solar_os_shell_io_set_cursor(io,
-                                 python_app.repl_input_row,
-                                 python_app.repl_input_col + python_app.repl_input_cursor);
-    solar_os_shell_io_flush(io);
-}
-
-static void python_repl_move_cursor_left(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor == 0) {
-        return;
-    }
-
-    python_app.repl_input_cursor--;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_move_cursor_right(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor >= python_app.repl_input_len) {
-        return;
-    }
-
-    python_app.repl_input_cursor++;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_move_cursor_home(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor == 0) {
-        return;
-    }
-
-    python_app.repl_input_cursor = 0;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_move_cursor_end(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor >= python_app.repl_input_len) {
-        return;
-    }
-
-    python_app.repl_input_cursor = python_app.repl_input_len;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_insert_char(solar_os_context_t *ctx, char ch)
-{
-    if (python_app.repl_input_len >= python_repl_max_input_len(ctx)) {
-        return;
-    }
-
-    memmove(&python_app.repl_input[python_app.repl_input_cursor + 1],
-            &python_app.repl_input[python_app.repl_input_cursor],
-            python_app.repl_input_len - python_app.repl_input_cursor + 1);
-    python_app.repl_input[python_app.repl_input_cursor++] = ch;
-    python_app.repl_input_len++;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_backspace(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor == 0) {
-        return;
-    }
-
-    memmove(&python_app.repl_input[python_app.repl_input_cursor - 1],
-            &python_app.repl_input[python_app.repl_input_cursor],
-            python_app.repl_input_len - python_app.repl_input_cursor + 1);
-    python_app.repl_input_cursor--;
-    python_app.repl_input_len--;
-    python_repl_render_input(ctx);
-}
-
 static void python_repl_submit(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = python_io(ctx);
@@ -9120,8 +9013,7 @@ static void python_repl_submit(solar_os_context_t *ctx)
     python_input_t input = {0};
     strlcpy(input.line, python_app.repl_input, sizeof(input.line));
     python_app.repl_input_active = false;
-    python_app.repl_input_len = 0;
-    python_app.repl_input_cursor = 0;
+    python_app.repl_editor = (solar_os_tui_input_state_t){0};
     python_app.repl_input[0] = '\0';
 
     if (python_app.input == NULL ||
@@ -9716,8 +9608,7 @@ static void python_drain_events(solar_os_context_t *ctx)
         case PYTHON_EVENT_PROMPT:
             python_app.interrupted = false;
             python_app.repl_input_active = true;
-            python_app.repl_input_len = 0;
-            python_app.repl_input_cursor = 0;
+            python_app.repl_editor = (solar_os_tui_input_state_t){0};
             python_app.repl_input[0] = '\0';
             solar_os_shell_io_write(io, event.data_len > 0 ? event.data : ">>> ");
             python_app.repl_input_row = solar_os_shell_io_cursor_row(io);
@@ -9853,11 +9744,14 @@ static bool python_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         python_finish_handoff(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
+    if (event->type == SOLAR_OS_EVENT_TEXT && (python_app.mode == PYTHON_MODE_SCRIPT)) {
+        for (size_t i = 0; i < sizeof(event->data.text) && event->data.text[i]; i++) {
+            python_queue_script_key(event->data.text[i]);
+        }
+        return true;
     }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && event->type != SOLAR_OS_EVENT_TEXT) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         SOLAR_OS_LOGI(TAG,
                  "app-exit key: mode=%s task=%p running=%d interrupted=%d task_done=%d vm_active=%d",
@@ -9910,41 +9804,19 @@ static bool python_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
 
     if (python_app.mode == PYTHON_MODE_REPL && python_app.repl_input_active) {
-        switch (ch) {
-        case SOLAR_OS_KEY_LEFT:
-            python_repl_move_cursor_left(ctx);
-            break;
-        case SOLAR_OS_KEY_RIGHT:
-            python_repl_move_cursor_right(ctx);
-            break;
-        case SOLAR_OS_KEY_HOME:
-        case SOLAR_OS_KEY_CTRL_HOME:
-            python_repl_move_cursor_home(ctx);
-            break;
-        case SOLAR_OS_KEY_END:
-        case SOLAR_OS_KEY_CTRL_END:
-            python_repl_move_cursor_end(ctx);
-            break;
-        case SOLAR_OS_KEY_ESCAPE:
-            if (python_app.repl_input_len > 0) {
-                python_app.repl_input_len = 0;
-                python_app.repl_input_cursor = 0;
+        solar_os_shell_io_t *io = python_io(ctx);
+        if (ch == SOLAR_OS_KEY_ESCAPE) {
+            if (python_app.repl_input[0]) {
+                python_app.repl_editor = (solar_os_tui_input_state_t){0};
                 python_app.repl_input[0] = '\0';
-                python_repl_render_input(ctx);
+                solar_os_shell_io_clear_line_from(io, python_app.repl_input_row, python_app.repl_input_col);
+                solar_os_shell_io_flush(io);
             }
-            break;
-        case '\r':
-        case '\n':
+        } else if (ch == '\r' || ch == '\n') {
             python_repl_submit(ctx);
-            break;
-        case '\b':
-            python_repl_backspace(ctx);
-            break;
-        default:
-            if (python_is_printable_char((char)ch)) {
-                python_repl_insert_char(ctx, (char)ch);
-            }
-            break;
+        } else {
+            solar_os_tui_edit_prompt(io, python_app.repl_input_row, python_app.repl_input_col,
+                python_app.repl_input, sizeof(python_app.repl_input), &python_app.repl_editor, event);
         }
     }
 
@@ -10012,7 +9884,7 @@ const solar_os_app_t solar_os_python_app = {
     .summary = "MicroPython runtime",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
     .flags = SOLAR_OS_APP_FLAG_POINTER_EVENTS | SOLAR_OS_APP_FLAG_AXIS_EVENTS |
-        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT,
+        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = python_start,
 #if SOLAR_OS_PACKAGE_SERVICE_EMOTION || SOLAR_OS_PACKAGE_SERVICE_JET
     .suspend = python_scene_suspend,

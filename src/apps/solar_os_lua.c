@@ -327,8 +327,7 @@ typedef struct {
 #if SOLAR_OS_PACKAGE_SERVICE_IMAGE
     solar_os_raster_image_t *images[SOLUA_RASTER_IMAGE_MAX];
 #endif
-    size_t repl_input_len;
-    size_t repl_input_cursor;
+    solar_os_tui_input_state_t repl_editor;
     size_t repl_input_row;
     size_t repl_input_col;
 } solua_state_t;
@@ -8587,100 +8586,6 @@ static void solua_stop(solar_os_context_t *ctx)
     solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
 }
 
-static bool solua_is_printable_char(char ch)
-{
-    const unsigned char uch = (unsigned char)ch;
-    return uch >= 0x20 && uch < 0x7f;
-}
-
-static size_t solua_repl_max_input_len(solar_os_context_t *ctx)
-{
-    (void)ctx;
-    return sizeof(solua.repl_input) - 1;
-}
-
-static void solua_repl_render_input(solar_os_context_t *ctx)
-{
-    solar_os_shell_io_t *io = solua_io(ctx);
-    solar_os_shell_io_clear_line_from(io, solua.repl_input_row, solua.repl_input_col);
-    solar_os_shell_io_set_cursor(io, solua.repl_input_row, solua.repl_input_col);
-    solar_os_shell_io_write_len(io, solua.repl_input, solua.repl_input_len);
-    solar_os_shell_io_set_cursor(io,
-                                 solua.repl_input_row,
-                                 solua.repl_input_col + solua.repl_input_cursor);
-    solar_os_shell_io_flush(io);
-}
-
-static void solua_repl_move_cursor_left(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor > 0) {
-        solua.repl_input_cursor--;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_move_cursor_right(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor < solua.repl_input_len) {
-        solua.repl_input_cursor++;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_move_cursor_home(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor != 0) {
-        solua.repl_input_cursor = 0;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_move_cursor_end(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor != solua.repl_input_len) {
-        solua.repl_input_cursor = solua.repl_input_len;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_insert_char(solar_os_context_t *ctx, char ch)
-{
-    if (solua.repl_input_len >= solua_repl_max_input_len(ctx)) {
-        return;
-    }
-    memmove(&solua.repl_input[solua.repl_input_cursor + 1],
-            &solua.repl_input[solua.repl_input_cursor],
-            solua.repl_input_len - solua.repl_input_cursor + 1);
-    solua.repl_input[solua.repl_input_cursor++] = ch;
-    solua.repl_input_len++;
-    solua_repl_render_input(ctx);
-}
-
-static void solua_repl_backspace(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor == 0) {
-        return;
-    }
-    memmove(&solua.repl_input[solua.repl_input_cursor - 1],
-            &solua.repl_input[solua.repl_input_cursor],
-            solua.repl_input_len - solua.repl_input_cursor + 1);
-    solua.repl_input_cursor--;
-    solua.repl_input_len--;
-    solua_repl_render_input(ctx);
-}
-
-static void solua_repl_delete(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor >= solua.repl_input_len) {
-        return;
-    }
-    memmove(&solua.repl_input[solua.repl_input_cursor],
-            &solua.repl_input[solua.repl_input_cursor + 1],
-            solua.repl_input_len - solua.repl_input_cursor);
-    solua.repl_input_len--;
-    solua_repl_render_input(ctx);
-}
-
 static void solua_repl_submit(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = solua_io(ctx);
@@ -8690,8 +8595,7 @@ static void solua_repl_submit(solar_os_context_t *ctx)
     solua_input_t input = {0};
     strlcpy(input.line, solua.repl_input, sizeof(input.line));
     solua.repl_input_active = false;
-    solua.repl_input_len = 0;
-    solua.repl_input_cursor = 0;
+    solua.repl_editor = (solar_os_tui_input_state_t){0};
     solua.repl_input[0] = '\0';
 
     if (solua.input == NULL || xQueueSend(solua.input, &input, 0) != pdPASS) {
@@ -8952,8 +8856,7 @@ static void solua_drain_events(solar_os_context_t *ctx)
             break;
         case SOLUA_EVENT_PROMPT:
             solua.repl_input_active = true;
-            solua.repl_input_len = 0;
-            solua.repl_input_cursor = 0;
+            solua.repl_editor = (solar_os_tui_input_state_t){0};
             solua.repl_input[0] = '\0';
             solar_os_shell_io_write(io, event.data_len > 0 ? event.data : "> ");
             solua.repl_input_row = solar_os_shell_io_cursor_row(io);
@@ -9091,11 +8994,14 @@ static bool solua_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         solua_finish_handoff(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
+    if (event->type == SOLAR_OS_EVENT_TEXT && (solua.mode == SOLUA_MODE_SCRIPT || (solua.mode == SOLUA_MODE_REPL && solua.repl_executing))) {
+        for (size_t i = 0; i < sizeof(event->data.text) && event->data.text[i]; i++) {
+            solua_queue_script_key(event->data.text[i]);
+        }
+        return true;
     }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && event->type != SOLAR_OS_EVENT_TEXT) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         if (solua.mode == SOLUA_MODE_REPL && solua.repl_executing && !solua.interrupt_requested) {
             solar_os_shell_io_t *io = solua_io(ctx);
@@ -9133,48 +9039,21 @@ static bool solua_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         }
         return true;
     }
-    if (solua.mode != SOLUA_MODE_REPL || !solua.repl_input_active) {
-        return true;
-    }
-
-    switch (ch) {
-    case SOLAR_OS_KEY_LEFT:
-        solua_repl_move_cursor_left(ctx);
-        break;
-    case SOLAR_OS_KEY_RIGHT:
-        solua_repl_move_cursor_right(ctx);
-        break;
-    case SOLAR_OS_KEY_HOME:
-    case SOLAR_OS_KEY_CTRL_HOME:
-        solua_repl_move_cursor_home(ctx);
-        break;
-    case SOLAR_OS_KEY_END:
-    case SOLAR_OS_KEY_CTRL_END:
-        solua_repl_move_cursor_end(ctx);
-        break;
-    case SOLAR_OS_KEY_DELETE:
-        solua_repl_delete(ctx);
-        break;
-    case SOLAR_OS_KEY_ESCAPE:
-        if (solua.repl_input_len > 0) {
-            solua.repl_input_len = 0;
-            solua.repl_input_cursor = 0;
-            solua.repl_input[0] = '\0';
-            solua_repl_render_input(ctx);
+    if (solua.mode == SOLUA_MODE_REPL && solua.repl_input_active) {
+        solar_os_shell_io_t *io = solua_io(ctx);
+        if (ch == SOLAR_OS_KEY_ESCAPE) {
+            if (solua.repl_input[0]) {
+                solua.repl_editor = (solar_os_tui_input_state_t){0};
+                solua.repl_input[0] = '\0';
+                solar_os_shell_io_clear_line_from(io, solua.repl_input_row, solua.repl_input_col);
+                solar_os_shell_io_flush(io);
+            }
+        } else if (ch == '\r' || ch == '\n') {
+            solua_repl_submit(ctx);
+        } else {
+            solar_os_tui_edit_prompt(io, solua.repl_input_row, solua.repl_input_col,
+                solua.repl_input, sizeof(solua.repl_input), &solua.repl_editor, event);
         }
-        break;
-    case '\r':
-    case '\n':
-        solua_repl_submit(ctx);
-        break;
-    case '\b':
-        solua_repl_backspace(ctx);
-        break;
-    default:
-        if (solua_is_printable_char((char)ch)) {
-            solua_repl_insert_char(ctx, (char)ch);
-        }
-        break;
     }
 
     return true;
@@ -9241,7 +9120,7 @@ const solar_os_app_t solar_os_lua_app = {
     .summary = "Lua runtime",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
     .flags = SOLAR_OS_APP_FLAG_POINTER_EVENTS | SOLAR_OS_APP_FLAG_AXIS_EVENTS |
-        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT,
+        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = solua_start,
 #if SOLAR_OS_PACKAGE_SERVICE_EMOTION || SOLAR_OS_PACKAGE_SERVICE_JET
     .suspend = solua_scene_suspend,
