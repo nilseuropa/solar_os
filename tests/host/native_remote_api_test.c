@@ -83,8 +83,9 @@ esp_err_t solar_os_sftp_connect(const solar_os_sftp_options_t *options, solar_os
 }
 void solar_os_sftp_disconnect(solar_os_sftp_session_t *state) { assert(state); free(state); }
 const char *solar_os_sftp_last_error(const solar_os_sftp_session_t *state) { return state ? "last error" : "not connected"; }
-esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *state, const char *path, solar_os_sftp_entry_fn_t visitor, void *user)
+esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *state, const char *path, solar_os_sftp_entry_fn_t visitor, void *user, size_t *omitted)
 {
+    assert(!omitted);
     assert(state && !strcmp(path, "/remote"));
     solar_os_sftp_entry_t entry = {.size = UINT64_C(5000000000), .is_directory = true}; strcpy(entry.name, "entry");
     (void)visitor(&entry, user); return ESP_OK;
@@ -120,8 +121,9 @@ esp_err_t solar_os_ftp_connect(const solar_os_ftp_options_t *options, solar_os_f
 }
 void solar_os_ftp_disconnect(solar_os_ftp_session_t *state) { assert(state); free(state); }
 const char *solar_os_ftp_last_reply(const solar_os_ftp_session_t *state) { return state ? "FTP reply" : ""; }
-esp_err_t solar_os_ftp_list(solar_os_ftp_session_t *state, const char *path, solar_os_ftp_entry_fn_t visitor, void *user)
+esp_err_t solar_os_ftp_list(solar_os_ftp_session_t *state, const char *path, solar_os_ftp_entry_fn_t visitor, void *user, size_t *omitted)
 {
+    assert(!omitted);
     assert(state && !strcmp(path, "/remote"));
     if (state->cancel(state->user)) return ESP_ERR_INVALID_STATE;
     const solar_os_ftp_entry_t entry = {.name = "ftp-file", .size = 17};

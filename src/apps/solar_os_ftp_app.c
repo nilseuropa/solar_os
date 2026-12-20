@@ -61,6 +61,7 @@ typedef struct {
     ftp_app_entry_t *entries;
     size_t count;
     size_t listed_count;
+    size_t omitted;
     size_t capacity;
     size_t cursor;
     size_t top;
@@ -120,6 +121,7 @@ typedef struct {
     bool operation_done;
     ftp_app_entry_t *remote_entries;
     size_t remote_count;
+    size_t remote_omitted;
     char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
     char view_path[SOLAR_OS_STORAGE_PATH_MAX];
     char detail[SOLAR_OS_REMOTE_FILE_ERROR_MAX];
@@ -239,12 +241,36 @@ static void ftp_app_pane_clear(ftp_app_pane_t *pane)
     }
 }
 
+/* A directory read error must not look like the end of a complete tree. */
+static struct dirent *ftp_app_next_child(DIR *directory, esp_err_t *err)
+{
+    while (*err == ESP_OK) {
+        errno = 0;
+        struct dirent *entry = readdir(directory);
+        if (entry == NULL) {
+            if (errno != 0) {
+                *err = ESP_FAIL;
+            }
+            break;
+        }
+        if (strcmp(entry->d_name, ".") != 0 && strcmp(entry->d_name, "..") != 0) {
+            return entry;
+        }
+    }
+    return NULL;
+}
+
 static esp_err_t ftp_app_pane_add(ftp_app_pane_t *pane,
                                   const char *name,
                                   bool is_directory,
                                   bool parent,
                                   uint64_t size)
 {
+    const size_t len = strlen(name);
+    if (len >= SOLAR_OS_REMOTE_FILE_NAME_MAX) {
+        pane->omitted++;
+        return ESP_OK;
+    }
     if (pane->count == pane->capacity) {
         const size_t capacity = pane->capacity > 0 ? pane->capacity * 2U : 32U;
         ftp_app_entry_t *entries = ftp_app_realloc(
@@ -257,7 +283,7 @@ static esp_err_t ftp_app_pane_add(ftp_app_pane_t *pane,
     }
     ftp_app_entry_t *entry = &pane->entries[pane->count++];
     memset(entry, 0, sizeof(*entry));
-    strlcpy(entry->name, name, sizeof(entry->name));
+    memcpy(entry->name, name, len + 1U);
     entry->is_directory = is_directory;
     entry->parent = parent;
     entry->size = size;
@@ -289,20 +315,27 @@ static int ftp_app_entry_compare(const void *a, const void *b)
     return ftp_app_name_compare(left->name, right->name);
 }
 
+/* Pass NULL for out to check the path limit without building a temporary path. */
 static bool ftp_app_join(char *out,
                          size_t out_len,
                          const char *directory,
                          const char *name)
 {
-    const int written = snprintf(out,
-                                 out_len,
-                                 "%s%s%s",
-                                 directory,
-                                 strcmp(directory, "/") == 0 ||
-                                         directory[strlen(directory) - 1U] == '/' ?
-                                     "" : "/",
-                                 name);
-    return written >= 0 && (size_t)written < out_len;
+    const size_t dir_len = strlen(directory);
+    const size_t name_len = strlen(name);
+    const bool separator = dir_len > 0 && directory[dir_len - 1U] != '/';
+    const size_t prefix = dir_len + separator;
+    if (dir_len == 0 || prefix + name_len >= out_len) {
+        return false;
+    }
+    if (out != NULL) {
+        memcpy(out, directory, dir_len);
+        if (separator) {
+            out[dir_len] = '/';
+        }
+        memcpy(out + prefix, name, name_len + 1U);
+    }
+    return true;
 }
 
 static void ftp_app_parent(const char *path, char *parent, size_t parent_len)
@@ -420,14 +453,12 @@ static esp_err_t ftp_app_load_local(ftp_app_pane_t *pane, const char *path)
         err = ftp_app_pane_add(pane, "..", true, true, 0);
     }
     struct dirent *item;
-    while (err == ESP_OK && (item = readdir(directory)) != NULL) {
-        if (strcmp(item->d_name, ".") == 0 || strcmp(item->d_name, "..") == 0) {
-            continue;
-        }
+    while ((item = ftp_app_next_child(directory, &err)) != NULL) {
         char child[SOLAR_OS_STORAGE_PATH_MAX];
         struct stat st;
         if (!ftp_app_join(child, sizeof(child), normalized, item->d_name) ||
             stat(child, &st) != 0) {
+            pane->omitted++;
             continue;
         }
         err = ftp_app_pane_add(pane,
@@ -437,18 +468,25 @@ static esp_err_t ftp_app_load_local(ftp_app_pane_t *pane, const char *path)
                                S_ISDIR(st.st_mode) ? 0U : (uint64_t)st.st_size);
     }
     closedir(directory);
-    if (err == ESP_OK) {
-        pane->listed_count = pane->count;
-        ftp_app_filter_hidden(pane);
-        ftp_app_preserve_selection(pane, &previous);
+    if (err != ESP_OK) {
+        ftp_app_pane_clear(pane);
+        *pane = previous;
+        return err;
     }
+    pane->listed_count = pane->count;
+    ftp_app_filter_hidden(pane);
+    ftp_app_preserve_selection(pane, &previous);
     solar_os_memory_free(previous.entries);
-    return err;
+    return ESP_OK;
 }
 
 static bool ftp_app_remote_collect(const solar_os_remote_file_entry_t *entry, void *user)
 {
     ftp_app_pane_t *pane = (ftp_app_pane_t *)user;
+    if (!ftp_app_join(NULL, sizeof(pane->path), pane->path, entry->name)) {
+        pane->omitted++;
+        return true;
+    }
     return ftp_app_pane_add(pane,
                             entry->name,
                             entry->is_directory,
@@ -458,22 +496,31 @@ static bool ftp_app_remote_collect(const solar_os_remote_file_entry_t *entry, vo
 
 static esp_err_t ftp_app_list_remote(solar_os_remote_files_t *session,
                                      const char *path,
-                                     ftp_app_pane_t *pane)
+                                     ftp_app_pane_t *pane,
+                                     bool browsing)
 {
     memset(pane, 0, sizeof(*pane));
     strlcpy(pane->path, path, sizeof(pane->path));
-    esp_err_t err = strcmp(path, "/") != 0 ?
+    esp_err_t err = browsing && strcmp(path, "/") != 0 ?
         ftp_app_pane_add(pane, "..", true, true, 0) : ESP_OK;
     if (err == ESP_OK) {
-        err = solar_os_remote_files_list(session, path, ftp_app_remote_collect, pane);
-    }
-    if (err == ESP_OK && pane->count > 1U) {
-        qsort(pane->entries, pane->count, sizeof(pane->entries[0]), ftp_app_entry_compare);
+        size_t omitted = 0;
+        err = solar_os_remote_files_list(session, path, ftp_app_remote_collect, pane, &omitted);
+        pane->omitted += omitted;
+        if (err == ESP_OK && !browsing && pane->omitted != 0) {
+            err = ESP_ERR_INVALID_SIZE;
+        }
     }
     if (err != ESP_OK) {
         ftp_app_pane_clear(pane);
     }
     return err;
+}
+
+static bool ftp_app_local_child(char *child, size_t capacity, const char *path, const char *name)
+{
+    return strlen(name) < SOLAR_OS_REMOTE_FILE_NAME_MAX &&
+        ftp_app_join(child, capacity, path, name);
 }
 
 static esp_err_t ftp_app_remove_local(const char *path)
@@ -491,12 +538,9 @@ static esp_err_t ftp_app_remove_local(const char *path)
     }
     esp_err_t err = ESP_OK;
     struct dirent *entry;
-    while (err == ESP_OK && (entry = readdir(directory)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
+    while ((entry = ftp_app_next_child(directory, &err)) != NULL) {
         char child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!ftp_app_join(child, sizeof(child), path, entry->d_name)) {
+        if (!ftp_app_local_child(child, sizeof(child), path, entry->d_name)) {
             err = ESP_ERR_INVALID_SIZE;
         } else {
             err = ftp_app_remove_local(child);
@@ -545,7 +589,7 @@ static void ftp_app_transfer_progress(uint64_t bytes, void *user)
     ftp_app_worker_publish(progress, NULL, true);
 }
 
-static esp_err_t ftp_app_measure_local(const char *path, uint64_t *total)
+static esp_err_t ftp_app_measure_local(const char *path, size_t capacity, uint64_t *total)
 {
     if (ftp_app.cancel_requested) {
         return ESP_ERR_INVALID_STATE;
@@ -571,13 +615,10 @@ static esp_err_t ftp_app_measure_local(const char *path, uint64_t *total)
     }
     esp_err_t err = ESP_OK;
     struct dirent *entry;
-    while (err == ESP_OK && (entry = readdir(directory)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
+    while ((entry = ftp_app_next_child(directory, &err)) != NULL) {
         char child[SOLAR_OS_STORAGE_PATH_MAX];
-        err = ftp_app_join(child, sizeof(child), path, entry->d_name) ?
-            ftp_app_measure_local(child, total) : ESP_ERR_INVALID_SIZE;
+        err = ftp_app_local_child(child, capacity, path, entry->d_name) ?
+            ftp_app_measure_local(child, capacity, total) : ESP_ERR_INVALID_SIZE;
     }
     closedir(directory);
     return err;
@@ -585,6 +626,7 @@ static esp_err_t ftp_app_measure_local(const char *path, uint64_t *total)
 
 static esp_err_t ftp_app_measure_remote(solar_os_remote_files_t *session,
                                         const char *path,
+                                        size_t capacity,
                                         bool directory,
                                         uint64_t size,
                                         uint64_t *total)
@@ -603,17 +645,15 @@ static esp_err_t ftp_app_measure_remote(solar_os_remote_files_t *session,
         return ESP_OK;
     }
     ftp_app_pane_t items = {0};
-    esp_err_t err = ftp_app_list_remote(session, path, &items);
+    esp_err_t err = ftp_app_list_remote(session, path, &items, false);
     for (size_t i = 0; err == ESP_OK && i < items.count; i++) {
-        if (items.entries[i].parent) {
-            continue;
-        }
         char child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!ftp_app_join(child, sizeof(child), path, items.entries[i].name)) {
+        if (!ftp_app_join(child, capacity, path, items.entries[i].name)) {
             err = ESP_ERR_INVALID_SIZE;
         } else {
             err = ftp_app_measure_remote(session,
                                          child,
+                                         capacity,
                                          items.entries[i].is_directory,
                                          items.entries[i].size,
                                          total);
@@ -648,9 +688,7 @@ static esp_err_t ftp_app_upload_tree(solar_os_remote_files_t *session,
     }
     esp_err_t err = solar_os_remote_files_mkdir(session, remote_path);
     if (err != ESP_OK) {
-        ftp_app_pane_t existing = {0};
-        err = ftp_app_list_remote(session, remote_path, &existing);
-        ftp_app_pane_clear(&existing);
+        err = solar_os_remote_files_list(session, remote_path, NULL, NULL, NULL);
         if (err != ESP_OK) {
             return err;
         }
@@ -663,13 +701,10 @@ static esp_err_t ftp_app_upload_tree(solar_os_remote_files_t *session,
     }
     err = ESP_OK;
     struct dirent *entry;
-    while (err == ESP_OK && (entry = readdir(directory)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
+    while ((entry = ftp_app_next_child(directory, &err)) != NULL) {
         char local_child[SOLAR_OS_STORAGE_PATH_MAX];
         char remote_child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!ftp_app_join(local_child, sizeof(local_child), local_path, entry->d_name) ||
+        if (!ftp_app_local_child(local_child, sizeof(local_child), local_path, entry->d_name) ||
             !ftp_app_join(remote_child, sizeof(remote_child), remote_path, entry->d_name)) {
             err = ESP_ERR_INVALID_SIZE;
         } else {
@@ -710,11 +745,8 @@ static esp_err_t ftp_app_download_tree(solar_os_remote_files_t *session,
     progress->done++;
     ftp_app_worker_publish(progress, remote_path, true);
     ftp_app_pane_t items = {0};
-    esp_err_t err = ftp_app_list_remote(session, remote_path, &items);
+    esp_err_t err = ftp_app_list_remote(session, remote_path, &items, false);
     for (size_t i = 0; err == ESP_OK && i < items.count; i++) {
-        if (items.entries[i].parent) {
-            continue;
-        }
         char remote_child[SOLAR_OS_STORAGE_PATH_MAX];
         char local_child[SOLAR_OS_STORAGE_PATH_MAX];
         if (!ftp_app_join(remote_child, sizeof(remote_child), remote_path,
@@ -743,11 +775,8 @@ static esp_err_t ftp_app_remove_remote(solar_os_remote_files_t *session,
         return solar_os_remote_files_remove(session, path);
     }
     ftp_app_pane_t items = {0};
-    esp_err_t err = ftp_app_list_remote(session, path, &items);
+    esp_err_t err = ftp_app_list_remote(session, path, &items, false);
     for (size_t i = 0; err == ESP_OK && i < items.count; i++) {
-        if (items.entries[i].parent) {
-            continue;
-        }
         char child[SOLAR_OS_STORAGE_PATH_MAX];
         if (!ftp_app_join(child, sizeof(child), path, items.entries[i].name)) {
             err = ESP_ERR_INVALID_SIZE;
@@ -801,16 +830,25 @@ static void ftp_app_worker(void *arg)
                 &options, ftp_app_cancelled, state);
         }
         ftp_app_worker_progress_t progress = {0};
+        const bool transfer = request.kind == FTP_APP_WORK_COPY || request.kind == FTP_APP_WORK_MOVE;
         if (result.error == ESP_OK &&
-            (request.kind == FTP_APP_WORK_COPY || request.kind == FTP_APP_WORK_MOVE)) {
+            (transfer || (request.kind == FTP_APP_WORK_DELETE && request.is_directory))) {
+            /* Descendants append the same suffix to the source and destination. */
+            size_t capacity = sizeof(request.source);
+            const size_t src_len = strlen(request.source);
+            const size_t dst_len = strlen(request.destination);
+            if (dst_len > src_len) {
+                capacity -= dst_len - src_len;
+            }
             result.error = request.remote_source ?
                 ftp_app_measure_remote(session,
                                        request.source,
+                                       capacity,
                                        request.is_directory,
                                        request.size,
                                        &progress.total) :
-                ftp_app_measure_local(request.source, &progress.total);
-            if (result.error == ESP_OK) {
+                ftp_app_measure_local(request.source, capacity, &progress.total);
+            if (result.error == ESP_OK && transfer) {
                 ftp_app_worker_publish(&progress, request.source, true);
             }
         }
@@ -871,14 +909,17 @@ static void ftp_app_worker(void *arg)
             ftp_app_pane_t remote = {0};
             const char *remote_path = request.kind == FTP_APP_WORK_LIST ?
                 request.source : request.remote_directory;
-            result.error = ftp_app_list_remote(session, remote_path, &remote);
+            result.error = ftp_app_list_remote(session, remote_path, &remote, true);
             if (result.error == ESP_OK) {
                 result.remote_entries = remote.entries;
                 result.remote_count = remote.count;
+                result.remote_omitted = remote.omitted;
                 strlcpy(result.remote_path, remote.path, sizeof(result.remote_path));
             }
         }
-        if (result.error != ESP_OK && session->connection) {
+        if (result.error == ESP_ERR_INVALID_SIZE) {
+            strlcpy(result.detail, "name or path too long, or incomplete listing", sizeof(result.detail));
+        } else if (result.error != ESP_OK && session->connection) {
             strlcpy(result.detail,
                     solar_os_remote_files_error(session),
                     sizeof(result.detail));
@@ -956,6 +997,23 @@ static void ftp_app_draw_list(ftp_app_pane_t *pane,
     }
 }
 
+static void ftp_app_draw_omitted(const ftp_app_pane_t *pane, size_t row, size_t col, size_t width)
+{
+    if (pane->omitted == 0) {
+        return;
+    }
+    char warning[24];
+    snprintf(warning, sizeof(warning), " %u omitted", (unsigned)pane->omitted);
+    if (strlen(warning) + 4U > width) {
+        snprintf(warning, sizeof(warning), "!%u", (unsigned)pane->omitted);
+    }
+    const size_t len = strlen(warning);
+    if (len <= width) {
+        solar_os_tui_write_cell(&ftp_app.tui, row, col + width - len, len, warning,
+                                SOLAR_OS_TUI_ATTR_BOLD);
+    }
+}
+
 static void ftp_app_draw_pane(ftp_app_pane_t *pane,
                               size_t index,
                               size_t row,
@@ -975,6 +1033,7 @@ static void ftp_app_draw_pane(ftp_app_pane_t *pane,
         strlcpy(title, pane->path, sizeof(title));
     }
     solar_os_tui_write_cell(&ftp_app.tui, row, col + 2U, width - 4U, title, title_attr);
+    ftp_app_draw_omitted(pane, row, col + 2U, width - 4U);
     ftp_app_draw_list(pane, index, row + 1U, col + 1U, height - 2U, width - 2U, true);
 }
 
@@ -1247,6 +1306,7 @@ static void ftp_app_draw_compact(size_t rows, size_t cols)
              remote && !ftp_app.connected ? "off" : pane->path);
     const size_t visible = ftp_app_list_rows(rows, cols);
     solar_os_tui_write_cell(&ftp_app.tui, 0, 0, cols, title, SOLAR_OS_TUI_ATTR_INVERSE);
+    ftp_app_draw_omitted(pane, 0, 0, cols);
     ftp_app_draw_list(pane, ftp_app.active, 1U, 0, visible, cols, false);
     if (1U + visible < rows) {
         ftp_app_draw_message(rows - 1U, cols, true);
@@ -1609,6 +1669,7 @@ static void ftp_app_poll(solar_os_context_t *ctx)
             remote->entries = result.remote_entries;
             remote->count = result.remote_count;
             remote->listed_count = result.remote_count;
+            remote->omitted = result.remote_omitted;
             remote->capacity = result.remote_count;
             remote->cursor = 0;
             remote->top = 0;
@@ -1844,14 +1905,12 @@ static esp_err_t ftp_app_parse_args(solar_os_context_t *ctx,
                     solar_os_context_argv(ctx, ++i),
                     sizeof(ftp_app.password));
             password_set = true;
-        } else if (strcmp(arg, "--remote") == 0 && i + 1 < argc) {
-            strlcpy(remote_path,
-                    solar_os_context_argv(ctx, ++i),
-                    SOLAR_OS_STORAGE_PATH_MAX);
-        } else if (strcmp(arg, "--local") == 0 && i + 1 < argc) {
-            strlcpy(local_path,
-                    solar_os_context_argv(ctx, ++i),
-                    SOLAR_OS_STORAGE_PATH_MAX);
+        } else if ((strcmp(arg, "--remote") == 0 || strcmp(arg, "--local") == 0) && i + 1 < argc) {
+            char *path = strcmp(arg, "--remote") == 0 ? remote_path : local_path;
+            const size_t len = strlcpy(path, solar_os_context_argv(ctx, ++i), SOLAR_OS_STORAGE_PATH_MAX);
+            if (len == 0 || len >= SOLAR_OS_STORAGE_PATH_MAX) {
+                return ESP_ERR_INVALID_ARG;
+            }
         } else if (port_set || !ftp_app_parse_port(arg, &ftp_app.port)) {
             return ESP_ERR_INVALID_ARG;
         } else {

@@ -1198,6 +1198,13 @@ On small displays, FTP and SFTP show one pane at a time. Use Tab to switch
 between local and remote storage. The connection form shows one field at a
 time. Tab advances to the next field, Enter connects, and Esc cancels.
 
+Both apps list names up to 95 bytes and full paths up to 159 bytes. A pane
+shows `2 omitted` (or `!2` on a narrow screen) when two entries cannot be
+represented exactly. Other entries remain available. The count includes
+hidden entries. Recursive copy, move and delete check each selected directory
+before processing it and stop if its listing is incomplete. A transfer may
+also need space in the path for a temporary filename.
+
 Usage:
 
 ```text
@@ -1270,6 +1277,7 @@ Two-pane SFTP file manager with the same panes, file operations, progress, and
 key bindings as `ftp`. The left pane is local mounted storage and the right
 pane is a remote SSH server's SFTP subsystem. It uses the shared SSH transport,
 known-host policy, host aliases, and password or public-key authentication.
+The [FTP filename limits and omission warnings](#ftp) apply to both panes.
 
 Usage:
 

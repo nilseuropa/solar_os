@@ -3,6 +3,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from tests.test_foreground_presenter import production_functions
+
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = (ROOT / "packages/solar_os_packages.toml").read_text(encoding="utf-8")
@@ -15,6 +17,38 @@ FTP_APP = (ROOT / "src/apps/solar_os_ftp_app.c").read_text(encoding="utf-8")
 
 
 class FtpFeatureTest(unittest.TestCase):
+    def test_exact_filenames_and_incomplete_directories(self):
+        sftp = (ROOT / "src/services/solar_os_sftp.c").read_text()
+        harness = (ROOT / "tests/host/ftp_paths_test.inc").read_text()
+        parser = SERVICE[SERVICE.index("typedef struct {\n    solar_os_ftp_entry_fn_t callback"):
+                         SERVICE.index("static esp_err_t ftp_list_once")]
+        types = FTP_APP[FTP_APP.index("typedef struct {\n    char name[SOLAR_OS_REMOTE_FILE_NAME_MAX]"):
+                        FTP_APP.index("typedef enum {")]
+        source = harness.replace("/* PARSER */", parser).replace("/* TYPES */", types)
+        source = source.replace("/* SERVICES */", production_functions(SERVICE, (
+            "ftp_safe_argument", "solar_os_ftp_list",
+        )) + "\n" + production_functions(sftp, (
+            "solar_os_sftp_list", "sftp_remote_temp_path", "solar_os_sftp_upload",
+        )))
+        source = source.replace("/* APP */", production_functions(FTP_APP, (
+            "ftp_app_pane_clear", "ftp_app_next_child", "ftp_app_pane_add",
+            "ftp_app_name_compare", "ftp_app_entry_compare", "ftp_app_join",
+            "ftp_app_trimmed_path_len", "ftp_app_paths_equal", "ftp_app_filter_hidden",
+            "ftp_app_preserve_selection", "ftp_app_load_local", "ftp_app_remote_collect",
+            "ftp_app_list_remote", "ftp_app_local_child", "ftp_app_work_add",
+            "ftp_app_measure_remote",
+        )))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "test.c").write_text(source)
+            subprocess.run([
+                "cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                f"-I{ROOT / 'tests/host'}", f"-I{ROOT / 'src/services'}",
+                str(path / "test.c"), "-o", str(path / "test"),
+            ], check=True)
+            subprocess.run([str(path / "test")], cwd=path, check=True, timeout=5)
+
     def test_marked_operations_are_serial_and_stop_on_failure(self):
         def section(start, end):
             return start + FTP_APP.split(start, 1)[1].split(end, 1)[0]

@@ -85,6 +85,17 @@ int main(void)
     active_app = &solar_os_ftp_app;
     assert(ftp_app_current() == &ftp_state);
     assert(ftp_app.transport->protocol == SOLAR_OS_REMOTE_FILE_FTP && ftp_app.port == 2121);
+    char path[SOLAR_OS_STORAGE_PATH_MAX + 1U];
+    memset(path, 'x', sizeof(path));
+    path[sizeof(path) - 1U] = '\0';
+    const char *args[] = {"ftp", "ftp.example", "--remote", path};
+    ctx = (solar_os_context_t){.argc = 4, .argv = args};
+    assert(ftp_app_parse_args(&ctx, local, remote, &connect) == ESP_ERR_INVALID_ARG);
+    args[2] = "--local";
+    assert(ftp_app_parse_args(&ctx, local, remote, &connect) == ESP_ERR_INVALID_ARG);
+    path[sizeof(path) - 2U] = '\0';
+    assert(ftp_app_parse_args(&ctx, local, remote, &connect) == ESP_OK);
+    assert(!strcmp(path, local));
     active_app = NULL;
     assert(!ftp_app_current());
 }

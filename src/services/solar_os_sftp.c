@@ -291,7 +291,8 @@ const char *solar_os_sftp_last_error(const solar_os_sftp_session_t *session)
 esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
                              const char *path,
                              solar_os_sftp_entry_fn_t on_entry,
-                             void *entry_user)
+                             void *entry_user,
+                             size_t *omitted)
 {
     if (session == NULL || path == NULL || path[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
@@ -304,13 +305,14 @@ esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
     if (directory == NULL) {
         return sftp_failed(session, "directory open");
     }
+    size_t skipped = 0;
     esp_err_t err = ESP_OK;
     while (!sftp_cancelled(session)) {
         char name[256];
         LIBSSH2_SFTP_ATTRIBUTES attrs;
         const int read_len = libssh2_sftp_readdir(directory,
                                                   name,
-                                                  sizeof(name) - 1U,
+                                                  sizeof(name),
                                                   &attrs);
         if (read_len == LIBSSH2_ERROR_EAGAIN) {
             (void)sftp_wait(session);
@@ -323,14 +325,21 @@ esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
             err = sftp_failed(session, "directory read");
             break;
         }
+        if ((size_t)read_len >= SOLAR_OS_SFTP_NAME_MAX ||
+            memchr(name, '\0', read_len) != NULL) {
+            skipped++;
+            continue;
+        }
         name[read_len] = '\0';
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-            strchr(name, '/') != NULL || strchr(name, '\\') != NULL ||
-            (size_t)read_len >= SOLAR_OS_SFTP_NAME_MAX) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
+            continue;
+        }
+        if (strpbrk(name, "/\\") != NULL) {
+            skipped++;
             continue;
         }
         solar_os_sftp_entry_t entry = {0};
-        strlcpy(entry.name, name, sizeof(entry.name));
+        memcpy(entry.name, name, (size_t)read_len + 1U);
         if ((attrs.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) != 0) {
             entry.is_directory = LIBSSH2_SFTP_S_ISDIR(attrs.permissions);
         }
@@ -346,6 +355,11 @@ esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
         err = sftp_failed(session, "directory read");
     }
     const esp_err_t close_err = sftp_close_handle(session, directory);
+    if (omitted != NULL) {
+        *omitted = skipped;
+    } else if (err == ESP_OK && close_err == ESP_OK && skipped != 0) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     return err == ESP_OK ? close_err : err;
 }
 
@@ -461,7 +475,8 @@ esp_err_t solar_os_sftp_upload(solar_os_sftp_session_t *session,
                   LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_TRUNC,
                   0644,
                   LIBSSH2_SFTP_OPENFILE) : NULL;
-    if (err == ESP_OK && remote == NULL) {
+    const bool temp_opened = remote != NULL;
+    if (err == ESP_OK && !temp_opened) {
         err = sftp_failed(session, "upload open");
     }
     uint8_t *buffer = err == ESP_OK ?
@@ -512,7 +527,7 @@ esp_err_t solar_os_sftp_upload(solar_os_sftp_session_t *session,
     if (err == ESP_OK) {
         err = sftp_rename_internal(session, remote_temp, remote_path, true);
     }
-    if (err != ESP_OK && remote_temp[0] != '\0') {
+    if (err != ESP_OK && temp_opened) {
         (void)sftp_unlink_internal(session, remote_temp, false);
     }
     return err;
