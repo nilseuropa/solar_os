@@ -21,12 +21,19 @@ extern "C" {
 
 #define SOLAR_OS_PLUMB_VERSION 1
 
-#define SOLAR_OS_PLUMB_ROOT "/.plumb"
-#define SOLAR_OS_PLUMB_DROP_DIR "/.plumb/drop"
-#define SOLAR_OS_PLUMB_ROUTES_FILE "/.plumb/routes"
-#define SOLAR_OS_PLUMB_TARGETS_FILE "/.plumb/targets"
-#define SOLAR_OS_PLUMB_LOG_FILE "/.plumb/log"
-#define SOLAR_OS_PLUMB_VERSION_FILE "/.plumb/version"
+/* The plumb root lives on the default volume, following the /.shell and
+ * /.inbox dot-directory convention (doc/design/plumb.md, Storage layout);
+ * "/.plumb" here is the shorthand for `<default-volume>/.plumb`. The root
+ * is resolved by the device glue and passed to solar_os_plumb_init; NULL
+ * falls back to the literal root for host tests. */
+#define SOLAR_OS_PLUMB_ROOT_DEFAULT "/.plumb"
+#define SOLAR_OS_PLUMB_ROOT_MAX 160
+
+#define SOLAR_OS_PLUMB_DROP_DIR "drop"
+#define SOLAR_OS_PLUMB_ROUTES_FILE "routes"
+#define SOLAR_OS_PLUMB_TARGETS_FILE "targets"
+#define SOLAR_OS_PLUMB_LOG_FILE "log"
+#define SOLAR_OS_PLUMB_VERSION_FILE "version"
 
 /* Bounds summary from the design document. */
 #define SOLAR_OS_PLUMB_MESSAGE_MAX 2048
@@ -38,7 +45,7 @@ extern "C" {
 #define SOLAR_OS_PLUMB_SENDER_MAX 24
 #define SOLAR_OS_PLUMB_PATH_VALUE_MAX 255
 #define SOLAR_OS_PLUMB_OPEN_MAX 2048
-#define SOLAR_OS_PLUMB_LOG_MAX 8192
+#define SOLAR_OS_PLUMB_LOG_MAX 2048
 
 #define SOLAR_OS_PLUMB_ROUTES_MAX 32
 #define SOLAR_OS_PLUMB_TARGETS_MAX 32
@@ -46,6 +53,8 @@ extern "C" {
 #define SOLAR_OS_PLUMB_ROUTE_TOKEN_MAX 32
 #define SOLAR_OS_PLUMB_OPEN_DIR_MAX 160
 #define SOLAR_OS_PLUMB_DROP_NAME_MAX 40
+/* Entries per drop-directory listing pass; bounds the scandir scratch. */
+#define SOLAR_OS_PLUMB_SCAN_MAX 8
 
 /* Verdicts, in log-line order of definition. */
 typedef enum {
@@ -268,8 +277,11 @@ void solar_os_plumb_log_append(char *log, size_t *length,
 typedef struct {
     void *user;
     int (*exists)(void *user, const char *path, bool *exists);
-    int (*list)(void *user, const char *dir, char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX],
-        size_t capacity, size_t *count);
+    /* Fill up to `capacity` names starting at the `cursor`-th visible
+     * entry; `more` reports whether further entries exist. */
+    int (*list)(void *user, const char *dir, size_t cursor,
+        char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX], size_t capacity,
+        size_t *count, bool *more);
     int (*read)(void *user, const char *path, char *out, size_t capacity,
         size_t *length);
     int (*write)(void *user, const char *path, const char *data,
@@ -326,21 +338,30 @@ typedef struct {
     void (*now)(char *out, size_t capacity);
     /* Nonce source for the shell command; NULL falls back to a counter. */
     uint32_t (*entropy)(void);
+    /* The plumb root directory on the default volume. */
+    char root[SOLAR_OS_PLUMB_ROOT_MAX];
     solar_os_plumb_table_t table;
     uint32_t routes_hash;
     bool routes_error_logged;
     bool targets_error_logged;
     solar_os_plumb_origin_t last[SOLAR_OS_PLUMB_TARGETS_MAX];
     bool swept_done;
+    bool wake;
     char log[SOLAR_OS_PLUMB_LOG_MAX + 1];
     size_t log_len;
     bool log_loaded;
     bool available;
+    /* Shared scratch owned by the consumer tick, kept out of the task
+     * stack: raw drop/table text, then the parsed message. Dispatch runs
+     * synchronously inside one tick, so nothing else observes them. */
+    char drop[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
+    solar_os_plumb_message_t message;
 } solar_os_plumb_t;
 
 void solar_os_plumb_init(solar_os_plumb_t *plumb,
     const solar_os_plumb_io_t *io, const solar_os_plumb_sessions_t *sessions,
-    void (*now)(char *out, size_t capacity), uint32_t (*entropy)(void));
+    void (*now)(char *out, size_t capacity), uint32_t (*entropy)(void),
+    const char *root);
 
 /* One consumer drain pass: startup sweep on the first tick, table refresh,
  * then claim-parse-resolve-deliver for every pending drop file. */
@@ -370,12 +391,12 @@ int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
     char **argv, const char *cwd, solar_os_plumb_yield_fn yield,
     void *yield_user, solar_os_plumb_print_fn print, void *print_user);
 
-/* Producer side: write one complete message as drop/<sender>.msg using the
- * staged-rename protocol (write .tmp in full, rename into place; a rename
- * that races the startup sweep is retried once after rewriting the .tmp).
- * The message is validated before it is staged: a rejected message never
- * enters the drop. The sender replaces any src header for logging. */
-int solar_os_plumb_post(const solar_os_plumb_io_t *io, const char *sender,
+/* Producer side: write one complete message as <root>/drop/<sender>.msg
+ * using the staged-rename protocol (write .tmp in full, rename into
+ * place; a rename that races the startup sweep is retried once after
+ * rewriting the .tmp). The message is validated before it is staged: a
+ * rejected message never enters the drop. */
+int solar_os_plumb_post(solar_os_plumb_t *plumb, const char *sender,
     const char *message, size_t length);
 
 /* Generate an id nonce for a producer message (9 bytes: 8 hex chars + NUL). */

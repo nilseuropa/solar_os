@@ -6,18 +6,20 @@
 #include "esp_err.h"
 #include "esp_random.h"
 
+#include "solar_os_power.h"
 #include "solar_os.h"
 #include "solar_os_app_registry.h"
 #include "solar_os_native_fs.h"
 #include "solar_os_native_fs_abi.h"
+#include "solar_os_native_plumb_abi.h"
 #include "solar_os_native_sessions.h"
 #include "solar_os_native_sessions_abi.h"
 #include "solar_os_sessions.h"
+#include "solar_os_storage.h"
 #include "solar_os_time.h"
 
 /* The app registry is only used to reject unknown targets before dispatch. */
 
-#define PLUMB_POLL_INTERVAL_MS 250
 #define PLUMB_SNAPSHOT_MAX 24
 
 /* Default routing shipped when the operator has not created the tables.
@@ -32,17 +34,12 @@ static const char plumb_default_routes[] =
 
 static const char plumb_default_targets[] =
     "# name     open-dir ('-' = argv-only)\n"
-    "edit       -\n"
     "less       -\n"
     "reader     -\n";
 
 static const solar_os_native_fs_api_v1_t *plumb_fs;
 static const solar_os_native_sessions_api_v1_t *plumb_sessions_api;
 static solar_os_plumb_t plumb_service_instance;
-static uint32_t plumb_last_poll_ms;
-
-/* ------------------------------------------------------------------ */
-/* fs adapter                                                          */
 
 static int plumb_result(int native)
 {
@@ -55,29 +52,58 @@ static int plumb_result(int native)
     return SOLAR_OS_PLUMB_ERR_IO;
 }
 
+/* ------------------------------------------------------------------ */
+/* Native service surface: module producers signal the dispatcher       */
+/*                                                                      */
+
+static int plumb_native_post(const char *sender, const char *message,
+    size_t length)
+{
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    }
+    return plumb_result(solar_os_plumb_post(plumb, sender, message, length));
+}
+
+static const solar_os_native_plumb_api_v1_t plumb_api = {
+    .abi_version = SOLAR_OS_NATIVE_PLUMB_ABI, .struct_size = sizeof(plumb_api),
+    .post = plumb_native_post,
+};
+
+const void *solar_os_native_plumb_get_service(const char *name, uint32_t abi,
+    uint32_t minimum)
+{
+#include "generated/native_plumb_dispatch.inc"
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* fs adapter                                                          */
+
 static int plumb_fs_exists(void *user, const char *path, bool *exists)
 {
     (void)user;
     return plumb_result(plumb_fs->exists(path, exists));
 }
 
-static int plumb_fs_list(void *user, const char *dir,
+static int plumb_fs_list(void *user, const char *dir, size_t cursor,
     char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX], size_t capacity,
-    size_t *count)
+    size_t *count, bool *more)
 {
     (void)user;
     if (plumb_fs == NULL || plumb_fs->abi_version < SOLAR_OS_NATIVE_FS_ABI) {
         return SOLAR_OS_PLUMB_ERR_IO;
     }
-    solar_os_native_fs_entry_v1_t entries[32];
+    solar_os_native_fs_entry_v1_t entries[SOLAR_OS_PLUMB_SCAN_MAX];
     uint32_t entry_count = 0;
     uint64_t next = 0;
-    bool more = false;
-    if (capacity > 32) {
-        capacity = 32;
+    bool has_more = false;
+    if (cursor > UINT32_MAX || capacity > SOLAR_OS_PLUMB_SCAN_MAX) {
+        return SOLAR_OS_PLUMB_ERR_IO;
     }
-    const int err = plumb_result(plumb_fs->scandir(dir, 0,
-        (uint32_t)capacity, entries, &entry_count, &next, &more));
+    const int err = plumb_result(plumb_fs->scandir(dir, (uint64_t)cursor,
+        (uint32_t)capacity, entries, &entry_count, &next, &has_more));
     if (err != SOLAR_OS_PLUMB_OK) {
         return err;
     }
@@ -86,6 +112,7 @@ static int plumb_fs_list(void *user, const char *dir,
             entries[i].name);
     }
     *count = entry_count;
+    *more = has_more;
     return SOLAR_OS_PLUMB_OK;
 }
 
@@ -353,16 +380,34 @@ static uint32_t plumb_entropy(void)
 /* ------------------------------------------------------------------ */
 /* Service                                                             */
 
-static void plumb_seed_default_table(const char *path, const char *content)
+static const char *plumb_root(void);
+
+static void plumb_seed_default_table(const char *name, const char *content)
 {
     if (plumb_fs == NULL) {
         return;
     }
+    char path[SOLAR_OS_PLUMB_ROOT_MAX + 16];
+    snprintf(path, sizeof(path), "%s/%s", plumb_root(), name);
     bool exists = false;
     if (plumb_fs->exists(path, &exists) != SOLAR_OS_NATIVE_OK || exists) {
         return; /* never overwrite operator edits */
     }
     (void)plumb_fs->write(path, content, strlen(content), false);
+}
+
+/* The plumb root on the default volume (the /.shell convention). */
+static const char *plumb_root(void)
+{
+    static char root[160];
+    if (root[0] == '\0') {
+        if (solar_os_storage_default_path(".plumb", root, sizeof(root)) !=
+            ESP_OK) {
+            root[0] = '\0';
+            return NULL;
+        }
+    }
+    return root;
 }
 
 solar_os_plumb_t *solar_os_plumb_service(void)
@@ -382,22 +427,60 @@ solar_os_plumb_t *solar_os_plumb_service(void)
             SOLAR_OS_NATIVE_SESSIONS_SERVICE, SOLAR_OS_NATIVE_SESSIONS_ABI, 1);
     }
     solar_os_plumb_init(&plumb_service_instance, &plumb_fs_io,
-        &plumb_sessions_adapter, plumb_now, plumb_entropy);
+        &plumb_sessions_adapter, plumb_now, plumb_entropy, plumb_root());
+    /* Service start: announce the dispatcher — create the tree, seed the
+     * default tables, and write the version marker so the first signalled
+     * request dispatches (and the availability probes pass). */
+    char root_dir[SOLAR_OS_STORAGE_PATH_MAX];
+    if (solar_os_storage_default_path(".plumb", root_dir,
+            sizeof(root_dir)) == ESP_OK) {
+        (void)plumb_fs->mkdir(root_dir, true, true);
+        char drop_dir[SOLAR_OS_STORAGE_PATH_MAX];
+        snprintf(drop_dir, sizeof(drop_dir), "%s/drop", root_dir);
+        (void)plumb_fs->mkdir(drop_dir, true, true);
+        char version_path[SOLAR_OS_STORAGE_PATH_MAX + 8];
+        snprintf(version_path, sizeof(version_path), "%s/version", root_dir);
+        (void)plumb_fs->write(version_path, "1\n", 2, false);
+    }
+    plumb_seed_default_table(SOLAR_OS_PLUMB_ROUTES_FILE, plumb_default_routes);
+    char targets[SOLAR_OS_STORAGE_PATH_MAX + 128];
+    char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
+    if (solar_os_storage_default_path(".edit", edit_dir,
+            sizeof(edit_dir)) == ESP_OK) {
+        snprintf(targets, sizeof(targets),
+            "%s"
+            "edit       %s\n",
+            plumb_default_targets, edit_dir);
+        plumb_seed_default_table(SOLAR_OS_PLUMB_TARGETS_FILE, targets);
+    } else {
+        plumb_seed_default_table(SOLAR_OS_PLUMB_TARGETS_FILE,
+            plumb_default_targets);
+    }
     return &plumb_service_instance;
 }
 
 void solar_os_plumb_service_poll(uint32_t now_ms)
 {
-    if ((uint32_t)(now_ms - plumb_last_poll_ms) < PLUMB_POLL_INTERVAL_MS) {
+    (void)now_ms;
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
         return;
     }
-    plumb_last_poll_ms = now_ms;
-    solar_os_plumb_t *plumb = solar_os_plumb_service();
-    if (plumb != NULL) {
-        plumb_seed_default_table(SOLAR_OS_PLUMB_ROUTES_FILE,
-            plumb_default_routes);
-        plumb_seed_default_table(SOLAR_OS_PLUMB_TARGETS_FILE,
-            plumb_default_targets);
-        solar_os_plumb_tick(plumb);
+    solar_os_power_status_t power;
+    solar_os_power_get_status(&power);
+    if (power.suspend_active) {
+        /* Delivery launches and wakes targets; deferred until resume. A
+         * nudge posted during suspend stays queued through the flag. */
+        return;
     }
+    if (!plumb->wake) {
+        return; /* the dispatcher sleeps between signalled requests */
+    }
+    plumb->wake = false;
+    char drop_dir[SOLAR_OS_STORAGE_PATH_MAX];
+    if (solar_os_storage_default_path(".plumb", drop_dir,
+            sizeof(drop_dir)) == ESP_OK) {
+        (void)plumb_fs->mkdir(drop_dir, true, true);
+    }
+    solar_os_plumb_tick(plumb);
 }

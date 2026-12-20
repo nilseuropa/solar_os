@@ -1227,6 +1227,29 @@ static void plumb_finish_detail(char *detail, size_t capacity,
     detail[length] = '\0';
 }
 
+/* ------------------------------------------------------------------ */
+/* Root-relative paths                                                 */
+
+/* Build a path under the plumb root. Returns the length, or 0 when the
+ * root or the result does not fit. */
+static size_t plumb_under_root(const solar_os_plumb_t *plumb, const char *name,
+    size_t name_length, char *out, size_t capacity)
+{
+    const size_t root_length = plumb != NULL ? strlen(plumb->root) : 0;
+    if (root_length == 0 || root_length + 1 + name_length + 1 > capacity) {
+        return 0;
+    }
+    memcpy(out, plumb->root, root_length);
+    size_t used = root_length;
+    if (out[used - 1] != '/') {
+        out[used++] = '/';
+    }
+    memcpy(out + used, name, name_length);
+    used += name_length;
+    out[used] = '\0';
+    return used;
+}
+
 static void plumb_log(solar_os_plumb_t *plumb, solar_os_plumb_verdict_t verdict,
     const char *sender, const char *target, const char *detail)
 {
@@ -1243,8 +1266,12 @@ static void plumb_log(solar_os_plumb_t *plumb, solar_os_plumb_verdict_t verdict,
         solar_os_plumb_verdict_name(verdict), sender, target,
         detail != NULL ? detail : "-");
     /* Log write failure is silent; routing never depends on the log. */
-    (void)plumb->io->write(plumb->io->user, SOLAR_OS_PLUMB_LOG_FILE,
-        plumb->log, plumb->log_len);
+    char path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+    if (plumb_under_root(plumb, SOLAR_OS_PLUMB_LOG_FILE,
+            sizeof(SOLAR_OS_PLUMB_LOG_FILE) - 1, path, sizeof(path))) {
+        (void)plumb->io->write(plumb->io->user, path, plumb->log,
+            plumb->log_len);
+    }
 }
 
 static void plumb_load_log(solar_os_plumb_t *plumb)
@@ -1256,7 +1283,10 @@ static void plumb_load_log(solar_os_plumb_t *plumb)
     plumb->log[0] = '\0';
     plumb->log_loaded = true;
     size_t length = 0;
-    if (plumb->io->read(plumb->io->user, SOLAR_OS_PLUMB_LOG_FILE, plumb->log,
+    char path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+    if (plumb_under_root(plumb, SOLAR_OS_PLUMB_LOG_FILE,
+            sizeof(SOLAR_OS_PLUMB_LOG_FILE) - 1, path, sizeof(path)) &&
+        plumb->io->read(plumb->io->user, path, plumb->log,
             SOLAR_OS_PLUMB_LOG_MAX + 1, &length) == SOLAR_OS_PLUMB_OK) {
         if (length > SOLAR_OS_PLUMB_LOG_MAX) {
             length = SOLAR_OS_PLUMB_LOG_MAX;
@@ -1266,13 +1296,16 @@ static void plumb_load_log(solar_os_plumb_t *plumb)
     }
 }
 
-static void plumb_refresh_table(solar_os_plumb_t *plumb, const char *path,
-    bool routes)
+static void plumb_refresh_table(solar_os_plumb_t *plumb, const char *name,
+    size_t name_length, bool routes)
 {
-    char text[2048];
+    char path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+    if (!plumb_under_root(plumb, name, name_length, path, sizeof(path))) {
+        return;
+    }
     size_t length = 0;
-    const int err = plumb->io->read(plumb->io->user, path, text,
-        sizeof(text), &length);
+    const int err = plumb->io->read(plumb->io->user, path, plumb->drop,
+        sizeof(plumb->drop), &length);
     if (err == SOLAR_OS_PLUMB_ERR_NOT_FOUND) {
         /* Missing tables: the affected lookup fails. Reset validity. */
         if (routes) {
@@ -1288,19 +1321,19 @@ static void plumb_refresh_table(solar_os_plumb_t *plumb, const char *path,
     if (err != SOLAR_OS_PLUMB_OK) {
         return;
     }
-    const uint32_t hash = plumb_hash(text, length);
+    const uint32_t hash = plumb_hash(plumb->drop, length);
     if (routes && hash == plumb->routes_hash &&
         (plumb->table.routes_valid || plumb->routes_error_logged)) {
         return; /* unchanged revision */
     }
     const bool ok = routes
-        ? solar_os_plumb_parse_routes(text, length, &plumb->table)
-        : solar_os_plumb_parse_targets(text, length, &plumb->table);
+        ? solar_os_plumb_parse_routes(plumb->drop, length, &plumb->table)
+        : solar_os_plumb_parse_targets(plumb->drop, length, &plumb->table);
     if (routes) {
         plumb->routes_hash = hash;
         plumb->routes_error_logged = false;
         if (!ok && !plumb->routes_error_logged) {
-            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, "-", "-", 
+            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, "-", "-",
                 "routes parse error");
             plumb->routes_error_logged = true;
         }
@@ -1407,6 +1440,9 @@ static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
             return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
         }
 
+        /* The target's data directory may not exist yet (a fresh volume,
+         * or a directory only the dispatcher writes into). */
+        (void)plumb->io->mkdir(plumb->io->user, target->open_dir);
         char path[SOLAR_OS_PLUMB_OPEN_DIR_MAX + 16];
         snprintf(path, sizeof(path), "%s/open", target->open_dir);
         bool have_pending = false;
@@ -1427,6 +1463,8 @@ static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
             plumb->io->rename(plumb->io->user, staged, path) !=
                 SOLAR_OS_PLUMB_OK) {
             (void)plumb->io->remove(plumb->io->user, staged);
+            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_FAILED, sender,
+                target_name, "open stage failed");
             return SOLAR_OS_PLUMB_DROPPED_FAILED;
         }
         plumb_origin_set(plumb, target_name, sender, message);
@@ -1574,13 +1612,27 @@ static solar_os_plumb_verdict_t plumb_deliver_rom(solar_os_plumb_t *plumb,
 
 static void plumb_startup_sweep(solar_os_plumb_t *plumb)
 {
-    char names[32][SOLAR_OS_PLUMB_DROP_NAME_MAX];
+    char names[SOLAR_OS_PLUMB_SCAN_MAX][SOLAR_OS_PLUMB_DROP_NAME_MAX];
     size_t count = 0;
+    bool more = false;
     char detail[48];
+    char drop_dir[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+    if (!plumb_under_root(plumb, SOLAR_OS_PLUMB_DROP_DIR,
+            sizeof(SOLAR_OS_PLUMB_DROP_DIR) - 1, drop_dir, sizeof(drop_dir))) {
+        return;
+    }
 
-    if (plumb->io->list(plumb->io->user, SOLAR_OS_PLUMB_DROP_DIR, names,
-            32, &count) == SOLAR_OS_PLUMB_OK) {
-        size_t removed = 0;
+    /* Remove strays page by page; every removal shifts the listing, so
+     * each pass restarts from the top until a pass removes nothing. */
+    size_t removed = 0;
+    bool removed_this_pass;
+    do {
+        removed_this_pass = false;
+        more = false;
+        if (plumb->io->list(plumb->io->user, drop_dir, 0, names,
+                SOLAR_OS_PLUMB_SCAN_MAX, &count, &more) != SOLAR_OS_PLUMB_OK) {
+            break;
+        }
         for (size_t i = 0; i < count; i++) {
             const size_t length = strlen(names[i]);
             const bool stray_tmp = length > 4 &&
@@ -1590,16 +1642,16 @@ static void plumb_startup_sweep(solar_os_plumb_t *plumb)
             if (!stray_tmp && !stray_claim) {
                 continue;
             }
-            char path[64];
-            snprintf(path, sizeof(path), "%s/%s", SOLAR_OS_PLUMB_DROP_DIR,
-                names[i]);
+            char path[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+            snprintf(path, sizeof(path), "%s/%s", drop_dir, names[i]);
             if (plumb->io->remove(plumb->io->user, path) == SOLAR_OS_PLUMB_OK) {
                 removed++;
+                removed_this_pass = true;
             }
         }
-        snprintf(detail, sizeof(detail), "sweep drop removed=%zu", removed);
-        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, "-", "-", detail);
-    }
+    } while (removed_this_pass && more);
+    snprintf(detail, sizeof(detail), "sweep drop removed=%zu", removed);
+    plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, "-", "-", detail);
 
     /* Undelivered open files in registered target directories. */
     size_t opens = 0;
@@ -1638,19 +1690,25 @@ static void plumb_startup_sweep(solar_os_plumb_t *plumb)
 
 void solar_os_plumb_init(solar_os_plumb_t *plumb,
     const solar_os_plumb_io_t *io, const solar_os_plumb_sessions_t *sessions,
-    void (*now)(char *out, size_t capacity), uint32_t (*entropy)(void))
+    void (*now)(char *out, size_t capacity), uint32_t (*entropy)(void),
+    const char *root)
 {
     memset(plumb, 0, sizeof(*plumb));
     plumb->io = io;
     plumb->sessions = sessions;
     plumb->now = now;
     plumb->entropy = entropy;
+    snprintf(plumb->root, sizeof(plumb->root), "%s",
+        root != NULL && root[0] != '\0' ? root : SOLAR_OS_PLUMB_ROOT_DEFAULT);
 }
 
 bool solar_os_plumb_available(const solar_os_plumb_t *plumb)
 {
     return plumb != NULL && plumb->available;
 }
+
+static bool plumb_drain_one(solar_os_plumb_t *plumb,
+    const char *drop_dir, const char *name);
 
 void solar_os_plumb_tick(solar_os_plumb_t *plumb)
 {
@@ -1660,16 +1718,19 @@ void solar_os_plumb_tick(solar_os_plumb_t *plumb)
     /* The consumer owns the layout: recreate any missing piece at
      * startup. Storage failures leave `available` false for this tick. */
     bool exists = false;
-    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &exists) !=
+    if (plumb->io->exists(plumb->io->user, plumb->root, &exists) !=
         SOLAR_OS_PLUMB_OK) {
         plumb->available = false;
         return;
     }
     if (!exists) {
-        if (plumb->io->mkdir(plumb->io->user, SOLAR_OS_PLUMB_ROOT) !=
+        char drop_dir[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+        if (plumb->io->mkdir(plumb->io->user, plumb->root) !=
                 SOLAR_OS_PLUMB_OK ||
-            plumb->io->mkdir(plumb->io->user, SOLAR_OS_PLUMB_DROP_DIR) !=
-                SOLAR_OS_PLUMB_OK) {
+            !plumb_under_root(plumb, SOLAR_OS_PLUMB_DROP_DIR,
+                sizeof(SOLAR_OS_PLUMB_DROP_DIR) - 1, drop_dir,
+                sizeof(drop_dir)) ||
+            plumb->io->mkdir(plumb->io->user, drop_dir) != SOLAR_OS_PLUMB_OK) {
             plumb->available = false;
             return;
         }
@@ -1682,180 +1743,227 @@ void solar_os_plumb_tick(solar_os_plumb_t *plumb)
         plumb->log_len = 0;
         plumb->log[0] = '\0';
         memset(plumb->last, 0, sizeof(plumb->last));
-        (void)plumb->io->mkdir(plumb->io->user, SOLAR_OS_PLUMB_DROP_DIR);
+        char drop_dir[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+        if (plumb_under_root(plumb, SOLAR_OS_PLUMB_DROP_DIR,
+                sizeof(SOLAR_OS_PLUMB_DROP_DIR) - 1, drop_dir,
+                sizeof(drop_dir))) {
+            (void)plumb->io->mkdir(plumb->io->user, drop_dir);
+        }
         bool have_version = false;
-        if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_VERSION_FILE,
+        char version_path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+        if (plumb_under_root(plumb, SOLAR_OS_PLUMB_VERSION_FILE,
+                sizeof(SOLAR_OS_PLUMB_VERSION_FILE) - 1, version_path,
+                sizeof(version_path)) &&
+            plumb->io->exists(plumb->io->user, version_path,
                 &have_version) == SOLAR_OS_PLUMB_OK &&
             !have_version) {
             char version[8];
             const int written =
                 snprintf(version, sizeof(version), "%u\n", SOLAR_OS_PLUMB_VERSION);
-            (void)plumb->io->write(plumb->io->user,
-                SOLAR_OS_PLUMB_VERSION_FILE, version, (size_t)written);
+            (void)plumb->io->write(plumb->io->user, version_path, version,
+                (size_t)written);
         }
     }
-    plumb_refresh_table(plumb, SOLAR_OS_PLUMB_ROUTES_FILE, true);
-    plumb_refresh_table(plumb, SOLAR_OS_PLUMB_TARGETS_FILE, false);
+    plumb_refresh_table(plumb, SOLAR_OS_PLUMB_ROUTES_FILE,
+        sizeof(SOLAR_OS_PLUMB_ROUTES_FILE) - 1, true);
+    plumb_refresh_table(plumb, SOLAR_OS_PLUMB_TARGETS_FILE,
+        sizeof(SOLAR_OS_PLUMB_TARGETS_FILE) - 1, false);
     if (!plumb->swept_done) {
         plumb_startup_sweep(plumb);
         plumb->swept_done = true;
     }
     plumb_load_log(plumb);
 
-    char names[32][SOLAR_OS_PLUMB_DROP_NAME_MAX];
+    /* Drain one page at a time: claim, deliver, remove, then rescan from
+     * the top. Each claim turns a .msg into a .claim and each delivery
+     * removes it, so every pass that delivers makes progress and the
+     * drain ends when a full pass lists no pending message. */
+    char names[SOLAR_OS_PLUMB_SCAN_MAX][SOLAR_OS_PLUMB_DROP_NAME_MAX];
     size_t count = 0;
-    if (plumb->io->list(plumb->io->user, SOLAR_OS_PLUMB_DROP_DIR, names, 32,
-            &count) != SOLAR_OS_PLUMB_OK) {
+    bool more = false;
+    char drop_dir[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+    if (!plumb_under_root(plumb, SOLAR_OS_PLUMB_DROP_DIR,
+            sizeof(SOLAR_OS_PLUMB_DROP_DIR) - 1, drop_dir, sizeof(drop_dir))) {
         return;
     }
-    for (size_t i = 0; i < count; i++) {
-        const size_t name_length = strlen(names[i]);
-        if (name_length <= 4 ||
-            strcmp(names[i] + name_length - 4, ".msg") != 0) {
-            continue; /* not a pending message */
+    for (;;) {
+        if (plumb->io->list(plumb->io->user, drop_dir, 0, names,
+                SOLAR_OS_PLUMB_SCAN_MAX, &count, &more) != SOLAR_OS_PLUMB_OK) {
+            return;
         }
-        char sender[SOLAR_OS_PLUMB_SENDER_MAX + 1];
-        if (name_length - 4 > SOLAR_OS_PLUMB_SENDER_MAX) {
-            continue; /* over-long sender id: skip */
-        }
-        memcpy(sender, names[i], name_length - 4);
-        sender[name_length - 4] = '\0';
-
-        char msg_path[64];
-        char claim_path[64];
-        snprintf(msg_path, sizeof(msg_path), "%s/%s", SOLAR_OS_PLUMB_DROP_DIR,
-            names[i]);
-        snprintf(claim_path, sizeof(claim_path), "%s/%s", SOLAR_OS_PLUMB_DROP_DIR,
-            names[i]);
-        memcpy(claim_path + strlen(claim_path) - 4, ".claim", 6);
-
-        /* Claim by renaming before reading: the rename is the commit
-         * point, and a replacement renamed in afterwards survives. */
-        if (plumb->io->rename(plumb->io->user, msg_path, claim_path) !=
-            SOLAR_OS_PLUMB_OK) {
-            continue;
-        }
-
-        char data[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
-        size_t length = 0;
-        const int read_err = plumb->io->read(plumb->io->user, claim_path,
-            data, sizeof(data), &length);
-        if (read_err != SOLAR_OS_PLUMB_OK) {
-            (void)plumb->io->remove(plumb->io->user, claim_path);
-            continue;
-        }
-        if (length == 0) {
-            /* A zero-byte .msg is a protocol violation. */
-            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, sender, "-",
-                "empty");
-            (void)plumb->io->remove(plumb->io->user, claim_path);
-            continue;
-        }
-
-        solar_os_plumb_message_t message;
-        const solar_os_plumb_parse_status_t parse_status = solar_os_plumb_parse(
-            data, length, &message);
-        if (parse_status != SOLAR_OS_PLUMB_PARSE_OK) {
-            char detail[48];
-            snprintf(detail, sizeof(detail), "%s",
-                plumb_parse_reason(parse_status));
-            plumb_finish_detail(detail, sizeof(detail), &message);
-            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, sender, "-",
-                detail);
-            (void)plumb->io->remove(plumb->io->user, claim_path);
-            continue;
-        }
-
-        solar_os_plumb_resolve_via_t via = SOLAR_OS_PLUMB_VIA_DIRECT;
-        const char *resolved_name = NULL;
-        size_t resolved_length = 0;
-        char resolved_target[SOLAR_OS_PLUMB_TARGET_MAX + 1];
-        if (!solar_os_plumb_resolve(&message, &plumb->table, &via,
-                &resolved_name, &resolved_length)) {
-            char detail[64];
-            snprintf(detail, sizeof(detail), "no route");
-            plumb_finish_detail(detail, sizeof(detail), &message);
-            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
-                detail);
-            (void)plumb->io->remove(plumb->io->user, claim_path);
-            continue;
-        }
-        if (resolved_length == 0 ||
-            resolved_length > SOLAR_OS_PLUMB_TARGET_MAX) {
-            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
-                "unknown target");
-            (void)plumb->io->remove(plumb->io->user, claim_path);
-            continue;
-        }
-        memcpy(resolved_target, resolved_name, resolved_length);
-        resolved_target[resolved_length] = '\0';
-        const solar_os_plumb_target_t *target =
-            solar_os_plumb_find_target(&plumb->table, resolved_target);
-        if (target == NULL) {
-            /* An unknown target name is not an error at parse time;
-             * existence is checked at dispatch — including the ROM
-             * install tree. */
-            char rom_path[SOLAR_OS_PLUMB_ROOT_MAX];
-            char rom_workspace[SOLAR_OS_PLUMB_ROOT_MAX];
-            if (plumb->io->rom_slug != NULL &&
-                plumb->io->rom_slug(plumb->io->user, resolved_target,
-                    rom_path, sizeof(rom_path), rom_workspace,
-                    sizeof(rom_workspace)) == SOLAR_OS_PLUMB_OK) {
-                char unresolvable_detail[64];
-                size_t to_len = 0;
-                const char *to_value =
-                    solar_os_plumb_find(&message, "to", &to_len);
-                if (to_value != NULL &&
-                    to_len < sizeof(unresolvable_detail) - 16) {
-                    memcpy(unresolvable_detail, to_value, to_len);
-                    unresolvable_detail[to_len] = '\0';
-                } else {
-                    strcpy(unresolvable_detail, resolved_target);
-                }
-                const solar_os_plumb_verdict_t verdict = plumb_deliver_rom(
-                    plumb, &message, sender, resolved_target, rom_path,
-                    rom_workspace);
-                char detail[96];
-                if (verdict == SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE) {
-                    snprintf(detail, sizeof(detail), "%s", unresolvable_detail);
-                } else {
-                    detail[0] = '\0';
-                }
-                plumb_finish_detail(detail, sizeof(detail), &message);
-                plumb_log(plumb, verdict, sender, resolved_target, detail);
-                (void)plumb->io->remove(plumb->io->user, claim_path);
-                continue;
+        bool delivered = false;
+        bool pending = false;
+        for (size_t i = 0; i < count; i++) {
+            const size_t name_length = strlen(names[i]);
+            if (name_length <= 4 ||
+                strcmp(names[i] + name_length - 4, ".msg") != 0) {
+                continue; /* not a pending message */
             }
-            plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
-                "unknown target");
-            (void)plumb->io->remove(plumb->io->user, claim_path);
-            continue;
+            pending = true;
+            if (plumb_drain_one(plumb, drop_dir, names[i])) {
+                delivered = true;
+            }
         }
-
-        /* Build the unresolvable detail before delivery clobbers state. */
-        char unresolvable_detail[64];
-        size_t to_len = 0;
-        const char *to_value = solar_os_plumb_find(&message, "to", &to_len);
-        if (to_value != NULL && to_len < sizeof(unresolvable_detail) - 16) {
-            memcpy(unresolvable_detail, to_value, to_len);
-            unresolvable_detail[to_len] = '\0';
-        } else {
-            strcpy(unresolvable_detail, "no route");
+        if (!delivered || (!pending && !more)) {
+            return;
         }
-
-        const solar_os_plumb_verdict_t verdict = plumb_deliver(plumb, &message,
-            sender, target, via);
-        char detail[96];
-        if (verdict == SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE) {
-            snprintf(detail, sizeof(detail), "%s", unresolvable_detail);
-        } else {
-            detail[0] = '\0';
-        }
-        plumb_finish_detail(detail, sizeof(detail), &message);
-        plumb_log(plumb, verdict, sender, target->name, detail);
-
-        (void)plumb->io->remove(plumb->io->user, claim_path);
     }
+}
+
+/* Claim, parse, resolve, and deliver one pending drop file. Returns true
+ * when the entry left the directory (delivered, rejected, or unclaimable
+ * garbage); false when the rename failed and it stays pending for the
+ * next pass. Every large buffer is the dispatcher's shared scratch, so
+ * the consumer frame stays small. */
+static bool plumb_drain_one(solar_os_plumb_t *plumb, const char *drop_dir,
+    const char *name)
+{
+    const size_t name_length = strlen(name);
+    if (name_length <= 4 || name_length - 4 > SOLAR_OS_PLUMB_SENDER_MAX) {
+        /* An over-long sender id can never be claimed or routed: drop it
+         * rather than block the queue behind it. */
+        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, "-", "-",
+            "sender id too long");
+        char unclaimable[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+        snprintf(unclaimable, sizeof(unclaimable), "%s/%s", drop_dir, name);
+        (void)plumb->io->remove(plumb->io->user, unclaimable);
+        return true;
+    }
+    char sender[SOLAR_OS_PLUMB_SENDER_MAX + 1];
+    memcpy(sender, name, name_length - 4);
+    sender[name_length - 4] = '\0';
+
+    char msg_path[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+    char claim_path[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+    snprintf(msg_path, sizeof(msg_path), "%s/%s", drop_dir, name);
+    snprintf(claim_path, sizeof(claim_path), "%s/%s", drop_dir, name);
+    memcpy(claim_path + strlen(claim_path) - 4, ".claim", 6);
+
+    /* Claim by renaming before reading: the rename is the commit point,
+     * and a replacement renamed in afterwards survives. */
+    if (plumb->io->rename(plumb->io->user, msg_path, claim_path) !=
+        SOLAR_OS_PLUMB_OK) {
+        return false;
+    }
+
+    size_t length = 0;
+    const int read_err = plumb->io->read(plumb->io->user, claim_path,
+        plumb->drop, sizeof(plumb->drop), &length);
+    if (read_err != SOLAR_OS_PLUMB_OK) {
+        (void)plumb->io->remove(plumb->io->user, claim_path);
+        return true;
+    }
+    if (length == 0) {
+        /* A zero-byte .msg is a protocol violation. */
+        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, sender, "-",
+            "empty");
+        (void)plumb->io->remove(plumb->io->user, claim_path);
+        return true;
+    }
+
+    const solar_os_plumb_parse_status_t parse_status = solar_os_plumb_parse(
+        plumb->drop, length, &plumb->message);
+    if (parse_status != SOLAR_OS_PLUMB_PARSE_OK) {
+        char detail[48];
+        snprintf(detail, sizeof(detail), "%s",
+            plumb_parse_reason(parse_status));
+        plumb_finish_detail(detail, sizeof(detail), &plumb->message);
+        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_MALFORMED, sender, "-",
+            detail);
+        (void)plumb->io->remove(plumb->io->user, claim_path);
+        return true;
+    }
+
+    solar_os_plumb_resolve_via_t via = SOLAR_OS_PLUMB_VIA_DIRECT;
+    const char *resolved_name = NULL;
+    size_t resolved_length = 0;
+    char resolved_target[SOLAR_OS_PLUMB_TARGET_MAX + 1];
+    if (!solar_os_plumb_resolve(&plumb->message, &plumb->table, &via,
+            &resolved_name, &resolved_length)) {
+        char detail[64];
+        snprintf(detail, sizeof(detail), "no route");
+        plumb_finish_detail(detail, sizeof(detail), &plumb->message);
+        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
+            detail);
+        (void)plumb->io->remove(plumb->io->user, claim_path);
+        return true;
+    }
+    if (resolved_length == 0 ||
+        resolved_length > SOLAR_OS_PLUMB_TARGET_MAX) {
+        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
+            "unknown target");
+        (void)plumb->io->remove(plumb->io->user, claim_path);
+        return true;
+    }
+    memcpy(resolved_target, resolved_name, resolved_length);
+    resolved_target[resolved_length] = '\0';
+    const solar_os_plumb_target_t *target =
+        solar_os_plumb_find_target(&plumb->table, resolved_target);
+    if (target == NULL) {
+        /* An unknown target name is not an error at parse time;
+         * existence is checked at dispatch — including the ROM
+         * install tree. */
+        char rom_path[SOLAR_OS_PLUMB_ROOT_MAX];
+        char rom_workspace[SOLAR_OS_PLUMB_ROOT_MAX];
+        if (plumb->io->rom_slug != NULL &&
+            plumb->io->rom_slug(plumb->io->user, resolved_target,
+                rom_path, sizeof(rom_path), rom_workspace,
+                sizeof(rom_workspace)) == SOLAR_OS_PLUMB_OK) {
+            char unresolvable_detail[64];
+            size_t to_len = 0;
+            const char *to_value =
+                solar_os_plumb_find(&plumb->message, "to", &to_len);
+            if (to_value != NULL &&
+                to_len < sizeof(unresolvable_detail) - 16) {
+                memcpy(unresolvable_detail, to_value, to_len);
+                unresolvable_detail[to_len] = '\0';
+            } else {
+                strcpy(unresolvable_detail, resolved_target);
+            }
+            const solar_os_plumb_verdict_t verdict = plumb_deliver_rom(
+                plumb, &plumb->message, sender, resolved_target, rom_path,
+                rom_workspace);
+            char detail[96];
+            if (verdict == SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE) {
+                snprintf(detail, sizeof(detail), "%s", unresolvable_detail);
+            } else {
+                detail[0] = '\0';
+            }
+            plumb_finish_detail(detail, sizeof(detail), &plumb->message);
+            plumb_log(plumb, verdict, sender, resolved_target, detail);
+            (void)plumb->io->remove(plumb->io->user, claim_path);
+            return true;
+        }
+        plumb_log(plumb, SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE, sender, "-",
+            "unknown target");
+        (void)plumb->io->remove(plumb->io->user, claim_path);
+        return true;
+    }
+
+    /* Build the unresolvable detail before delivery clobbers state. */
+    char unresolvable_detail[64];
+    size_t to_len = 0;
+    const char *to_value = solar_os_plumb_find(&plumb->message, "to", &to_len);
+    if (to_value != NULL && to_len < sizeof(unresolvable_detail) - 16) {
+        memcpy(unresolvable_detail, to_value, to_len);
+        unresolvable_detail[to_len] = '\0';
+    } else {
+        strcpy(unresolvable_detail, "no route");
+    }
+
+    const solar_os_plumb_verdict_t verdict = plumb_deliver(plumb,
+        &plumb->message, sender, target, via);
+    char detail[96];
+    if (verdict == SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE) {
+        snprintf(detail, sizeof(detail), "%s", unresolvable_detail);
+    } else {
+        detail[0] = '\0';
+    }
+    plumb_finish_detail(detail, sizeof(detail), &plumb->message);
+    plumb_log(plumb, verdict, sender, target->name, detail);
+
+    (void)plumb->io->remove(plumb->io->user, claim_path);
+    return true;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2034,7 +2142,10 @@ bool solar_os_plumb_check_outcome(const solar_os_plumb_t *plumb,
     }
     static char data[SOLAR_OS_PLUMB_LOG_MAX + 1];
     size_t length = 0;
-    if (plumb->io->read(plumb->io->user, SOLAR_OS_PLUMB_LOG_FILE, data,
+    char path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
+    if (!plumb_under_root(plumb, SOLAR_OS_PLUMB_LOG_FILE,
+            sizeof(SOLAR_OS_PLUMB_LOG_FILE) - 1, path, sizeof(path)) ||
+        plumb->io->read(plumb->io->user, path, data,
             sizeof(data), &length) != SOLAR_OS_PLUMB_OK) {
         return false;
     }
@@ -2107,7 +2218,7 @@ int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
     }
 
     bool exists = false;
-    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &exists) !=
+    if (plumb->io->exists(plumb->io->user, plumb->root, &exists) !=
             SOLAR_OS_PLUMB_OK ||
         !exists) {
         print(print_user, "plumb: not available");
@@ -2224,10 +2335,11 @@ int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
         return 1;
     }
 
-    char staged[48];
-    char final_path[48];
-    snprintf(staged, sizeof(staged), "%s/shell.tmp", SOLAR_OS_PLUMB_DROP_DIR);
-    snprintf(final_path, sizeof(final_path), "%s/shell.msg",
+    char staged[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+    char final_path[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+    snprintf(staged, sizeof(staged), "%s/%s/shell.tmp", plumb->root,
+        SOLAR_OS_PLUMB_DROP_DIR);
+    snprintf(final_path, sizeof(final_path), "%s/%s/shell.msg", plumb->root,
         SOLAR_OS_PLUMB_DROP_DIR);
     if (plumb->io->write(plumb->io->user, staged, text, used) !=
             SOLAR_OS_PLUMB_OK ||
@@ -2290,11 +2402,11 @@ const char *solar_os_plumb_log_buffer(const solar_os_plumb_t *plumb)
 /* ------------------------------------------------------------------ */
 /* Producer post                                                       */
 
-int solar_os_plumb_post(const solar_os_plumb_io_t *io, const char *sender,
+int solar_os_plumb_post(solar_os_plumb_t *plumb, const char *sender,
     const char *message, size_t length)
 {
-    if (io == NULL || sender == NULL || message == NULL ||
-        !solar_os_plumb_sender_valid(sender)) {
+    if (plumb == NULL || plumb->io == NULL || sender == NULL ||
+        message == NULL || !solar_os_plumb_sender_valid(sender)) {
         return SOLAR_OS_PLUMB_ERR_MALFORMED;
     }
     solar_os_plumb_message_t check;
@@ -2303,24 +2415,30 @@ int solar_os_plumb_post(const solar_os_plumb_io_t *io, const char *sender,
         return SOLAR_OS_PLUMB_ERR_MALFORMED;
     }
 
-    char staged[SOLAR_OS_PLUMB_DROP_NAME_MAX + 32];
-    char final_path[sizeof(staged)];
-    if ((size_t)snprintf(staged, sizeof(staged), "%s/%s.tmp",
-            SOLAR_OS_PLUMB_DROP_DIR, sender) >= sizeof(staged) ||
-        (size_t)snprintf(final_path, sizeof(final_path), "%s/%s.msg",
-            SOLAR_OS_PLUMB_DROP_DIR, sender) >= sizeof(final_path)) {
+    char staged[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+    char final_path[SOLAR_OS_PLUMB_ROOT_MAX + 48];
+    if ((size_t)snprintf(staged, sizeof(staged), "%s/%s/%s.tmp",
+            plumb->root, SOLAR_OS_PLUMB_DROP_DIR, sender) >= sizeof(staged) ||
+        (size_t)snprintf(final_path, sizeof(final_path), "%s/%s/%s.msg",
+            plumb->root, SOLAR_OS_PLUMB_DROP_DIR, sender) >=
+            sizeof(final_path)) {
         return SOLAR_OS_PLUMB_ERR_MALFORMED;
     }
     for (int attempt = 0; attempt < 2; attempt++) {
-        if (io->write(io->user, staged, message, length) != SOLAR_OS_PLUMB_OK) {
+        if (plumb->io->write(plumb->io->user, staged, message, length) !=
+            SOLAR_OS_PLUMB_OK) {
             return SOLAR_OS_PLUMB_ERR_IO;
         }
-        if (io->rename(io->user, staged, final_path) == SOLAR_OS_PLUMB_OK) {
+        if (plumb->io->rename(plumb->io->user, staged, final_path) ==
+            SOLAR_OS_PLUMB_OK) {
+            /* Nudge the consumer so interactive producers see their
+             * outcome on the next pass instead of waiting a full tick. */
+            plumb->wake = true;
             return SOLAR_OS_PLUMB_OK;
         }
         /* The rename can race the startup sweep deleting the .tmp; rewrite
          * and retry once. */
     }
-    (void)io->remove(io->user, staged);
+    (void)plumb->io->remove(plumb->io->user, staged);
     return SOLAR_OS_PLUMB_ERR_IO;
 }

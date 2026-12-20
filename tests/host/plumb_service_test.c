@@ -91,13 +91,17 @@ static int test_fs_exists(void *user, const char *path, bool *exists)
     return SOLAR_OS_PLUMB_OK;
 }
 
-static int test_fs_list(void *user, const char *dir, char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX],
-    size_t capacity, size_t *count)
+static int test_fs_list(void *user, const char *dir, size_t cursor,
+    char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX], size_t capacity,
+    size_t *count, bool *more)
 {
     (void)user;
+    size_t visible = 0;
     size_t found = 0;
     const size_t dir_len = strlen(dir);
-    for (size_t i = 0; i < test_file_count && found < capacity; i++) {
+    *count = 0;
+    *more = false;
+    for (size_t i = 0; i < test_file_count; i++) {
         const char *path = test_files[i].path;
         if (strncmp(path, dir, dir_len) != 0 || path[dir_len] != '/') {
             continue;
@@ -105,6 +109,13 @@ static int test_fs_list(void *user, const char *dir, char names[][SOLAR_OS_PLUMB
         const char *name = path + dir_len + 1;
         if (strchr(name, '/') != NULL) {
             continue;
+        }
+        if (visible++ < cursor) {
+            continue;
+        }
+        if (found >= capacity) {
+            *more = true;
+            break;
         }
         snprintf(names[found++], SOLAR_OS_PLUMB_DROP_NAME_MAX, "%s", name);
     }
