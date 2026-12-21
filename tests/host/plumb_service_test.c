@@ -393,9 +393,9 @@ static bool test_log_contains(const solar_os_plumb_t *plumb, const char *needle)
 /* Standard tables for most tests. */
 static void test_seed_tables(solar_os_plumb_t *plumb)
 {
-    (void)plumb;    test_fs_put(SOLAR_OS_PLUMB_ROUTES_FILE,
+    (void)plumb;    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/routes",
         "scheme mailto: messages\next .md reader\next .txt edit\n");
-    test_fs_put(SOLAR_OS_PLUMB_TARGETS_FILE,
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/targets",
         "reader /sdcard/.apps/reader\nedit /sdcard/.apps/edit\nuxn -\n"
         "messages /sdcard/.apps/messages\n");
 }
@@ -416,7 +416,7 @@ static void test_setup(solar_os_plumb_t *plumb)
     test_entropy_counter = 0;
     test_reset_output();
     solar_os_plumb_init(plumb, &test_io, &test_sessions_api, test_now,
-        test_entropy);
+        test_entropy, NULL);
     solar_os_plumb_tick(plumb); /* bootstrap + sweep */
     test_seed_tables(plumb);
     solar_os_plumb_tick(plumb); /* load tables */
@@ -430,11 +430,11 @@ static void test_bootstrap_creates_layout(void)
     solar_os_plumb_t plumb;
     test_setup(&plumb);
     assert(solar_os_plumb_available(&plumb));
-    assert(test_fs_has(SOLAR_OS_PLUMB_VERSION_FILE));
-    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_VERSION_FILE), "1\n") == 0);
+    assert(test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/version"));
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_ROOT_DEFAULT "/version"), "1\n") == 0);
     /* The consumer never creates routes or targets itself. */
-    assert(!test_fs_has(SOLAR_OS_PLUMB_ROUTES_FILE) ||
-        test_fs_has(SOLAR_OS_PLUMB_ROUTES_FILE)); /* seeded by the test */
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/routes") ||
+        test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/routes")); /* seeded by the test */
 }
 
 static void test_unavailable_service(void)
@@ -444,7 +444,7 @@ static void test_unavailable_service(void)
     test_sessions_reset();
     test_reset_output();
     solar_os_plumb_init(&plumb, &test_io, &test_sessions_api, test_now,
-        test_entropy);
+        test_entropy, NULL);
     /* Before the consumer has run its first tick, producers report
      * unavailability and never create the root themselves. */
     assert(!solar_os_plumb_available(&plumb));
@@ -452,7 +452,7 @@ static void test_unavailable_service(void)
     assert(solar_os_plumb_shell_command(&plumb, 2, argv, NULL,
                test_yield_run_tick, &plumb, test_print, NULL) == 1);
     assert(strcmp(test_output[0], "plumb: not available") == 0);
-    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT));
     /* After the first tick the service is up. */
     solar_os_plumb_tick(&plumb);
     assert(solar_os_plumb_available(&plumb));
@@ -465,11 +465,11 @@ static void test_open_file_delivery(void)
 {
     solar_os_plumb_t plumb;
     test_setup(&plumb);
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg",
         "path: todo.md\nwdir: /sdcard/notes\nline: 32\n\nbody text\n");
     solar_os_plumb_tick(&plumb);
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/notes.claim"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.claim"));
     const char *open = test_fs_get("/sdcard/.apps/reader/open");
     assert(open != NULL);
     /* Transport keys stripped; reserved order; body verbatim. */
@@ -488,13 +488,13 @@ static void test_open_wake_and_focus(void)
     (void)test_session_add("reader", SOLAR_OS_PLUMB_SESSION_SUSPENDED);
 
     /* Suspended without focus: staged only, no wake, no resume. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg", "path: a.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg", "path: a.md\n");
     solar_os_plumb_tick(&plumb);
     assert(test_wake_count == 0 && test_foreground_count == 0);
     assert(test_fs_has("/sdcard/.apps/reader/open"));
 
     /* Suspended with focus:yes: resume (foreground) now. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg",
         "path: b.md\nfocus: yes\n");
     solar_os_plumb_tick(&plumb);
     assert(test_wake_count == 0);
@@ -506,7 +506,7 @@ static void test_open_wake_and_focus(void)
 
     /* Running with focus: wake plus foreground. */
     test_session_find("reader")->state = SOLAR_OS_PLUMB_SESSION_RUNNING;
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg",
         "path: c.md\nfocus: yes\n");
     solar_os_plumb_tick(&plumb);
     assert(test_wake_count == 1 && test_foreground_count == 2);
@@ -514,7 +514,7 @@ static void test_open_wake_and_focus(void)
     /* Running without focus: wake only. */
     test_wake_count = 0;
     test_foreground_count = 0;
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg", "path: d.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg", "path: d.md\n");
     solar_os_plumb_tick(&plumb);
     assert(test_wake_count == 1 && test_foreground_count == 0);
 }
@@ -525,7 +525,7 @@ static void test_argv_only_delivery(void)
     test_setup(&plumb);
 
     /* No session: create with argv. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg",
         "to: uxn\npath: /sdcard/notes/todo.md\nline: 12\ncol: 5\npage: 3\n"
         "mode: view\nurl: mailto:x@y\nsrc: shell\nid: abc\nfocus: yes\n");
     solar_os_plumb_tick(&plumb);
@@ -542,16 +542,16 @@ static void test_argv_only_delivery(void)
         "2025-01-01T00:00:00Z delivered shell uxn id=abc"));
 
     /* Already running: dropped-busy. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg", "to: uxn\npath: /a.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg", "to: uxn\npath: /a.md\n");
     solar_os_plumb_tick(&plumb);
     assert(test_log_contains(&plumb,
         "dropped-busy shell uxn"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg"));
     assert(test_create_count == 1);
 
     /* Message without a path is not encodable. */
     test_session_find("uxn")->state = SOLAR_OS_PLUMB_SESSION_NONE;
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg", "to: uxn\nfocus: yes\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg", "to: uxn\nfocus: yes\n");
     solar_os_plumb_tick(&plumb);
     assert(test_log_contains(&plumb, "dropped-malformed"));
     assert(test_create_count == 1);
@@ -562,13 +562,13 @@ static void test_argv_relative_path_requires_wdir(void)
     solar_os_plumb_t plumb;
     test_setup(&plumb);
     /* Relative path with no wdir: argv-only has no base. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg", "to: uxn\npath: todo.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg", "to: uxn\npath: todo.md\n");
     solar_os_plumb_tick(&plumb);
     assert(test_log_contains(&plumb, "dropped-malformed"));
     assert(test_create_count == 0);
 
     /* With wdir it resolves. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg",
         "to: uxn\npath: todo.md\nwdir: /sdcard/notes\n");
     solar_os_plumb_tick(&plumb);
     assert(test_create_count == 1);
@@ -579,7 +579,7 @@ static void test_open_relative_path_falls_back_to_open_dir(void)
 {
     solar_os_plumb_t plumb;
     test_setup(&plumb);
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg",
         "path: todo.md\nto: reader\n");
     solar_os_plumb_tick(&plumb);
     const char *open = test_fs_get("/sdcard/.apps/reader/open");
@@ -593,7 +593,7 @@ static void test_superseded_identity(void)
     test_setup(&plumb);
     (void)test_session_add("reader", SOLAR_OS_PLUMB_SESSION_SUSPENDED);
 
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg",
         "path: a.md\nid: one\n");
     solar_os_plumb_tick(&plumb);
     assert(test_fs_has("/sdcard/.apps/reader/open"));
@@ -602,17 +602,17 @@ static void test_superseded_identity(void)
      * record: the fresh service stages b.md with no supersede. */
     solar_os_plumb_t fresh;
     solar_os_plumb_init(&fresh, &test_io, &test_sessions_api, test_now,
-        test_entropy);
+        test_entropy, NULL);
     solar_os_plumb_tick(&fresh);
     assert(!test_fs_has("/sdcard/.apps/reader/open"));
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg",
         "path: b.md\nid: two\n");
     solar_os_plumb_tick(&fresh);
     assert(!test_log_contains(&fresh, "superseded"));
     assert(test_fs_has("/sdcard/.apps/reader/open"));
 
     /* With a live record, the superseded line names the replaced request. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg",
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg",
         "path: c.md\nid: three\n");
     solar_os_plumb_tick(&fresh);
     assert(test_log_contains(&fresh, "superseded notes reader was notes id=two"));
@@ -628,7 +628,7 @@ static void test_create_failures(void)
     /* Refused: unknown app → dropped-unresolvable. */
     test_session_t *session = test_session_add("edit", SOLAR_OS_PLUMB_SESSION_NONE);
     session->next_create = SOLAR_OS_PLUMB_CREATE_REFUSED;
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg", "to: edit\npath: /a.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg", "to: edit\npath: /a.md\n");
     solar_os_plumb_tick(&plumb);
     assert(test_log_contains(&plumb, "dropped-unresolvable shell edit"));
     /* The staged open was removed on failure. */
@@ -636,7 +636,7 @@ static void test_create_failures(void)
 
     /* Failed after acceptance → dropped-failed. */
     session->next_create = SOLAR_OS_PLUMB_CREATE_FAILED;
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg", "to: edit\npath: /a.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg", "to: edit\npath: /a.md\n");
     solar_os_plumb_tick(&plumb);
     assert(test_log_contains(&plumb, "dropped-failed shell edit"));
 }
@@ -650,23 +650,23 @@ static void test_startup_sweep(void)
     test_fs_reset();
     test_sessions_reset();
     solar_os_plumb_init(&plumb, &test_io, &test_sessions_api, test_now,
-        test_entropy);
+        test_entropy, NULL);
     /* Orphans left by a crash, with the registry already on disk as it
      * would be at a real service start. */
     test_seed_tables(NULL);
-    test_fs_put(SOLAR_OS_PLUMB_ROOT "/version", "1\n");
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.tmp", "to: edit\n");
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.claim", "to: edit\n");
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg", "to: edit\npath: keep.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/version", "1\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.tmp", "to: edit\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.claim", "to: edit\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg", "to: edit\npath: keep.md\n");
     test_fs_put("/sdcard/.apps/reader/open", "path: stale.md\n");
     test_fs_put("/sdcard/.apps/reader/open.tmp", "path: stale2.md\n");
     solar_os_plumb_tick(&plumb);
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/shell.tmp"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/notes.claim"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.tmp"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.claim"));
     assert(!test_fs_has("/sdcard/.apps/reader/open"));
     assert(!test_fs_has("/sdcard/.apps/reader/open.tmp"));
     /* Pending drops are dispatched the same tick; edit received it. */
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg"));
     assert(strcmp(test_fs_get("/sdcard/.apps/edit/open"),
         "path:/sdcard/.apps/edit/keep.md\n") == 0);
     /* While the service runs, unclaimed open files are never swept. */
@@ -680,13 +680,13 @@ static void test_zero_byte_and_malformed(void)
 {
     solar_os_plumb_t plumb;
     test_setup(&plumb);
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg", "");
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg", "to: edit\nto: x\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg", "");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg", "to: edit\nto: x\n");
     solar_os_plumb_tick(&plumb);
     assert(test_log_contains(&plumb, "dropped-malformed shell - empty"));
     assert(test_log_contains(&plumb, "dropped-malformed notes - duplicate"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg"));
     /* Nothing was delivered. */
     assert(!test_fs_has("/sdcard/.apps/edit/open"));
 }
@@ -697,8 +697,8 @@ static void test_replacement_after_claim_survives(void)
     test_setup(&plumb);
     (void)test_session_add("reader", SOLAR_OS_PLUMB_SESSION_SUSPENDED);
     /* The producer stages A, then replaces with B before the tick. */
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg", "path: a.md\n");
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/notes.msg", "path: b.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg", "path: a.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/notes.msg", "path: b.md\n");
     solar_os_plumb_tick(&plumb);
     /* B is the pending message; A was never observed, never logged. */
     assert(strcmp(test_fs_get("/sdcard/.apps/reader/open"),
@@ -710,8 +710,8 @@ static void test_one_dispatch_per_file(void)
 {
     solar_os_plumb_t plumb;
     test_setup(&plumb);
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/one.msg", "path: /1.md\n");
-    test_fs_put(SOLAR_OS_PLUMB_DROP_DIR "/two.msg", "path: /2.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/one.msg", "path: /1.md\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/two.msg", "path: /2.md\n");
     solar_os_plumb_tick(&plumb);
     /* Both routed to reader; the second open replaced the first. */
     assert(strcmp(test_fs_get("/sdcard/.apps/reader/open"),
@@ -724,12 +724,12 @@ static void test_route_and_target_lifecycle(void)
     solar_os_plumb_t plumb;
     test_setup(&plumb);
     /* Missing routes: lookup fails. */
-    test_fs_remove(SOLAR_OS_PLUMB_ROUTES_FILE);
+    test_fs_remove(SOLAR_OS_PLUMB_ROOT_DEFAULT "/routes");
     solar_os_plumb_tick(&plumb);
     assert(!plumb.table.routes_valid);
 
     /* Malformed routes: logged once per revision, lookup fails. */
-    test_fs_put(SOLAR_OS_PLUMB_ROUTES_FILE, "nonsense line\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/routes", "nonsense line\n");
     solar_os_plumb_tick(&plumb);
     assert(!plumb.table.routes_valid);
     const char *after_first = solar_os_plumb_log_buffer(&plumb);
@@ -743,7 +743,7 @@ static void test_route_and_target_lifecycle(void)
     assert(errors_after_first == errors_after_second);
 
     /* New revision re-parses. */
-    test_fs_put(SOLAR_OS_PLUMB_ROUTES_FILE, "ext .md reader\n");
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/routes", "ext .md reader\n");
     solar_os_plumb_tick(&plumb);
     assert(plumb.table.routes_valid);
 }
@@ -860,14 +860,14 @@ static void test_shell_command_not_available(void)
     test_fs_reset();
     test_sessions_reset();
     solar_os_plumb_init(&plumb, &test_io, &test_sessions_api, test_now,
-        test_entropy);
+        test_entropy, NULL);
     test_reset_output();
     char *argv[] = {(char *)"plumb", (char *)"a.md"};
     assert(solar_os_plumb_shell_command(&plumb, 2, argv, NULL,
                test_yield_run_tick, &plumb, test_print, NULL) == 1);
     assert(strcmp(test_output[0], "plumb: not available") == 0);
     /* Producers never create the root. */
-    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT));
 }
 
 static void test_shell_command_timeout(void)
@@ -883,7 +883,7 @@ static void test_shell_command_timeout(void)
     assert(strcmp(test_output[0],
         "plumb: no response (message may be queued)") == 0);
     /* The drop is pending and consumed by the next tick. */
-    assert(test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg"));
+    assert(test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg"));
 }
 
 static void test_shell_command_duplicate_rejected(void)
@@ -895,7 +895,7 @@ static void test_shell_command_duplicate_rejected(void)
     assert(solar_os_plumb_shell_command(&plumb, 3, argv, NULL,
                test_yield_run_tick, &plumb, test_print, NULL) == 1);
     assert(strcmp(test_output[0], "plumb: message rejected") == 0);
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/shell.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/shell.msg"));
 }
 
 /* ------------------------------------------------------------------ */
@@ -973,32 +973,32 @@ static void test_post_staged_rename(void)
     test_setup(&plumb);
 
     const char *message = "to: edit\npath: /a.md\nfocus: yes\n";
-    assert(solar_os_plumb_post(&test_io, "web", message,
+    assert(solar_os_plumb_post(&plumb, "web", message,
                strlen(message)) == SOLAR_OS_PLUMB_OK);
-    assert(test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.tmp"));
-    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"),
+    assert(test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.tmp"));
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.msg"),
                message) == 0);
 
     /* A second post replaces the pending message (later write wins). */
     const char *second = "to: edit\npath: /b.md\n";
-    assert(solar_os_plumb_post(&test_io, "web", second,
+    assert(solar_os_plumb_post(&plumb, "web", second,
                strlen(second)) == SOLAR_OS_PLUMB_OK);
-    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"),
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.msg"),
                second) == 0);
 
     /* Malformed messages never enter the drop. */
-    assert(solar_os_plumb_post(&test_io, "web", "to: x\nto: y\n", 10) ==
+    assert(solar_os_plumb_post(&plumb, "web", "to: x\nto: y\n", 10) ==
         SOLAR_OS_PLUMB_ERR_MALFORMED);
-    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"),
+    assert(strcmp(test_fs_get(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.msg"),
                second) == 0);
-    assert(solar_os_plumb_post(&test_io, "Bad Sender", message, 10) ==
+    assert(solar_os_plumb_post(&plumb, "Bad Sender", message, 10) ==
         SOLAR_OS_PLUMB_ERR_MALFORMED);
 
     /* The consumer delivers a posted message. */
     solar_os_plumb_tick(&plumb);
     assert(test_fs_has("/sdcard/.apps/edit/open"));
-    assert(!test_fs_has(SOLAR_OS_PLUMB_DROP_DIR "/web.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.msg"));
 }
 
 static void test_nonce_and_outcome_correlation(void)
@@ -1020,7 +1020,7 @@ static void test_nonce_and_outcome_correlation(void)
                sizeof(verdict), target, sizeof(target)));
 
     /* A line from another sender with the same nonce does not match. */
-    test_fs_put(SOLAR_OS_PLUMB_LOG_FILE,
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/log",
         "2025-01-01T00:00:00Z delivered shell edit id=k3f9\n");
     assert(!solar_os_plumb_check_outcome(&plumb, "web", nonce, verdict,
                sizeof(verdict), target, sizeof(target)));
@@ -1030,19 +1030,43 @@ static void test_nonce_and_outcome_correlation(void)
     snprintf(lines, sizeof(lines),
         "2025-01-01T00:00:00Z delivered shell edit id=k3f9\n"
         "2025-01-01T00:00:01Z dropped-busy web uxn id=%s\n", nonce);
-    test_fs_put(SOLAR_OS_PLUMB_LOG_FILE, lines);
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/log", lines);
     assert(solar_os_plumb_check_outcome(&plumb, "web", nonce, verdict,
                sizeof(verdict), target, sizeof(target)));
     assert(strcmp(verdict, "dropped-busy") == 0);
     assert(strcmp(target, "uxn") == 0);
 
     /* The last matching line wins. */
-    test_fs_put(SOLAR_OS_PLUMB_LOG_FILE,
+    test_fs_put(SOLAR_OS_PLUMB_ROOT_DEFAULT "/log",
         "2025-01-01T00:00:00Z delivered web edit id=aaaa\n"
         "2025-01-01T00:00:01Z delivered web less id=aaaa\n");
     assert(solar_os_plumb_check_outcome(&plumb, "web", "aaaa", verdict,
                sizeof(verdict), target, sizeof(target)));
     assert(strcmp(target, "less") == 0);
+}
+
+static void test_custom_root(void)
+{
+    /* The root is per-instance: the service resolves the default-volume
+     * path; a custom root is honored everywhere. */
+    solar_os_plumb_t plumb;
+    test_fs_reset();
+    test_sessions_reset();
+    solar_os_plumb_init(&plumb, &test_io, &test_sessions_api, test_now,
+        test_entropy, "/vol/.plumb");
+    test_fs_put("/vol/.plumb/routes", "ext .md edit\next .txt edit\n");
+    test_fs_put("/vol/.plumb/targets", "edit /sdcard/.apps/edit\n");
+    solar_os_plumb_tick(&plumb);
+    assert(test_fs_has("/vol/.plumb/version"));
+    assert(plumb.table.routes_valid);
+    const char *message = "to: edit\npath: /a.md\n";
+    assert(solar_os_plumb_post(&plumb, "web", message, strlen(message)) ==
+        SOLAR_OS_PLUMB_OK);
+    assert(test_fs_has("/vol/.plumb/drop/web.msg"));
+    solar_os_plumb_tick(&plumb);
+    assert(test_fs_has("/sdcard/.apps/edit/open"));
+    assert(!test_fs_has("/sdcard/.plumb"));
+    assert(test_fs_has("/vol/.plumb/log"));
 }
 
 int main(void)
