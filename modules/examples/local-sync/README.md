@@ -1,20 +1,19 @@
 # Local messaging job
 
 Build the `typed_elf` target to produce `solaros_native_local_sync.job.elf`.
-Install through a signed example catalog that also includes
-[messaging-local](../messaging-local/). Installing the job installs the library.
+Install from a signed example catalog containing the job and its dependency,
+[messaging-local](../messaging-local/).
 
 ```text
 pkg install local-sync
-messages add local alice
-messages add local bob
-messages connect alice
-messages connect bob
 job start local-sync
-messages instances
+job status local-sync
+pkg unload messaging-local
+job stop local-sync
+pkg unload messaging-local
 ```
 
-Wait for both instances to show `connected`. Open `chat alice` and select
-`bob`. One worker delivers messages for both instances. Running
-`job stop local-sync` joins the worker and releases the library lease.
-See [Local messaging](../../../doc/manual/messaging.local.md) for details.
+The first unload fails while the worker holds the library lease. Stopping
+the job releases the lease and the second unload succeeds. See
+[Local messaging](../../../doc/manual/messaging.local.md) to connect two
+instances and exchange messages.
