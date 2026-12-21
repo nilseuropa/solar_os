@@ -139,19 +139,42 @@ static size_t grapheme_next(const utf8_span_t *span, size_t offset)
     return offset;
 }
 
+/* Find a restart point that is a break for every possible preceding state. */
+static bool grapheme_boundary_before(const utf8_span_t *span, size_t offset)
+{
+    const unsigned char prev_byte = span_byte(span, offset - 1U);
+    const unsigned char next_byte = span_byte(span, offset);
+    if (prev_byte == '\n' || (prev_byte == '\r' && next_byte != '\n')) return true;
+    if (prev_byte >= 0x20U && prev_byte <= 0x7EU &&
+        next_byte >= 0x20U && next_byte <= 0x7EU) return true;
+    if ((next_byte & 0xC0U) == 0x80U) return false;
+
+    size_t previous = offset - 1U;
+    while (previous > 0 && offset - previous < 4U &&
+           (span_byte(span, previous) & 0xC0U) == 0x80U) previous--;
+    uint32_t previous_codepoint, next_codepoint;
+    if (span_decode(span, previous, &previous_codepoint) != offset - previous ||
+        span_decode(span, offset, &next_codepoint) == 0) return false;
+
+    const grapheme_break_t previous_property = grapheme_break(previous_codepoint);
+    const grapheme_state_t may_join = {
+        .previous = previous_property,
+        .conjunct = INCB_LINKER,
+        .pictograph_before_zwj = previous_property == GB_ZWJ,
+        .odd_regional_indicators = true,
+    };
+    return !grapheme_join(&may_join, grapheme_break(next_codepoint),
+        UTF8_PROPERTY(next_codepoint, indic_conjunct_ranges),
+        UTF8_PROPERTY(next_codepoint, extended_pictographic_ranges) != 0);
+}
+
 static size_t grapheme_previous(const utf8_span_t *span, size_t offset)
 {
     if (offset > span->length) offset = span->length;
     if (offset < 2U) return 0;
 
-    /* After two adjacent printable ASCII bytes there is a known boundary. */
     size_t start = offset - 1U;
-    while (start) {
-        const unsigned char prev = span_byte(span, start - 1U);
-        const unsigned char current = span_byte(span, start);
-        if (prev >= 0x20U && prev <= 0x7EU && current >= 0x20U && current <= 0x7EU) break;
-        start--;
-    }
+    while (start > 0 && !grapheme_boundary_before(span, start)) start--;
     size_t previous = start;
     while (start < offset) {
         previous = start;
