@@ -331,18 +331,15 @@ typedef struct {
     bool repl_input_active;
     size_t repl_input_row;
     size_t repl_input_col;
-    size_t repl_input_len;
-    size_t repl_input_cursor;
+    solar_os_tui_input_state_t repl_editor;
     char repl_input[PYTHON_REPL_LINE_MAX];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
     solar_os_gfx_t *claimed_gfx;
     char gfx_target[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
     char gfx_owner[SOLAR_OS_DISPLAY_TARGET_OWNER_MAX];
 #if SOLAR_OS_PACKAGE_SERVICE_IMAGE
     solar_os_raster_image_t *images[PYTHON_RASTER_IMAGE_MAX];
 #endif
-    int argc;
-    char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
+    solar_os_arguments_t arguments;
 } python_app_state_t;
 
 static const char *TAG = "solar_os_python";
@@ -422,13 +419,16 @@ static bool python_runtime_claim(python_runtime_owner_t owner)
 
 static void python_runtime_release(python_runtime_owner_t owner)
 {
+    char *arg_storage = NULL;
     portENTER_CRITICAL(&python_runtime_lock);
     if (python_runtime_owner == owner) {
+        if (python_runtime_state != NULL) arg_storage = python_app.arguments.heap;
         python_runtime_owner = PYTHON_RUNTIME_OWNER_NONE;
         python_runtime_state = NULL;
         python_tick_interval_ms = 0;
     }
     portEXIT_CRITICAL(&python_runtime_lock);
+    solar_os_memory_free(arg_storage);
 }
 
 static bool python_runtime_is_owned_by(python_runtime_owner_t owner)
@@ -585,12 +585,6 @@ int solar_os_micropython_resolve_path(const char *input,
 static const char *python_mode_name(void)
 {
     return python_app.mode == PYTHON_MODE_REPL ? "repl" : "script";
-}
-
-static bool python_is_printable_char(char ch)
-{
-    const unsigned char value = (unsigned char)ch;
-    return isprint(value) || value >= 0xa0;
 }
 
 static uint8_t *python_alloc_psram_first(size_t len)
@@ -995,10 +989,10 @@ static mp_obj_t python_storage_metadata_to_dict(const solar_os_storage_metadata_
     return dict;
 }
 
-static mp_obj_t python_storage_entry_to_dict(const solar_os_storage_entry_t *entry)
+static mp_obj_t python_storage_entry_to_dict(const char *name, const solar_os_storage_metadata_t *metadata)
 {
-    mp_obj_t dict = python_storage_metadata_to_dict(&entry->metadata);
-    python_dict_store_cstr(dict, "name", entry->name);
+    mp_obj_t dict = python_storage_metadata_to_dict(metadata);
+    python_dict_store_cstr(dict, "name", name);
     return dict;
 }
 
@@ -5492,7 +5486,7 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_audio_loopback_obj, 1, 2, solaros_au
 
 static mp_obj_t solaros_audio_wav_info(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -5503,7 +5497,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_audio_wav_info_obj, solaros_audio_wav_info);
 
 static mp_obj_t solaros_audio_record_wav(mp_obj_t path_obj, mp_obj_t duration_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -5523,7 +5517,7 @@ MP_DEFINE_CONST_FUN_OBJ_2(solaros_audio_record_wav_obj, solaros_audio_record_wav
 
 static mp_obj_t solaros_audio_play_wav(size_t n_args, const mp_obj_t *args)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(args[0], path, sizeof(path));
     const uint8_t volume = python_optional_u8(n_args,
                                               args,
@@ -6454,8 +6448,7 @@ static mp_obj_t solaros_jobs_start(size_t n_args, const mp_obj_t *args)
 
     const char *name = mp_obj_str_get_str(args[0]);
     int argc = 0;
-    char arg_storage[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char *argv[SOLAR_OS_APP_ARG_MAX];
+    const char *values[SOLAR_OS_APP_ARG_MAX];
 
     if (n_args >= 2 && args[1] != mp_const_none) {
         size_t item_count = 0;
@@ -6465,17 +6458,18 @@ static mp_obj_t solaros_jobs_start(size_t n_args, const mp_obj_t *args)
             mp_raise_ValueError(MP_ERROR_TEXT("too many job arguments"));
         }
         argc = (int)item_count;
-        for (size_t i = 0; i < item_count; i++) {
-            const char *arg = mp_obj_str_get_str(items[i]);
-            if (strlen(arg) >= SOLAR_OS_APP_ARG_LEN) {
-                mp_raise_ValueError(MP_ERROR_TEXT("job argument too long"));
-            }
-            strlcpy(arg_storage[i], arg, sizeof(arg_storage[i]));
-            argv[i] = arg_storage[i];
-        }
+        for (size_t i = 0; i < item_count; i++) values[i] = mp_obj_str_get_str(items[i]);
     }
 
-    python_check_esp(solar_os_jobs_start(python_app.ctx, name, argc, argv));
+    solar_os_arguments_t arguments = {0};
+    esp_err_t err = solar_os_script_copy_args(argc, values, &arguments);
+    if (err == ESP_OK) {
+        char *argv[SOLAR_OS_APP_ARG_MAX];
+        for (int i = 0; i < argc; i++) argv[i] = (char *)solar_os_arguments_get(&arguments, i);
+        err = solar_os_jobs_start(python_app.ctx, name, argc, argv);
+    }
+    solar_os_arguments_clear(&arguments);
+    python_check_esp(err);
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_jobs_start_obj, 1, 2, solaros_jobs_start);
@@ -7316,7 +7310,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_input_keymap_info_obj, solaros_input_keymap_in
 
 static mp_obj_t solaros_input_load_keymap(mp_obj_t name_obj, mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     python_check_esp(solar_os_input_keymap_load(mp_obj_str_get_str(name_obj), path));
     return mp_const_none;
@@ -8217,7 +8211,7 @@ static mp_obj_t solaros_image_open(mp_obj_t path_obj)
         mp_raise_ValueError(MP_ERROR_TEXT("too many open images"));
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     solar_os_raster_image_t *image = NULL;
     python_check_esp(solar_os_raster_image_open(path, &image));
@@ -8426,8 +8420,8 @@ static void python_register_solaros_module(void)
 }
 static void python_setup_argv(void)
 {
-    for (int i = 0; i < python_app.argc; i++) {
-        const char *arg = python_app.argv[i];
+    for (int i = 0; i < python_app.arguments.argc; i++) {
+        const char *arg = solar_os_arguments_get(&python_app.arguments, i);
         mp_obj_list_append(mp_sys_argv, mp_obj_new_str(arg, strlen(arg)));
     }
 }
@@ -8438,7 +8432,7 @@ static void python_setup_import_path(const char *source_path)
         return;
     }
 
-    char resolved[SOLAR_OS_STORAGE_PATH_MAX];
+    char resolved[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (solar_os_storage_resolve_path(source_path, resolved, sizeof(resolved)) != ESP_OK) {
         return;
     }
@@ -8590,17 +8584,10 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
     python_runtime_state = runner_state;
     memset(&python_app, 0, sizeof(python_app));
     python_app.ctx = request->context;
-    python_app.argc = request->argc;
-    for (int i = 0; i < request->argc; i++) {
-        if (request->argv[i] == NULL ||
-            strlcpy(python_app.argv[i],
-                    request->argv[i],
-                    sizeof(python_app.argv[i])) >= sizeof(python_app.argv[i])) {
-            solar_os_script_run_error(&control,
-                                      ESP_ERR_INVALID_ARG,
-                                      "Python argument is too long");
-            goto cleanup;
-        }
+    err = solar_os_script_copy_args(request->argc, request->argv, &python_app.arguments);
+    if (err != ESP_OK) {
+        solar_os_script_run_error(&control, err, "Python could not copy arguments");
+        goto cleanup;
     }
 
     const char *source = request->input;
@@ -8813,9 +8800,9 @@ static bool python_run_script(void)
     uint8_t *script = NULL;
     size_t script_len = 0;
     bool success = false;
-    const bool is_mpy = python_path_has_suffix(python_app.path, ".mpy");
+    const bool is_mpy = python_path_has_suffix(solar_os_arguments_get(&python_app.arguments, 0), ".mpy");
 
-    esp_err_t err = python_load_file(python_app.path, &script, &script_len, !is_mpy);
+    esp_err_t err = python_load_file(solar_os_arguments_get(&python_app.arguments, 0), &script, &script_len, !is_mpy);
     if (err != ESP_OK) {
         char message[PYTHON_EVENT_DATA_MAX];
         snprintf(message, sizeof(message), "load failed: %s", esp_err_to_name(err));
@@ -8825,7 +8812,7 @@ static bool python_run_script(void)
 
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        python_exec_file_data((const char *)script, script_len, python_app.path, is_mpy);
+        python_exec_file_data((const char *)script, script_len, solar_os_arguments_get(&python_app.arguments, 0), is_mpy);
         nlr_pop();
         success = !python_app.stop_requested;
     } else {
@@ -8866,7 +8853,7 @@ static void python_task(void *arg)
     python_app.vm_active = true;
     python_register_solaros_module();
     python_setup_import_path(python_app.mode == PYTHON_MODE_SCRIPT
-                                 ? python_app.path
+                                 ? solar_os_arguments_get(&python_app.arguments, 0)
                                  : NULL);
     python_setup_argv();
     python_setup_interactive_helpers();
@@ -9011,106 +8998,6 @@ static void python_finish_handoff(solar_os_context_t *ctx)
     }
 }
 
-static size_t python_repl_max_input_len(solar_os_context_t *ctx)
-{
-    solar_os_shell_io_t *io = python_io(ctx);
-    const size_t cols = solar_os_shell_io_cols(io);
-    const size_t visible_cols = cols > python_app.repl_input_col ?
-        cols - python_app.repl_input_col :
-        0;
-    const size_t buffer_cols = sizeof(python_app.repl_input) - 1;
-
-    return visible_cols < buffer_cols ? visible_cols : buffer_cols;
-}
-
-static void python_repl_render_input(solar_os_context_t *ctx)
-{
-    solar_os_shell_io_t *io = python_io(ctx);
-
-    solar_os_shell_io_clear_line_from(io,
-                                      python_app.repl_input_row,
-                                      python_app.repl_input_col);
-    solar_os_shell_io_set_cursor(io,
-                                 python_app.repl_input_row,
-                                 python_app.repl_input_col);
-    for (size_t i = 0; i < python_app.repl_input_len; i++) {
-        const unsigned char ch = (unsigned char)python_app.repl_input[i];
-        solar_os_shell_io_put_char(io, isprint(ch) || ch >= 0xa0 ? (char)ch : '.');
-    }
-    solar_os_shell_io_set_cursor(io,
-                                 python_app.repl_input_row,
-                                 python_app.repl_input_col + python_app.repl_input_cursor);
-    solar_os_shell_io_flush(io);
-}
-
-static void python_repl_move_cursor_left(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor == 0) {
-        return;
-    }
-
-    python_app.repl_input_cursor--;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_move_cursor_right(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor >= python_app.repl_input_len) {
-        return;
-    }
-
-    python_app.repl_input_cursor++;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_move_cursor_home(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor == 0) {
-        return;
-    }
-
-    python_app.repl_input_cursor = 0;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_move_cursor_end(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor >= python_app.repl_input_len) {
-        return;
-    }
-
-    python_app.repl_input_cursor = python_app.repl_input_len;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_insert_char(solar_os_context_t *ctx, char ch)
-{
-    if (python_app.repl_input_len >= python_repl_max_input_len(ctx)) {
-        return;
-    }
-
-    memmove(&python_app.repl_input[python_app.repl_input_cursor + 1],
-            &python_app.repl_input[python_app.repl_input_cursor],
-            python_app.repl_input_len - python_app.repl_input_cursor + 1);
-    python_app.repl_input[python_app.repl_input_cursor++] = ch;
-    python_app.repl_input_len++;
-    python_repl_render_input(ctx);
-}
-
-static void python_repl_backspace(solar_os_context_t *ctx)
-{
-    if (python_app.repl_input_cursor == 0) {
-        return;
-    }
-
-    memmove(&python_app.repl_input[python_app.repl_input_cursor - 1],
-            &python_app.repl_input[python_app.repl_input_cursor],
-            python_app.repl_input_len - python_app.repl_input_cursor + 1);
-    python_app.repl_input_cursor--;
-    python_app.repl_input_len--;
-    python_repl_render_input(ctx);
-}
-
 static void python_repl_submit(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = python_io(ctx);
@@ -9120,8 +9007,7 @@ static void python_repl_submit(solar_os_context_t *ctx)
     python_input_t input = {0};
     strlcpy(input.line, python_app.repl_input, sizeof(input.line));
     python_app.repl_input_active = false;
-    python_app.repl_input_len = 0;
-    python_app.repl_input_cursor = 0;
+    python_app.repl_editor = (solar_os_tui_input_state_t){0};
     python_app.repl_input[0] = '\0';
 
     if (python_app.input == NULL ||
@@ -9167,12 +9053,9 @@ static esp_err_t python_start(solar_os_context_t *ctx)
     }
 
     python_app.mode = repl_mode ? PYTHON_MODE_REPL : PYTHON_MODE_SCRIPT;
-    python_app.argc = repl_mode ? 1 : argc - 1;
-    strlcpy(python_app.argv[0],
-            repl_mode ? "python" : solar_os_context_argv(ctx, 1),
-            sizeof(python_app.argv[0]));
-
     if (repl_mode) {
+        const char *const args[] = {"python"};
+        (void)solar_os_script_copy_args(1, args, &python_app.arguments);
         solar_os_shell_io_clear(io);
         solar_os_shell_io_write_bold(io, "MicroPython on SolarOS");
         solar_os_shell_io_newline(io);
@@ -9195,9 +9078,10 @@ static esp_err_t python_start(solar_os_context_t *ctx)
         return ESP_OK;
     }
 
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t path_err = solar_os_storage_resolve_path(script_arg,
-                                                       python_app.path,
-                                                       sizeof(python_app.path));
+                                                       path,
+                                                       sizeof(path));
     if (path_err != ESP_OK) {
         solar_os_shell_io_printf(io, "python: invalid path: %s\n", esp_err_to_name(path_err));
         solar_os_shell_io_flush(io);
@@ -9210,8 +9094,8 @@ static esp_err_t python_start(solar_os_context_t *ctx)
         python_runtime_release(PYTHON_RUNTIME_OWNER_APP);
         return ESP_OK;
     }
-    if (!python_path_has_suffix(python_app.path, ".py") &&
-        !python_path_has_suffix(python_app.path, ".mpy")) {
+    if (!python_path_has_suffix(path, ".py") &&
+        !python_path_has_suffix(path, ".mpy")) {
         solar_os_shell_io_writeln(io, "python: expected .py or .mpy file");
         solar_os_shell_io_flush(io);
         python_return_to_shell(ctx, 2, "python: expected .py or .mpy file");
@@ -9220,22 +9104,25 @@ static esp_err_t python_start(solar_os_context_t *ctx)
     }
 
     struct stat st;
-    if (stat(python_app.path, &st) != 0 || !S_ISREG(st.st_mode)) {
-        solar_os_shell_io_printf(io, "python: not found: %s\n", python_app.path);
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        solar_os_shell_io_printf(io, "python: not found: %s\n", path);
         solar_os_shell_io_flush(io);
-        char message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
-        snprintf(message, sizeof(message), "python: not found: %s", python_app.path);
-        python_return_to_shell(ctx, 1, message);
+        python_return_to_shell(ctx, 1, "python: script not found");
         python_runtime_release(PYTHON_RUNTIME_OWNER_APP);
         return ESP_OK;
     }
 
-    for (int i = 1; i < argc; i++) {
-        strlcpy(python_app.argv[i - 1],
-                solar_os_context_argv(ctx, i),
-                sizeof(python_app.argv[i - 1]));
+    const char *args[SOLAR_OS_APP_ARG_MAX] = {path};
+    for (int i = 2; i < argc; i++) args[i - 1] = solar_os_context_argv(ctx, i);
+    const esp_err_t args_err = solar_os_script_copy_args(
+        argc - 1, args, &python_app.arguments);
+    if (args_err != ESP_OK) {
+        solar_os_shell_io_printf(io, "python: could not copy arguments: %s\n", esp_err_to_name(args_err));
+        solar_os_shell_io_flush(io);
+        python_return_to_shell(ctx, 1, "python: could not copy arguments");
+        python_runtime_release(PYTHON_RUNTIME_OWNER_APP);
+        return ESP_OK;
     }
-    strlcpy(python_app.argv[0], python_app.path, sizeof(python_app.argv[0]));
 
 start_task:
     python_app.events = solar_os_queue_create(PYTHON_EVENT_QUEUE_LEN,
@@ -9716,8 +9603,7 @@ static void python_drain_events(solar_os_context_t *ctx)
         case PYTHON_EVENT_PROMPT:
             python_app.interrupted = false;
             python_app.repl_input_active = true;
-            python_app.repl_input_len = 0;
-            python_app.repl_input_cursor = 0;
+            python_app.repl_editor = (solar_os_tui_input_state_t){0};
             python_app.repl_input[0] = '\0';
             solar_os_shell_io_write(io, event.data_len > 0 ? event.data : ">>> ");
             python_app.repl_input_row = solar_os_shell_io_cursor_row(io);
@@ -9853,11 +9739,14 @@ static bool python_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         python_finish_handoff(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
+    if (event->type == SOLAR_OS_EVENT_TEXT && (python_app.mode == PYTHON_MODE_SCRIPT)) {
+        for (size_t i = 0; i < sizeof(event->data.text) && event->data.text[i]; i++) {
+            python_queue_script_key(event->data.text[i]);
+        }
+        return true;
     }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && event->type != SOLAR_OS_EVENT_TEXT) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         SOLAR_OS_LOGI(TAG,
                  "app-exit key: mode=%s task=%p running=%d interrupted=%d task_done=%d vm_active=%d",
@@ -9910,41 +9799,19 @@ static bool python_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
 
     if (python_app.mode == PYTHON_MODE_REPL && python_app.repl_input_active) {
-        switch (ch) {
-        case SOLAR_OS_KEY_LEFT:
-            python_repl_move_cursor_left(ctx);
-            break;
-        case SOLAR_OS_KEY_RIGHT:
-            python_repl_move_cursor_right(ctx);
-            break;
-        case SOLAR_OS_KEY_HOME:
-        case SOLAR_OS_KEY_CTRL_HOME:
-            python_repl_move_cursor_home(ctx);
-            break;
-        case SOLAR_OS_KEY_END:
-        case SOLAR_OS_KEY_CTRL_END:
-            python_repl_move_cursor_end(ctx);
-            break;
-        case SOLAR_OS_KEY_ESCAPE:
-            if (python_app.repl_input_len > 0) {
-                python_app.repl_input_len = 0;
-                python_app.repl_input_cursor = 0;
+        solar_os_shell_io_t *io = python_io(ctx);
+        if (ch == SOLAR_OS_KEY_ESCAPE) {
+            if (python_app.repl_input[0]) {
+                python_app.repl_editor = (solar_os_tui_input_state_t){0};
                 python_app.repl_input[0] = '\0';
-                python_repl_render_input(ctx);
+                solar_os_shell_io_clear_line_from(io, python_app.repl_input_row, python_app.repl_input_col);
+                solar_os_shell_io_flush(io);
             }
-            break;
-        case '\r':
-        case '\n':
+        } else if (ch == '\r' || ch == '\n') {
             python_repl_submit(ctx);
-            break;
-        case '\b':
-            python_repl_backspace(ctx);
-            break;
-        default:
-            if (python_is_printable_char((char)ch)) {
-                python_repl_insert_char(ctx, (char)ch);
-            }
-            break;
+        } else {
+            solar_os_tui_edit_prompt(io, python_app.repl_input_row, python_app.repl_input_col,
+                python_app.repl_input, sizeof(python_app.repl_input), &python_app.repl_editor, event);
         }
     }
 
@@ -10012,7 +9879,7 @@ const solar_os_app_t solar_os_python_app = {
     .summary = "MicroPython runtime",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
     .flags = SOLAR_OS_APP_FLAG_POINTER_EVENTS | SOLAR_OS_APP_FLAG_AXIS_EVENTS |
-        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT,
+        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = python_start,
 #if SOLAR_OS_PACKAGE_SERVICE_EMOTION || SOLAR_OS_PACKAGE_SERVICE_JET
     .suspend = python_scene_suspend,

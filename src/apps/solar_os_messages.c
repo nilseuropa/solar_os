@@ -739,12 +739,9 @@ static void messages_edit_event(solar_os_context_t *ctx, const solar_os_event_t 
         capacity = messages_app.form_name_edit ? sizeof(messages_app.form_name) :
             messages_app.settings.fields[messages_app.edit_field].capacity;
     }
-    const size_t cols = solar_os_tui_cols(&messages_app.tui);
-    const size_t width = cols > 2 ? cols - 2 : 1;
-    const solar_os_tui_input_action_t action = event->type == SOLAR_OS_EVENT_TEXT ?
-        solar_os_tui_input_text(messages_app.edit, capacity, &messages_app.input, event->data.text,
-            strnlen(event->data.text, sizeof(event->data.text)), width) :
-        solar_os_tui_input_key(messages_app.edit, capacity, &messages_app.input, (uint8_t)event->data.ch, width);
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(messages_app.edit, capacity, &messages_app.input, event);
+
     if (worker) {
         if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
             char command[sizeof(messages_app.edit)];
@@ -895,16 +892,7 @@ static bool messages_event(solar_os_context_t *ctx, const solar_os_event_t *even
     }
     const bool editing = messages_app.mode == MESSAGES_EDIT_FIELD || messages_app.mode == MESSAGES_WORKER_COMMAND;
     uint8_t ch;
-    if (event->type == SOLAR_OS_EVENT_CHAR) {
-        ch = (uint8_t)event->data.ch;
-    } else if (event->type == SOLAR_OS_EVENT_TEXT) {
-        /* Only single printable ASCII characters can be shortcuts or confirmations. */
-        ch = (uint8_t)event->data.text[0];
-        if (ch < 0x20U || ch >= 0x7fU || event->data.text[1] != '\0') {
-            if (!editing) return false;
-            ch = 0;
-        }
-    } else return false;
+    if (!solar_os_tui_event_key(event, &ch) && (event->type != SOLAR_OS_EVENT_TEXT || !editing)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) { solar_os_context_finish(ctx, 0, NULL); return true; }
     solar_os_tui_screen_key_action_t screen = solar_os_tui_screen_key(&messages_app.tui, ch);
     if (screen == SOLAR_OS_TUI_SCREEN_KEY_CONSUMED) return true;

@@ -133,11 +133,11 @@ static int fs_write(const char *path,const void *bytes,size_t size,bool append)
     int result=FS_CALL(solar_os_storage_write_file(path,bytes,size,append));
     solar_os_disk_image_registry_unlock();return result;
 }
-static int file_open(const char *path,const char *mode,bool mutation,bool create,FILE **out,char normalized[160])
+static int file_open(const char *path,const char *mode,bool mutation,bool create,FILE **out,char normalized[SOLAR_OS_STORAGE_LONG_PATH_MAX])
 {
     *out=NULL;
     if (!path || *path!='/') return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    int result=fs_normalize(path,normalized,SOLAR_OS_NATIVE_FS_PATH_MAX);
+    int result=fs_normalize(path,normalized,SOLAR_OS_STORAGE_LONG_PATH_MAX);
     char mount[SOLAR_OS_STORAGE_MOUNT_POINT_MAX];
     if (!result) result=fs_mount_point(normalized,mount,sizeof(mount));
     if (!result && mutation && solar_os_disk_image_path_busy(normalized)) result=SOLAR_OS_NATIVE_ERROR_BUSY;
@@ -171,7 +171,7 @@ static int fs_read_at(const char *path,uint64_t offset,void *bytes,size_t capaci
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     *size=0;
     if (offset>INT32_MAX) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[160];
+    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     int result=file_open(path,"rb",false,false,&file,normalized);
     if (!result && fseek(file,(long)offset,SEEK_SET)) result=fs_errno();
     if (!result && capacity) {
@@ -193,7 +193,7 @@ static int fs_write_at(const char *path,uint64_t offset,const void *bytes,size_t
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     *written=0;
     if (offset>INT32_MAX || size>(uint64_t)INT32_MAX-offset) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[160];
+    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     int result=file_open(path,"r+b",true,create,&file,normalized);
     if (!result && fseek(file,(long)offset,SEEK_SET)) result=fs_errno();
     if (!result && size) {
@@ -206,7 +206,7 @@ static int fs_write_at(const char *path,uint64_t offset,const void *bytes,size_t
 static int fs_truncate(const char *path,uint64_t size)
 {
     if (size>INT32_MAX) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[160];
+    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     int result=file_open(path,"r+b",true,false,&file,normalized);
     if (!result && ftruncate(fileno(file),(off_t)size)) result=fs_errno();
     result=file_finish(file,result,true);
@@ -214,7 +214,7 @@ static int fs_truncate(const char *path,uint64_t size)
 }
 static int fs_sync(const char *path)
 {
-    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[160];
+    solar_os_disk_image_registry_lock();FILE *file=NULL;char normalized[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     int result=file_open(path,"rb",false,false,&file,normalized);
     if (!result) result=FS_CALL(solar_os_storage_sync_file(file));
     result=file_finish(file,result,false);

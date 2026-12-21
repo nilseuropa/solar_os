@@ -7945,7 +7945,8 @@
         "bool ( * stop_requested ) ( void * )",
         "int ( * directory_entry ) ( void * , const char * , uint32_t , solar_os_native_storage_entry_v1_t * , bool * )",
         "int ( * make_directories ) ( void * , const char * , bool )",
-        "int ( * remove_path ) ( void * , const char * , bool )"
+        "int ( * remove_path ) ( void * , const char * , bool )",
+        "int ( * directory_entry_name ) ( void * , const char * , uint32_t , char * , size_t , size_t * , uint32_t * , uint32_t * , bool * )"
       ]
     },
     "solar_os_native_storage_browser_api_v1_t": {

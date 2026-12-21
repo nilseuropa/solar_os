@@ -26,6 +26,8 @@
 #include "solar_os_stb_image.h"
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
+#include "solar_os_tui_widgets.h"
+#include "solar_os_utf8.h"
 #include "solar_os_webp_decoder.h"
 #include "solar_os_network.h"
 
@@ -218,7 +220,7 @@ typedef struct {
     int selected_item;
     bool editing;
     int edit_control;
-    size_t edit_cursor;
+    solar_os_tui_input_state_t edit_input;
     char edit_original[WEB_CONTROL_VALUE_MAX];
     int status_code;
     uint32_t bytes_read;
@@ -241,7 +243,7 @@ typedef struct {
     int pointer_y;
     bool address_editing;
     bool address_selected;
-    size_t address_cursor;
+    solar_os_tui_input_state_t address_input;
     char address[WEB_URL_MAX];
     char url[WEB_URL_MAX];
     char base_url[WEB_URL_MAX];
@@ -295,12 +297,26 @@ static bool web_request_active(void)
         (web.mjpeg_stream && web.task != NULL && !web.task_done);
 }
 
+static size_t web_input_window_start(const char *text, size_t cursor, size_t visible)
+{
+    size_t start = cursor;
+    size_t remaining = visible > 0 ? visible - 1U : 0U;
+    while (start > 0) {
+        const size_t previous = solar_os_utf8_grapheme_previous(text, start);
+        const size_t span = solar_os_tui_text_columns(NULL, text, previous, start);
+        if (span > remaining) break;
+        start = previous;
+        remaining -= span;
+    }
+    return start;
+}
+
 static size_t web_address_window_start(int field_width)
 {
     const size_t visible = field_width > 8 ?
         (size_t)((field_width - 8) / WEB_NAV_CHAR_WIDTH) : 1U;
-    return web.address_editing && !web.address_selected && web.address_cursor >= visible ?
-        web.address_cursor - visible + 1U : 0U;
+    return web.address_editing && !web.address_selected ?
+        web_input_window_start(web.address, web.address_input.cursor, visible) : 0U;
 }
 
 static web_text_metrics_t web_text_metrics(void)
@@ -483,11 +499,6 @@ static bool web_url_supported(const char *url)
         (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0);
 }
 
-static bool web_is_printable(char ch)
-{
-    return (unsigned char)ch >= 0x20U && (unsigned char)ch < 0x7fU;
-}
-
 static void web_init_line(web_line_t *line, web_line_style_t style)
 {
     if (line == NULL) {
@@ -547,7 +558,7 @@ static void web_reset_document(void)
     web.selected_item = -1;
     web.editing = false;
     web.edit_control = -1;
-    web.edit_cursor = 0;
+    web.edit_input.cursor = 0;
     web.edit_original[0] = '\0';
     web.status_code = -1;
     web.bytes_read = 0;
@@ -2704,10 +2715,10 @@ static void web_draw_text_clipped(solar_os_gfx_t *gfx,
     if (text == NULL) {
         return;
     }
-    strlcpy(clipped, text, sizeof(clipped));
-    if (max_chars + 1U < sizeof(clipped)) {
-        clipped[max_chars] = '\0';
-    }
+    size_t length = solar_os_tui_text_offset_at_column(NULL, text, 0, strlen(text), max_chars);
+    while (length >= sizeof(clipped)) length = solar_os_utf8_grapheme_previous(text, length);
+    memcpy(clipped, text, length);
+    clipped[length] = '\0';
     solar_os_gfx_text(gfx, x, baseline_y, clipped);
 }
 
@@ -2731,49 +2742,6 @@ static bool web_control_is_editing(const web_control_t *control)
         web.edit_control >= 0 &&
         web.edit_control < (int)web.control_count &&
         control == &web.controls[web.edit_control];
-}
-
-static size_t web_copy_control_value_window(const web_control_t *control,
-                                            char *out,
-                                            size_t out_len,
-                                            size_t visible_chars)
-{
-    if (out == NULL || out_len == 0) {
-        return 0;
-    }
-    out[0] = '\0';
-    if (control == NULL || visible_chars == 0) {
-        return 0;
-    }
-
-    const size_t len = strlen(control->value);
-    size_t cursor = web_control_is_editing(control) ? web.edit_cursor : 0;
-    if (cursor > len) {
-        cursor = len;
-    }
-
-    size_t start = 0;
-    if (web_control_is_editing(control) && cursor >= visible_chars) {
-        start = cursor - visible_chars + 1U;
-    }
-
-    size_t copy_len = len > start ? len - start : 0;
-    if (copy_len > visible_chars) {
-        copy_len = visible_chars;
-    }
-    if (copy_len + 1U > out_len) {
-        copy_len = out_len - 1U;
-    }
-    if (copy_len > 0) {
-        memcpy(out, control->value + start, copy_len);
-    }
-    out[copy_len] = '\0';
-
-    if (cursor < start) {
-        return 0;
-    }
-    size_t cursor_pos = cursor - start;
-    return cursor_pos <= copy_len ? cursor_pos : copy_len;
 }
 
 static void web_draw_control_text(solar_os_gfx_t *gfx,
@@ -2810,16 +2778,11 @@ static void web_draw_control_text(solar_os_gfx_t *gfx,
 
     const size_t visible_chars = field_w > 8 ?
         (size_t)((field_w - 8) / metrics.char_width) : 0;
-    char value[WEB_CONTROL_VALUE_MAX];
-    const size_t cursor_pos = web_copy_control_value_window(control,
-                                                           value,
-                                                           sizeof(value),
-                                                           visible_chars);
-    web_draw_text_clipped(gfx,
-                          field_x + 3,
-                          field_y + metrics.baseline,
-                          value,
-                          visible_chars);
+    const size_t cursor = web_control_is_editing(control) ? web.edit_input.cursor : 0;
+    const size_t start = web_input_window_start(control->value, cursor, visible_chars);
+    const size_t cursor_pos = solar_os_tui_text_columns(NULL, control->value, start, cursor);
+    web_draw_text_clipped(gfx, field_x + 3, field_y + metrics.baseline,
+                          control->value + start, visible_chars);
 
     if (web_control_is_editing(control)) {
         const int cursor_x = field_x + 3 + (int)cursor_pos * metrics.char_width;
@@ -3052,7 +3015,7 @@ static void web_draw_toolbar(solar_os_gfx_t *gfx, int width)
         const size_t start = web_address_window_start(field_width);
         web_draw_text_clipped(gfx, address_x, 7, web.address + start, (size_t)field_width / 6U);
         if (web.address_editing && !web.address_selected) {
-            const int cursor_x = address_x + (int)(web.address_cursor - start) * 6;
+            const int cursor_x = address_x + (int)solar_os_tui_text_columns(NULL, web.address, start, web.address_input.cursor) * 6;
             if (cursor_x < width) {
                 const int end = cursor_x + 4 < width ? cursor_x + 4 : width - 1;
                 solar_os_gfx_line(gfx, cursor_x, 8, end, 8);
@@ -3101,7 +3064,7 @@ static void web_draw_toolbar(solar_os_gfx_t *gfx, int width)
                           web.address + start, visible);
     if (web.address_editing && !web.address_selected) {
         const int cursor_x = layout.address_x + 4 +
-            (int)(web.address_cursor - start) * WEB_NAV_CHAR_WIDTH;
+            (int)solar_os_tui_text_columns(NULL, web.address, start, web.address_input.cursor) * WEB_NAV_CHAR_WIDTH;
         solar_os_gfx_line(gfx, cursor_x, WEB_NAV_MARGIN + 7,
                           cursor_x, WEB_NAV_MARGIN + 21);
     }
@@ -3539,7 +3502,7 @@ static esp_err_t web_start_load(solar_os_context_t *ctx, const char *url, bool p
     web.loaded = false;
     web.stop_requested = false;
     strlcpy(web.address, web.url, sizeof(web.address));
-    web.address_cursor = strlen(web.address);
+    web.address_input.cursor = strlen(web.address);
     web.address_editing = false;
     web.address_selected = false;
     web.task_done = false;
@@ -3762,7 +3725,7 @@ static void web_begin_edit(int control_index)
     }
     web.editing = true;
     web.edit_control = control_index;
-    web.edit_cursor = strlen(control->value);
+    web.edit_input.cursor = strlen(control->value);
     strlcpy(web.edit_original, control->value, sizeof(web.edit_original));
     web.redraw = true;
 }
@@ -3776,120 +3739,22 @@ static void web_finish_edit(bool cancel)
     }
     web.editing = false;
     web.edit_control = -1;
-    web.edit_cursor = 0;
+    web.edit_input.cursor = 0;
     web.edit_original[0] = '\0';
     web.redraw = true;
 }
 
-static void web_edit_insert(char ch)
+static bool web_handle_edit_key(uint8_t ch, const solar_os_event_t *event)
 {
-    if (!web.editing ||
-        web.edit_control < 0 ||
-        web.edit_control >= (int)web.control_count ||
-        !web_is_printable(ch)) {
-        return;
-    }
-
-    web_control_t *control = &web.controls[web.edit_control];
-    const size_t len = strlen(control->value);
-    if (len + 1U >= sizeof(control->value)) {
-        web_set_status("field full");
-        return;
-    }
-    if (web.edit_cursor > len) {
-        web.edit_cursor = len;
-    }
-    memmove(control->value + web.edit_cursor + 1U,
-            control->value + web.edit_cursor,
-            len - web.edit_cursor + 1U);
-    control->value[web.edit_cursor++] = ch;
-    web.redraw = true;
-}
-
-static void web_edit_backspace(void)
-{
-    if (!web.editing ||
-        web.edit_control < 0 ||
-        web.edit_control >= (int)web.control_count ||
-        web.edit_cursor == 0) {
-        return;
-    }
-    web_control_t *control = &web.controls[web.edit_control];
-    const size_t len = strlen(control->value);
-    memmove(control->value + web.edit_cursor - 1U,
-            control->value + web.edit_cursor,
-            len - web.edit_cursor + 1U);
-    web.edit_cursor--;
-    web.redraw = true;
-}
-
-static void web_edit_delete(void)
-{
-    if (!web.editing ||
-        web.edit_control < 0 ||
-        web.edit_control >= (int)web.control_count) {
-        return;
-    }
-    web_control_t *control = &web.controls[web.edit_control];
-    const size_t len = strlen(control->value);
-    if (web.edit_cursor >= len) {
-        return;
-    }
-    memmove(control->value + web.edit_cursor,
-            control->value + web.edit_cursor + 1U,
-            len - web.edit_cursor);
-    web.redraw = true;
-}
-
-static bool web_handle_edit_key(uint8_t ch)
-{
-    if (!web.editing) {
-        return false;
-    }
-
-    switch (ch) {
-    case SOLAR_OS_KEY_ESCAPE:
-        web_finish_edit(true);
-        return true;
-    case '\r':
-    case '\n':
-        web_finish_edit(false);
-        return true;
-    case '\b':
-        web_edit_backspace();
-        return true;
-    case SOLAR_OS_KEY_DELETE:
-        web_edit_delete();
-        return true;
-    case SOLAR_OS_KEY_LEFT:
-        if (web.edit_cursor > 0) {
-            web.edit_cursor--;
-            web.redraw = true;
-        }
-        return true;
-    case SOLAR_OS_KEY_RIGHT:
-        if (web.edit_control >= 0 && web.edit_control < (int)web.control_count) {
-            const size_t len = strlen(web.controls[web.edit_control].value);
-            if (web.edit_cursor < len) {
-                web.edit_cursor++;
-                web.redraw = true;
-            }
-        }
-        return true;
-    case SOLAR_OS_KEY_HOME:
-        web.edit_cursor = 0;
+    if (!web.editing) return false;
+    if (ch == SOLAR_OS_KEY_ESCAPE || ch == '\r' || ch == '\n') {
+        web_finish_edit(ch == SOLAR_OS_KEY_ESCAPE);
+    } else if (web.edit_control >= 0 && web.edit_control < (int)web.control_count) {
+        web_control_t *control = &web.controls[web.edit_control];
+        (void)solar_os_tui_input_event(control->value, sizeof(control->value), &web.edit_input, event);
         web.redraw = true;
-        return true;
-    case SOLAR_OS_KEY_END:
-        if (web.edit_control >= 0 && web.edit_control < (int)web.control_count) {
-            web.edit_cursor = strlen(web.controls[web.edit_control].value);
-            web.redraw = true;
-        }
-        return true;
-    default:
-        web_edit_insert((char)ch);
-        return true;
     }
+    return true;
 }
 
 static void web_focus_address(void)
@@ -3900,7 +3765,7 @@ static void web_focus_address(void)
     web.search.input_active = false;
     web.address_editing = true;
     web.address_selected = true;
-    web.address_cursor = strlen(web.address);
+    web.address_input.cursor = strlen(web.address);
     web_set_status("Enter/Go: open  Esc: cancel");
 }
 
@@ -3934,16 +3799,17 @@ static void web_open_address(solar_os_context_t *ctx)
     (void)web_start_load(ctx, url, true);
 }
 
-static bool web_handle_address_key(solar_os_context_t *ctx, uint8_t ch)
+static bool web_handle_address_key(solar_os_context_t *ctx, uint8_t ch,
+                                   const solar_os_event_t *event)
 {
     if (!web.address_editing) {
         return false;
     }
-    size_t len = strlen(web.address);
+    const size_t len = strlen(web.address);
     switch (ch) {
     case SOLAR_OS_KEY_ESCAPE:
         strlcpy(web.address, web.url, sizeof(web.address));
-        web.address_cursor = strlen(web.address);
+        web.address_input.cursor = strlen(web.address);
         web.address_editing = false;
         web.address_selected = false;
         break;
@@ -3953,76 +3819,52 @@ static bool web_handle_address_key(solar_os_context_t *ctx, uint8_t ch)
         break;
     case 0x01U: // Ctrl+A
         web.address_selected = true;
-        web.address_cursor = len;
+        web.address_input.cursor = len;
         break;
     case 0x15U: // Ctrl+U
         web.address[0] = '\0';
-        web.address_cursor = 0U;
-        web.address_selected = false;
-        break;
-    case SOLAR_OS_KEY_HOME:
-        web.address_cursor = 0U;
-        web.address_selected = false;
-        break;
-    case SOLAR_OS_KEY_END:
-        web.address_cursor = len;
+        web.address_input.cursor = 0U;
         web.address_selected = false;
         break;
     case SOLAR_OS_KEY_LEFT:
-        if (web.address_selected) {
-            web.address_cursor = 0U;
-        } else if (web.address_cursor > 0U) {
-            web.address_cursor--;
-        }
-        web.address_selected = false;
-        break;
     case SOLAR_OS_KEY_RIGHT:
+    case SOLAR_OS_KEY_HOME:
+    case SOLAR_OS_KEY_END:
         if (web.address_selected) {
-            web.address_cursor = len;
-        } else if (web.address_cursor < len) {
-            web.address_cursor++;
+            web.address_input.cursor = (ch == SOLAR_OS_KEY_LEFT || ch == SOLAR_OS_KEY_HOME) ? 0U : len;
+            web.address_selected = false;
+        } else {
+            (void)solar_os_tui_input_event(web.address, sizeof(web.address), &web.address_input, event);
         }
-        web.address_selected = false;
         break;
     case '\b':
+    case 0x7fU:
     case SOLAR_OS_KEY_DELETE:
         if (web.address_selected) {
             web.address[0] = '\0';
-            web.address_cursor = 0U;
-        } else if (ch == '\b' && web.address_cursor > 0U) {
-            memmove(web.address + web.address_cursor - 1U,
-                    web.address + web.address_cursor,
-                    len - web.address_cursor + 1U);
-            web.address_cursor--;
-        } else if (ch == SOLAR_OS_KEY_DELETE && web.address_cursor < len) {
-            memmove(web.address + web.address_cursor,
-                    web.address + web.address_cursor + 1U,
-                    len - web.address_cursor);
+            web.address_input = (solar_os_tui_input_state_t){0};
+            web.address_selected = false;
+        } else {
+            (void)solar_os_tui_input_event(web.address, sizeof(web.address), &web.address_input, event);
         }
-        web.address_selected = false;
         break;
     case '\t':
         web.address_editing = false;
         web.address_selected = false;
         break;
     default:
-        if (!web_is_printable((char)ch)) {
-            break;
-        }
         if (web.address_selected) {
-            len = 0U;
-            web.address[0] = '\0';
-            web.address_cursor = 0U;
-            web.address_selected = false;
+            char replacement[sizeof(web.address)] = "";
+            solar_os_tui_input_state_t input = {0};
+            if (solar_os_tui_input_event(replacement, sizeof(replacement), &input, event) ==
+                    SOLAR_OS_TUI_INPUT_CHANGED) {
+                memcpy(web.address, replacement, input.cursor + 1U);
+                web.address_input = input;
+                web.address_selected = false;
+            }
+        } else {
+            (void)solar_os_tui_input_event(web.address, sizeof(web.address), &web.address_input, event);
         }
-        if (len + 1U >= sizeof(web.address)) {
-            web_set_status("address full");
-            return true;
-        }
-        memmove(web.address + web.address_cursor + 1U,
-                web.address + web.address_cursor,
-                len - web.address_cursor + 1U);
-        web.address[web.address_cursor++] = (char)ch;
         break;
     }
     web.redraw = true;
@@ -4355,11 +4197,10 @@ static bool web_pointer_event(solar_os_context_t *ctx,
                 } else {
                     const size_t start = web_address_window_start(layout.address_width);
                     const int offset = x - layout.address_x - 4;
-                    web.address_cursor = start + (size_t)(offset > 0 ?
-                        (offset + WEB_NAV_CHAR_WIDTH / 2) / WEB_NAV_CHAR_WIDTH : 0);
-                    if (web.address_cursor > strlen(web.address)) {
-                        web.address_cursor = strlen(web.address);
-                    }
+                    const size_t col = offset > 0 ?
+                        (size_t)((offset + WEB_NAV_CHAR_WIDTH / 2) / WEB_NAV_CHAR_WIDTH) : 0;
+                    web.address_input.cursor = solar_os_tui_text_offset_at_column(
+                        NULL, web.address, start, strlen(web.address), col);
                     web.address_selected = false;
                 }
             } else if (x >= layout.go_x && x < layout.go_x + layout.button_width) {
@@ -4443,7 +4284,7 @@ static bool web_find_next(void)
     return true;
 }
 
-static bool web_handle_search_input(uint8_t ch)
+static bool web_handle_search_input(uint8_t ch, const solar_os_event_t *event)
 {
     switch (ch) {
     case SOLAR_OS_KEY_ESCAPE:
@@ -4457,13 +4298,9 @@ static bool web_handle_search_input(uint8_t ch)
             web_set_status("empty search");
         }
         break;
-    case '\b':
-    case 0x7fU:
-        (void)solar_os_text_search_input_backspace(&web.search);
-        break;
     default:
-        if (isprint(ch)) {
-            (void)solar_os_text_search_input_append(&web.search, (char)ch);
+        if (solar_os_tui_input_tail_event(web.search.input, sizeof(web.search.input), event)) {
+            web.search.input_len = strlen(web.search.input);
         }
         break;
     }
@@ -4491,11 +4328,10 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     if (event->type == SOLAR_OS_EVENT_POINTER) {
         return web_pointer_event(ctx, &event->data.pointer);
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return true;
-    }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    const bool key = solar_os_tui_event_key(event, &ch);
+    if (!key && (event->type != SOLAR_OS_EVENT_TEXT ||
+        (!web.address_editing && !web.editing && !web.search.input_active))) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
@@ -4510,7 +4346,7 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         web_render(ctx);
         return true;
     }
-    if (web_handle_address_key(ctx, ch)) {
+    if (web_handle_address_key(ctx, ch, event)) {
         web_render(ctx);
         return true;
     }
@@ -4518,7 +4354,7 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         return true;
     }
     if (web.search.input_active) {
-        (void)web_handle_search_input(ch);
+        (void)web_handle_search_input(ch, event);
         web_render(ctx);
         return true;
     }
@@ -4536,7 +4372,7 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         web_render(ctx);
         return true;
     }
-    if (web_handle_edit_key(ch)) {
+    if (web_handle_edit_key(ch, event)) {
         if (web.redraw) {
             web_render(ctx);
         }
@@ -4635,7 +4471,7 @@ const solar_os_app_t solar_os_web_app = {
     .name = "web",
     .summary = "simple web browser",
     .app_class = SOLAR_OS_APP_CLASS_GUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_POINTER_EVENTS,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_POINTER_EVENTS | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = web_start,
     .suspend = web_suspend,
     .resume = web_resume,

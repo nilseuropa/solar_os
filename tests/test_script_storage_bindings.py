@@ -26,8 +26,8 @@ class ScriptStorageBindingsTest(unittest.TestCase):
         self.assertIn("solar_os_storage_scandir", HEADER)
         self.assertIn("DIR *directory = opendir(path);", SOURCE)
         self.assertIn("limit > SOLAR_OS_STORAGE_SCANDIR_MAX_LIMIT", SOURCE)
-        self.assertIn('\"python.scandir\"', PYTHON)
-        self.assertIn('\"lua.scandir\"', LUA)
+        self.assertIn("solar_os_storage_scan_directory(path", PYTHON)
+        self.assertIn("solar_os_storage_scan_directory(path", LUA)
         self.assertIn('python_key(\"next_cursor\")', PYTHON)
         self.assertIn('\"next_cursor\"', LUA)
 

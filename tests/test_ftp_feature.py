@@ -22,21 +22,25 @@ class FtpFeatureTest(unittest.TestCase):
         harness = (ROOT / "tests/host/ftp_paths_test.inc").read_text()
         parser = SERVICE[SERVICE.index("typedef struct {\n    solar_os_ftp_entry_fn_t callback"):
                          SERVICE.index("static esp_err_t ftp_list_once")]
-        types = FTP_APP[FTP_APP.index("typedef struct {\n    char name[SOLAR_OS_REMOTE_FILE_NAME_MAX]"):
+        types = FTP_APP[FTP_APP.index("typedef struct {\n    char *name"):
                         FTP_APP.index("typedef enum {")]
+        types += FTP_APP[FTP_APP.index("typedef struct {\n    ftp_app_pane_t *pane;"):
+                         FTP_APP.index("static bool ftp_app_remote_collect")]
         source = harness.replace("/* PARSER */", parser).replace("/* TYPES */", types)
         source = source.replace("/* SERVICES */", production_functions(SERVICE, (
             "ftp_safe_argument", "solar_os_ftp_list",
         )) + "\n" + production_functions(sftp, (
-            "solar_os_sftp_list", "sftp_remote_temp_path", "solar_os_sftp_upload",
-        )))
+            "solar_os_sftp_list", "solar_os_sftp_upload",
+        )) + "\n" + production_functions(
+            (ROOT / "src/services/solar_os_storage.c").read_text(),
+            ("solar_os_storage_alloc_sibling",),
+        ))
         source = source.replace("/* APP */", production_functions(FTP_APP, (
-            "ftp_app_pane_clear", "ftp_app_next_child", "ftp_app_pane_add",
-            "ftp_app_name_compare", "ftp_app_entry_compare", "ftp_app_join",
-            "ftp_app_trimmed_path_len", "ftp_app_paths_equal", "ftp_app_filter_hidden",
-            "ftp_app_preserve_selection", "ftp_app_load_local", "ftp_app_remote_collect",
-            "ftp_app_list_remote", "ftp_app_local_child", "ftp_app_work_add",
-            "ftp_app_measure_remote",
+            "ftp_app_path_copy", "ftp_app_pane_clear", "ftp_app_pane_add",
+            "ftp_app_name_compare", "ftp_app_entry_compare", "ftp_app_join_size",
+            "ftp_app_join", "ftp_app_filter_hidden", "ftp_app_read_local",
+            "ftp_app_load_local", "ftp_app_remote_collect", "ftp_app_read_remote",
+            "ftp_app_list_remote",
         )))
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
@@ -52,17 +56,19 @@ class FtpFeatureTest(unittest.TestCase):
     def test_marked_operations_are_serial_and_stop_on_failure(self):
         def section(start, end):
             return start + FTP_APP.split(start, 1)[1].split(end, 1)[0]
-        source = section("static int ftp_app_name_compare", "static esp_err_t ftp_app_load_local")
+        source = section("static char *ftp_app_path_copy", "static esp_err_t ftp_app_read_local")
         source += section("static ftp_app_entry_t *ftp_app_selected", "static const char *ftp_app_default_viewer")
         source += section("static void ftp_app_restore_position", "static esp_err_t ftp_app_change_local_dir")
+        source += section("static void ftp_app_view_cleanup", "static void ftp_app_poll")
         source += section("static void ftp_app_poll", "static void ftp_app_open_selected")
-        types = section("typedef struct {\n    char name[SOLAR_OS_REMOTE_FILE_NAME_MAX]", "#if SOLAR_OS_PACKAGE_APP_FTP")
+        types = section("typedef struct {\n    char *name", "#if SOLAR_OS_PACKAGE_APP_FTP")
         harness = (ROOT / "tests/host/ftp_selection_test.inc").read_text()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(harness.replace("/* TYPES */", types).replace("/* SOURCE */", source))
             compiled = subprocess.run([
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
                 str(path / "test.c"), "-o", str(path / "test"),
             ], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
@@ -71,8 +77,8 @@ class FtpFeatureTest(unittest.TestCase):
     def test_paging_and_hidden_items_on_foreground_panes(self):
         def function(start, end):
             return start + FTP_APP.split(start, 1)[1].split(end, 1)[0]
-        source = function("typedef struct {\n    char name[SOLAR_OS_REMOTE_FILE_NAME_MAX]", "typedef enum {")
-        source += function("static int ftp_app_name_compare", "static bool ftp_app_join")
+        source = function("typedef struct {\n    char *name", "typedef enum {")
+        source += function("static int ftp_app_name_compare", "static size_t ftp_app_join_size")
         source += function("static void ftp_app_filter_hidden", "static size_t ftp_app_selection_count")
         source += function("static bool ftp_app_compact", "static void ftp_app_draw_message")
         source += function("static void ftp_app_page", "static bool ftp_app_event")
@@ -93,9 +99,9 @@ class FtpFeatureTest(unittest.TestCase):
         self.assertIn("ftp_app_filter_hidden(&ftp_app.panes[1])", FTP_APP)
         parent = FTP_APP.split("case 0x7f: {", 1)[1].split("case '\\r':", 1)[0]
         self.assertIn("ftp_app_change_local_dir(pane, parent)", parent)
-        self.assertIn("strlcpy(request.source, parent, sizeof(request.source))", parent)
+        self.assertIn(".source = parent", parent)
         remote = FTP_APP.split("static esp_err_t ftp_app_list_remote", 1)[1].split(
-            "static esp_err_t ftp_app_remove_local", 1
+            "static bool ftp_app_work_add", 1
         )[0]
         self.assertNotIn("ftp_app_filter_hidden", remote)
 
@@ -140,7 +146,7 @@ class FtpFeatureTest(unittest.TestCase):
 
     def test_daemon_confines_paths_to_export_root(self):
         self.assertIn("ftpd_normalize_virtual", DAEMON)
-        self.assertIn('snprintf(local_path, local_len, "%s%s", ftpd.root, virtual_path)', DAEMON)
+        self.assertIn('solar_os_storage_join_child(local_path, local_len, ftpd.root, virtual_path + 1U)', DAEMON)
         self.assertIn('strcmp(virtual_path, "/") == 0', DAEMON)
         self.assertIn('"anonymous login"', DAEMON)
         self.assertIn("solar_os_storage_replace_file", DAEMON)
@@ -156,7 +162,7 @@ class FtpFeatureTest(unittest.TestCase):
         self.assertIn("solar_os_tui_progress_bar", FTP_APP)
         self.assertIn("xQueueOverwrite(ftp_app.progress_events", FTP_APP)
         self.assertIn("ftp_app_restore_position", FTP_APP)
-        self.assertIn("same_remote_path", FTP_APP)
+        self.assertIn("ftp_app_paths_equal(previous.path, pane->path)", FTP_APP)
 
     def test_app_starts_disconnected_and_matches_files_operation_mnemonics(self):
         self.assertIn('"F2 opens the connection setup"', FTP_APP)

@@ -28,6 +28,13 @@ void solar_os_application_scope_enter(solar_os_application_scope_t *scope,
     application_scope = (solar_os_application_scope_t){.context = ctx, .app = app};
 }
 
+void solar_os_application_scope_enter_with_arguments(solar_os_application_scope_t *scope,
+    const solar_os_app_t *app, solar_os_context_t *ctx, const solar_os_arguments_t *arguments)
+{
+    solar_os_application_scope_enter(scope, app, ctx);
+    application_scope.arguments = arguments;
+}
+
 void solar_os_application_scope_leave(solar_os_application_scope_t *scope)
 {
     application_scope = *scope;
@@ -265,10 +272,8 @@ void solar_os_context_init(solar_os_context_t *ctx,
     ctx->status_message_pending = false;
     ctx->status_message[0] = '\0';
     ctx->app_class = SOLAR_OS_APP_CLASS_UNSPECIFIED;
-    ctx->argc = 0;
-    ctx->launch_cwd[0] = '\0';
     ctx->app = NULL;
-    memset(ctx->argv, 0, sizeof(ctx->argv));
+    ctx->launch_arguments = (solar_os_arguments_t){0};
 }
 
 solar_os_terminal_t *solar_os_context_terminal(solar_os_context_t *ctx)
@@ -467,6 +472,13 @@ bool solar_os_context_take_status_message(solar_os_context_t *ctx,
     return true;
 }
 
+esp_err_t solar_os_context_set_arguments(solar_os_context_t *ctx, int argc, char **argv, const char *cwd)
+{
+    if (ctx == NULL) return ESP_ERR_INVALID_ARG;
+    return solar_os_arguments_set(&ctx->launch_arguments, argc, (const char *const *)argv,
+        cwd, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
+}
+
 esp_err_t solar_os_context_request_launch(solar_os_context_t *ctx,
                                           const solar_os_app_t *app,
                                           int argc,
@@ -493,24 +505,21 @@ esp_err_t solar_os_context_request_launch_ex(solar_os_context_t *ctx,
         return ESP_ERR_INVALID_ARG;
     }
 
-    for (int i = 0; i < argc; i++) {
-        if (argv == NULL || argv[i] == NULL || strlen(argv[i]) >= SOLAR_OS_APP_ARG_LEN) {
-            return ESP_ERR_INVALID_ARG;
-        }
-    }
-
-    char launch_cwd[sizeof(ctx->launch_cwd)] = {0};
+    char launch_cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
     if (ctx->shell_session != NULL) {
         const esp_err_t error = solar_os_shell_resolve_path(ctx, NULL, launch_cwd, sizeof(launch_cwd));
         if (error != ESP_OK) return error;
     }
+    return solar_os_context_request_launch_at(ctx, app, argc, argv, policy, launch_cwd);
+}
 
-    memset(ctx->argv, 0, sizeof(ctx->argv));
-    for (int i = 0; i < argc; i++) {
-        strlcpy(ctx->argv[i], argv[i], sizeof(ctx->argv[i]));
-    }
-    ctx->argc = argc;
-    memcpy(ctx->launch_cwd, launch_cwd, sizeof(ctx->launch_cwd));
+esp_err_t solar_os_context_request_launch_at(solar_os_context_t *ctx, const solar_os_app_t *app,
+    int argc, char **argv, solar_os_launch_policy_t policy, const char *cwd)
+{
+    if (ctx == NULL || app == NULL ||
+        (policy != SOLAR_OS_LAUNCH_REPLACE && policy != SOLAR_OS_LAUNCH_CHILD_RETURN)) return ESP_ERR_INVALID_ARG;
+    const esp_err_t args_error = solar_os_context_set_arguments(ctx, argc, argv, cwd);
+    if (args_error != ESP_OK) return args_error;
     ctx->requested_app = app;
     ctx->launch_policy = policy;
     ctx->exit_requested = false;
@@ -727,18 +736,26 @@ void solar_os_context_reboot(solar_os_context_t *ctx, const char *status)
     esp_restart();
 }
 
+static const solar_os_arguments_t *context_arguments(const solar_os_context_t *ctx)
+{
+    if (ctx == application_scope.context && application_scope.arguments != NULL)
+        return application_scope.arguments;
+    return &ctx->launch_arguments;
+}
+
 int solar_os_context_argc(const solar_os_context_t *ctx)
 {
-    return ctx != NULL ? ctx->argc : 0;
+    return ctx != NULL ? context_arguments(ctx)->argc : 0;
 }
 
 const char *solar_os_context_argv(const solar_os_context_t *ctx, int index)
 {
-    if (ctx == NULL || index < 0 || index >= ctx->argc) {
-        return NULL;
-    }
+    return ctx != NULL ? solar_os_arguments_get(context_arguments(ctx), index) : NULL;
+}
 
-    return ctx->argv[index];
+const char *solar_os_context_launch_cwd(const solar_os_context_t *ctx)
+{
+    return ctx != NULL ? solar_os_arguments_cwd(context_arguments(ctx)) : NULL;
 }
 
 uint32_t solar_os_app_tick_interval_ms(const solar_os_app_t *app,

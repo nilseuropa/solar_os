@@ -2,17 +2,22 @@
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
+#include <inttypes.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 #include "solar_os_ftp.h"
 #include "solar_os_sftp.h"
+#include "solar_os_storage.h"
 
-#define FTP_LINE_MAX 512U
+#define FTP_APP_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
+#define FTP_LONG_LINE_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 512U)
+#define solar_os_memory_alloc(n, ...) malloc(n)
+#define solar_os_memory_free free
 /* PARSER */
 
-static const char *names[8];
+static const char *names[9];
 static bool use_list;
 static esp_err_t ftp_list_once(solar_os_ftp_session_t *session, const char *verb,
                                const char *path, ftp_list_parser_t *parser)
@@ -28,7 +33,7 @@ static esp_err_t ftp_list_once(solar_os_ftp_session_t *session, const char *verb
     const char *prefix = use_list ? "-rw-r--r-- 1 user group 19 Jan 01 00:00 " :
                                     "type=file;size=19; ";
     for (size_t i = 0; names[i]; ++i) {
-        char line[FTP_LINE_MAX];
+        char line[FTP_LONG_LINE_MAX];
         int n = snprintf(line, sizeof(line), "%s%s\r\n", prefix, names[i]);
         assert(n > 0 && n < (int)sizeof(line));
         for (int j = 0; j < n; ++j) {
@@ -42,6 +47,7 @@ static esp_err_t ftp_list_once(solar_os_ftp_session_t *session, const char *verb
 typedef int LIBSSH2_SFTP_HANDLE;
 typedef struct { unsigned flags, permissions, filesize; } LIBSSH2_SFTP_ATTRIBUTES;
 static int handle, reads, unlinks;
+#define LIBSSH2_FX_FILE_ALREADY_EXISTS 11U
 #define LIBSSH2_ERROR_EAGAIN (-37)
 #define LIBSSH2_SFTP_ATTR_SIZE 1
 #define LIBSSH2_SFTP_ATTR_PERMISSIONS 2
@@ -56,8 +62,8 @@ static int handle, reads, unlinks;
 #define sftp_unlink_internal(...) (++unlinks)
 #define sftp_set_error(...) ((void)0)
 #define libssh2_sftp_write(h, buf, len) ((ssize_t)(len))
-#define solar_os_memory_alloc(n, ...) malloc(n)
-#define solar_os_memory_free free
+#define libssh2_sftp_last_error(...) 0U
+#define esp_random() UINT32_C(42)
 
 static int libssh2_sftp_readdir(int *dir, char *out, size_t cap, LIBSSH2_SFTP_ATTRIBUTES *attrs)
 {
@@ -85,28 +91,30 @@ esp_err_t solar_os_remote_files_list(solar_os_remote_files_t *session, const cha
 static struct { bool cancel_requested, show_hidden; } ftp_app;
 
 /* Fail after reading one real entry during a refresh. */
-static struct dirent *failed_read(DIR *dir)
+int solar_os_storage_read_dir(DIR *dir, char *name, size_t capacity, unsigned char *type)
 {
     static int calls;
+    (void)type;
+    assert(dir && capacity >= sizeof("test.c"));
     if (calls++ == 0) {
-        static struct dirent entry = {.d_name = "test.c"};
-        assert(dir);
-        return &entry;
+        memcpy(name, "test.c", sizeof("test.c"));
+        return 1;
     }
     errno = EIO;
-    return NULL;
+    return -1;
 }
-#define readdir failed_read
 #define solar_os_storage_normalize_path(path, out, len) (strlcpy(out, path, len), ESP_OK)
 /* TYPES */
 /* APP */
 
 int main(void)
 {
-    char exact[96], longer[97], sibling[97], max_name[256], child[160];
+    char exact[96], longer[97], sibling[97], max_name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
     memset(exact, 'x', 93);
     strcpy(exact + 93, "ó");
-    memset(max_name, 'z', sizeof(max_name) - 1);
+    for (size_t i = 0; i + 3 < sizeof(max_name); i += 3) {
+        memcpy(max_name + i, "界", 3);
+    }
     max_name[sizeof(max_name) - 1] = '\0';
     snprintf(longer, sizeof(longer), "%sa", exact);
     snprintf(sibling, sizeof(sibling), "%sb", exact);
@@ -114,14 +122,17 @@ int main(void)
     ftp_app_pane_t pane = {0};
     assert(ftp_app_pane_add(&pane, exact, false, false, 1) == ESP_OK);
     assert(ftp_app_pane_add(&pane, longer, false, false, 2) == ESP_OK);
-    assert(pane.count == 1 && pane.omitted == 1 && !strcmp(pane.entries[0].name, exact));
-    assert(ftp_app_load_local(&pane, ".") == ESP_FAIL);
-    assert(pane.count == 1 && pane.omitted == 1 && !strcmp(pane.entries[0].name, exact));
+    assert(pane.count == 2 && pane.omitted == 0);
+    assert(!strcmp(pane.entries[0].name, exact) && !strcmp(pane.entries[1].name, longer));
+    ftp_app_pane_t replacement = {0};
+    assert(ftp_app_load_local(&replacement, ".") == ESP_FAIL);
+    assert(replacement.entries == NULL && replacement.path == NULL);
+    assert(pane.count == 2 && !strcmp(pane.entries[1].name, longer));
     ftp_app_pane_clear(&pane);
-    assert(ftp_app_local_child(child, sizeof(child), "/", exact));
-    assert(child[0] == '/' && !strcmp(child + 1, exact));
+    char child[FTP_APP_PATH_MAX];
+    assert(ftp_app_join(child, sizeof(child), "/", longer));
+    assert(child[0] == '/' && !strcmp(child + 1, longer));
     assert(ftp_app_join(child, sizeof(child), "/dir/", "a") && !strcmp(child, "/dir/a"));
-    assert(!ftp_app_local_child(child, sizeof(child), "/", longer));
 
     for (int mode = 0; mode < 3; mode++) {
         use_list = mode == 1;
@@ -136,39 +147,44 @@ int main(void)
         names[4] = "report.txt";
         names[5] = "..";
         names[6] = max_name;
-        assert(ftp_app_list_remote(&session, "/", &pane, true) == ESP_OK);
-        assert(pane.count == 3 && pane.omitted == 3);
-        pane.listed_count = pane.count;
+        names[7] = "name/with-separator";
+        assert(ftp_app_list_remote(&session, "/", &pane) == ESP_OK);
+        assert(pane.count == 6 && pane.omitted == 1);
         ftp_app_filter_hidden(&pane);
         assert(!strcmp(pane.entries[0].name, " report.txt"));
         assert(!strcmp(pane.entries[1].name, "report.txt"));
         assert(!strcmp(pane.entries[2].name, exact) && pane.entries[2].size == 19);
+        assert(!strcmp(pane.entries[3].name, longer));
+        assert(!strcmp(pane.entries[4].name, sibling));
+        assert(!strcmp(pane.entries[5].name, max_name));
         ftp_app_pane_clear(&pane);
         assert(solar_os_remote_files_list(&session, "/", NULL, NULL, NULL) == ESP_ERR_INVALID_SIZE);
-        uint64_t total = 0;
-        assert(ftp_app_measure_remote(&session, "/", sizeof(child), true, 0, &total)
-               == ESP_ERR_INVALID_SIZE);
+        assert(ftp_app_read_remote(&session, "/", &pane, false) == ESP_ERR_INVALID_SIZE);
+        ftp_app_pane_clear(&pane);
 
         names[1] = NULL;
-        char path[65];
-        memset(path, 'd', 64);
+        char path[FTP_APP_PATH_MAX - sizeof(exact) + 1U];
+        memset(path, 'd', sizeof(path) - 1U);
         path[0] = '/';
-        path[64] = '\0';
-        assert(ftp_app_list_remote(&session, path, &pane, true) == ESP_OK);
+        path[sizeof(path) - 1U] = '\0';
+        assert(ftp_app_list_remote(&session, path, &pane) == ESP_OK);
         assert(pane.count == 1 && pane.entries[0].parent && pane.omitted == 1);
         ftp_app_pane_clear(&pane);
-        assert(ftp_app_list_remote(&session, path, &pane, false) == ESP_ERR_INVALID_SIZE);
-        path[63] = '\0';
-        assert(ftp_app_measure_remote(&session, path, sizeof(child), true, 0, &total) == ESP_OK);
-        assert(ftp_app_measure_remote(&session, path, sizeof(child) - 1, true, 0, &total)
-               == ESP_ERR_INVALID_SIZE);
+        assert(ftp_app_read_remote(&session, path, &pane, false) == ESP_ERR_INVALID_SIZE);
+        ftp_app_pane_clear(&pane);
+        path[sizeof(path) - 2U] = '\0';
+        assert(ftp_app_read_remote(&session, path, &pane, false) == ESP_OK);
+        assert(pane.count == 1 && pane.omitted == 0);
+        assert(ftp_app_join(child, sizeof(child), path, exact) && strlen(child) == sizeof(child) - 1U);
+        ftp_app_pane_clear(&pane);
         names[0] = NULL;
-        assert(ftp_app_list_remote(&session, "/empty", &pane, false) == ESP_OK);
+        assert(ftp_app_read_remote(&session, "/empty", &pane, false) == ESP_OK);
         assert(pane.count == 0 && pane.entries == NULL);
     }
-    memset(child, 'x', sizeof(child) - 1);
-    child[sizeof(child) - 1] = '\0';
-    assert(solar_os_sftp_upload((void *)&handle, "/dev/null", child, NULL, NULL)
+    char overlong[FTP_APP_PATH_MAX + 1U];
+    memset(overlong, 'x', sizeof(overlong) - 1U);
+    overlong[sizeof(overlong) - 1U] = '\0';
+    assert(solar_os_sftp_upload((void *)&handle, "/dev/null", overlong, NULL, NULL)
            == ESP_ERR_INVALID_SIZE);
     assert(unlinks == 0);
 }

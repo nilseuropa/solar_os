@@ -92,7 +92,8 @@ static void setterm_tui_render(void) {
         assert(setterm_tui.selected < SETTERM_TUI_ITEM_COUNT);
     }
 }
-static void setterm_tui_handle_edit_key(char ch) { (void)ch; edit_keys++; }
+static void setterm_tui_handle_edit_key(uint8_t key, const solar_os_event_t *event)
+{ (void)key; (void)event; edit_keys++; }
 static void setterm_tui_begin_edit(void) { setterm_tui.editing = true; }
 void solar_os_context_finish(solar_os_context_t *ctx, int status, const char *result)
 { (void)ctx; (void)status; (void)result; finishes++; }
@@ -176,6 +177,7 @@ int main(void) {
                     "-I" + str(ROOT / "src/services"), "-idirafter", str(ROOT / "include"),
                     "-I" + str(ROOT / "src/shell"),
                     str(path), str(ROOT / "src/services/solar_os_tui_widgets.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
                     "-Wl,--gc-sections", "-o", str(binary),
                 ], check=True)
                 subprocess.run([str(binary)], check=True)

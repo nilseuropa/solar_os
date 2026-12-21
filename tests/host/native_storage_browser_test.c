@@ -28,6 +28,13 @@ esp_err_t solar_os_storage_normalize_path(const char *path, char *out, size_t ca
     return ESP_OK;
 }
 
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name)
+{
+    const int written = snprintf(out, capacity, "%s%s%s", directory,
+        strcmp(directory, "/") == 0 ? "" : "/", name);
+    return written >= 0 && (size_t)written < capacity;
+}
+
 static void write_file(const char *path)
 {
     FILE *file = fopen(path, "wb");
@@ -96,6 +103,32 @@ int main(void)
     assert(!api->move(browser, INT_MIN));
     assert(!api->activate(browser, selected, sizeof(selected), &file_selected, wav_filter, &filter_calls));
     assert(!file_selected && !api->info(browser, &info) && !strcmp(root, info.path));
+
+    char deep[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    memcpy(deep, root, sizeof(root));
+    size_t parents[8];
+    size_t depth = 0;
+    for (size_t len = strlen(deep); len < sizeof(deep) - 1U; len = strlen(deep)) {
+        const size_t remaining = sizeof(deep) - 1U - len;
+        const size_t step = remaining > 240U ? 240U : remaining;
+        assert(step > 1U && depth < sizeof(parents) / sizeof(parents[0]));
+        parents[depth++] = len;
+        deep[len] = '/';
+        memset(deep + len + 1U, 'x', step - 1U);
+        deep[len + step] = '\0';
+        assert(!mkdir(deep, 0700));
+    }
+    assert(!api->open(browser, deep, NULL, NULL));
+    assert(api->info(browser, &info) == SOLAR_OS_NATIVE_ERROR_INVALID_SIZE);
+    assert(!api->activate(browser, selected, sizeof(selected), &file_selected, NULL, NULL));
+    assert(!file_selected && !rmdir(deep));
+    deep[parents[--depth]] = '\0';
+    char active[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    assert(!api->select_directory(browser, active, sizeof(active)) && !strcmp(deep, active));
+    while (depth > 0) {
+        assert(!rmdir(deep));
+        deep[parents[--depth]] = '\0';
+    }
 
     assert(!solar_os_native_handle_close_owner(&owner));
     assert(api->close(browser) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);

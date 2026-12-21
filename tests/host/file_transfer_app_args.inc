@@ -4,18 +4,20 @@
 #include <string.h>
 
 #include "solar_os_ftp.h"
+#include "solar_os_path_limits.h"
+#include "solar_os_tui_types_v1.h"
 #include "solar_os_sftp.h"
 
 #define SOLAR_OS_PACKAGE_APP_FTP 1
 #define SOLAR_OS_PACKAGE_APP_SFTP 1
 #define SOLAR_OS_NET_HOST_MAX 128U
-#define FTP_APP_INPUT_MAX 80U
+#define FTP_APP_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define FTP_APP_MESSAGE_MAX 128U
 
 typedef int solar_os_tui_t;
 typedef int ftp_app_pane_t;
 typedef int ftp_app_input_t;
-typedef int solar_os_text_search_state_t;
+typedef int solar_os_file_search_state_t;
 typedef struct { char password[64]; } ftp_app_connection_form_t;
 typedef void *QueueHandle_t;
 typedef void *TaskHandle_t;
@@ -57,7 +59,7 @@ int main(void)
     ftp_app_state_t ftp_state = {0}, sftp_state = {0};
     ftp_app_state = &ftp_state;
     sftp_app_state = &sftp_state;
-    char local[SOLAR_OS_STORAGE_PATH_MAX], remote[SOLAR_OS_STORAGE_PATH_MAX];
+    char local[FTP_APP_PATH_MAX], remote[FTP_APP_PATH_MAX];
     bool connect;
 
     const char *const ftp_arguments[] = {
@@ -85,7 +87,7 @@ int main(void)
     active_app = &solar_os_ftp_app;
     assert(ftp_app_current() == &ftp_state);
     assert(ftp_app.transport->protocol == SOLAR_OS_REMOTE_FILE_FTP && ftp_app.port == 2121);
-    char path[SOLAR_OS_STORAGE_PATH_MAX + 1U];
+    char path[FTP_APP_PATH_MAX + 1U];
     memset(path, 'x', sizeof(path));
     path[sizeof(path) - 1U] = '\0';
     const char *args[] = {"ftp", "ftp.example", "--remote", path};
@@ -96,6 +98,8 @@ int main(void)
     path[sizeof(path) - 2U] = '\0';
     assert(ftp_app_parse_args(&ctx, local, remote, &connect) == ESP_OK);
     assert(!strcmp(path, local));
+    args[3] = "";
+    assert(ftp_app_parse_args(&ctx, local, remote, &connect) == ESP_ERR_INVALID_ARG);
     active_app = NULL;
     assert(!ftp_app_current());
 }

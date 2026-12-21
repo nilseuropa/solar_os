@@ -8,6 +8,8 @@
 #undef main
 
 static unsigned write_bytes, restarts, output_bytes;
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
 static const solar_os_native_application_api_v1_t *api;
 void solar_os_gfx_prepare_surface(solar_os_gfx_t *gfx) { assert(gfx); }
 void solar_os_gfx_release_surface(solar_os_gfx_t *gfx) { assert(gfx); }
@@ -118,7 +120,8 @@ int main(void)
     solar_os_application_scope_enter(&scope, &parent, &contexts[0]);
     assert(api->active() && !strcmp(api->name(), "parent") && api->state() == cold);
     assert(api->app_class() == SOLAR_OS_APP_CLASS_COMMAND);
-    contexts[0].argc = 1; strcpy(contexts[0].argv[0], "parent"); strcpy(contexts[0].launch_cwd, "/flash");
+    char *parent_args[] = {"parent"};
+    assert(solar_os_context_set_arguments(&contexts[0], 1, parent_args, "/flash") == ESP_OK);
     assert(api->argc() == 1 && !strcmp(api->argv(0), "parent") && !api->argv(UINT32_MAX));
     assert(!strcmp(api->cwd(), "/flash"));
     pthread_t task; assert(!pthread_create(&task, NULL, outside, NULL) && !pthread_join(task, NULL));
@@ -142,7 +145,7 @@ int main(void)
     char argument[] = "data.txt"; const char *arguments[] = {argument};
     assert(!api->launch("child", 1, arguments, SOLAR_OS_LAUNCH_REPLACE));
     argument[0] = 'X';
-    assert(contexts[0].requested_app == &child && !strcmp(contexts[0].argv[1], "data.txt"));
+    assert(contexts[0].requested_app == &child && !strcmp(solar_os_context_argv(&contexts[0], 1), "data.txt"));
     assert(contexts[0].launch_policy == SOLAR_OS_LAUNCH_REPLACE);
     assert(api->launch("child", 1, arguments, 2) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
     assert(api->file_type_matches(".md .txt", "/flash/example.TXT"));

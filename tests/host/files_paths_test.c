@@ -20,6 +20,23 @@ bool solar_os_storage_get_mount(size_t i, solar_os_storage_mount_info_t *mount)
 { (void)i; (void)mount; return false; }
 esp_err_t solar_os_storage_path_mount_point(const char *path, char *out, size_t size)
 { (void)path; return strlcpy(out, root, size) < size ? ESP_OK : ESP_ERR_INVALID_SIZE; }
+bool solar_os_storage_path_overlaps(const char *source, const char *target)
+{
+    const size_t length = strlen(source);
+    return strncmp(source, target, length) == 0 &&
+        (target[length] == '\0' || target[length] == '/');
+}
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *dir, const char *name)
+{
+    const size_t length = strlen(dir);
+    const bool separator = length > 0 && dir[length - 1U] != '/';
+    const size_t bytes = strlen(name) + 1U;
+    if (length + separator + bytes > capacity) return false;
+    if (out != dir) memcpy(out, dir, length);
+    if (separator) out[length] = '/';
+    memcpy(out + length + separator, name, bytes);
+    return true;
+}
 esp_err_t solar_os_storage_normalize_path(const char *path, char *out, size_t size)
 { return strlcpy(out, path, size) < size ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 
@@ -55,51 +72,53 @@ static void check_names(void)
 
     files_pane_t *pane = files_active_pane();
     assert(files_pane_load(pane, root) == ESP_OK);
-    assert(pane->count == 1 && pane->omitted == 3);
-    assert(!strcmp(files_selected_entry(pane)->name, exact));
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    assert(pane->count == 4 && pane->omitted == 0);
+    assert(files_pane_has_name(pane, exact) && files_pane_has_name(pane, utf8));
+    char path[FILES_PATH_MAX];
+    pane->cursor = 0;
+    assert(!strcmp(files_selected_entry(pane)->name, longer));
     assert(files_selected_path(pane, path, sizeof(path)));
-    assert(!strcmp(files_basename(path), exact));
-    files_begin_zip();
-    assert(!files.input_len && !files.input[0]);
+    assert(!strcmp(files_basename(path), longer));
     files_begin_delete();
-    files_draw_omitted(pane, 0, 0, 48);
-    assert(strstr(warning, "3 omitted: name/path too long"));
     assert(strstr(files.message, "y/N"));
-    files_draw_omitted(pane, 0, 0, 16);
-    assert(strstr(warning, "3 omitted"));
-    files_draw_omitted(pane, 0, 0, 8);
-    assert(!strcmp(warning, "!3"));
 
     files.show_hidden = true;
     assert(files_refresh_pane(pane) == ESP_OK);
-    assert(pane->count == 1 && pane->omitted == 4);
+    assert(pane->count == 5 && pane->omitted == 0);
     assert(!unlink(hidden) && !unlink(utf8) && !rmdir(longer));
     longer[95] = 'a';
     assert(!unlink(longer));
-    snprintf(utf8, sizeof(utf8), "%.93sż", exact);
-    touch(utf8);
-    assert(files_refresh_pane(pane) == ESP_OK);
-    assert(pane->count == 2 && !pane->omitted && files_pane_has_name(pane, utf8));
     warning[0] = '\0';
     files_draw_omitted(pane, 0, 0, 48);
     assert(!warning[0]);
-    assert(!unlink(utf8) && !unlink(exact));
+    assert(!unlink(exact));
 }
 
 static void check_paths(void)
 {
-    char dir[65], name[96], child[161];
-    assert(snprintf(dir, sizeof(dir), "%s/%0*d", root, 63 - (int)strlen(root), 1) == 64);
-    assert(!mkdir(dir, 0700));
+    char dir[FILES_PATH_MAX], name[96], child[FILES_PATH_MAX + 1U];
+    const size_t dir_length = FILES_PATH_MAX - sizeof(name);
+    strlcpy(dir, root, sizeof(dir));
+    size_t parents[8];
+    size_t depth = 0;
+    while (strlen(dir) < dir_length) {
+        const size_t current = strlen(dir);
+        const size_t left = dir_length - current;
+        const size_t take = left > 221U ? 220U : left - 1U;
+        parents[depth++] = current;
+        dir[current] = '/';
+        memset(dir + current + 1U, 'd', take);
+        dir[current + 1U + take] = '\0';
+        assert(!mkdir(dir, 0700));
+    }
     memset(name, 'x', 95);
     name[95] = '\0';
     touch("a");
     touch(name);
     snprintf(child, sizeof(child), "%s/%s", dir, name);
-    assert(strlen(child) == 160);
+    assert(strlen(child) == FILES_PATH_MAX);
     touch(child);
-    child[159] = '\0';
+    child[FILES_PATH_MAX - 1U] = '\0';
     touch(child);
 
     files_pane_t *left = files_active_pane(), *right = files_other_pane();
@@ -108,7 +127,7 @@ static void check_paths(void)
     assert(!left->omitted && right->omitted == 1);
     assert(right->count == 2 && right->entries[0].parent);
     right->cursor = 1;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[FILES_PATH_MAX];
     assert(files_selected_path(right, path, sizeof(path)) && !strcmp(path, child));
 
     /* A later marked destination is too long. Reject the entire selection. */
@@ -122,28 +141,58 @@ static void check_paths(void)
     assert(!strcmp(files_basename(sources.sources[1]), name));
     assert(!files_worker_validate_destinations(FILES_TRANSACTION_COPY, &sources, dir));
     assert(!files_worker_validate_destinations(FILES_TRANSACTION_MOVE, &sources, dir));
-    dir[63] = '\0';
+    dir[dir_length - 1U] = '\0';
     assert(files_worker_validate_destinations(FILES_TRANSACTION_COPY, &sources, dir));
     assert(files_worker_validate_destinations(FILES_TRANSACTION_MOVE, &sources, dir));
     files_source_list_free(&sources);
 
-    /* A nested source fits at 159 bytes, but a longer destination would not. */
-    dir[63] = '1';
+    /* A nested source fits exactly, while a longer destination fails preflight. */
+    dir[dir_length - 1U] = 'd';
     const char *dirs[] = {dir};
     files.worker.sources = (files_source_list_t){.sources = dirs, .count = 1};
     assert(!files_worker_measure_sources(false) && files.worker.error_no == ENAMETOOLONG);
-    child[159] = 'x';
+    child[FILES_PATH_MAX - 1U] = 'x';
     assert(!unlink(child));
-    child[159] = '\0';
-    snprintf(files.worker.destination, sizeof(files.worker.destination), "%sx", root);
+    child[FILES_PATH_MAX - 1U] = '\0';
+    snprintf(files.worker.destination, sizeof(files.worker.destination), "%.*sx",
+             (int)parents[depth - 1U], dir);
     assert(!files_worker_measure_sources(true) && files.worker.error_no == ENAMETOOLONG);
     assert(files_worker_measure_sources(false));
-    snprintf(files.worker.destination, sizeof(files.worker.destination), "%.*sx",
-             (int)strlen(root) - 1, root);
+    snprintf(files.worker.destination, sizeof(files.worker.destination), "%.*s",
+             (int)parents[depth - 1U], dir);
     assert(files_worker_measure_sources(true));
     files.worker.sources = (files_source_list_t){0};
     assert(!unlink(child));
-    assert(!rmdir(dir) && !unlink(name) && !unlink("a"));
+    while (depth) {
+        assert(!rmdir(dir));
+        dir[parents[--depth]] = '\0';
+    }
+    assert(!unlink(name) && !unlink("a"));
+}
+
+static void check_deep_measurement(void)
+{
+    char path[FILES_PATH_MAX];
+    strlcpy(path, root, sizeof(path));
+    const size_t root_length = strlen(path);
+    for (size_t depth = 1; depth <= 120; depth++) {
+        memcpy(path + root_length + 2U * (depth - 1U), "/d", 3);
+        assert(!mkdir(path, 0700));
+    }
+
+    char source[FILES_PATH_MAX];
+    snprintf(source, sizeof(source), "%s/d", root);
+    const char *paths[] = {source};
+    files.worker.sources = (files_source_list_t){.sources = paths, .count = 1};
+    strlcpy(files.worker.destination, root, sizeof(files.worker.destination));
+    doc_test_memory_budget(8U * 1024U);
+    assert(files_worker_measure_sources(true) && files.worker.total == 120);
+    assert(!doc_test_memory_used());
+    files.worker.sources = (files_source_list_t){0};
+    for (size_t depth = 120; depth > 0; depth--) {
+        assert(!rmdir(path));
+        path[root_length + 2U * (depth - 1U)] = '\0';
+    }
 }
 
 int main(void)
@@ -155,6 +204,7 @@ int main(void)
     check_paths();
     files_pane_clear(files_active_pane());
     files_pane_clear(files_other_pane());
+    check_deep_measurement();
     assert(!doc_test_memory_used());
     assert(!chdir("/") && !rmdir(root));
     return 0;

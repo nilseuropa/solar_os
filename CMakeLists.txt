@@ -44,6 +44,8 @@ include(scripts/usb_host_sdkconfig.cmake)
 solar_os_enable_required_usb_hubs()
 include(scripts/sdkconfig_minimums.cmake)
 solar_os_apply_sdkconfig_minimums()
+include(scripts/fatfs_sdkconfig.cmake)
+solar_os_enable_fatfs_utf8()
 include(scripts/classic_psram_sdkconfig.cmake)
 solar_os_enable_classic_psram_workaround()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
@@ -82,3 +84,4 @@ target_link_options(${solar_os_elf} PRIVATE
     "-Wl,--wrap=heap_caps_realloc" "-Wl,--wrap=heap_caps_get_allocated_size"
     "-Wl,--wrap=heap_caps_malloc_default" "-Wl,--wrap=heap_caps_realloc_default")
 include(patches/nimble/overlay.cmake)
+include(patches/fatfs/overlay.cmake)

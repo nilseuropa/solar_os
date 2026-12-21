@@ -10,6 +10,7 @@
 #include "solar_os_task.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
+#include "solar_os_text_search.h"
 #include "solar_os_zoo.h"
 
 #define ZOO_STACK 16384U
@@ -27,6 +28,7 @@ typedef struct {
     solar_os_tui_input_state_t input;
     char query[48], status[128];
     bool active, details, searching, busy, command, installed_only, confirming, result_popup;
+    bool suppress_shortcut_text;
     zoo_operation_t operation, prompt_operation;
     zoo_folder_t folders[ZOO_RECORDS_MAX];
     uint16_t model_folder[ZOO_RECORDS_MAX];
@@ -50,12 +52,9 @@ static portMUX_TYPE zoo_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool contains(const char *text, const char *query)
 {
     if (!*query) return true;
-    for (; *text; ++text) {
-        size_t i = 0;
-        while (query[i] && text[i] && tolower((unsigned char)query[i]) == tolower((unsigned char)text[i])) ++i;
-        if (!query[i]) return true;
-    }
-    return false;
+    solar_os_text_search_match_t match;
+    return solar_os_text_search_find(text, strlen(text), query, 0, false,
+                                    SOLAR_OS_TEXT_SEARCH_FORWARD, &match);
 }
 static bool accepts(size_t index, const solar_os_zoo_model_t *model)
 {
@@ -311,18 +310,21 @@ static bool event(solar_os_context_t *ctx, const solar_os_event_t *event)
         if (redraw) render();
         return true;
     }
+    solar_os_file_shortcut_t shortcut;
+    if (!solar_os_file_shortcut_event(event, &app.suppress_shortcut_text, &shortcut)) return true;
     uint8_t ch;
-    bool search = false;
-    if (event->type == SOLAR_OS_EVENT_CHAR) ch = event->data.ch;
+    bool search = shortcut == SOLAR_OS_FILE_SHORTCUT_SEARCH;
+    if (event->type == SOLAR_OS_EVENT_TEXT) {
+        if (!solar_os_tui_event_key(event, &ch) && !app.searching) return false;
+    } else if (event->type == SOLAR_OS_EVENT_CHAR) ch = event->data.ch;
     else if (event->type == SOLAR_OS_EVENT_KEY) {
         if (event->data.key.action == SOLAR_OS_INPUT_KEY_RELEASE) return true;
-        solar_os_file_shortcut_t shortcut = solar_os_file_shortcut_from_key_event(&event->data.key);
-        search = shortcut == SOLAR_OS_FILE_SHORTCUT_SEARCH;
         if (shortcut == SOLAR_OS_FILE_SHORTCUT_FULLSCREEN) {
             solar_os_tui_screen_key(&app.tui, SOLAR_OS_KEY_ALT_PREFIX);
             solar_os_tui_screen_key(&app.tui, SOLAR_OS_KEY_ENTER);
             render(); return true;
         }
+        if (shortcut == SOLAR_OS_FILE_SHORTCUT_NONE && solar_os_tui_key_defers_text(&event->data.key)) return true;
         ch = event->data.key.key;
     } else return true;
     if (ch == '\r' || ch == '\n') ch = SOLAR_OS_KEY_ENTER;
@@ -346,7 +348,8 @@ static bool event(solar_os_context_t *ctx, const solar_os_event_t *event)
         render(); return true;
     }
     if (app.searching) {
-        solar_os_tui_input_action_t action = solar_os_tui_input_key(app.query, sizeof(app.query), &app.input, ch, solar_os_tui_cols(&app.tui));
+        if (search) return true;
+        solar_os_tui_input_action_t action = solar_os_tui_input_event(app.query, sizeof(app.query), &app.input, event);
         if (action == SOLAR_OS_TUI_INPUT_CANCEL || action == SOLAR_OS_TUI_INPUT_SUBMIT) app.searching = false;
         if (action == SOLAR_OS_TUI_INPUT_CANCEL) app.query[0] = 0;
         tree_rebuild(); render(); return true;
@@ -389,7 +392,7 @@ static bool event(solar_os_context_t *ctx, const solar_os_event_t *event)
 }
 static void title(solar_os_context_t *ctx, char *buffer, size_t size) { (void)ctx; strlcpy(buffer, "Zoo", size); }
 const solar_os_app_t solar_os_zoo_app = {.name = "zoo", .summary = "browse and install model bundles",
-    .app_class = SOLAR_OS_APP_CLASS_TUI, .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_KEY_EVENTS,
+    .app_class = SOLAR_OS_APP_CLASS_TUI, .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_KEY_EVENTS | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = start, .resume = resume, .stop = stop, .event = event, .title = title,
     .state_slot = &zoo_state, .state_size = sizeof(zoo_app_t), .state_storage = SOLAR_OS_APP_STATE_TRANSIENT,
     .state_release_ready = ready, .state_release_cleanup = cleanup, .worker_stack_bytes = ZOO_STACK};

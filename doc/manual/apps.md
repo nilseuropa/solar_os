@@ -329,8 +329,9 @@ after leaving the app or rebooting. `agent delete SLOT` removes one conversation
 without changing provider credentials. Responses uses its saved provider
 continuation ID; Chat Completions uses bounded local history. Slots are `1` to
 `3` on internal flash or `1` to `8` on SD; the oldest is reused when full.
-`agent ask` performs one unsaved foreground request. `Esc` or the app-exit key
-cancels an active request.
+The interactive prompt accepts UTF-8. Left and Right move by a visible character,
+including its combining marks. `agent ask` performs one unsaved foreground
+request. `Esc` or the app-exit key cancels an active request.
 
 ### Image input
 
@@ -742,6 +743,9 @@ Usage:
 chat [instance|class|conversation-id]
 ```
 
+Chat accepts UTF-8 in the message field. Left and Right move by a visible
+character, including its combining marks.
+
 With no selector, Chat opens a unified view and initially selects the newest
 unread conversation. An instance name or provider class filters the list. A decimal conversation
 ID opens exactly that conversation.
@@ -1024,7 +1028,7 @@ edit <file>
 
 Controls:
 
-- Left/Right move the cursor by Unicode code point in UTF-8 text.
+- Left/Right move the cursor by a visible character in UTF-8 text.
   Up/Down move between lines.
 - `Ctrl+Left`/`Ctrl+Right` move by words.
 - `Shift+Arrows` extend selection.
@@ -1127,11 +1131,11 @@ Usage:
 files [--launcher] [path]
 ```
 
-Files lists names up to 95 bytes when the full path, including the mount
-point and separators, fits in 159 bytes. Each pane shows how many entries
-it omitted for exceeding either limit. On very narrow screens, `!3` means
-three entries were omitted. Rename these entries or shorten the parent path
-on another device to make them accessible in Files.
+Files accepts UTF-8 filenames up to the mounted filesystem's filename limit.
+The full path, including the mount point and separators, can use up to 1023
+bytes. The pane reports any entries with paths beyond that limit. On very
+narrow screens, `!3` means three entries were omitted. Press `w` on a file
+to open it in Writer on a display that supports Writer.
 
 `files --launcher` hides dot-prefixed entries, removes the message and function
 key bars, and expands one pane to the bottom of the terminal. Launcher mode is
@@ -1198,12 +1202,12 @@ On small displays, FTP and SFTP show one pane at a time. Use Tab to switch
 between local and remote storage. The connection form shows one field at a
 time. Tab advances to the next field, Enter connects, and Esc cancels.
 
-Both apps list names up to 95 bytes and full paths up to 159 bytes. A pane
-shows `2 omitted` (or `!2` on a narrow screen) when two entries cannot be
+Both apps support UTF-8 paths up to 1,023 bytes, including the directory
+prefix. Individual filesystems and servers also apply their own limits. A
+pane shows `2 omitted` (or `!2` on a narrow screen) when two entries cannot be
 represented exactly. Other entries remain available. The count includes
 hidden entries. Recursive copy, move and delete check each selected directory
-before processing it and stop if its listing is incomplete. A transfer may
-also need space in the path for a temporary filename.
+before processing it and stop if its listing is incomplete.
 
 Usage:
 
@@ -2044,7 +2048,7 @@ to cancel.
 
 Controls:
 
-- Left/Right move by UTF-8 codepoint; Up/Down move to the adjacent editable
+- Left/Right move by a visible character in UTF-8 text. Up/Down move to the adjacent editable
   visual line or Markdown block, including directly adjacent headings.
   `Ctrl+Left`/`Ctrl+Right` move by word. The insertion cursor blinks while idle.
 - `Shift` with arrows, Page Up/Page Down, Home/End, or document movement extends

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "solar_os_disk_image.h"
+#include "solar_os_memory.h"
 
 static atomic_bool write_busy;
 static int storage_result(esp_err_t code)
@@ -22,12 +23,12 @@ static int storage_result(esp_err_t code)
     }
 }
 static bool path_valid(const char *path)
-{ return path && path[0] == '/' && strnlen(path, SOLAR_OS_STORAGE_PATH_MAX) < SOLAR_OS_STORAGE_PATH_MAX; }
+{ return path && path[0] == '/' && strnlen(path, SOLAR_OS_STORAGE_LONG_PATH_MAX) < SOLAR_OS_STORAGE_LONG_PATH_MAX; }
 static bool write_path_allowed(const solar_os_native_storage_context_t *context,
                                const char *path, bool allow_root)
 {
     if (!context->write_root) return true;
-    char normalized[SOLAR_OS_STORAGE_PATH_MAX];
+    char normalized[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const size_t len = strlen(context->write_root);
     return solar_os_storage_resolve_path_at(context->cwd, path, normalized, sizeof(normalized)) == ESP_OK &&
            strcmp(path, normalized) == 0 && strncmp(path, context->write_root, len) == 0 &&
@@ -86,17 +87,11 @@ static int replace_file(void *opaque, const char *path, const void *buffer, size
     if (stop_requested(opaque)) return SOLAR_OS_NATIVE_ERROR_TIMEOUT;
     if (solar_os_disk_image_path_busy(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     if (atomic_exchange(&write_busy, true)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
-    char staged[SOLAR_OS_STORAGE_PATH_MAX], backup[SOLAR_OS_STORAGE_PATH_MAX];
+    char *staged = NULL;
+    char *backup = NULL;
     FILE *file = NULL;
-    bool owned = false;
-    int code = storage_result(solar_os_storage_sibling_path(path, ".native.tmp", staged, sizeof(staged)));
-    if (!code) code = storage_result(solar_os_storage_sibling_path(path, ".native.bak", backup, sizeof(backup)));
+    int code = storage_result(solar_os_storage_stage_file(path, &staged, &backup, &file));
     if (code) goto done;
-    int fd = open(staged, O_WRONLY | O_CREAT | O_EXCL, 0666);
-    if (fd < 0) { code = SOLAR_OS_NATIVE_ERROR_FAILED; goto done; }
-    owned = true;
-    file = fdopen(fd, "wb");
-    if (!file) { close(fd); code = SOLAR_OS_NATIVE_ERROR_FAILED; goto done; }
     const unsigned char *data = buffer;
     for (size_t offset = 0; offset < bytes && !code;) {
         if (stop_requested(opaque)) { code = SOLAR_OS_NATIVE_ERROR_TIMEOUT; break; }
@@ -109,29 +104,76 @@ static int replace_file(void *opaque, const char *path, const void *buffer, size
     if (fclose(file) && !code) code = SOLAR_OS_NATIVE_ERROR_FAILED;
     file = NULL;
     if (!code && stop_requested(opaque)) code = SOLAR_OS_NATIVE_ERROR_TIMEOUT;
+    if (!code) code = storage_result(solar_os_storage_check_destination(path));
     if (!code) code = storage_result(solar_os_storage_replace_file(staged, path, backup));
 done:
     if (file) fclose(file);
-    if (owned && code) (void)solar_os_storage_remove(staged);
+    if (staged != NULL && code) (void)solar_os_storage_remove(staged);
+    solar_os_memory_free(staged);
+    solar_os_memory_free(backup);
     atomic_store(&write_busy, false);
     return code;
 }
+static int directory_entry_name(void *opaque, const char *path, uint32_t cursor,
+    char *name, size_t capacity, size_t *name_required, uint32_t *bytes, uint32_t *flags, bool *more)
+{
+    if (!opaque || !path_valid(path) || (!name && capacity) || !name_required || !bytes || !flags || !more)
+        return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *name_required = *bytes = *flags = 0;
+    *more = false;
+    if (stop_requested(opaque)) return SOLAR_OS_NATIVE_ERROR_TIMEOUT;
+
+    DIR *dir = opendir(path);
+    if (!dir) return errno == ENOENT || errno == ENOTDIR ? SOLAR_OS_NATIVE_ERROR_NOT_FOUND : SOLAR_OS_NATIVE_ERROR_FAILED;
+    char candidate[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    int status, result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    while ((status = solar_os_storage_read_dir(dir, candidate, sizeof(candidate), NULL)) > 0) {
+        if (!strcmp(candidate, ".") || !strcmp(candidate, "..")) continue;
+        if (stop_requested(opaque)) {
+            result = SOLAR_OS_NATIVE_ERROR_TIMEOUT;
+            break;
+        }
+        if (*name_required) {
+            *more = true;
+            break;
+        }
+        if (cursor) {
+            cursor--;
+            continue;
+        }
+        *name_required = strlen(candidate) + 1U;
+        if (name && *name_required > capacity) {
+            result = SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+            break;
+        }
+        char child[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+        const int length = snprintf(child, sizeof(child), "%s%s%s", path,
+            path[strlen(path) - 1U] == '/' ? "" : "/", candidate);
+        if (length < 0 || (size_t)length >= sizeof(child)) {
+            result = SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+            break;
+        }
+        solar_os_storage_metadata_t metadata;
+        result = storage_result(solar_os_storage_stat(child, &metadata));
+        if (result != SOLAR_OS_NATIVE_OK) break;
+        *bytes = metadata.size_bytes > UINT32_MAX ? UINT32_MAX : (uint32_t)metadata.size_bytes;
+        *flags = metadata.type == SOLAR_OS_STORAGE_ENTRY_FILE ? SOLAR_OS_NATIVE_STORAGE_ENTRY_FILE :
+            metadata.type == SOLAR_OS_STORAGE_ENTRY_DIRECTORY ? SOLAR_OS_NATIVE_STORAGE_ENTRY_DIRECTORY : 0;
+        if (name) memcpy(name, candidate, *name_required);
+    }
+    if (status < 0) result = errno == ENAMETOOLONG ? SOLAR_OS_NATIVE_ERROR_INVALID_SIZE : SOLAR_OS_NATIVE_ERROR_FAILED;
+    closedir(dir);
+    return result;
+}
+
 static int directory_entry(void *opaque, const char *path, uint32_t cursor,
     solar_os_native_storage_entry_v1_t *entry, bool *more)
 {
-    if (!opaque || !path_valid(path) || !entry || !more) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    memset(entry, 0, sizeof(*entry)); *more = false;
-    if (stop_requested(opaque)) return SOLAR_OS_NATIVE_ERROR_TIMEOUT;
-    solar_os_storage_entry_t item;
-    size_t count = 0, next = cursor;
-    esp_err_t err = solar_os_storage_scandir(path, cursor, 1U, &item, &count, &next, more);
-    if (err != ESP_OK) return storage_result(err);
-    if (!count) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
-    memcpy(entry->name, item.name, strlen(item.name)+1);
-    entry->bytes = item.metadata.size_bytes > UINT32_MAX ? UINT32_MAX : item.metadata.size_bytes;
-    entry->flags = item.metadata.type == SOLAR_OS_STORAGE_ENTRY_FILE ? SOLAR_OS_NATIVE_STORAGE_ENTRY_FILE :
-        item.metadata.type == SOLAR_OS_STORAGE_ENTRY_DIRECTORY ? SOLAR_OS_NATIVE_STORAGE_ENTRY_DIRECTORY : 0;
-    return SOLAR_OS_NATIVE_OK;
+    if (!entry || !more) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    memset(entry, 0, sizeof(*entry));
+    size_t required;
+    return directory_entry_name(opaque, path, cursor, entry->name, sizeof(entry->name),
+                                &required, &entry->bytes, &entry->flags, more);
 }
 static int make_directories(void *opaque, const char *path, bool exist_ok)
 {
@@ -165,6 +207,7 @@ esp_err_t solar_os_native_storage_init(solar_os_native_storage_context_t *contex
         .resolve_path = resolve_path, .file_size = file_size, .read_file = read_file,
         .replace_file = replace_file, .stop_requested = stop_requested,
         .directory_entry = directory_entry, .make_directories = make_directories, .remove_path = remove_path,
+        .directory_entry_name = directory_entry_name,
     };
     return ESP_OK;
 }

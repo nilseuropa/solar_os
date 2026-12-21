@@ -1,11 +1,14 @@
 #pragma once
 
 #include <stdbool.h>
+#include <dirent.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/stat.h>
 
 #include "esp_err.h"
+#include "solar_os_path_limits.h"
 
 #define SOLAR_OS_STORAGE_PATH_MAX 160
 #define SOLAR_OS_STORAGE_BLOCK_NAME_MAX 12
@@ -147,9 +150,24 @@ esp_err_t solar_os_storage_resolve_path_at(const char *cwd,
                                            char *path,
                                            size_t path_len);
 esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len);
+/* Recover the old CP437 spelling of a path on a mounted FAT volume. */
+bool solar_os_storage_fat_legacy_path(const char *path, char *legacy, size_t capacity);
 const char *solar_os_storage_entry_type_name(solar_os_storage_entry_type_t type);
 esp_err_t solar_os_storage_stat(const char *path, solar_os_storage_metadata_t *metadata);
 esp_err_t solar_os_storage_exists(const char *path, bool *exists);
+/* Like readdir, but copies the whole filename into caller-owned storage.
+ * Returns 1 for an entry, 0 at end of directory, or -1 with errno set. */
+int solar_os_storage_read_dir(DIR *dir, char *name, size_t capacity, unsigned char *type);
+/* Join a directory and an already parsed name without reinterpreting either.
+ * The output may be the directory buffer itself. */
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name);
+/* Compare resolved paths. True if target may name source or a child of source. */
+bool solar_os_storage_path_overlaps(const char *source, const char *target);
+typedef esp_err_t (*solar_os_storage_directory_visitor_fn)(const char *name,
+    const solar_os_storage_metadata_t *metadata, void *user);
+/* The visitor borrows the complete name and metadata for the duration of the call. */
+esp_err_t solar_os_storage_scan_directory(const char *path, size_t cursor, size_t limit,
+    solar_os_storage_directory_visitor_fn visitor, void *user, size_t *next_cursor, bool *has_more);
 esp_err_t solar_os_storage_scandir(const char *path,
                                    size_t cursor,
                                    size_t limit,
@@ -167,8 +185,14 @@ esp_err_t solar_os_storage_sibling_path(const char *path,
                                         const char *suffix,
                                         char *out,
                                         size_t out_len);
-// Replaces active_path with an already-written and synced staged file. The
-// previous active file is restored if the staged rename fails.
+/* Reject destinations whose FAT spelling would resolve to a different name. */
+esp_err_t solar_os_storage_check_destination(const char *path);
+/* Allocate a sibling path from a complete replacement basename. */
+esp_err_t solar_os_storage_alloc_sibling(const char *path, const char *name, char **out);
+/* Open a new staging file exclusively. Caller owns the file and both paths. */
+esp_err_t solar_os_storage_stage_file(const char *path, char **staged, char **backup, FILE **file);
+
+/* Publish a synced staging file and restore the active file if the rename fails. */
 esp_err_t solar_os_storage_replace_file(const char *staged_path,
                                         const char *active_path,
                                         const char *backup_path);
@@ -198,10 +222,22 @@ esp_err_t solar_os_storage_write_file(const char *path,
                                       const void *data,
                                       size_t data_len,
                                       bool append);
+esp_err_t solar_os_storage_write_file_staged(const char *path, const void *data, size_t data_len);
 typedef void (*solar_os_storage_copy_progress_fn)(uint64_t bytes_done,
                                                   uint64_t bytes_total,
                                                   void *user);
 typedef bool (*solar_os_storage_cancel_fn)(void *user);
+typedef enum {
+    SOLAR_OS_STORAGE_WALK_FILE,
+    SOLAR_OS_STORAGE_WALK_ENTER,
+    SOLAR_OS_STORAGE_WALK_LEAVE,
+} solar_os_storage_walk_phase_t;
+typedef esp_err_t (*solar_os_storage_walk_fn)(solar_os_storage_walk_phase_t phase,
+    const char *path, const char *target, const struct stat *info, void *user);
+/* Walk in directory order. Paths are borrowed, target is optional, and info
+ * is NULL on LEAVE. A visitor error or cancellation closes all directories. */
+esp_err_t solar_os_storage_walk_tree(const char *root, const char *target,
+    solar_os_storage_walk_fn visit, solar_os_storage_cancel_fn cancel, void *user);
 esp_err_t solar_os_storage_copy_file_progress_cancel(
     const char *source_path,
     const char *dest_path,

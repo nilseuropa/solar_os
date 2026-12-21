@@ -51,7 +51,7 @@ static int solua_sftpsync_sync(lua_State *L)
         return luaL_error(L, "exactly one path must be [user@]host:path");
     }
 
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const solua_sftpsync_target_t *remote = source.remote ? &source : &destination;
     solua_resolve_path(L, source.remote ? 2 : 1, local_path, sizeof(local_path));
     const uint32_t port = solua_optional_u32(L, 5, 22U);

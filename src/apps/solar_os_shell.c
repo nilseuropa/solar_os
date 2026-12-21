@@ -9,6 +9,8 @@
 #include "solar_os_shell_io.h"
 #include "solar_os_shell_launch.h"
 #include "solar_os_shell_line.h"
+#include "solar_os_tui_cells.h"
+#include "solar_os_utf8.h"
 #include "solar_os_shell_work.h"
 
 #include <ctype.h>
@@ -173,11 +175,6 @@ typedef struct {
     shell_command_handler_t handler;
 } shell_command_t;
 
-typedef struct {
-    char path[SHELL_PATH_MAX];
-    char scp_paths[2][SHELL_PATH_MAX];
-} shell_app_launch_storage_t;
-
 enum {
     SHELL_COMPLETION_SOURCE_NONE,
     SHELL_COMPLETION_SOURCE_COMMANDS,
@@ -281,9 +278,9 @@ struct solar_os_shell_session {
     size_t input_row;
     size_t input_col;
     size_t input_view_offset;
-    char history[SHELL_HISTORY_LEN][SHELL_INPUT_MAX];
+    char *history[SHELL_HISTORY_LEN];
     char history_draft[SHELL_INPUT_MAX];
-    char cwd[SHELL_PATH_MAX];
+    char *cwd;
     size_t history_count;
     int history_index;
     bool history_browsing;
@@ -579,7 +576,7 @@ static bool shell_prepare_app_launch_args(
     int argc,
     char **argv,
     char **launch_argv,
-    shell_app_launch_storage_t *storage);
+    char **storage);
 
 static const shell_command_t shell_builtin_commands[] = {
     {"help", "browse or refresh the SolarOS manual", solar_os_shell_cmd_help},
@@ -4572,10 +4569,15 @@ static bool shell_is_printable_char(char ch)
 static void shell_reset_cwd(solar_os_shell_session_t *session)
 {
     if (session != NULL) {
-        strlcpy(session->cwd,
-                solar_os_storage_path_has_mount_prefix("/") ? "/" : solar_os_storage_mount_point(),
-                sizeof(session->cwd));
+        solar_os_memory_free(session->cwd);
+        session->cwd = NULL;
     }
+}
+
+static const char *shell_cwd(const solar_os_shell_session_t *session)
+{
+    if (session->cwd != NULL) return session->cwd;
+    return solar_os_storage_path_has_mount_prefix("/") ? "/" : solar_os_storage_mount_point();
 }
 
 static bool shell_path_has_storage_prefix(const char *path)
@@ -4587,11 +4589,11 @@ static esp_err_t resolve_path(solar_os_context_t *ctx, const char *arg, char *pa
 {
     solar_os_shell_session_t *session = shell_session(ctx);
 
-    if (!shell_path_has_storage_prefix(session->cwd)) {
+    if (!shell_path_has_storage_prefix(shell_cwd(session))) {
         shell_reset_cwd(session);
     }
 
-    return solar_os_storage_resolve_path_at(session->cwd, arg, path, path_len);
+    return solar_os_storage_resolve_path_at(shell_cwd(session), arg, path, path_len);
 }
 
 esp_err_t solar_os_shell_resolve_path(solar_os_context_t *ctx,
@@ -4638,9 +4640,13 @@ esp_err_t solar_os_shell_set_cwd(solar_os_context_t *ctx, const char *path)
     }
 
     solar_os_shell_session_t *session = shell_session(ctx);
-    if (strlcpy(session->cwd, path, sizeof(session->cwd)) >= sizeof(session->cwd)) {
-        return ESP_ERR_INVALID_SIZE;
-    }
+    const size_t bytes = strlen(path) + 1U;
+    if (bytes > SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.cwd");
+    if (copy == NULL) return ESP_ERR_NO_MEM;
+    memcpy(copy, path, bytes);
+    solar_os_memory_free(session->cwd);
+    session->cwd = copy;
     return ESP_OK;
 }
 
@@ -4702,14 +4708,14 @@ static void shell_write_prompt(solar_os_context_t *ctx)
     char identity[SOLAR_OS_IDENTITY_USER_MAX + SOLAR_OS_IDENTITY_HOSTNAME_MAX + 2];
     char display_path[SHELL_PATH_MAX];
     char prompt[SHELL_PATH_MAX + sizeof(identity) + 4];
-    if (!shell_path_has_storage_prefix(shell_session(ctx)->cwd)) {
+    if (!shell_path_has_storage_prefix(shell_cwd(shell_session(ctx)))) {
         shell_reset_cwd(shell_session(ctx));
     }
     const size_t cols = solar_os_shell_io_cols(io);
     if (solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL && cols > 0U && cols < 32U) {
         strlcpy(prompt, cols > 2U ? "$ " : "$", sizeof(prompt));
     } else {
-        shell_format_display_path(shell_session(ctx)->cwd, display_path, sizeof(display_path), cols);
+        shell_format_display_path(shell_cwd(shell_session(ctx)), display_path, sizeof(display_path), cols);
         solar_os_identity_format(identity, sizeof(identity));
         snprintf(prompt, sizeof(prompt), "%s:%s ", identity, display_path);
     }
@@ -4817,24 +4823,34 @@ static void shell_dumb_backspace(solar_os_context_t *ctx)
     solar_os_shell_io_put_char(io, '\b');
 }
 
+static size_t shell_input_span_width(const char *text, size_t start, size_t end,
+                                     bool unicode_cells)
+{
+    size_t cells = 0;
+    while (start < end) {
+        uint32_t codepoint;
+        start += solar_os_ui_utf8_decode_n(text + start, end - start, &codepoint);
+        cells += unicode_cells ? solar_os_tui_unicode_cell_width(codepoint) : 1U;
+    }
+    return cells;
+}
+
 static size_t shell_ensure_cursor_visible(solar_os_context_t *ctx)
 {
     solar_os_shell_session_t *session = shell_session(ctx);
     const size_t visible_cols = shell_visible_input_cols(ctx);
-
-    if (session->input_cursor < session->input_view_offset) {
+    const bool unicode_cells = solar_os_tui_io_uses_unicode_cells(shell_io(ctx));
+    if (session->input_cursor < session->input_view_offset)
         session->input_view_offset = session->input_cursor;
-    }
 
-    /* The editor stores byte offsets, and the terminal cursor uses columns. */
-    size_t cursor_col = 0;
-    for (size_t pos = session->input_view_offset; pos < session->input_cursor;
-         pos = solar_os_ui_utf8_next(session->input, pos)) {
-        cursor_col++;
-    }
-    while (cursor_col >= visible_cols) {
-        session->input_view_offset = solar_os_ui_utf8_next(session->input, session->input_view_offset);
-        cursor_col--;
+    size_t cursor_col = shell_input_span_width(session->input, session->input_view_offset,
+                                               session->input_cursor, unicode_cells);
+    while (cursor_col >= visible_cols && session->input_view_offset < session->input_cursor) {
+        const size_t next = solar_os_utf8_grapheme_next(session->input, session->input_cursor,
+                                                        session->input_view_offset);
+        cursor_col -= shell_input_span_width(session->input, session->input_view_offset,
+                                             next, unicode_cells);
+        session->input_view_offset = next;
     }
     return cursor_col;
 }
@@ -4850,9 +4866,15 @@ static void shell_render_input(solar_os_context_t *ctx)
     }
 
     const size_t cursor_col = shell_ensure_cursor_visible(ctx);
+    const bool unicode_cells = solar_os_tui_io_uses_unicode_cells(io);
     size_t end = session->input_view_offset;
-    for (size_t col = 0; col < visible_cols && end < session->input_len; col++) {
-        end = solar_os_ui_utf8_next(session->input, end);
+    size_t col = 0;
+    while (end < session->input_len) {
+        const size_t next = solar_os_utf8_grapheme_next(session->input, session->input_len, end);
+        const size_t width = shell_input_span_width(session->input, end, next, unicode_cells);
+        if (width > visible_cols - col) break;
+        col += width;
+        end = next;
     }
     (void)solar_os_shell_io_redraw_line(io,
                                         session->input_row,
@@ -4908,7 +4930,7 @@ static void shell_move_cursor_left(solar_os_context_t *ctx)
     }
 
     solar_os_shell_session_t *session = shell_session(ctx);
-    session->input_cursor = solar_os_ui_utf8_previous(session->input, session->input_cursor);
+    session->input_cursor = solar_os_utf8_grapheme_previous(session->input, session->input_cursor);
     shell_render_input(ctx);
 }
 
@@ -4922,7 +4944,7 @@ static void shell_move_cursor_right(solar_os_context_t *ctx)
     }
 
     solar_os_shell_session_t *session = shell_session(ctx);
-    session->input_cursor = solar_os_ui_utf8_next(session->input, session->input_cursor);
+    session->input_cursor = solar_os_utf8_grapheme_next(session->input, session->input_len, session->input_cursor);
     shell_render_input(ctx);
 }
 
@@ -4968,14 +4990,14 @@ static void shell_move_cursor_word_left(solar_os_context_t *ctx)
 
     const char *input = shell_session(ctx)->input;
     while (cursor > 0) {
-        const size_t previous = solar_os_ui_utf8_previous(input, cursor);
+        const size_t previous = solar_os_utf8_grapheme_previous(input, cursor);
         if (shell_word_char(input[previous])) {
             break;
         }
         cursor = previous;
     }
     while (cursor > 0) {
-        const size_t previous = solar_os_ui_utf8_previous(input, cursor);
+        const size_t previous = solar_os_utf8_grapheme_previous(input, cursor);
         if (!shell_word_char(input[previous])) {
             break;
         }
@@ -4997,10 +5019,10 @@ static void shell_move_cursor_word_right(solar_os_context_t *ctx)
     const char *input = shell_session(ctx)->input;
 
     while (cursor < shell_session(ctx)->input_len && shell_word_char(input[cursor])) {
-        cursor = solar_os_ui_utf8_next(input, cursor);
+        cursor = solar_os_utf8_grapheme_next(input, shell_session(ctx)->input_len, cursor);
     }
     while (cursor < shell_session(ctx)->input_len && !shell_word_char(input[cursor])) {
-        cursor = solar_os_ui_utf8_next(input, cursor);
+        cursor = solar_os_utf8_grapheme_next(input, shell_session(ctx)->input_len, cursor);
     }
 
     if (cursor != shell_session(ctx)->input_cursor) {
@@ -5091,7 +5113,7 @@ static void shell_backspace(solar_os_context_t *ctx)
     if (!can_redraw && session->input_cursor != session->input_len) {
         return;
     }
-    const size_t previous = solar_os_ui_utf8_previous(session->input, session->input_cursor);
+    const size_t previous = solar_os_utf8_grapheme_previous(session->input, session->input_cursor);
     memmove(session->input + previous, session->input + session->input_cursor,
             session->input_len - session->input_cursor + 1);
     session->input_len -= session->input_cursor - previous;
@@ -5110,7 +5132,7 @@ static void shell_delete_char(solar_os_context_t *ctx)
         return;
     }
 
-    const size_t next = solar_os_ui_utf8_next(session->input, session->input_cursor);
+    const size_t next = solar_os_utf8_grapheme_next(session->input, session->input_len, session->input_cursor);
     memmove(session->input + session->input_cursor, session->input + next,
             session->input_len - next + 1);
     session->input_len -= next - session->input_cursor;
@@ -5167,26 +5189,29 @@ static bool shell_ensure_state_dir(void)
     return errno == EEXIST && shell_directory_exists(dir_path);
 }
 
+static void shell_history_clear(solar_os_shell_session_t *session)
+{
+    for (size_t i = 0; i < session->history_count; i++) solar_os_memory_free(session->history[i]);
+    session->history_count = 0;
+}
+
 static bool shell_history_add_ram(solar_os_shell_session_t *session, const char *line)
 {
-    if (session == NULL || line == NULL || line[0] == '\0') {
-        return false;
-    }
-
+    if (session == NULL || line == NULL || line[0] == '\0') return false;
     if (session->history_count > 0 &&
-        strcmp(session->history[session->history_count - 1], line) == 0) {
-        return false;
+        strcmp(session->history[session->history_count - 1], line) == 0) return false;
+    const size_t bytes = strlen(line) + 1U;
+    if (bytes > SHELL_INPUT_MAX) return false;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.history");
+    if (copy == NULL) return false;
+    memcpy(copy, line, bytes);
+    if (session->history_count == SHELL_HISTORY_LEN) {
+        solar_os_memory_free(session->history[0]);
+        memmove(session->history, session->history + 1,
+                (SHELL_HISTORY_LEN - 1) * sizeof(session->history[0]));
+        session->history_count--;
     }
-
-    if (session->history_count < SHELL_HISTORY_LEN) {
-        strlcpy(session->history[session->history_count++], line, sizeof(session->history[0]));
-        return true;
-    }
-
-    memmove(session->history[0],
-            session->history[1],
-            sizeof(session->history[0]) * (SHELL_HISTORY_LEN - 1));
-    strlcpy(session->history[SHELL_HISTORY_LEN - 1], line, sizeof(session->history[0]));
+    session->history[session->history_count++] = copy;
     return true;
 }
 
@@ -5367,8 +5392,6 @@ static bool shell_for_each_alias_file(const char *path,
                                       void *user,
                                       bool *stopped)
 {
-    char line[SHELL_INPUT_MAX + 1];
-
     if (path == NULL || callback == NULL || stopped == NULL) {
         return false;
     }
@@ -5378,7 +5401,14 @@ static bool shell_for_each_alias_file(const char *path,
         return false;
     }
 
-    while (fgets(line, sizeof(line), file) != NULL) {
+    char *line = solar_os_memory_alloc(SHELL_INPUT_MAX + 1,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.alias");
+    if (line == NULL) {
+        fclose(file);
+        return false;
+    }
+
+    while (fgets(line, SHELL_INPUT_MAX + 1, file) != NULL) {
         const bool complete_line = strchr(line, '\n') != NULL;
         if (!complete_line && !feof(file)) {
             shell_discard_file_line(file);
@@ -5400,11 +5430,11 @@ static bool shell_for_each_alias_file(const char *path,
 
         if (!callback(alias_argv[0], parsed.argc, alias_argv, user)) {
             *stopped = true;
-            fclose(file);
-            return true;
+            break;
         }
     }
 
+    solar_os_memory_free(line);
     fclose(file);
     return true;
 }
@@ -5572,9 +5602,10 @@ static bool shell_alias_print_callback(const char *name, int argc, char **argv, 
 
 typedef struct {
     const char *prefix;
-    size_t count;
-    char match[SHELL_INPUT_MAX];
-} shell_alias_complete_t;
+    char *match;
+    size_t match_len;
+    size_t *count;
+} shell_command_complete_t;
 
 typedef struct {
     const char *input;
@@ -5619,15 +5650,15 @@ static const char *shell_alias_suggestion(const char *input, char *result, size_
 
 static bool shell_alias_complete_callback(const char *name, int argc, char **argv, void *user)
 {
-    shell_alias_complete_t *complete = (shell_alias_complete_t *)user;
+    shell_command_complete_t *complete = user;
 
     (void)argc;
     (void)argv;
 
     if (starts_with(name, complete->prefix)) {
         shell_note_completion_match(complete->match,
-                                    sizeof(complete->match),
-                                    &complete->count,
+                                    complete->match_len,
+                                    complete->count,
                                     name);
     }
     return true;
@@ -5635,8 +5666,9 @@ static bool shell_alias_complete_callback(const char *name, int argc, char **arg
 
 typedef struct {
     const char *name;
+    char *target;
+    size_t target_len;
     bool found;
-    char target[SHELL_INPUT_MAX];
 } shell_alias_target_t;
 
 static bool shell_alias_target_callback(const char *name, int argc, char **argv, void *user)
@@ -5648,7 +5680,9 @@ static bool shell_alias_target_callback(const char *name, int argc, char **argv,
     }
 
     if (argc >= 2) {
-        strlcpy(target->target, argv[1], sizeof(target->target));
+        if (target->target != NULL) {
+            strlcpy(target->target, argv[1], target->target_len);
+        }
         target->found = true;
     }
     return false;
@@ -5658,31 +5692,20 @@ static bool shell_alias_lookup_target_command(const char *name, char *target, si
 {
     shell_alias_target_t lookup = {
         .name = name,
+        .target = target,
+        .target_len = target_len,
     };
 
-    if (target == NULL || target_len == 0) {
-        return false;
-    }
-
     (void)shell_for_each_alias(shell_alias_target_callback, &lookup);
-    if (!lookup.found) {
-        return false;
-    }
-
-    strlcpy(target, lookup.target, target_len);
-    return true;
+    return lookup.found;
 }
 
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
 static bool shell_native_module_is_shadowed(const char *name)
 {
-    char alias_target[SHELL_INPUT_MAX];
-
     return shell_builtin_command_exists(name) ||
         solar_os_app_registry_find(name) != NULL ||
-        shell_alias_lookup_target_command(name,
-                                          alias_target,
-                                          sizeof(alias_target));
+        shell_alias_lookup_target_command(name, NULL, 0);
 }
 
 typedef struct {
@@ -5701,17 +5724,9 @@ static bool shell_native_module_print_callback(const char *name, void *user)
     return true;
 }
 
-typedef struct {
-    const char *prefix;
-    char *match;
-    size_t match_len;
-    size_t *count;
-} shell_native_module_complete_t;
-
 static bool shell_native_module_complete_callback(const char *name, void *user)
 {
-    shell_native_module_complete_t *complete =
-        (shell_native_module_complete_t *)user;
+    shell_command_complete_t *complete = user;
     if (!shell_native_module_is_shadowed(name) &&
         starts_with(name, complete->prefix)) {
         shell_note_completion_match(complete->match,
@@ -5988,32 +6003,6 @@ static bool shell_arg_has_wildcards(const char *arg)
     return arg != NULL && (strchr(arg, '*') != NULL || strchr(arg, '?') != NULL);
 }
 
-static bool shell_wildcard_match(const char *pattern, const char *text)
-{
-    const char *star = NULL;
-    const char *retry = NULL;
-
-    while (*text != '\0') {
-        if (*pattern == '?' || *pattern == *text) {
-            pattern++;
-            text++;
-        } else if (*pattern == '*') {
-            star = pattern++;
-            retry = text;
-        } else if (star != NULL) {
-            pattern = star + 1;
-            text = ++retry;
-        } else {
-            return false;
-        }
-    }
-
-    while (*pattern == '*') {
-        pattern++;
-    }
-    return *pattern == '\0';
-}
-
 static bool shell_is_path_command(const char *command)
 {
     const solar_os_app_registry_entry_t *app = solar_os_app_registry_find(command);
@@ -6126,32 +6115,43 @@ static bool shell_path_is_dir(const char *path)
     return true;
 }
 
-static bool shell_path_entry_is_dir(const char *dir_path, const char *name)
+static bool shell_path_entry_is_dir(const char *dir_path, const char *name, unsigned char type)
 {
-    char full_path[SHELL_PATH_MAX];
-    join_path(full_path, sizeof(full_path), dir_path, name);
-    return shell_path_is_dir(full_path);
+    if (type != DT_UNKNOWN) return type == DT_DIR;
+    char full_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    return join_path_checked(full_path, sizeof(full_path), dir_path, name) &&
+        shell_path_is_dir(full_path);
 }
 
-static void shell_print_path_match(solar_os_shell_io_t *io, const char *dir_path, const char *name)
+static void shell_print_path_match(solar_os_shell_io_t *io, const char *name, bool is_dir)
 {
     solar_os_shell_io_write(io, name);
-    if (shell_path_entry_is_dir(dir_path, name)) {
+    if (is_dir) {
         solar_os_shell_io_put_char(io, '/');
     }
     solar_os_shell_io_put_char(io, '\n');
 }
 
-static void shell_print_builtin_command_matches(solar_os_context_t *ctx, const char *prefix)
+static void SHELL_NOINLINE shell_print_builtin_command_matches(solar_os_context_t *ctx,
+                                                               const char *prefix)
 {
-    char original[SHELL_INPUT_MAX];
+    solar_os_shell_session_t *session = shell_session(ctx);
+    char *original = NULL;
+    if (session->input_len > 0) {
+        const size_t bytes = session->input_len + 1;
+        original = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
+                                         "shell.complete");
+        if (original == NULL) {
+            return;
+        }
+        memcpy(original, session->input, bytes);
+    }
+
     solar_os_shell_io_t *io = shell_io(ctx);
     shell_alias_print_t alias_print = {
         .prefix = prefix,
         .io = io,
     };
-
-    strlcpy(original, shell_session(ctx)->input, sizeof(original));
 
     solar_os_shell_io_newline(io);
     for (size_t i = 0; i < shell_builtin_command_count; i++) {
@@ -6176,19 +6176,33 @@ static void shell_print_builtin_command_matches(solar_os_context_t *ctx, const c
 #endif
 
     shell_prompt(ctx);
-    shell_replace_input(ctx, original);
+    if (original != NULL) {
+        shell_replace_input(ctx, original);
+        solar_os_memory_free(original);
+    }
 }
 
 static void SHELL_NOINLINE shell_complete_builtin_command(solar_os_context_t *ctx,
                                                           bool show_matches)
 {
-    char match[SHELL_INPUT_MAX] = "";
+    solar_os_shell_session_t *session = shell_session(ctx);
+    char *match = solar_os_memory_alloc(SHELL_INPUT_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.complete");
+    if (match == NULL) {
+        return;
+    }
     size_t match_count = 0;
+    shell_command_complete_t complete = {
+        .prefix = session->input,
+        .match = match,
+        .match_len = SHELL_INPUT_MAX,
+        .count = &match_count,
+    };
 
     for (size_t i = 0; i < shell_builtin_command_count; i++) {
-        if (starts_with(shell_builtin_commands[i].name, shell_session(ctx)->input)) {
+        if (starts_with(shell_builtin_commands[i].name, complete.prefix)) {
             shell_note_completion_match(match,
-                                        sizeof(match),
+                                        SHELL_INPUT_MAX,
                                         &match_count,
                                         shell_builtin_commands[i].name);
         }
@@ -6197,60 +6211,33 @@ static void SHELL_NOINLINE shell_complete_builtin_command(solar_os_context_t *ct
         const solar_os_app_registry_entry_t *app = solar_os_app_registry_get(i);
         if (app != NULL && app->name != NULL &&
             !shell_builtin_command_exists(app->name) &&
-            starts_with(app->name, shell_session(ctx)->input)) {
-            shell_note_completion_match(match, sizeof(match), &match_count, app->name);
+            starts_with(app->name, complete.prefix)) {
+            shell_note_completion_match(match, SHELL_INPUT_MAX, &match_count, app->name);
         }
     }
-    shell_alias_complete_t alias_complete = {
-        .prefix = shell_session(ctx)->input,
-    };
-    (void)shell_for_each_alias(shell_alias_complete_callback, &alias_complete);
-    if (alias_complete.count > 0) {
-        if (match_count == 0) {
-            strlcpy(match, alias_complete.match, sizeof(match));
-        } else {
-            shell_update_common_prefix(match, sizeof(match), alias_complete.match);
-        }
-        match_count += alias_complete.count;
-    }
+    (void)shell_for_each_alias(shell_alias_complete_callback, &complete);
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
-    shell_native_module_complete_t native_complete = {
-        .prefix = shell_session(ctx)->input,
-        .match = match,
-        .match_len = sizeof(match),
-        .count = &match_count,
-    };
-    solar_os_app_registry_foreach_module(
-        shell_native_module_complete_callback,
-        &native_complete);
+    solar_os_app_registry_foreach_module(shell_native_module_complete_callback, &complete);
 #endif
 
-    if (match_count == 0) {
-        return;
+    if (match_count > 0) {
+        session->history_browsing = false;
+        session->history_index = -1;
+        if (match_count == 1) {
+            strlcat(match, " ", SHELL_INPUT_MAX);
+        }
+        if (match_count == 1 || strlen(match) > session->input_len) {
+            shell_replace_input(ctx, match);
+        } else if (show_matches) {
+            shell_print_builtin_command_matches(ctx, session->input);
+        }
     }
-
-    shell_session(ctx)->history_browsing = false;
-    shell_session(ctx)->history_index = -1;
-
-    if (match_count == 1) {
-        char completed[SHELL_INPUT_MAX];
-        snprintf(completed, sizeof(completed), "%s ", match);
-        shell_replace_input(ctx, completed);
-        return;
-    }
-
-    if (strlen(match) > shell_session(ctx)->input_len) {
-        shell_replace_input(ctx, match);
-        return;
-    }
-
-    if (show_matches) {
-        shell_print_builtin_command_matches(ctx, shell_session(ctx)->input);
-    }
+    solar_os_memory_free(match);
 }
 
 typedef struct {
-    char tokens[SHELL_ARG_MAX][SHELL_INPUT_MAX];
+    char storage[SHELL_INPUT_MAX];
+    char *tokens[SHELL_ARG_MAX];
     size_t starts[SHELL_ARG_MAX];
     size_t count;
     bool trailing_space;
@@ -6320,25 +6307,21 @@ static bool shell_completion_parse_input(solar_os_context_t *ctx, shell_completi
     }
 
     memset(parse, 0, sizeof(*parse));
-    return solar_os_shell_completion_parse(session->input,
-                                           session->input_len,
-                                           &parse->tokens[0][0],
-                                           sizeof(parse->tokens[0]),
-                                           SHELL_ARG_MAX,
-                                           parse->starts,
-                                           &parse->count,
-                                           &parse->trailing_space);
+    return solar_os_shell_completion_parse_packed(session->input, session->input_len,
+        parse->storage, sizeof(parse->storage), parse->tokens, SHELL_ARG_MAX,
+        parse->starts, &parse->count, &parse->trailing_space);
 }
 
 typedef struct {
     char original[SHELL_INPUT_MAX];
-    char token[SHELL_PATH_MAX];
-    char dir_arg[SHELL_PATH_MAX];
-    char dir_path[SHELL_PATH_MAX];
-    char base_arg[SHELL_PATH_MAX];
-    char match_name[SHELL_PATH_MAX];
-    char common_prefix[SHELL_PATH_MAX];
-    char completed_arg[SHELL_PATH_MAX];
+    char token[SHELL_INPUT_MAX];
+    char dir_arg[SHELL_INPUT_MAX];
+    char dir_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char base_arg[SHELL_INPUT_MAX];
+    char entry_name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char match_name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char common_prefix[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char completed_arg[SHELL_INPUT_MAX];
     char encoded_arg[SHELL_INPUT_MAX];
     char completed_line[SHELL_INPUT_MAX];
 } shell_path_completion_work_t;
@@ -6369,7 +6352,7 @@ static bool shell_path_entry_matches(const char *name, const char *prefix, bool 
         return false;
     }
     if (prefix_has_wildcards) {
-        return shell_wildcard_match(prefix, name);
+        return solar_os_utf8_glob_match(prefix, name);
     }
     return starts_with(name, prefix);
 }
@@ -6416,7 +6399,7 @@ static void shell_path_completion_add_match(shell_path_completion_work_t *work,
 }
 
 static void shell_print_path_matches(solar_os_context_t *ctx,
-                                     const shell_path_completion_work_t *work,
+                                     shell_path_completion_work_t *work,
                                      const char *prefix,
                                      bool prefix_has_wildcards,
                                      bool dirs_only)
@@ -6425,19 +6408,20 @@ static void shell_print_path_matches(solar_os_context_t *ctx,
     DIR *dir = opendir(work->dir_path);
 
     solar_os_shell_io_newline(io);
-    struct dirent *entry;
-    while (dir != NULL && (entry = readdir(dir)) != NULL) {
-        if (!shell_path_entry_matches(entry->d_name, prefix, prefix_has_wildcards) ||
-            shell_path_completion_is_mount(work, entry->d_name)) {
+    unsigned char type;
+    while (dir && solar_os_storage_read_dir(dir, work->entry_name,
+                                           sizeof(work->entry_name), &type) > 0) {
+        if (!shell_path_entry_matches(work->entry_name, prefix, prefix_has_wildcards) ||
+            shell_path_completion_is_mount(work, work->entry_name)) {
             continue;
         }
 
-        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, entry->d_name);
+        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, work->entry_name, type);
         if (dirs_only && !entry_is_dir) {
             continue;
         }
 
-        shell_print_path_match(io, work->dir_path, entry->d_name);
+        shell_print_path_match(io, work->entry_name, entry_is_dir);
     }
     if (dir != NULL) {
         closedir(dir);
@@ -6509,23 +6493,29 @@ static void shell_complete_path(solar_os_context_t *ctx,
     DIR *dir = opendir(work->dir_path);
 
     const bool prefix_has_wildcards = shell_arg_has_wildcards(prefix);
-    struct dirent *entry;
-    while (dir != NULL && (entry = readdir(dir)) != NULL) {
-        if (!shell_path_entry_matches(entry->d_name, prefix, prefix_has_wildcards) ||
-            shell_path_completion_is_mount(work, entry->d_name)) {
+    unsigned char type;
+    int read_status = 0;
+    while (dir && (read_status = solar_os_storage_read_dir(dir, work->entry_name,
+                                           sizeof(work->entry_name), &type)) > 0) {
+        if (!shell_path_entry_matches(work->entry_name, prefix, prefix_has_wildcards) ||
+            shell_path_completion_is_mount(work, work->entry_name)) {
             continue;
         }
 
-        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, entry->d_name);
+        const bool entry_is_dir = shell_path_entry_is_dir(work->dir_path, work->entry_name, type);
         if (dirs_only && !entry_is_dir) {
             continue;
         }
 
-        shell_path_completion_add_match(work, entry->d_name, entry_is_dir,
+        shell_path_completion_add_match(work, work->entry_name, entry_is_dir,
                                          &match_count, &match_is_dir);
     }
     if (dir != NULL) {
         closedir(dir);
+    }
+    if (read_status < 0) {
+        solar_os_memory_free(work);
+        return;
     }
     solar_os_storage_mount_info_t mount;
     for (size_t i = 0; i < solar_os_storage_mount_count(); i++) {
@@ -7075,14 +7065,19 @@ static void shell_completion_emit_manual_aliases(shell_completion_match_t *state
     while (*alias != '\0') {
         const char *end = strchr(alias, '\n');
         const size_t alias_len = end != NULL ? (size_t)(end - alias) : strlen(alias);
-        if (alias_len > 0U && prefix_len + alias_len < SHELL_INPUT_MAX) {
-            char value[SHELL_INPUT_MAX];
-            if (prefix_len > 0U) {
-                memcpy(value, prefix, prefix_len);
+        const size_t bytes = prefix_len + alias_len + 1U;
+        if (alias_len > 0U && bytes <= SHELL_INPUT_MAX) {
+            char scratch[128];
+            char *value = scratch;
+            if (bytes > sizeof(scratch)) {
+                value = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_TRANSIENT, "shell.man-completion");
+                if (value == NULL) return;
             }
+            if (prefix_len > 0U) memcpy(value, prefix, prefix_len);
             memcpy(value + prefix_len, alias, alias_len);
-            value[prefix_len + alias_len] = '\0';
+            value[bytes - 1U] = '\0';
             shell_completion_emit(state, value);
+            if (value != scratch) solar_os_memory_free(value);
         }
         if (end == NULL) {
             break;
@@ -7107,9 +7102,7 @@ static void shell_completion_emit_manual_references(shell_completion_match_t *st
     for (size_t i = 0U; i < solar_os_manual_count(); i++) {
         const solar_os_manual_page_t *page = solar_os_manual_get(i);
         if (page != NULL) {
-            char reference[SHELL_INPUT_MAX];
-            snprintf(reference, sizeof(reference), "man:%s", page->id);
-            shell_completion_emit(state, reference);
+            shell_completion_emit_manual_aliases(state, page->id, "man:");
             shell_completion_emit_manual_aliases(state, page->aliases, "man:");
         }
     }
@@ -10020,6 +10013,7 @@ esp_err_t solar_os_shell_run_background_script(const char *path)
         (void)solar_os_shell_run_script(&ctx, path, path, false);
         session->watch_executing = false;
     }
+    solar_os_context_clear_arguments(&ctx);
     solar_os_shell_session_destroy(session);
     return err;
 }
@@ -10048,6 +10042,7 @@ esp_err_t solar_os_shell_run_background_command(const char *command)
         (void)shell_execute_line(&ctx, command, false);
         session->watch_executing = false;
     }
+    solar_os_context_clear_arguments(&ctx);
     solar_os_shell_session_destroy(session);
     return err;
 }
@@ -10393,13 +10388,14 @@ static void session_create_display_app(solar_os_context_t *ctx,
         app_argv[i - 3] = argv[i];
     }
     char *launch_argv[SOLAR_OS_APP_ARG_MAX] = {0};
-    shell_app_launch_storage_t launch_storage = {0};
+    char *launch_storage = NULL;
     if (!shell_prepare_app_launch_args(ctx,
                                        app,
                                        app_argc,
                                        app_argv,
                                        launch_argv,
                                        &launch_storage)) {
+        solar_os_memory_free(launch_storage);
         return;
     }
 
@@ -10413,6 +10409,7 @@ static void session_create_display_app(solar_os_context_t *ctx,
                                                app_argc,
                                                launch_argv,
                                                SOLAR_OS_LAUNCH_CHILD_RETURN);
+        solar_os_memory_free(launch_storage);
         if (request_err == ESP_OK) {
             shell_session(ctx)->builtin_suppressed_prompt = true;
             shell_session(ctx)->prompt_on_resume = true;
@@ -10426,7 +10423,7 @@ static void session_create_display_app(solar_os_context_t *ctx,
 
     char busy_owner[SOLAR_OS_APP_OWNER_MAX];
     uint8_t session_id = 0;
-    char launch_cwd[SOLAR_OS_APP_ARG_LEN];
+    char launch_cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t err = solar_os_shell_resolve_path(ctx, NULL, launch_cwd, sizeof(launch_cwd));
     if (err == ESP_OK) err =
         solar_os_sessions_create_display_app_at(app->app,
@@ -10437,6 +10434,7 @@ static void session_create_display_app(solar_os_context_t *ctx,
                                              &session_id,
                                              busy_owner,
                                              sizeof(busy_owner));
+    solar_os_memory_free(launch_storage);
     if (err == ESP_OK) {
         if (caller_is_port) {
             solar_os_shell_io_printf(caller_io,
@@ -10792,6 +10790,8 @@ void solar_os_shell_session_destroy(solar_os_shell_session_t *session)
         solar_os_shell_work_release(session->work);
         session->work = NULL;
         shell_script_close_to(session, 0);
+        shell_reset_cwd(session);
+        shell_history_clear(session);
     }
     if (session != NULL && session != &shell_display_session) {
         solar_os_memory_free(session);
@@ -10850,7 +10850,7 @@ static bool shell_prepare_ssh_copy_launch_args(solar_os_context_t *ctx,
                                                int argc,
                                                char **argv,
                                                char **launch_argv,
-                                               char resolved_paths[2][SHELL_PATH_MAX])
+                                               char resolved_paths[2][SOLAR_OS_STORAGE_LONG_PATH_MAX])
 {
     int operands[2] = {0};
     int operand_count = 0;
@@ -10883,7 +10883,7 @@ static bool shell_prepare_ssh_copy_launch_args(solar_os_context_t *ctx,
                                                      command,
                                                      argv[index],
                                                      resolved_paths[resolved_count],
-                                                     SHELL_PATH_MAX)) {
+                                                     SOLAR_OS_STORAGE_LONG_PATH_MAX)) {
             return false;
         }
         launch_argv[index] = resolved_paths[resolved_count];
@@ -10899,7 +10899,7 @@ static bool shell_prepare_app_launch_args(
     int argc,
     char **argv,
     char **launch_argv,
-    shell_app_launch_storage_t *storage)
+    char **storage)
 {
     if (ctx == NULL ||
         app == NULL ||
@@ -10929,26 +10929,34 @@ static bool shell_prepare_app_launch_args(
     const int path_arg = solar_os_shell_launch_path_arg(app->name,
                                                         argc,
                                                         argv);
+    const bool ssh_copy = strcmp(app->name, "scp") == 0 || strcmp(app->name, "sftpsync") == 0;
+    if (path_arg < 0 && !ssh_copy) {
+        return true;
+    }
+
+    char (*paths)[SOLAR_OS_STORAGE_LONG_PATH_MAX] =
+        solar_os_memory_alloc((path_arg >= 0 ? 1U : 2U) * sizeof(*paths),
+            SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.launch");
+    if (paths == NULL) {
+        solar_os_shell_diag_esp(terminal(ctx), app->name, ESP_ERR_NO_MEM, NULL, NULL);
+        return false;
+    }
+    *storage = paths[0];
+
     if (path_arg >= 0) {
         if (!solar_os_shell_resolve_path_for_command(ctx,
                                                      terminal(ctx),
                                                      app->name,
                                                      argv[path_arg],
-                                                     storage->path,
-                                                     sizeof(storage->path))) {
+                                                     paths[0],
+                                                     sizeof(paths[0]))) {
             return false;
         }
-        launch_argv[path_arg] = storage->path;
-    } else if (strcmp(app->name, "scp") == 0 || strcmp(app->name, "sftpsync") == 0) {
-        return shell_prepare_ssh_copy_launch_args(ctx,
-                                                  app->name,
-                                                  argc,
-                                                  argv,
-                                                  launch_argv,
-                                                  storage->scp_paths);
+        launch_argv[path_arg] = paths[0];
+        return true;
     }
 
-    return true;
+    return shell_prepare_ssh_copy_launch_args(ctx, app->name, argc, argv, launch_argv, paths);
 }
 
 #if SOLAR_OS_PACKAGE_APP_PLAYGROUND
@@ -11082,7 +11090,7 @@ static bool SHELL_NOINLINE shell_launch_registered_app(
 {
     solar_os_shell_io_t *io = terminal(ctx);
     char *launch_argv[SHELL_ARG_MAX];
-    shell_app_launch_storage_t launch_storage = {0};
+    char *launch_storage = NULL;
 
     if (shell_session(ctx)->watch_executing) {
         solar_os_shell_io_printf(io,
@@ -11114,6 +11122,7 @@ static bool SHELL_NOINLINE shell_launch_registered_app(
                                        argv,
                                        launch_argv,
                                        &launch_storage)) {
+        solar_os_memory_free(launch_storage);
         solar_os_shell_diag_set_source(io, NULL, 0);
         return true;
     }
@@ -11121,6 +11130,7 @@ static bool SHELL_NOINLINE shell_launch_registered_app(
 
     const esp_err_t err =
         solar_os_context_request_launch(ctx, app->app, argc, launch_argv);
+    solar_os_memory_free(launch_storage);
     if (err == ESP_OK) {
         shell_session(ctx)->prompt_on_resume = true;
         shell_session(ctx)->clear_on_resume =
@@ -11179,6 +11189,12 @@ static void SHELL_NOINLINE shell_report_unknown_command(
 }
 
 #if SOLAR_OS_PACKAGE_APP_AGENT
+static bool shell_line_starts_with_agent(const char *line)
+{
+    line += strspn(line, " \t\r\n\v\f");
+    return strncmp(line, "agent", 5) == 0 && isspace((unsigned char)line[5]);
+}
+
 static bool SHELL_NOINLINE shell_launch_raw_agent_ask(
     solar_os_context_t *ctx,
     const char *line,
@@ -11261,7 +11277,8 @@ SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(SHELL_PYTHON_WORK_STACK);
 
 typedef struct {
     int argc;
-    char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
+    size_t offsets[SOLAR_OS_APP_ARG_MAX];
+    char arguments[SOLAR_OS_APP_ARGS_CAPACITY];
     char source[SHELL_INPUT_MAX];
     size_t line_number;
     bool stream_output;
@@ -11309,7 +11326,7 @@ static void shell_python_run(solar_os_shell_work_t *work, void *state)
     solar_os_context_t headless;
     solar_os_context_init(&headless, NULL, NULL);
     const char *argv[SOLAR_OS_APP_ARG_MAX];
-    for (int i = 0; i < python->argc; i++) argv[i] = python->argv[i];
+    for (int i = 0; i < python->argc; i++) argv[i] = python->arguments + python->offsets[i];
     const solar_os_script_run_request_t request = {
         .context = &headless,
         .input_type = SOLAR_OS_SCRIPT_INPUT_FILE,
@@ -11322,6 +11339,7 @@ static void shell_python_run(solar_os_shell_work_t *work, void *state)
         .output_user = python->stream_output ? work : NULL,
     };
     (void)solar_os_python_run(&request, &python->result);
+    solar_os_context_clear_arguments(&headless);
 }
 
 static void shell_python_finish(solar_os_shell_io_t *io, const void *state, int *exit_code)
@@ -11383,18 +11401,23 @@ static bool SHELL_NOINLINE shell_python_headless(solar_os_context_t *ctx,
     python->stream_output = kind != SOLAR_OS_SHELL_IO_KIND_NONE;
     if (source != NULL) strlcpy(python->source, source, sizeof(python->source));
     if (!solar_os_shell_resolve_path_for_command(ctx, io, "python --headless",
-            argv[2], python->argv[0], sizeof(python->argv[0]))) {
+            argv[2], python->arguments, SOLAR_OS_STORAGE_LONG_PATH_MAX)) {
         solar_os_memory_free(python);
         session->last_exit_code = 2;
         return true;
     }
+    size_t used = strlen(python->arguments) + 1U;
     for (int i = 1; i < python->argc; i++) {
-        if (strlcpy(python->argv[i], argv[i + 2], sizeof(python->argv[i])) >= sizeof(python->argv[i])) {
+        const size_t bytes = strlen(argv[i + 2]) + 1U;
+        if (bytes > sizeof(python->arguments) - used) {
             solar_os_shell_diag_problem(io, "python --headless", "argument is too long", usage, NULL);
             solar_os_memory_free(python);
             session->last_exit_code = 2;
             return true;
         }
+        python->offsets[i] = used;
+        memcpy(python->arguments + used, argv[i + 2], bytes);
+        used += bytes;
     }
 
     static const solar_os_shell_work_ops_t ops = {
@@ -11448,25 +11471,21 @@ static bool shell_execute_line_step(solar_os_context_t *ctx,
         if (source != NULL) {
             solar_os_shell_io_printf(io, "%s:%u: ", source, (unsigned)line_number);
         }
-        solar_os_shell_diag_problem(io,
-                                    "shell",
-                                    "command line is too long; maximum is 191 characters",
-                                    NULL,
-                                    NULL);
+        char problem[80];
+        snprintf(problem, sizeof(problem), "command line is too long; maximum is %u bytes",
+                 (unsigned)SHELL_INPUT_MAX - 1U);
+        solar_os_shell_diag_problem(io, "shell", problem, NULL, NULL);
         return true;
     }
 
 #if SOLAR_OS_PACKAGE_APP_AGENT
-    bool raw_agent_ask = false;
-    const bool raw_agent_should_prompt = shell_launch_raw_agent_ask(
-        ctx,
-        line,
-        add_history,
-        source,
-        line_number,
-        &raw_agent_ask);
-    if (raw_agent_ask) {
-        return raw_agent_should_prompt;
+    if (shell_line_starts_with_agent(line)) {
+        bool raw_agent_ask = false;
+        const bool raw_agent_should_prompt = shell_launch_raw_agent_ask(
+            ctx, line, add_history, source, line_number, &raw_agent_ask);
+        if (raw_agent_ask) {
+            return raw_agent_should_prompt;
+        }
     }
 #endif
 
@@ -11581,7 +11600,15 @@ static bool SHELL_NOINLINE shell_dispatch_line(solar_os_context_t *ctx,
 {
     solar_os_shell_session_t *session = shell_session(ctx);
     const uint8_t alias_depth = session->alias_depth;
-    char command[SHELL_INPUT_MAX];
+    char *command = solar_os_memory_alloc(SHELL_INPUT_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.dispatch");
+    if (command == NULL) {
+        solar_os_shell_io_t *io = terminal(ctx);
+        solar_os_shell_diag_set_source(io, source, line_number);
+        solar_os_shell_diag_esp(io, "shell", ESP_ERR_NO_MEM, NULL, NULL);
+        solar_os_shell_diag_set_source(io, NULL, 0);
+        return true;
+    }
     bool expanded;
     bool should_prompt;
 
@@ -11594,6 +11621,7 @@ static bool SHELL_NOINLINE shell_dispatch_line(solar_os_context_t *ctx,
         add_history = false;
     } while (expanded);
 
+    solar_os_memory_free(command);
     session->alias_depth = alias_depth;
     return should_prompt;
 }
@@ -11838,7 +11866,7 @@ esp_err_t solar_os_shell_session_start(solar_os_context_t *ctx,
     shell_script_close_to(session, 0);
     session->interactive_command = false;
     memset(session->input, 0, sizeof(session->input));
-    memset(session->history, 0, sizeof(session->history));
+    shell_history_clear(session);
     memset(session->history_draft, 0, sizeof(session->history_draft));
     session->input_len = 0;
     session->input_cursor = 0;

@@ -1,4 +1,5 @@
 #include "solar_os_m3u.h"
+#include "solar_os_memory.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -46,13 +47,32 @@ static esp_err_t local_file_uri(char **text)
     return ESP_OK;
 }
 
-esp_err_t solar_os_m3u_read(const char *path, solar_os_m3u_read_fn accept, void *user)
+esp_err_t solar_os_m3u_read_items(const char *path, solar_os_m3u_read_item_fn accept, void *user)
 {
     if (!path || !accept) return ESP_ERR_INVALID_ARG;
     FILE *file = fopen(path, "rb");
     if (!file) return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
-    char line[1024];
-    solar_os_m3u_entry_t entry = {.duration = -1};
+    char *scratch = solar_os_memory_alloc(3U * SOLAR_OS_STORAGE_LONG_PATH_MAX + 1U,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "m3u.read");
+    if (scratch == NULL) {
+        fclose(file);
+        return ESP_ERR_NO_MEM;
+    }
+    const size_t line_capacity = SOLAR_OS_STORAGE_LONG_PATH_MAX + 1U;
+    char *line = scratch;
+    char *directory = line + line_capacity;
+    char *resolved = directory + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    esp_err_t result = solar_os_storage_join_child(directory, SOLAR_OS_STORAGE_LONG_PATH_MAX, "", path) ?
+        ESP_OK : ESP_ERR_INVALID_SIZE;
+    if (result != ESP_OK) {
+        solar_os_memory_free(scratch);
+        fclose(file);
+        return result;
+    }
+    char *slash = strrchr(directory, '/');
+    if (slash) slash[slash == directory ? 1 : 0] = 0;
+    else strcpy(directory, ".");
+    solar_os_m3u_item_t entry = {.duration = -1};
     esp_err_t err = ESP_OK;
     bool first = true;
     size_t bytes = 0;
@@ -61,7 +81,7 @@ esp_err_t solar_os_m3u_read(const char *path, solar_os_m3u_read_fn accept, void 
         int ch;
         while ((ch = fgetc(file)) != EOF && ch != '\n') {
             if (!ch) { err = ESP_ERR_INVALID_ARG; break; }
-            if (++bytes > SOLAR_OS_STORAGE_READ_MAX_BYTES || len == sizeof(line) - 1U) {
+            if (++bytes > SOLAR_OS_STORAGE_READ_MAX_BYTES || len == line_capacity - 1U) {
                 err = ESP_ERR_INVALID_SIZE; break;
             }
             line[len++] = (char)ch;
@@ -98,17 +118,13 @@ esp_err_t solar_os_m3u_read(const char *path, solar_os_m3u_read_fn accept, void 
         if (*text == '#') continue;
         err = local_file_uri(&text);
         if (err != ESP_OK) break;
-        if (!single_line(text, sizeof(entry.path))) { err = ESP_ERR_INVALID_SIZE; break; }
+        if (!single_line(text, SOLAR_OS_STORAGE_LONG_PATH_MAX)) { err = ESP_ERR_INVALID_SIZE; break; }
         if (strstr(text, "://")) {
-            strlcpy(entry.path, text, sizeof(entry.path));
+            entry.path = text;
         } else {
-            char directory[SOLAR_OS_STORAGE_PATH_MAX];
-            strlcpy(directory, path, sizeof(directory));
-            char *slash = strrchr(directory, '/');
-            if (slash) slash[slash == directory ? 1 : 0] = 0;
-            else strlcpy(directory, ".", sizeof(directory));
-            err = solar_os_storage_resolve_path_at(directory, text, entry.path, sizeof(entry.path));
+            err = solar_os_storage_resolve_path_at(directory, text, resolved, SOLAR_OS_STORAGE_LONG_PATH_MAX);
             if (err != ESP_OK) break;
+            entry.path = resolved;
         }
         if (!single_line(entry.title, sizeof(entry.title))) { err = ESP_ERR_INVALID_ARG; break; }
         err = accept(&entry, user);
@@ -118,22 +134,57 @@ esp_err_t solar_os_m3u_read(const char *path, solar_os_m3u_read_fn accept, void 
     }
     if (ferror(file)) err = ESP_FAIL;
     if (fclose(file) != 0 && err == ESP_OK) err = ESP_FAIL;
+    solar_os_memory_free(scratch);
     return err;
 }
 
-static esp_err_t write_playlist(const char *path, size_t count,
-                                solar_os_m3u_get_fn get, void *user)
+typedef struct {
+    solar_os_m3u_read_fn accept;
+    void *user;
+} legacy_read_t;
+
+static esp_err_t legacy_read_item(const solar_os_m3u_item_t *item, void *user)
 {
-    char temporary[SOLAR_OS_STORAGE_PATH_MAX], backup[SOLAR_OS_STORAGE_PATH_MAX];
-    if (solar_os_storage_sibling_path(path, ".tmp", temporary, sizeof(temporary)) != ESP_OK ||
-        solar_os_storage_sibling_path(path, ".bak", backup, sizeof(backup)) != ESP_OK)
-        return ESP_ERR_INVALID_SIZE;
-    FILE *file = fopen(temporary, "wb");
-    if (!file) return ESP_FAIL;
+    legacy_read_t *reader = user;
+    if (strlen(item->path) >= SOLAR_OS_M3U_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+    solar_os_m3u_entry_t entry;
+    solar_os_m3u_display_item(item, &entry);
+    return reader->accept(&entry, reader->user);
+}
+
+esp_err_t solar_os_m3u_read(const char *path, solar_os_m3u_read_fn accept, void *user)
+{
+    if (!accept) return ESP_ERR_INVALID_ARG;
+    legacy_read_t reader = {accept, user};
+    return solar_os_m3u_read_items(path, legacy_read_item, &reader);
+}
+
+void solar_os_m3u_display_item(const solar_os_m3u_item_t *item, solar_os_m3u_entry_t *entry)
+{
+    *entry = (solar_os_m3u_entry_t){.duration = item->duration};
+    memcpy(entry->title, item->title, sizeof(entry->title));
+    const char *label = item->path;
+    if (strlen(label) >= sizeof(entry->path)) {
+        const char *leaf = strrchr(label, '/');
+        if (leaf != NULL && leaf[1] != '\0') label = leaf + 1U;
+    }
+    size_t bytes = strnlen(label, sizeof(entry->path) - 1U);
+    while (bytes > 0 && ((unsigned char)label[bytes] & 0xC0U) == 0x80U) bytes--;
+    memcpy(entry->path, label, bytes);
+}
+
+static esp_err_t write_playlist(const char *path, size_t count,
+                                solar_os_m3u_get_item_fn get, void *user)
+{
+    char *temporary = NULL;
+    char *backup = NULL;
+    FILE *file = NULL;
+    const esp_err_t stage = solar_os_storage_stage_file(path, &temporary, &backup, &file);
+    if (stage != ESP_OK) return stage;
     esp_err_t err = fputs("#EXTM3U\n", file) < 0 ? ESP_FAIL : ESP_OK;
     for (size_t i = 0; err == ESP_OK && i < count; i++) {
-        solar_os_m3u_entry_t entry = {.duration = -1};
-        if (!get(i, &entry, user) || !single_line(entry.path, sizeof(entry.path)) ||
+        solar_os_m3u_item_t entry = {.duration = -1};
+        if (!get(i, &entry, user) || !entry.path || !single_line(entry.path, SOLAR_OS_STORAGE_LONG_PATH_MAX) ||
             !entry.path[0] || entry.path[0] == '#' ||
             !single_line(entry.title, sizeof(entry.title)) || entry.duration < -1) {
             err = ESP_ERR_INVALID_ARG; break;
@@ -143,13 +194,16 @@ static esp_err_t write_playlist(const char *path, size_t count,
     }
     if (err == ESP_OK) err = solar_os_storage_sync_file(file);
     if (fclose(file) != 0 && err == ESP_OK) err = ESP_FAIL;
+    if (err == ESP_OK) err = solar_os_storage_check_destination(path);
     if (err == ESP_OK) err = solar_os_storage_replace_file(temporary, path, backup);
     if (err != ESP_OK) (void)solar_os_storage_remove(temporary);
+    solar_os_memory_free(temporary);
+    solar_os_memory_free(backup);
     return err;
 }
 
-esp_err_t solar_os_m3u_write(const char *path, size_t count,
-                             solar_os_m3u_get_fn get, void *user)
+esp_err_t solar_os_m3u_write_items(const char *path, size_t count,
+                                   solar_os_m3u_get_item_fn get, void *user)
 {
     if (!path || !get) return ESP_ERR_INVALID_ARG;
     /* A second writer could truncate or remove the first writer's staging
@@ -158,4 +212,30 @@ esp_err_t solar_os_m3u_write(const char *path, size_t count,
     const esp_err_t err = write_playlist(path, count, get, user);
     atomic_flag_clear(&write_busy);
     return err;
+}
+
+
+typedef struct {
+    solar_os_m3u_get_fn get;
+    void *user;
+    solar_os_m3u_entry_t entry;
+} legacy_write_t;
+
+static bool legacy_get_item(size_t index, solar_os_m3u_item_t *item, void *user)
+{
+    legacy_write_t *writer = user;
+    writer->entry = (solar_os_m3u_entry_t){.duration = -1};
+    if (!writer->get(index, &writer->entry, writer->user) ||
+        !memchr(writer->entry.path, '\0', sizeof(writer->entry.path))) return false;
+    item->path = writer->entry.path;
+    memcpy(item->title, writer->entry.title, sizeof(item->title));
+    item->duration = writer->entry.duration;
+    return true;
+}
+
+esp_err_t solar_os_m3u_write(const char *path, size_t count, solar_os_m3u_get_fn get, void *user)
+{
+    if (!get) return ESP_ERR_INVALID_ARG;
+    legacy_write_t writer = {.get = get, .user = user};
+    return solar_os_m3u_write_items(path, count, legacy_get_item, &writer);
 }

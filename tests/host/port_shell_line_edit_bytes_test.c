@@ -8,6 +8,7 @@
 #include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_vt100.h"
 #include "solar_os_keys.h"
+#include "solar_os_utf8.h"
 
 typedef int esp_err_t;
 #define ESP_OK 0
@@ -112,6 +113,17 @@ const char *solar_os_clipboard_data(size_t *length)
 {
     *length = clipboard_len;
     return clipboard_text;
+}
+
+static bool solar_os_tui_io_uses_unicode_cells(const solar_os_shell_io_t *io)
+{
+    return io->cursor_addressable;
+}
+
+static unsigned solar_os_tui_unicode_cell_width(uint32_t codepoint)
+{
+    if (codepoint == 0x4e2dU) return 2U;
+    return codepoint == 0x301U ? 0U : 1U;
 }
 
 #include "shell_echo.inc"

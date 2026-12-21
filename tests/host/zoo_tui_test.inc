@@ -4,7 +4,10 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include "solar_os_file_shortcuts.h"
 #include "solar_os_keys.h"
+#include "solar_os_text_search.h"
+#include "solar_os_utf8.h"
 #include "solar_os_native_client_ui.h"
 #include "solar_os_zoo.h"
 
@@ -12,14 +15,8 @@
 #define ZOO_STACK 16384U
 #define SOLAR_OS_APP_STATIC_SRAM_EXCEPTION(s)
 #define SOLAR_OS_APP_CLASS_COMMAND 1
-#define SOLAR_OS_EVENT_TICK 1
-#define SOLAR_OS_EVENT_CHAR 2
-#define SOLAR_OS_EVENT_KEY 3
-#define SOLAR_OS_INPUT_KEY_RELEASE 0
 #define SOLAR_OS_TASK_STOP_WAIT_MS 100
 #define SOLAR_OS_TASK_ROLE_FOREGROUND 0
-#define SOLAR_OS_FILE_SHORTCUT_SEARCH 1
-#define SOLAR_OS_FILE_SHORTCUT_FULLSCREEN 2
 #define tskIDLE_PRIORITY 0
 #define tskNO_AFFINITY 0
 #define pdPASS 1
@@ -28,11 +25,9 @@
 #define portEXIT_CRITICAL(p) ((void)(p))
 typedef int portMUX_TYPE;
 typedef void *TaskHandle_t;
-typedef int solar_os_file_shortcut_t;
 typedef struct { bool screen_active, fullscreen, alt_prefix_pending, view_navigation; } solar_os_tui_t;
 typedef struct { bool finished; int argc; const char **argv; } solar_os_context_t;
-typedef struct { uint8_t key, action; } key_event_t;
-typedef struct { int type; union { uint8_t ch; key_event_t key; } data; } solar_os_event_t;
+typedef solar_os_application_event_v1_t solar_os_event_t;
 typedef int solar_os_shell_io_t;
 struct solar_os_zoo { int unused; } zoo;
 
@@ -64,11 +59,8 @@ static void solar_os_tui_refresh(solar_os_tui_t *t) { (void)t; }
 static void solar_os_tui_end(solar_os_tui_t *t) { t->screen_active=false; }
 static void solar_os_tui_draw_too_small(solar_os_tui_t *t,const char *s) { (void)t;(void)s; }
 static esp_err_t solar_os_tui_screen_begin(solar_os_tui_t *t,solar_os_context_t *c) { (void)c;t->screen_active=true;return ESP_OK; }
-static solar_os_tui_input_action_t solar_os_tui_input_key(char *s,size_t capacity,solar_os_tui_input_state_t *i,uint32_t k,size_t w)
-{ (void)i;(void)w;size_t n=strlen(s);if(k==SOLAR_OS_KEY_ESCAPE)return SOLAR_OS_TUI_INPUT_CANCEL;if(k==SOLAR_OS_KEY_ENTER)return SOLAR_OS_TUI_INPUT_SUBMIT;if(k>=32&&k<127&&n+1<capacity){s[n]=k;s[n+1]=0;}return 0; }
 static void solar_os_tui_draw_input(solar_os_tui_t *t,size_t r,size_t c,size_t w,const char *label,const char *s,solar_os_tui_input_state_t *i,unsigned attr)
 { (void)i;char text[100];snprintf(text,sizeof(text),"%s%s",label,s);solar_os_tui_write_cell(t,r,c,w,text,attr); }
-static solar_os_file_shortcut_t solar_os_file_shortcut_from_key_event(const key_event_t *e) { (void)e;return 0; }
 static int solar_os_task_create_pinned_internal(void (*f)(void*),const char *n,unsigned bytes,void *arg,unsigned p,void **task,int c,int r)
 { (void)f;(void)n;(void)bytes;(void)arg;(void)p;(void)c;(void)r;if(fail_worker)return 0;*task=(void*)1;catalog_locked=true;return pdPASS; }
 static void solar_os_task_delete_internal(void *p) { (void)p; }
@@ -104,6 +96,12 @@ esp_err_t solar_os_zoo_remove(solar_os_zoo_t *z,size_t i,const volatile bool *ca
 
 static solar_os_context_t ctx={.argc=1};
 static void key(uint8_t k) { solar_os_event_t e={.type=SOLAR_OS_EVENT_CHAR,.data.ch=k};assert(event(&ctx,&e)); }
+static void text(const char *s)
+{
+    solar_os_event_t input = {.type = SOLAR_OS_EVENT_TEXT};
+    strlcpy(input.data.text, s, sizeof(input.data.text));
+    assert(event(&ctx, &input));
+}
 static void tick(void) { solar_os_event_t e={.type=SOLAR_OS_EVENT_TICK};assert(event(&ctx,&e)); }
 static void complete(void) { worker(&app);catalog_locked=false;tick();assert(!app.busy&&app.result_popup); }
 static void select_model(size_t model) {
@@ -119,6 +117,7 @@ int main(void) {
         strcpy(records[i].target,i==2?"hx6538":"esp32s3");strcpy(records[i].backend,i==2?"himax":"espdl");
         records[i].downloadable=true;records[i].compatible=i!=2;
     }
+    strcpy(records[2].name, "Model 2 café");
     installed[0]=true;assert(!start(&ctx));assert(!fetches&&app.folder_count==2&&app.node_count==4);
     assert(strstr(screen[1],"- esp32s3")&&strstr(screen[2],"[I]"));
     key(SOLAR_OS_KEY_ENTER);assert(app.node_count==2);key(SOLAR_OS_KEY_RIGHT);assert(app.node_count==4);
@@ -134,7 +133,17 @@ int main(void) {
     key('u');assert(app.confirming&&!strcmp(popup_title,"Remove bundle"));key('n');assert(!removes);
     key('u');key('y');complete();assert(removes==1&&!installed[2]);key(SOLAR_OS_KEY_ENTER);
     key('t');assert(app.installed_only&&app.folder_count==1&&app.node_count==2);key('t');
-    key('/');key('2');assert(app.folder_count==1&&app.node_count==2);key(SOLAR_OS_KEY_ENTER);assert(!app.searching);
+    const solar_os_event_t slash = {.type = SOLAR_OS_EVENT_KEY,
+        .data.key = {.key = '/', .action = SOLAR_OS_INPUT_KEY_PRESS}};
+    assert(event(&ctx, &slash) && !app.searching);
+    text("/");
+    assert(app.searching && !app.query[0]);
+    text("C"); text("A"); text("F"); text("É");
+    assert(app.folder_count == 1 && app.node_count == 2);
+    key('\b');
+    assert(!strcmp(app.query, "CAF"));
+    key(SOLAR_OS_KEY_ENTER);
+    assert(!app.searching);
     key('/');key(SOLAR_OS_KEY_ESCAPE);assert(!*app.query&&app.folder_count==2);
     fail_refresh=true;key('r');assert(app.busy);complete();assert(fetches==1&&app.node_count==4&&!strcmp(popup_title,"Failed"));key('\r');
     fail_refresh=false;key('r');key(SOLAR_OS_KEY_ESCAPE);assert(app.cancel&&app.busy);stop(&ctx);assert(joins&&!ready());complete();

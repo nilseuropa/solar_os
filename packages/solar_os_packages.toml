@@ -1078,6 +1078,7 @@ depends = ["service_schedule", "service_streams"]
 sources = [
   "main.c",
   "solar_os.c",
+  "solar_os_arguments.c",
   "solar_os_jobs.c",
   "solar_os_queue.c",
   "solar_os_scheduler.c",
@@ -1130,6 +1131,8 @@ sources = [
   "services/solar_os_sessions.c",
   "services/solar_os_splash.c",
   "services/solar_os_storage.c",
+  "services/solar_os_storage_dir.c",
+  "services/solar_os_storage_walk.c",
   "services/solar_os_disk_image.c",
   "services/solar_os_terminal.c",
   "services/solar_os_terminal_geometry.c",
@@ -1138,6 +1141,7 @@ sources = [
   "services/solar_os_timezone.c",
   "services/solar_os_tui.c",
   "services/solar_os_tui_widgets.c",
+  "services/solar_os_utf8.c",
 ]
 requires = [
   "esp_driver_gpio",
@@ -3686,14 +3690,14 @@ capabilities = ["psram"]
 
 [packages.app_playground]
 label = "app.playground"
-depends = ["service_playground"]
+depends = ["service_playground", "service_text_search"]
 sources = ["apps/solar_os_playground_app.c"]
 capabilities = ["psram", "wifi"]
 
 
 [packages.app_zoo]
 label = "app.zoo"
-depends = ["service_inference", "service_download", "service_http_client", "service_zip", "service_json", "service_crypto"]
+depends = ["service_inference", "service_download", "service_http_client", "service_zip", "service_json", "service_crypto", "service_text_search"]
 sources = ["apps/solar_os_zoo_app.c", "apps/solar_os_zoo.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
@@ -3847,6 +3851,7 @@ capabilities = ["gfx"]
 
 [packages.app_sheet]
 label = "app.sheet"
+depends = ["service_text_search"]
 sources = ["apps/solar_os_sheet.c"]
 
 [packages.job_model_upload]

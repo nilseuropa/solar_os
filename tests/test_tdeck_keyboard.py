@@ -86,6 +86,7 @@ int main(void) {
                 str(ROOT / "src/services/solar_os_input_composition.c"),
                 str(ROOT / "src/services/solar_os_keys.c"),
                 str(ROOT / "src/services/solar_os_tui_widgets.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
                 "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)
