@@ -8,15 +8,7 @@
 #include <unistd.h>
 
 #include "solar_os_storage.h"
-
-static bool writer_file_suffix(const char *path,
-                               const char *suffix,
-                               char *out,
-                               size_t out_len)
-{
-    const int written = snprintf(out, out_len, "%s%s", path, suffix);
-    return written >= 0 && (size_t)written < out_len;
-}
+#include "solar_os_memory.h"
 
 static bool writer_file_matches(const char *path, const char *data, size_t len)
 {
@@ -48,29 +40,10 @@ static bool writer_file_matches(const char *path, const char *data, size_t len)
     return matches;
 }
 
-esp_err_t solar_os_writer_safe_replace(const char *path,
-                                       const char *data,
-                                       size_t len,
-                                       solar_os_writer_file_fault_t fault)
+static esp_err_t writer_replace_paths(const char *path, const char *data, size_t len,
+                                      solar_os_writer_file_fault_t fault, FILE *file,
+                                      const char *staged, const char *backup)
 {
-    if (path == NULL || path[0] == '\0' || (data == NULL && len > 0)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    char staged[SOLAR_OS_STORAGE_PATH_MAX];
-    char backup[SOLAR_OS_STORAGE_PATH_MAX];
-    if (!writer_file_suffix(path, ".writer.tmp", staged, sizeof(staged)) ||
-        !writer_file_suffix(path, ".writer.bak", backup, sizeof(backup))) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    (void)remove(staged);
-    if (fault == SOLAR_OS_WRITER_FILE_FAULT_OPEN) {
-        return ESP_FAIL;
-    }
-    FILE *file = fopen(staged, "wb");
-    if (file == NULL) {
-        return ESP_FAIL;
-    }
     esp_err_t ret = ESP_OK;
     if (fault == SOLAR_OS_WRITER_FILE_FAULT_WRITE ||
         (len > 0 && fwrite(data, 1, len, file) != len)) {
@@ -89,9 +62,13 @@ esp_err_t solar_os_writer_safe_replace(const char *path,
         return ret;
     }
 
+    ret = solar_os_storage_check_destination(path);
+    if (ret != ESP_OK) {
+        (void)remove(staged);
+        return ret;
+    }
     struct stat st;
     const bool had_original = stat(path, &st) == 0;
-    (void)remove(backup);
     if (had_original) {
         if (fault == SOLAR_OS_WRITER_FILE_FAULT_BACKUP_RENAME ||
             rename(path, backup) != 0) {
@@ -125,3 +102,17 @@ esp_err_t solar_os_writer_safe_replace(const char *path,
     return ESP_OK;
 }
 
+esp_err_t solar_os_writer_safe_replace(const char *path, const char *data, size_t len,
+                                       solar_os_writer_file_fault_t fault)
+{
+    if (!path || !*path || (!data && len)) return ESP_ERR_INVALID_ARG;
+    if (fault == SOLAR_OS_WRITER_FILE_FAULT_OPEN) return ESP_FAIL;
+    char *staged = NULL;
+    char *backup = NULL;
+    FILE *file = NULL;
+    esp_err_t result = solar_os_storage_stage_file(path, &staged, &backup, &file);
+    if (result == ESP_OK) result = writer_replace_paths(path, data, len, fault, file, staged, backup);
+    solar_os_memory_free(staged);
+    solar_os_memory_free(backup);
+    return result;
+}

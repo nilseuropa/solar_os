@@ -866,7 +866,8 @@ same job again stops the previous instance and starts it with the new arguments.
 | `ramfs` | `ramfs unmount /path` | Unmount a ramfs mount. |
 | `df` | `df` | Show free space on mounted storage volumes. Display shells under 50 columns show the mount path, free space, and total space on separate lines. |
 | `cd` | `cd [path]` | Change current shell directory. |
-| `ls` | `ls [-a] [-h] [path\|pattern]` | List files. Hidden files are shown only with `-a`; sizes are human-readable with `-h`. |
+| `ls` | `ls [-alh] [path\|pattern]` | List names in columns sized to the terminal. Use `-l` for one entry per line with sizes, `-a` to include hidden files, or `-h` for the detailed list with human-readable sizes. |
+| `tree` | `tree [-adfi] [-L level] [--dirsfirst] [--noreport] [--charset ASCII\|UTF-8] [directory ...]` | Print sorted directory contents as a tree, followed by directory and file counts. With no directory given, start in the current directory. |
 | `cat` | `cat <path\|pattern>` | Print a small text file. |
 | `mkdir` | `mkdir <path> [path...]` | Create directories. |
 | `rm` | `rm [-f\|-rf] <path\|pattern> [path\|pattern...]` | Remove files. `-f` allows directories; `-rf` removes directories recursively. |
@@ -878,7 +879,9 @@ same job again stops the previous instance and starts it with the new arguments.
 Examples:
 
 ```text
-ls -ah /.ssh
+ls -lah /.ssh
+tree -L 2 /photos
+tree -ad --dirsfirst /backup
 cp *.txt /backup
 cp -r /photos /backup
 rm -rf /tmp/old
@@ -895,6 +898,11 @@ If `/backup` exists as a directory, `cp -r /photos /backup` copies into
 When a pattern matches several sources, use an existing directory as the
 destination. Ctrl+C or the app-exit key stops a recursive copy. Completed files
 and directories stay at the destination.
+
+For `tree`, use `-a` to include hidden entries, `-d` for directories only,
+and `-L` to limit the depth. Use `-f` to print paths and `-i` to omit the
+branch markers. `--noreport` hides the counts. ASCII terminals use ASCII
+branches by default.
 
 ## Streams, Logs, Ports, And Transfers
 

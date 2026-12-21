@@ -110,7 +110,7 @@ static bool text_fold_next(text_fold_stream_t *stream, uint32_t *value)
     return true;
 }
 
-static size_t text_search_match_length(const char *text,
+size_t solar_os_text_search_match_prefix(const char *text,
                                        size_t text_len,
                                        const char *query,
                                        size_t query_len)
@@ -242,7 +242,7 @@ static bool text_search_forward(size_t segment_count,
         }
         const size_t first = segment_index == start_segment ? start_offset : 0U;
         for (size_t offset = first; offset < text_len; offset++) {
-            const size_t length = text_search_match_length(text + offset, text_len - offset,
+            const size_t length = solar_os_text_search_match_prefix(text + offset, text_len - offset,
                                                           query, query_len);
             if (length != 0U) {
                 *match = (solar_os_text_search_match_t){
@@ -278,7 +278,7 @@ static bool text_search_backward(solar_os_text_search_segment_fn segment,
         }
         for (size_t offset_count = last + 1U; offset_count > 0U; offset_count--) {
             const size_t offset = offset_count - 1U;
-            const size_t length = text_search_match_length(text + offset, text_len - offset,
+            const size_t length = solar_os_text_search_match_prefix(text + offset, text_len - offset,
                                                           query, query_len);
             if (length != 0U) {
                 *match = (solar_os_text_search_match_t){

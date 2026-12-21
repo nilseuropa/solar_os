@@ -1,9 +1,15 @@
 #include "solar_os_script_runner.h"
 #include "solar_os_script_lifecycle.h"
+#include "solar_os_memory.h"
 
 #include <string.h>
 
 #include "freertos/task.h"
+
+esp_err_t solar_os_script_copy_args(int argc, const char *const *source, solar_os_arguments_t *arguments)
+{
+    return solar_os_arguments_set(arguments, argc, source, NULL, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
+}
 
 esp_err_t solar_os_script_run_begin(const solar_os_script_run_request_t *request,
                                     solar_os_script_run_result_t *result,

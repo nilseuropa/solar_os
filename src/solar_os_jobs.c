@@ -13,10 +13,7 @@
 #include "solar_os_memory.h"
 #include "solar_os_task.h"
 
-typedef struct {
-    int argc;
-    char args[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-} solar_os_job_pending_start_t;
+typedef solar_os_arguments_t solar_os_job_pending_start_t;
 
 typedef struct {
     const solar_os_job_registry_entry_t *entry;
@@ -199,11 +196,19 @@ static solar_os_job_pending_start_t *job_pending_start_create(
     if (pending == NULL) {
         return NULL;
     }
-    pending->argc = argc;
-    for (int i = 0; i < argc; i++) {
-        strlcpy(pending->args[i], argv[i], sizeof(pending->args[i]));
+    if (solar_os_arguments_set(pending, argc, (const char *const *)argv,
+            NULL, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED) != ESP_OK) {
+        solar_os_memory_free(pending);
+        return NULL;
     }
     return pending;
+}
+
+static void job_pending_start_destroy(solar_os_job_pending_start_t *pending)
+{
+    if (pending == NULL) return;
+    solar_os_arguments_clear(pending);
+    solar_os_memory_free(pending);
 }
 
 static void job_pending_start_free(solar_os_job_pending_start_t *pending,
@@ -212,7 +217,7 @@ static void job_pending_start_free(solar_os_job_pending_start_t *pending,
     if (pending == NULL) {
         return;
     }
-    solar_os_memory_free(pending);
+    job_pending_start_destroy(pending);
     solar_os_task_note_wait_finished(launched);
 }
 
@@ -240,7 +245,7 @@ static esp_err_t job_call_start(const solar_os_job_t *job,
     }
     char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
     for (int i = 0; i < pending->argc; i++) {
-        argv[i] = pending->args[i];
+        argv[i] = (char *)solar_os_arguments_get(pending, i);
     }
     return job_start_callback(job, ctx, pending->argc, argv);
 }
@@ -543,14 +548,8 @@ esp_err_t solar_os_jobs_start(solar_os_context_t *ctx, const char *name, int arg
         return ret;
     }
 
-    if (argc < 0 || argc > SOLAR_OS_APP_ARG_MAX) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    for (int i = 0; i < argc; i++) {
-        if (argv == NULL || argv[i] == NULL || strlen(argv[i]) >= SOLAR_OS_APP_ARG_LEN) {
-            return ESP_ERR_INVALID_ARG;
-        }
-    }
+    ret = solar_os_arguments_measure(argc, (const char *const *)argv, NULL);
+    if (ret != ESP_OK) return ret;
 
     /* Dynamic descriptors can be released by a concurrent unregister. Copy
      * admission facts under the registry lock; no borrowed descriptor escapes
@@ -590,19 +589,19 @@ esp_err_t solar_os_jobs_start(solar_os_context_t *ctx, const char *name, int arg
     const int index = job_index_by_name(name);
     if (index < 0) {
         portEXIT_CRITICAL(&jobs_lock);
-        solar_os_memory_free(new_pending);
+        job_pending_start_destroy(new_pending);
         return ESP_ERR_NOT_FOUND;
     }
     solar_os_job_runtime_t *runtime = &job_runtimes[index];
     if (runtime->lifecycle_busy || runtime->entry == NULL || runtime->entry->job == NULL) {
         portEXIT_CRITICAL(&jobs_lock);
-        solar_os_memory_free(new_pending);
+        job_pending_start_destroy(new_pending);
         return ESP_ERR_INVALID_STATE;
     }
     if (runtime->callback_refs != 0 &&
         runtime->callback_task == xTaskGetCurrentTaskHandle()) {
         portEXIT_CRITICAL(&jobs_lock);
-        solar_os_memory_free(new_pending);
+        job_pending_start_destroy(new_pending);
         return ESP_ERR_INVALID_STATE;
     }
     runtime->lifecycle_busy = true;
@@ -651,7 +650,7 @@ esp_err_t solar_os_jobs_start(solar_os_context_t *ctx, const char *name, int arg
                           (unsigned)admission_stack);
             return ESP_OK;
         }
-        solar_os_memory_free(new_pending);
+        job_pending_start_destroy(new_pending);
         return ESP_ERR_INVALID_STATE;
     }
 
@@ -700,7 +699,7 @@ esp_err_t solar_os_jobs_start(solar_os_context_t *ctx, const char *name, int arg
                       name);
         return ESP_OK;
     }
-    solar_os_memory_free(new_pending);
+    job_pending_start_destroy(new_pending);
     return ret;
 }
 

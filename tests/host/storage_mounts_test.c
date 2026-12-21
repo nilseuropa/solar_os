@@ -12,6 +12,11 @@
 #include "solar_os_ramfs.h"
 #include "solar_os_storage.h"
 #include "solar_os_disk_image.h"
+#include "solar_os_memory.h"
+
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
+void solar_os_memory_free(void *memory) { free(memory); }
 #if SOLAR_OS_PACKAGE_SERVICE_USB_STORAGE
 #include "solar_os_usb_storage.h"
 #include "ff.h"

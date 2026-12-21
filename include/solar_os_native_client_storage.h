@@ -12,7 +12,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(storage, "storage", solar_os_native_storage_api_v1_t
     M(stop_requested) \
     M(directory_entry) \
     M(make_directories) \
-    M(remove_path)
+    M(remove_path) \
+    M(directory_entry_name)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

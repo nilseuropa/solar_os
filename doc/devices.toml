@@ -293,6 +293,7 @@ notes = "The GNSS receiver has no independent power control. Releasing its softw
 [devices.lilygo_t_hmi]
 display = "320×240 ST7789 LCD over 8-bit Intel 8080 with PWM brightness."
 keyboard = "XPT2046 resistive touch and on-screen keyboard."
+sound = "Board audio is unconfigured."
 storage = "16 MB flash, 8 MB PSRAM, and microSD over one-bit SDMMC."
 connectivity = "Wi-Fi, BLE, USB Serial/JTAG, and UART0 on Grove3."
 power = "Battery voltage through ADC. Short press of ON/OFF requests shutdown."

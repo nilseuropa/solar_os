@@ -17,7 +17,7 @@ KEYBOARD_LAYOUT_INPUTS := $(wildcard $(ROOT)/keymaps/layouts/*.json) $(ROOT)/scr
 
 .PHONY: all test clean
 
-TARGETS += file_search_test
+TARGETS += file_search_test files_paths_test
 TARGETS += lr11xx_test lr11xx_service_test
 TARGETS += usb_hid_input_test usb_hid_keyboard_report_test usb_hid_mouse_report_test usb_hid_joystick_report_test usb_service_test usb_service_no_cdc_test cdc_lifecycle_test
 TARGETS += usb_service_serial_test
@@ -252,13 +252,13 @@ font_packs_test: font_packs_test.c $(ROOT)/src/services/solar_os_font_packs.c $(
 		$(filter %.c,$^) -o $@
 
 io_layout_can_test: override CFLAGS += -DSOLAR_OS_PACKAGE_CAN_TWAI=1
-io_layout_test io_layout_can_test: io_layout_test.c $(ROOT)/src/apps/solar_os_io.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/shell/solar_os_shell_expansion_command.c
+io_layout_test io_layout_can_test: io_layout_test.c $(ROOT)/src/apps/solar_os_io.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c $(ROOT)/src/shell/solar_os_shell_expansion_command.c
 	$(CC) $(CFLAGS) -Wno-unused-variable -Wno-format-truncation \
 		-D_GNU_SOURCE -DSPI2_HOST=1 -DSPI3_HOST=2 -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 \
 		-ffunction-sections -fdata-sections -include compat.h -Iexpansion_stubs -I. \
 		-I$(ROOT)/src -I$(ROOT)/src/apps -I$(ROOT)/src/shell -I$(ROOT)/src/services \
 		-I$(ROOT)/components/u8g2/src/clib io_layout_test.c \
-		$(ROOT)/src/services/solar_os_tui_widgets.c \
+		$(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c \
 		$(ROOT)/src/shell/solar_os_shell_expansion_command.c -Wl,--gc-sections -o $@
 
 power_key_wired_test: override CFLAGS += -DSOLAR_OS_BOARD_HAS_WIRED_KEYBOARD=1 -DSOLAR_OS_BOARD_KEY_SHORT_INPUT_KEY=SOLAR_OS_KEY_ENTER
@@ -365,7 +365,7 @@ TARGETS += shutdown_test
 shutdown_test: shutdown_test.c $(ROOT)/src/services/solar_os_shutdown.c
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services $< -o $@
 
-jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
+jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
 		$(ROOT)/src/services/solar_os_native_jobs.c $(ROOT)/src/solar_os_jobs.h \
 		$(ROOT)/include/solar_os_native_jobs_abi.h $(ROOT)/src/services/generated/native_jobs_dispatch.inc
 	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=0 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
@@ -587,11 +587,11 @@ epd_ssd1677_test: epd_ssd1677_test.c $(ROOT)/src/drivers/epd_ssd1677.c $(ROOT)/s
 irc_protocol_test: irc_protocol_test.c $(ROOT)/src/services/solar_os_irc_protocol.c
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -I$(ROOT)/src/services $^ -o $@
 
-messages_app_test: $(ROOT)/src/apps/solar_os_messages.c $(ROOT)/src/services/solar_os_tui_widgets.c
+messages_app_test: $(ROOT)/src/apps/solar_os_messages.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c
 messages_app_test: $(ROOT)/src/shell/solar_os_shell_parse.c
 messages_app_test: override CFLAGS += -I$(ROOT)/src/apps -I$(ROOT)/src/shell
 messages_app_test: private MESSAGES_DISCOVERY =
-messages_app_test: private MESSAGES_WIDGETS = $(ROOT)/src/services/solar_os_tui_widgets.c
+messages_app_test: private MESSAGES_WIDGETS = $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c
 messages_app_test: private MESSAGES_WORKER_PARSE = $(ROOT)/src/shell/solar_os_shell_parse.c
 
 messaging_service_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_MESSAGING=1 -DSOLAR_OS_PACKAGE_SERVICE_CONTACTS=1 -DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES=1 -DSOLAR_OS_TEST_NATIVE_MESSAGE_PROVIDER=1
@@ -908,9 +908,9 @@ ble_service_test: ble_service_test.c ble_test_support.c $(ROOT)/src/services/sol
 	$(CC) $(CFLAGS) -D_POSIX_C_SOURCE=200809L -pthread -include compat.h -Ible_stubs -I. -I$(ROOT)/src/services \
 		ble_service_test.c ble_test_support.c $(ROOT)/src/services/solar_os_ble.c -o $@
 
-writer_buffer_test: writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c $(WRITER_DIR)/solar_os_writer_buffer.h esp_err.h
-	$(CC) $(CFLAGS) -DSOLAR_OS_WRITER_HOST_TEST -I. -I$(WRITER_DIR) \
-		writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c -o $@
+writer_buffer_test: writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c $(WRITER_DIR)/solar_os_writer_buffer.h $(ROOT)/src/services/solar_os_utf8.c esp_err.h
+	$(CC) $(CFLAGS) -DSOLAR_OS_WRITER_HOST_TEST -I. -I$(WRITER_DIR) -I$(ROOT)/src/services \
+		writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c $(ROOT)/src/services/solar_os_utf8.c -o $@
 
 doc_list_test: CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_DOCUMENT=1
 doc_list_test: $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_native_document_layout.c \
@@ -934,17 +934,24 @@ native_document_api_test: native_document_api_test.c doc_test_support.c \
 
 native_storage_browser_test: native_storage_browser_test.c doc_test_support.c \
         $(ROOT)/src/services/solar_os_native_ui.c $(ROOT)/src/services/solar_os_storage_browser.c \
+        $(ROOT)/src/services/solar_os_storage_dir.c \
         $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/include/solar_os_native_storage_browser_abi.h
 	$(CC) $(CFLAGS) -DSOLAR_OS_PACKAGE_SERVICE_STORAGE_BROWSER=1 -D_GNU_SOURCE \
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) -o $@
 
-writer_files_test: writer_files_test.c $(WRITER_DIR)/solar_os_writer_files.c $(WRITER_DIR)/solar_os_writer_files.h esp_err.h
-	$(CC) $(CFLAGS) -D_GNU_SOURCE -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
+writer_files_test: writer_files_test.c $(WRITER_DIR)/solar_os_writer_files.c $(WRITER_DIR)/solar_os_writer_files.h storage_stage_fixture.h esp_err.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		writer_files_test.c $(WRITER_DIR)/solar_os_writer_files.c -o $@
 
-file_search_test: file_search_test.c $(WRITER_DIR)/solar_os_file_search.h $(ROOT)/src/services/solar_os_text_search.c
-	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
-		file_search_test.c $(ROOT)/src/services/solar_os_text_search.c -o $@
+file_search_test: file_search_test.c $(WRITER_DIR)/solar_os_file_search.h $(ROOT)/src/services/solar_os_text_search.c $(ROOT)/src/services/solar_os_utf8.c
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(WRITER_DIR) \
+		file_search_test.c $(ROOT)/src/services/solar_os_text_search.c $(ROOT)/src/services/solar_os_utf8.c -o $@
+
+files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_files.c \
+        $(ROOT)/src/services/solar_os_storage_dir.c $(ROOT)/src/services/solar_os_storage_walk.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
+		-Ihid_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(WRITER_DIR) \
+		$(filter-out $(WRITER_DIR)/solar_os_files.c,$(filter %.c,$^)) -Wl,--gc-sections -o $@
 
 file_shortcuts_test: file_shortcuts_test.c $(WRITER_DIR)/solar_os_file_shortcuts.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
@@ -1054,11 +1061,11 @@ uxn_workspace_test: uxn_workspace_test.c $(ROOT)/modules/uxn/main/uxn_workspace.
 uxn_adapter_test: uxn_adapter_test.c $(ROOT)/modules/uxn/main/main.c $(ROOT)/modules/uxn/main/uxn_workspace.h $(UXN_DIR)/uxn_core.h $(UXN_DIR)/uxn_platform.h
 	$(CC) $(CFLAGS) -I$(UXN_DIR) uxn_adapter_test.c -o $@
 
-storage_mounts_test storage_usb_mounts_test: storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c $(ROOT)/src/services/solar_os_storage.h esp_log.h ff.h solar_os_board.h
+storage_mounts_test storage_usb_mounts_test: storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c $(ROOT)/src/services/solar_os_storage_dir.c $(ROOT)/src/services/solar_os_storage.h esp_log.h ff.h solar_os_board.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections -include compat.h \
 		$(if $(filter storage_usb_mounts_test,$@),-DSOLAR_OS_PACKAGE_SERVICE_USB_STORAGE=1,) \
-		-I. -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
-		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c \
+		-I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
+		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c $(ROOT)/src/services/solar_os_storage_dir.c \
 		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
 
 json_scan_test: json_scan_test.c $(ROOT)/src/services/solar_os_json_scan.c $(ROOT)/src/services/solar_os_json_scan.h esp_err.h
@@ -1561,12 +1568,11 @@ terminal_geometry_test: terminal_geometry_test.c $(ROOT)/src/services/solar_os_t
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src -I$(ROOT)/src/services terminal_geometry_test.c \
 		$(ROOT)/src/services/solar_os_terminal_geometry.c -o $@
 
-app_exit_result_test: app_exit_result_test.c $(ROOT)/src/solar_os.c $(ROOT)/src/solar_os.h $(ROOT)/src/shell/solar_os_shell_io.c $(ROOT)/src/shell/solar_os_shell_io.h
+app_exit_result_test: app_exit_result_test.c $(ROOT)/src/solar_os.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os.h $(ROOT)/src/shell/solar_os_shell_io.c $(ROOT)/src/shell/solar_os_shell_io.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections \
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		-I$(ROOT)/src/shell \
-		-I$(ROOT)/components/u8g2/src/clib app_exit_result_test.c \
-		$(ROOT)/src/solar_os.c $(ROOT)/src/shell/solar_os_shell_io.c \
+		-I$(ROOT)/components/u8g2/src/clib $(filter %.c,$^) \
 		-Wl,--gc-sections -o $@
 
 terminal_preferences_sticky_test: override CFLAGS += -DSOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE=2
@@ -1581,16 +1587,16 @@ $(EXPANSION_PROFILES_HEADER): $(ROOT)/boards/expansion_drivers.toml $(ROOT)/scri
 		--packages "expansion_ssd1306 expansion_ssd1683 driver_display_st7305 expansion_ssd1685 expansion_uc8179 expansion_uc8279" --output $@
 
 expansion_tui_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1
-expansion_tui_test: expansion_tui_test.c $(ROOT)/src/shell/solar_os_shell_expansion_tui.c $(ROOT)/src/services/solar_os_tui_widgets.c $(EXPANSION_PROFILES_HEADER)
+expansion_tui_test: expansion_tui_test.c $(ROOT)/src/shell/solar_os_shell_expansion_tui.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c $(EXPANSION_PROFILES_HEADER)
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
 		-Iexpansion_stubs -I. -I$(MANUAL_GENERATED_DIR) -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(ROOT)/src/apps \
 		-I$(ROOT)/components/u8g2/src/clib \
-		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c -Wl,--gc-sections -o $@
+		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c -Wl,--gc-sections -o $@
 
-tui_widgets_test: tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_tui_widgets.h
+tui_widgets_test: tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c $(ROOT)/src/services/solar_os_tui_widgets.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections -I. \
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell \
-		tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c \
+		tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c \
 		-Wl,--gc-sections -o $@
 
 wireguard_crypto_test: wireguard_crypto_test.c $(ROOT)/components/wireguard_lwip/src/crypto.c $(ROOT)/components/wireguard_lwip/src/crypto/refc/x25519.c
@@ -1706,6 +1712,7 @@ test: $(TARGETS)
 	./writer_files_test
 	./file_shortcuts_test
 	./file_search_test
+	./files_paths_test
 	./sketch_canvas_test
 	./launcher_layout_test
 	./display_layout_test

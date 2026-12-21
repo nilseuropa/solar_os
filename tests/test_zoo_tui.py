@@ -15,7 +15,11 @@ class ZooTuiTest(unittest.TestCase):
         widgets = production_functions((ROOT / "src/services/solar_os_tui_widgets.c").read_text(), (
             "solar_os_tui_screen_fullscreen", "solar_os_tui_screen_bottom_rows",
             "solar_os_tui_screen_content_rows", "solar_os_tui_screen_content_end",
-            "solar_os_tui_screen_key", "solar_os_tui_viewport_reconcile", "solar_os_tui_viewport_key"))
+            "solar_os_tui_screen_key", "solar_os_tui_viewport_reconcile", "solar_os_tui_viewport_key",
+            "solar_os_tui_input_key", "solar_os_tui_input_text"))
+        widgets += "\n" + production_functions(
+            (ROOT / "src/services/solar_os_tui_widgets.h").read_text(),
+            ("solar_os_tui_event_key", "solar_os_tui_key_defers_text", "solar_os_tui_input_event"))
         fixture = (ROOT / "tests/host/zoo_tui_test.inc").read_text()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp, "test.c")
@@ -27,6 +31,7 @@ class ZooTuiTest(unittest.TestCase):
                 "-include", str(ROOT / "tests/host/compat.h"), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/services"), "-I", str(ROOT / "include"),
                 "-I", str(ROOT / "src/apps"),
-                str(path), "-o", str(binary),
+                str(path), str(ROOT / "src/services/solar_os_utf8.c"),
+                str(ROOT / "src/services/solar_os_text_search.c"), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)

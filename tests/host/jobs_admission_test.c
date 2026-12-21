@@ -63,7 +63,16 @@ esp_err_t solar_os_log_write(solar_os_log_level_t level, const char *tag, const 
 int64_t esp_timer_get_time(void) { return 0; }
 const char *esp_err_to_name(esp_err_t error) { (void)error; return "test error"; }
 static esp_err_t start(solar_os_context_t *ctx, int argc, char **argv)
-{ (void)ctx; (void)argv; assert(!depth && argc == 0); ++starts; return ESP_OK; }
+{
+    (void)ctx;
+    assert(!depth);
+    if (argc != 0) {
+        assert(argc == 1 && strlen(argv[0]) == 511U);
+        for (size_t i = 0; i < 511U; i++) assert(argv[0][i] == 'x');
+    }
+    ++starts;
+    return ESP_OK;
+}
 static void stop(solar_os_context_t *ctx) { (void)ctx; assert(!depth); ++stops; }
 static void detail(solar_os_context_t *ctx)
 {
@@ -125,7 +134,12 @@ int main(void)
     job_retry_pending_start(0,NULL);
     assert(!descriptor && !allocations && !exit_hook && starts == 1);
     /* Ordinary queued admission still runs exactly once. */
-    register_job(); can_create = false; assert(!solar_os_jobs_start(NULL,"dynamic",0,NULL));
+    char argument[512];
+    memset(argument, 'x', sizeof(argument) - 1U);
+    argument[sizeof(argument) - 1U] = '\0';
+    char *args[] = {argument};
+    register_job(); can_create = false; assert(!solar_os_jobs_start(NULL,"dynamic",1,args));
+    memset(argument, 'y', sizeof(argument) - 1U);
     can_create = true; job_retry_pending_start(0,NULL); assert(starts == 2 && !allocations);
     release_job(); assert(stops == 2 && !depth && !allocations);
     register_job();

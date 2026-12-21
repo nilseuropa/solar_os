@@ -2701,6 +2701,7 @@ void app_main(void)
             if (shell_terminal != NULL) {
                 solar_os_terminal_init(shell_terminal, display_u8g2);
                 terminal = shell_terminal;
+                solar_os_context_clear_arguments(&os_ctx);
                 solar_os_context_init(&os_ctx, terminal, &gfx);
                 ESP_ERROR_CHECK(solar_os_sessions_init(&os_ctx,
                                                        shell_terminal,

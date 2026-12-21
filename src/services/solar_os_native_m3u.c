@@ -90,8 +90,9 @@ static int playlist_get(solar_os_native_handle_t id, size_t index, solar_os_m3u_
     int result = solar_os_native_handle_acquire_exclusive(id, PLAYLIST_KIND, &state);
     if (result) return result;
     const solar_os_media_playlist_t *list = state;
-    if (index < list->count) *entry = list->entries[index];
-    else result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    if (index >= list->count) result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    else if (strlen(list->entries[index].path) >= sizeof(entry->path)) result = SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+    else solar_os_m3u_display_item(&list->entries[index], entry);
     solar_os_native_handle_release_exclusive(id);
     return result;
 }
@@ -109,7 +110,7 @@ static int playlist_refresh(solar_os_native_handle_t id)
 static int playlist_import(solar_os_native_handle_t id, const char *path)
 {
     if (!path || !path[0]) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    char resolved[SOLAR_OS_STORAGE_PATH_MAX];
+    char resolved[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t err = solar_os_storage_resolve_path(path, resolved, sizeof(resolved));
     if (err != ESP_OK) return solar_os_native_result(err);
     void *state;

@@ -39,6 +39,7 @@ void solar_os_shell_cmd_board(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_clear(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_cd(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv);
+void solar_os_shell_cmd_tree(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_cat(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_daq(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_date(solar_os_context_t *ctx, int argc, char **argv);

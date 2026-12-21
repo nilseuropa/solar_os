@@ -1,7 +1,9 @@
 #pragma once
 
-/* Includes a complete 8x10 GPIO matrix attachment and its scan options. */
-#define SOLAR_OS_SHELL_COMMAND_LINE_MAX 384
+#include "solar_os_path_limits.h"
+
+/* Fits a full path and command options. Relative operands can share the cwd. */
+#define SOLAR_OS_SHELL_COMMAND_LINE_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 64U)
 #define SOLAR_OS_SHELL_COMMAND_ARG_MAX 32
 
 #include <stdbool.h>

@@ -23,33 +23,41 @@ HARNESS = r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include "solar_os_file_search.h"
 #include "solar_os_file_shortcuts.h"
-typedef int solar_os_context_t;
-enum {SOLAR_OS_EVENT_CHAR, SOLAR_OS_EVENT_KEY, SOLAR_OS_EVENT_TICK};
-typedef struct {
-    int type;
-    union {int ch; solar_os_input_key_event_t key;} data;
-} solar_os_event_t;
-enum {FILES_INPUT_NONE, FILES_INPUT_SEARCH, FILES_INPUT_MKDIR};
-typedef struct {char name[32];} files_entry_t;
+#include "solar_os_tui_widgets.h"
+void *solar_os_memory_realloc(void *ptr, size_t size, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return realloc(ptr, size); }
+void solar_os_memory_free(void *ptr) { free(ptr); }
+enum {FILES_INPUT_NONE, FILES_INPUT_SEARCH, FILES_INPUT_MKDIR, FILES_INPUT_ZIP, FILES_INPUT_CONNECT};
+typedef struct {char name[128];} files_entry_t;
 typedef struct {files_entry_t *entries; size_t count, cursor;} files_pane_t;
 static struct {
-    int tui, input_mode;
+    solar_os_tui_t tui;
+    int input_mode;
+    char input[32];
+    solar_os_tui_input_state_t input_state;
     size_t active;
-    bool alt_prefix_pending, busy;
+    bool alt_prefix_pending, suppress_shortcut_text, busy;
     files_pane_t panes[2];
-    solar_os_text_search_state_t search[2];
+    solar_os_file_search_state_t search[2];
     struct {bool running, cancel_requested;} worker;
     struct {bool cancelling;} transaction;
 } files;
 static int dispatched, finished;
-#define SOLAR_OS_TUI_SCREEN_KEY_TOGGLED 1
-static int solar_os_tui_screen_key(int *tui, int ch) {(void)tui; (void)ch; return 0;}
+solar_os_tui_screen_key_action_t solar_os_tui_screen_key(solar_os_tui_t *tui, uint8_t ch)
+{ (void)tui; (void)ch; return SOLAR_OS_TUI_SCREEN_KEY_NONE; }
+solar_os_tui_input_action_t solar_os_tui_input_text(char *text, size_t capacity,
+    solar_os_tui_input_state_t *state, const char *input, size_t length, size_t cells)
+{ (void)text; (void)capacity; (void)state; (void)input; (void)length; (void)cells; assert(false); }
+solar_os_tui_input_action_t solar_os_tui_input_key(char *text, size_t capacity,
+    solar_os_tui_input_state_t *state, uint32_t key, size_t cells)
+{ (void)text; (void)capacity; (void)state; (void)key; (void)cells; assert(false); }
 static void files_render() {}
 static void files_set_message(const char *text) {(void)text;}
-static void solar_os_context_finish(solar_os_context_t *ctx, int result, void *data)
+void solar_os_context_finish(solar_os_context_t *ctx, int result, const char *data)
 {(void)ctx; (void)result; (void)data; finished++;}
 /* STUBS */
 /* SEARCH */
@@ -69,11 +77,28 @@ static void key(int ch, int modifiers, int action)
     dispatched = -1;
     files_event(NULL, &event);
 }
+static void text(const char *text)
+{
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
+    assert(strlen(text) < sizeof(event.data.text));
+    strcpy(event.data.text, text);
+    files_event(NULL, &event);
+}
+
 int main(void)
 {
-    files_entry_t entries[] = {{".."}, {"alpha"}, {"alpine"}, {"myalpha"}, {"beta"}};
-    files.panes[0] = (files_pane_t){.entries = entries, .count = 5};
+    files_entry_t entries[] = {{".."}, {"alpha"}, {"alpine"}, {"myalpha"}, {"beta"}, {"seed"}};
+    files.panes[0] = (files_pane_t){.entries = entries, .count = 6};
     files.panes[1] = files.panes[0];
+    key('s', SOLAR_OS_INPUT_MOD_RIGHT_ALT, SOLAR_OS_INPUT_KEY_PRESS);
+    text("s"); /* Right Alt can generate layout text even for the shortcut. */
+    assert(files.input_mode == FILES_INPUT_SEARCH && files.panes[0].cursor == 0);
+    assert(solar_os_file_search_input(&files.search[0])[0] == 0);
+    key('s', SOLAR_OS_INPUT_MOD_RIGHT_ALT, SOLAR_OS_INPUT_KEY_RELEASE);
+    key('s', 0, SOLAR_OS_INPUT_KEY_PRESS);
+    text("s");
+    assert(files.panes[0].cursor == 5 && !strcmp(files.search[0].input, "s"));
+    character(SOLAR_OS_KEY_ESCAPE);
     character(0x13); /* Port shell Ctrl+S. */
     assert(files.input_mode == FILES_INPUT_SEARCH);
     character('a'); character('l');
@@ -109,6 +134,22 @@ int main(void)
     files.input_mode = FILES_INPUT_MKDIR;
     key('s', SOLAR_OS_INPUT_MOD_LEFT_ALT, SOLAR_OS_INPUT_KEY_PRESS);
     assert(files.input_mode == FILES_INPUT_MKDIR); /* Don't replace another prompt. */
+    char first[128], second[128];
+    memset(first, 'x', sizeof(first) - 2U);
+    memcpy(second, first, sizeof(first) - 2U);
+    strcpy(first + sizeof(first) - 2U, "a");
+    strcpy(second + sizeof(second) - 2U, "b");
+    solar_os_file_search_state_t search = {0};
+    strcpy(files.panes[0].entries[1].name, first);
+    strcpy(files.panes[0].entries[2].name, second);
+    size_t cursor = 1U;
+    solar_os_file_search_begin(&search, 6U, files_search_segment, &files.panes[0], &cursor);
+    solar_os_file_search_text(&search, second, strlen(second), 6U, files_search_segment,
+                               &files.panes[0], &cursor);
+    assert(cursor == 2U && !strcmp(solar_os_file_search_input(&search), second));
+    solar_os_file_search_release(&search);
+    solar_os_file_search_release(&files.search[0]);
+    solar_os_file_search_release(&files.search[1]);
     return 0;
 }
 '''
@@ -125,12 +166,14 @@ class FileSearchTest(unittest.TestCase):
                 input_source = source[source.index("static bool files_input_event"):]
                 search_branch = block(input_source, "if (files.input_mode == FILES_INPUT_SEARCH)")
                 signature = "static bool files_input_event(" + (
-                    "solar_os_context_t *ctx, uint8_t ch" if app == "files" else "uint8_t ch"
+                    "solar_os_context_t *ctx, uint8_t ch" if app == "files" else
+                    "uint8_t ch, const solar_os_event_t *event"
                 ) + ") {\n"
                 input_handler = signature + ("(void)ctx;\n" if app == "files" else "")
                 input_handler += search_branch + "\nreturn files.input_mode != FILES_INPUT_NONE;\n}"
                 event = block(source, "static bool files_event")
                 event = event.split("\n    switch (ch)", 1)[0]
+                event = event.replace("solar_os_tui_cols(&files.tui)", "80")
                 event += "\n(void)pane; dispatched = ch; return true;\n}"
                 stubs = "static files_pane_t *files_active_pane(void) {return &files.panes[files.active];}\n" if app == "files" else ""
                 stubs += "static void " + ("files_worker_poll" if app == "files" else "files_poll")
@@ -140,10 +183,12 @@ class FileSearchTest(unittest.TestCase):
                 path = Path(directory)
                 (path / "test.c").write_text(harness)
                 compiled = subprocess.run([
-                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                    "-I", str(ROOT / "src"), "-I", str(ROOT / "src/shell"),
                     "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
                     "-I", str(ROOT / "src/apps"), "-I", str(ROOT / "src/services"),
                     str(path / "test.c"), str(ROOT / "src/services/solar_os_text_search.c"),
+                    str(ROOT / "src/services/solar_os_utf8.c"),
                     "-o", str(path / "test"),
                 ], capture_output=True, text=True)
                 self.assertEqual(compiled.returncode, 0, compiled.stderr)

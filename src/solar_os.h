@@ -6,12 +6,11 @@
 
 #include "esp_err.h"
 #include "solar_os_input.h"
+#include "solar_os_arguments.h"
 #include "solar_os_application_types_v1.h"
 #include "solar_os_native_application_events_abi.h"
 #include "solar_os_native_application_lifecycle_abi.h"
 
-#define SOLAR_OS_APP_ARG_MAX 8
-#define SOLAR_OS_APP_ARG_LEN 160
 #define SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX 160
 
 typedef solar_os_application_lifecycle_api_v1_t solar_os_app_t;
@@ -64,10 +63,7 @@ typedef struct solar_os_context {
     bool status_message_pending;
     char status_message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
     solar_os_app_class_t app_class;
-    int argc;
-    char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    /* Optional launch metadata. Apps copy it at start, like argc/argv. */
-    char launch_cwd[SOLAR_OS_APP_ARG_LEN];
+    solar_os_arguments_t launch_arguments;
     /* Descriptor of the app whose lifecycle callback owns this context. */
     const solar_os_app_t *app;
 } solar_os_context_t;
@@ -96,9 +92,12 @@ void solar_os_app_title(const solar_os_app_t *app, solar_os_context_t *ctx,
 typedef struct solar_os_application_scope {
     solar_os_context_t *context;
     const solar_os_app_t *app;
+    const solar_os_arguments_t *arguments;
 } solar_os_application_scope_t;
 void solar_os_application_scope_enter(solar_os_application_scope_t *scope,
                                       const solar_os_app_t *app, solar_os_context_t *ctx);
+void solar_os_application_scope_enter_with_arguments(solar_os_application_scope_t *scope,
+    const solar_os_app_t *app, solar_os_context_t *ctx, const solar_os_arguments_t *arguments);
 void solar_os_application_scope_leave(solar_os_application_scope_t *scope);
 solar_os_context_t *solar_os_application_context(void);
 const solar_os_app_t *solar_os_application_descriptor(void);
@@ -206,6 +205,14 @@ bool solar_os_context_take_session_request(solar_os_context_t *ctx,
                                            solar_os_session_request_type_t *type,
                                            uint8_t *session_id);
 void solar_os_context_reboot(solar_os_context_t *ctx, const char *status);
+esp_err_t solar_os_context_set_arguments(solar_os_context_t *ctx, int argc, char **argv, const char *cwd);
+esp_err_t solar_os_context_request_launch_at(solar_os_context_t *ctx, const solar_os_app_t *app,
+    int argc, char **argv, solar_os_launch_policy_t policy, const char *cwd);
+const char *solar_os_context_launch_cwd(const solar_os_context_t *ctx);
+static inline void solar_os_context_clear_arguments(solar_os_context_t *ctx)
+{
+    solar_os_arguments_clear(&ctx->launch_arguments);
+}
 int solar_os_context_argc(const solar_os_context_t *ctx);
 const char *solar_os_context_argv(const solar_os_context_t *ctx, int index);
 uint32_t solar_os_app_tick_interval_ms(const solar_os_app_t *app,

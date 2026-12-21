@@ -731,12 +731,18 @@ static void messages_action(solar_os_context_t *ctx, uint8_t ch)
     }
 }
 
-static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
+static void messages_edit_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    bool enter = ch == '\r' || ch == '\n';
-    if (messages_app.mode == MESSAGES_WORKER_COMMAND) {
-        solar_os_tui_input_action_t action = solar_os_tui_input_key(messages_app.edit, sizeof(messages_app.edit),
-            &messages_app.input, enter ? SOLAR_OS_KEY_ENTER : ch, solar_os_tui_cols(&messages_app.tui) - 2);
+    const bool worker = messages_app.mode == MESSAGES_WORKER_COMMAND;
+    size_t capacity = sizeof(messages_app.edit);
+    if (!worker) {
+        capacity = messages_app.form_name_edit ? sizeof(messages_app.form_name) :
+            messages_app.settings.fields[messages_app.edit_field].capacity;
+    }
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(messages_app.edit, capacity, &messages_app.input, event);
+
+    if (worker) {
         if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
             char command[sizeof(messages_app.edit)];
             char *argv[SOLAR_OS_APP_ARG_MAX];
@@ -756,25 +762,22 @@ static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
         }
         return;
     }
-    if (messages_app.mode == MESSAGES_EDIT_FIELD) {
-        size_t capacity = messages_app.form_name_edit ? sizeof(messages_app.form_name) :
-            messages_app.settings.fields[messages_app.edit_field].capacity;
-        size_t cols = solar_os_tui_cols(&messages_app.tui);
-        solar_os_tui_input_action_t action = solar_os_tui_input_key(messages_app.edit, capacity,
-            &messages_app.input, enter ? SOLAR_OS_KEY_ENTER : ch, cols > 2 ? cols - 2 : 1);
-        if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
-            if (messages_app.form_name_edit) strlcpy(messages_app.form_name, messages_app.edit, sizeof(messages_app.form_name));
-            else {
-                strlcpy(messages_app.settings.data.values[messages_app.edit_field], messages_app.edit,
-                    sizeof(messages_app.settings.data.values[0]));
-                messages_app.settings.data.changed[messages_app.edit_field] = true;
-            }
+    if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
+        if (messages_app.form_name_edit) strlcpy(messages_app.form_name, messages_app.edit, sizeof(messages_app.form_name));
+        else {
+            strlcpy(messages_app.settings.data.values[messages_app.edit_field], messages_app.edit,
+                sizeof(messages_app.settings.data.values[0]));
+            messages_app.settings.data.changed[messages_app.edit_field] = true;
         }
-        if (action == SOLAR_OS_TUI_INPUT_SUBMIT || action == SOLAR_OS_TUI_INPUT_CANCEL) {
-            memset(messages_app.edit, 0, sizeof(messages_app.edit)); messages_app.mode = MESSAGES_FORM;
-        }
-        return;
     }
+    if (action == SOLAR_OS_TUI_INPUT_SUBMIT || action == SOLAR_OS_TUI_INPUT_CANCEL) {
+        memset(messages_app.edit, 0, sizeof(messages_app.edit)); messages_app.mode = MESSAGES_FORM;
+    }
+}
+
+static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
+{
+    bool enter = ch == '\r' || ch == '\n';
     bool confirm = messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_DELETE || messages_app.mode == MESSAGES_CONFIRM_CANCEL;
     if (ch == SOLAR_OS_KEY_ESCAPE || ch == SOLAR_OS_KEY_LEFT || (confirm && (ch == 'n' || ch == 'N'))) {
         solar_os_messaging_settings_clear(&messages_app.settings);
@@ -887,12 +890,14 @@ static bool messages_event(solar_os_context_t *ctx, const solar_os_event_t *even
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) return false;
-    uint8_t ch = (uint8_t)event->data.ch;
+    const bool editing = messages_app.mode == MESSAGES_EDIT_FIELD || messages_app.mode == MESSAGES_WORKER_COMMAND;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && (event->type != SOLAR_OS_EVENT_TEXT || !editing)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) { solar_os_context_finish(ctx, 0, NULL); return true; }
     solar_os_tui_screen_key_action_t screen = solar_os_tui_screen_key(&messages_app.tui, ch);
     if (screen == SOLAR_OS_TUI_SCREEN_KEY_CONSUMED) return true;
     if (screen == SOLAR_OS_TUI_SCREEN_KEY_TOGGLED) { messages_render(); return true; }
+    if (editing) { messages_edit_event(ctx, event); messages_render(); return true; }
     if (messages_app.mode != MESSAGES_BROWSE) { messages_menu_event(ctx, ch); messages_render(); return true; }
     if (ch == 'q') { solar_os_context_finish(ctx, 0, NULL); return true; }
     if (ch == '\t') {
@@ -924,7 +929,7 @@ static bool messages_event(solar_os_context_t *ctx, const solar_os_event_t *even
 
 const solar_os_app_t solar_os_messages_app = {
     .name = "messages", .summary = "manage messaging instances, connections, and history",
-    .app_class = SOLAR_OS_APP_CLASS_TUI, .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .app_class = SOLAR_OS_APP_CLASS_TUI, .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = messages_start, .stop = messages_stop, .suspend = messages_suspend,
     .resume = messages_resume, .event = messages_event,
     .state_slot = &messages_app_state, .state_size = sizeof(messages_app_state_t),

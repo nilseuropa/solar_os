@@ -1,6 +1,5 @@
 #include "solar_os_less.h"
 
-#include <ctype.h>
 #include <errno.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -16,7 +15,12 @@
 #include "solar_os_memory.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
+#include "solar_os_native_client_ui_utf8.h"
+#include "solar_os_terminal_cells.h"
 #include "solar_os_text_search.h"
+#include "solar_os_tui_cells.h"
+#include "solar_os_tui_widgets.h"
+#include "solar_os_utf8.h"
 
 #define LESS_MAX_BYTES (2U * 1024U * 1024U)
 #define LESS_MESSAGE_MAX 72
@@ -28,8 +32,7 @@ typedef struct {
     size_t len;
     size_t top_offset;
     const char *app_name;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    char display_name[SOLAR_OS_STORAGE_PATH_MAX];
+    const char *display_name;
     solar_os_text_search_state_t search;
     char message[LESS_MESSAGE_MAX];
 } less_state_t;
@@ -51,11 +54,6 @@ static solar_os_shell_io_t *less_io(solar_os_context_t *ctx)
 static const char *less_app_name(void)
 {
     return less_state.app_name != NULL ? less_state.app_name : "less";
-}
-
-static bool less_is_printable(uint8_t ch)
-{
-    return isprint(ch) || ch >= 0xa0;
 }
 
 static void less_set_message(const char *message)
@@ -160,117 +158,83 @@ static bool less_is_wrap_space(uint8_t ch)
     return ch == ' ' || ch == '\t';
 }
 
-static size_t less_cell_width(uint8_t ch, size_t col)
+typedef struct {
+    size_t end;
+    size_t width;
+    char replacement;
+} less_cell_t;
+
+static less_cell_t less_cell(const solar_os_shell_io_t *io, const char *text,
+                            size_t offset, size_t limit, size_t column)
 {
-    if (ch == '\t') {
-        return LESS_TAB_WIDTH - (col % LESS_TAB_WIDTH);
+    less_cell_t cell = {.end = solar_os_utf8_grapheme_next(text, limit, offset)};
+    if (text[offset] == '\t') {
+        cell.width = LESS_TAB_WIDTH - column % LESS_TAB_WIDTH;
+        cell.replacement = ' ';
+        return cell;
     }
-    return 1;
+
+    const bool wide = solar_os_tui_io_uses_unicode_cells(io);
+    while (offset < cell.end) {
+        uint32_t codepoint;
+        const size_t bytes = solar_os_ui_utf8_decode_checked(text + offset, cell.end - offset, &codepoint);
+        if (!bytes || codepoint < 0x20U || (codepoint >= 0x7fU && codepoint <= 0x9fU)) {
+            cell.width = 1;
+            cell.replacement = '.';
+            return cell;
+        }
+        if (io->kind == SOLAR_OS_SHELL_IO_KIND_TERMINAL) {
+            if (!solar_os_terminal_ignores_combining_codepoint(codepoint)) cell.width++;
+        } else {
+            cell.width += wide ? solar_os_tui_unicode_cell_width(codepoint) : 1U;
+        }
+        offset += bytes;
+    }
+    return cell;
 }
 
-static size_t less_physical_visual_end(size_t offset, size_t cols, size_t *next_offset)
+static size_t less_visual_end(const solar_os_shell_io_t *io, size_t offset,
+                              size_t cols, size_t *next_offset)
 {
-    if (cols == 0) {
-        cols = 1;
-    }
-    if (next_offset != NULL) {
-        *next_offset = offset;
-    }
-    if (offset >= less_state.len) {
-        if (next_offset != NULL) {
-            *next_offset = less_state.len;
-        }
-        return less_state.len;
-    }
-
-    const size_t line_end = less_line_end(offset);
-    if (offset >= line_end) {
-        const size_t next = less_next_line_start(offset);
-        if (next_offset != NULL) {
-            *next_offset = next > offset ? next : less_state.len;
-        }
-        return offset;
-    }
-
+    const char *text = less_state.buffer;
+    const size_t length = less_state.len;
     size_t col = 0;
     size_t end = offset;
     size_t last_space = SIZE_MAX;
     bool saw_nonspace = false;
 
-    for (size_t i = offset; i < line_end; i++) {
-        const uint8_t byte = (uint8_t)less_state.buffer[i];
-        const size_t width = less_cell_width(byte, col);
-        if (col > 0 && col + width > cols) {
-            break;
-        }
-
-        col += width;
-        end = i + 1;
-
-        if (less_is_wrap_space(byte)) {
-            if (saw_nonspace) {
-                last_space = i;
-            }
+    while (end < length && text[end] != '\n' && text[end] != '\r') {
+        const less_cell_t cell = less_cell(io, text, end, length, col);
+        if (end > offset && cell.width > cols - col) break;
+        if (less_is_wrap_space((uint8_t)text[end])) {
+            if (saw_nonspace) last_space = end;
         } else {
             saw_nonspace = true;
         }
-
-        if (col >= cols) {
-            break;
-        }
+        end = cell.end;
+        col += cell.width < cols - col ? cell.width : cols - col;
     }
 
-    if (end >= line_end) {
-        if (next_offset != NULL) {
-            *next_offset = less_next_line_start(offset);
-        }
-        return line_end;
+    if (end >= length || text[end] == '\n' || text[end] == '\r') {
+        *next_offset = less_next_line_start(end);
+        return end;
     }
 
-    if (last_space != SIZE_MAX && last_space > offset) {
-        size_t next = last_space + 1;
-        while (next < line_end && less_is_wrap_space((uint8_t)less_state.buffer[next])) {
-            next++;
-        }
-        if (next > offset) {
-            if (next_offset != NULL) {
-                *next_offset = next;
-            }
-            return last_space;
-        }
-    }
-
-    if (end <= offset) {
-        end = offset + 1;
-    }
-    if (next_offset != NULL) {
-        size_t next = end;
-        if (end > offset) {
-            while (next < line_end && less_is_wrap_space((uint8_t)less_state.buffer[next])) {
-                next++;
-            }
-        }
-        *next_offset = next > offset ? next : end;
-    }
+    if (last_space != SIZE_MAX) end = last_space;
+    size_t next = end;
+    while (next < length && less_is_wrap_space((uint8_t)text[next])) next++;
+    *next_offset = next;
     return end;
 }
 
-static size_t less_visual_end(size_t offset, size_t cols, size_t *next_offset)
+static size_t less_next_visual_start(const solar_os_shell_io_t *io, size_t offset, size_t cols)
 {
-    return less_physical_visual_end(offset, cols, next_offset);
-}
-
-static size_t less_next_visual_start(size_t offset, size_t cols)
-{
-    size_t next = offset;
-    (void)less_visual_end(offset, cols, &next);
-    if (next <= offset && offset < less_state.len) {
-        next = offset + 1;
-    }
+    size_t next;
+    (void)less_visual_end(io, offset, cols, &next);
     return next;
 }
 
-static size_t less_visual_start_for_offset(size_t offset, size_t cols)
+static size_t less_visual_start_for_offset(const solar_os_shell_io_t *io, size_t offset, size_t cols)
 {
     if (offset > less_state.len) {
         offset = less_state.len;
@@ -278,7 +242,7 @@ static size_t less_visual_start_for_offset(size_t offset, size_t cols)
 
     size_t current = less_line_start_for(offset);
     while (current < offset) {
-        const size_t next = less_next_visual_start(current, cols);
+        const size_t next = less_next_visual_start(io, current, cols);
         if (next > offset || next <= current) {
             break;
         }
@@ -287,7 +251,7 @@ static size_t less_visual_start_for_offset(size_t offset, size_t cols)
     return current;
 }
 
-static size_t less_previous_visual_start(size_t offset, size_t cols)
+static size_t less_previous_visual_start(const solar_os_shell_io_t *io, size_t offset, size_t cols)
 {
     if (offset == 0 || less_state.len == 0) {
         return 0;
@@ -304,32 +268,64 @@ static size_t less_previous_visual_start(size_t offset, size_t cols)
         line_start = previous_line;
     }
 
-    size_t previous = line_start;
     size_t current = line_start;
     while (current < offset) {
-        const size_t next = less_next_visual_start(current, cols);
+        const size_t next = less_next_visual_start(io, current, cols);
         if (next >= offset || next <= current) {
-            return previous;
+            break;
         }
-        previous = current;
         current = next;
     }
-    return previous;
+    return current;
 }
 
-static void less_write_inverse_line(solar_os_shell_io_t *io, const char *text)
+static size_t less_write_cell(solar_os_shell_io_t *io, const char *text, size_t offset,
+                              less_cell_t cell, size_t column, size_t available)
 {
+    if (cell.replacement || cell.width > available) {
+        const char fill = cell.replacement ? cell.replacement : '.';
+        const size_t count = cell.width < available ? cell.width : available;
+        for (size_t i = 0; i < count; i++) solar_os_shell_io_put_char(io, fill);
+        return count;
+    }
+    if (cell.width || column) {
+        solar_os_shell_io_write_len(io, text + offset, cell.end - offset);
+    }
+    return cell.width;
+}
+
+static void less_render_header(solar_os_shell_io_t *io)
+{
+    char detail[SOLAR_OS_TEXT_SEARCH_QUERY_MAX + LESS_MESSAGE_MAX + 32];
+    const unsigned percent =
+        less_state.len == 0 ? 100U : (unsigned)(((uint64_t)less_state.top_offset * 100ULL) /
+                                                (uint64_t)less_state.len);
+    if (less_state.search.input_active) {
+        snprintf(detail, sizeof(detail), "  Find: %s_", less_state.search.input);
+    } else if (less_state.message[0] != '\0') {
+        snprintf(detail, sizeof(detail), "  %u%%  %s", percent, less_state.message);
+    } else {
+        snprintf(detail, sizeof(detail), "  %u%%", percent);
+    }
+
+    const char *parts[] = {less_app_name(), " ", less_state.display_name, detail};
     const size_t cols = solar_os_shell_io_cols(io);
     size_t written = 0;
-
     solar_os_shell_io_set_cursor(io, 0, 0);
     solar_os_shell_io_set_inverse(io, true);
-    while (text != NULL && text[written] != '\0' && written < cols) {
-        solar_os_shell_io_put_char(io,
-                                   less_is_printable((uint8_t)text[written]) ?
-                                       text[written] :
-                                       '.');
-        written++;
+    bool clipped = false;
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]) && !clipped && written < cols; i++) {
+        const char *text = parts[i] != NULL ? parts[i] : "";
+        const size_t length = strlen(text);
+        for (size_t offset = 0; offset < length; ) {
+            const less_cell_t cell = less_cell(io, text, offset, length, written);
+            if (cell.width > cols - written) {
+                clipped = true;
+                break;
+            }
+            written += less_write_cell(io, text, offset, cell, written, cols - written);
+            offset = cell.end;
+        }
     }
     while (written < cols) {
         solar_os_shell_io_put_char(io, ' ');
@@ -338,88 +334,29 @@ static void less_write_inverse_line(solar_os_shell_io_t *io, const char *text)
     solar_os_shell_io_set_inverse(io, false);
 }
 
-static void less_render_header(solar_os_shell_io_t *io)
+static size_t less_render_text_row(solar_os_shell_io_t *io, size_t row, size_t offset, size_t cols)
 {
-    char header[SOLAR_OS_STORAGE_PATH_MAX + SOLAR_OS_TEXT_SEARCH_QUERY_MAX + LESS_MESSAGE_MAX + 32];
-    const unsigned percent =
-        less_state.len == 0 ? 100U : (unsigned)(((uint64_t)less_state.top_offset * 100ULL) /
-                                                (uint64_t)less_state.len);
-
-    if (less_state.search.input_active) {
-        snprintf(header,
-                 sizeof(header),
-                 "%s %s  Find: %s_",
-                 less_app_name(),
-                 less_state.display_name,
-                 less_state.search.input);
-    } else if (less_state.message[0] != '\0') {
-        snprintf(header,
-                 sizeof(header),
-                 "%s %s  %u%%  %s",
-                 less_app_name(),
-                 less_state.display_name,
-                 percent,
-                 less_state.message);
-    } else {
-        snprintf(header,
-                 sizeof(header),
-                 "%s %s  %u%%",
-                 less_app_name(),
-                 less_state.display_name,
-                 percent);
-    }
-
-    less_write_inverse_line(io, header);
-}
-
-static bool less_source_highlighted(size_t offset)
-{
-    return less_state.search.match_valid &&
-        offset >= less_state.search.match.offset &&
-        offset < less_state.search.match.offset + less_state.search.match.length;
-}
-
-static void less_write_source_byte(solar_os_shell_io_t *io,
-                                   uint8_t byte,
-                                   size_t source_offset,
-                                   size_t *visual_col,
-                                   size_t *written,
-                                   size_t cols)
-{
-    const bool is_tab = byte == '\t';
-    const size_t span = less_cell_width(byte, *visual_col);
-
-    solar_os_shell_io_set_inverse(io, less_source_highlighted(source_offset));
-    for (size_t j = 0; j < span && *written < cols; j++) {
-        if (is_tab) {
-            solar_os_shell_io_put_char(io, ' ');
-        } else {
-            solar_os_shell_io_put_char(io, less_is_printable(byte) ? (char)byte : '.');
-        }
-        (*written)++;
-        (*visual_col)++;
-    }
-}
-
-static void less_render_physical_text_row(solar_os_shell_io_t *io, size_t row, size_t row_start)
-{
-    const size_t cols = less_cols_or_one(io);
-    size_t next = row_start;
-    const size_t row_end = less_physical_visual_end(row_start, cols, &next);
-    size_t visual_col = 0;
-    size_t written = 0;
+    const char *text = less_state.buffer;
+    const solar_os_text_search_match_t *match = &less_state.search.match;
+    size_t next;
+    const size_t end = less_visual_end(io, offset, cols, &next);
+    size_t column = 0;
+    bool inverse = false;
 
     solar_os_shell_io_set_cursor(io, row, 0);
-    for (size_t i = row_start; i < row_end && written < cols; i++) {
-        const uint8_t byte = (uint8_t)less_state.buffer[i];
-        less_write_source_byte(io, byte, i, &visual_col, &written, cols);
+    while (offset < end) {
+        const less_cell_t cell = less_cell(io, text, offset, end, column);
+        const bool highlighted = less_state.search.match_valid &&
+            cell.end > match->offset && offset < match->offset + match->length;
+        if (highlighted != inverse) {
+            inverse = highlighted;
+            solar_os_shell_io_set_inverse(io, inverse);
+        }
+        column += less_write_cell(io, text, offset, cell, column, cols - column);
+        offset = cell.end;
     }
-    solar_os_shell_io_set_inverse(io, false);
-}
-
-static void less_render_text_row(solar_os_shell_io_t *io, size_t row, size_t row_start)
-{
-    less_render_physical_text_row(io, row, row_start);
+    if (inverse) solar_os_shell_io_set_inverse(io, false);
+    return next;
 }
 
 static void less_render(solar_os_context_t *ctx)
@@ -432,24 +369,19 @@ static void less_render(solar_os_context_t *ctx)
     size_t offset = less_state.top_offset;
     const size_t rows = less_text_rows(io);
     const size_t cols = less_cols_or_one(io);
-    for (size_t row = 0; row < rows; row++) {
-        if (offset < less_state.len || (less_state.len == 0 && row == 0)) {
-            less_render_text_row(io, row + 1, offset);
-        }
-        if (offset >= less_state.len) {
-            continue;
-        }
-        offset = less_next_visual_start(offset, cols);
+    for (size_t row = 0; row < rows && offset < less_state.len; row++) {
+        offset = less_render_text_row(io, row + 1U, offset, cols);
     }
     solar_os_shell_io_flush(io);
 }
 
 static void less_move_down(solar_os_context_t *ctx, size_t lines)
 {
-    const size_t cols = less_cols_or_one(less_io(ctx));
+    solar_os_shell_io_t *io = less_io(ctx);
+    const size_t cols = less_cols_or_one(io);
 
     for (size_t i = 0; i < lines; i++) {
-        const size_t next = less_next_visual_start(less_state.top_offset, cols);
+        const size_t next = less_next_visual_start(io, less_state.top_offset, cols);
         if (next >= less_state.len) {
             break;
         }
@@ -460,10 +392,11 @@ static void less_move_down(solar_os_context_t *ctx, size_t lines)
 
 static void less_move_up(solar_os_context_t *ctx, size_t lines)
 {
-    const size_t cols = less_cols_or_one(less_io(ctx));
+    solar_os_shell_io_t *io = less_io(ctx);
+    const size_t cols = less_cols_or_one(io);
 
     for (size_t i = 0; i < lines; i++) {
-        const size_t previous = less_previous_visual_start(less_state.top_offset, cols);
+        const size_t previous = less_previous_visual_start(io, less_state.top_offset, cols);
         if (previous == less_state.top_offset) {
             break;
         }
@@ -495,7 +428,7 @@ static void less_move_bottom(solar_os_context_t *ctx)
     const size_t cols = less_cols_or_one(io);
 
     for (size_t i = 0; i < rows; i++) {
-        const size_t previous = less_previous_visual_start(offset, cols);
+        const size_t previous = less_previous_visual_start(io, offset, cols);
         offset = previous;
         if (offset == 0) {
             break;
@@ -507,11 +440,12 @@ static void less_move_bottom(solar_os_context_t *ctx)
 
 static void less_apply_match(solar_os_context_t *ctx, size_t offset)
 {
-    const size_t cols = less_cols_or_one(less_io(ctx));
+    solar_os_shell_io_t *io = less_io(ctx);
+    const size_t cols = less_cols_or_one(io);
 
     less_state.search.match.offset = offset;
     less_state.search.match_valid = true;
-    less_state.top_offset = less_visual_start_for_offset(offset, cols);
+    less_state.top_offset = less_visual_start_for_offset(io, offset, cols);
 }
 
 static bool less_find_search(solar_os_context_t *ctx, bool forward, bool next)
@@ -563,7 +497,8 @@ static void less_cancel_search(void)
     less_set_message("");
 }
 
-static bool less_handle_search_input(solar_os_context_t *ctx, uint8_t ch)
+static bool less_handle_search_input(solar_os_context_t *ctx, uint8_t ch,
+                                     const solar_os_event_t *event)
 {
     switch (ch) {
     case SOLAR_OS_KEY_ESCAPE:
@@ -573,13 +508,9 @@ static bool less_handle_search_input(solar_os_context_t *ctx, uint8_t ch)
     case '\n':
         less_submit_search(ctx);
         break;
-    case '\b':
-    case 0x7fU:
-        (void)solar_os_text_search_input_backspace(&less_state.search);
-        break;
     default:
-        if (less_is_printable(ch)) {
-            (void)solar_os_text_search_input_append(&less_state.search, (char)ch);
+        if (solar_os_tui_input_tail_event(less_state.search.input, sizeof(less_state.search.input), event)) {
+            less_state.search.input_len = strlen(less_state.search.input);
         }
         break;
     }
@@ -588,10 +519,10 @@ static bool less_handle_search_input(solar_os_context_t *ctx, uint8_t ch)
     return true;
 }
 
-static esp_err_t less_load_file(void)
+static esp_err_t less_load_file(const char *path)
 {
     struct stat st;
-    if (stat(less_state.path, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
         less_set_message("not a file");
         return ESP_ERR_NOT_FOUND;
     }
@@ -609,7 +540,7 @@ static esp_err_t less_load_file(void)
         return ESP_ERR_NO_MEM;
     }
 
-    FILE *file = fopen(less_state.path, "rb");
+    FILE *file = fopen(path, "rb");
     if (file == NULL) {
         solar_os_memory_free(buffer);
         char message[sizeof(less_state.message)];
@@ -642,7 +573,7 @@ static esp_err_t less_load_manual(const char *id)
         return ESP_ERR_NOT_FOUND;
     }
     less_state.app_name = "man";
-    strlcpy(less_state.display_name, page->id, sizeof(less_state.display_name));
+    less_state.display_name = page->id;
     return solar_os_manual_load_body(page,
                                      &less_state.buffer,
                                      &less_state.len,
@@ -672,16 +603,20 @@ static esp_err_t less_start_common(solar_os_context_t *ctx, const char *app_name
         less_render(ctx);
         return ESP_OK;
     }
-    strlcpy(less_state.display_name, arg != NULL ? arg : "", sizeof(less_state.display_name));
-
-    esp_err_t err = solar_os_storage_resolve_path(arg, less_state.path, sizeof(less_state.path));
-    if (err != ESP_OK) {
-        less_set_message(err == ESP_ERR_INVALID_SIZE ? "path too long" : "invalid path");
-        solar_os_context_finish(ctx, 1, less_state.message);
+    less_state.display_name = arg;
+    char *path = solar_os_memory_alloc(SOLAR_OS_STORAGE_LONG_PATH_MAX,
+                                      SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "less.path");
+    if (path == NULL) {
+        solar_os_context_finish(ctx, 1, "out of memory");
         return ESP_OK;
     }
-
-    err = less_load_file();
+    esp_err_t err = solar_os_storage_resolve_path(arg, path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
+    if (err == ESP_OK) {
+        err = less_load_file(path);
+    } else {
+        less_set_message(err == ESP_ERR_INVALID_SIZE ? "path too long" : "invalid path");
+    }
+    solar_os_memory_free(path);
     if (err != ESP_OK) {
         solar_os_context_finish(ctx, 1, less_state.message);
         return ESP_OK;
@@ -708,18 +643,17 @@ static void less_stop(solar_os_context_t *ctx)
 
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    if (event == NULL || event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    if (event == NULL) return false;
+    uint8_t ch;
+    const bool key = solar_os_tui_event_key(event, &ch);
+    if (!key && (event->type != SOLAR_OS_EVENT_TEXT || !less_state.search.input_active)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
     }
 
     if (less_state.search.input_active) {
-        return less_handle_search_input(ctx, ch);
+        return less_handle_search_input(ctx, ch, event);
     }
 
     switch (ch) {
@@ -778,6 +712,7 @@ const solar_os_app_t solar_os_less_app = {
     .name = "less",
     .summary = "text file pager",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
+    .flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = less_start,
     .stop = less_stop,
     .event = less_event,

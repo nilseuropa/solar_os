@@ -14,6 +14,7 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_storage.h"
+#include "solar_os_terminal.h"
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -73,6 +74,13 @@ static bool native_shell_cancelled(void *user)
     if (code != ESP_OK && code != ESP_ERR_TIMEOUT) return true;
     for (size_t i = 0; i < count; ++i)
         if ((uint8_t)keys[i] == SOLAR_OS_KEY_APP_EXIT || keys[i] == 0x1d || keys[i] == 0x03) return true;
+
+    /* The command is blocking the shell's regular redraw. */
+    if (!solar_os_context_graphics_active(ctx) &&
+        solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
+        solar_os_terminal_needs_draw(io->terminal)) {
+        (void)solar_os_shell_io_flush(io);
+    }
     return false;
 }
 
