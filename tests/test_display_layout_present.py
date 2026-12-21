@@ -6,6 +6,7 @@ import unittest
 
 from tests.test_foreground_presenter import production_functions
 from tests.test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,7 +24,7 @@ class DisplayLayoutPresentTest(unittest.TestCase):
         ))
         fixture = (ROOT / "tests/host/display_layout_sessions_test.inc").read_text()
         run_c(fixture.replace("/* FUNCTIONS */", "\n".join(records) + "\n" + functions),
-              "-fsanitize=address,undefined", "-no-pie")
+              "-fsanitize=address,undefined", *host_sanitizer_flags())
 
     def test_streaming_frames_with_real_u8g2(self):
         source = (ROOT / "src/services/solar_os_display_layout.c").read_text()
@@ -41,14 +42,14 @@ class DisplayLayoutPresentTest(unittest.TestCase):
                 "u8g2_setup", "u8g2_buffer", "u8g2_font", "u8g2_ll_hvline", "u8g2_hvline",
                 "u8g2_intersection", "u8g2_box", "u8x8_setup", "u8x8_display", "u8x8_cad", "u8x8_byte")]
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-Wno-unused-parameter", "-Wno-sign-compare", "-ffunction-sections", "-fdata-sections",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I" + directory, "-I" + str(ROOT / "tests/host"),
                 "-I" + str(ROOT / "src"), "-I" + str(ROOT / "src/services"),
                 "-idirafter", str(ROOT / "include"),
                 "-I" + str(ROOT / "components/u8g2/src/clib"),
-                *map(str, sources), "-Wl,--gc-sections", "-o", str(path / "test"),
+                *map(str, sources), *host_section_gc_flags(), "-o", str(path / "test"),
             ], check=True)
             subprocess.run([str(path / "test")], check=True)
 
@@ -136,7 +137,7 @@ int main(void)
             path = Path(directory)
             (path / "test.c").write_text(harness.replace("/* PRESENT */", function))
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I" + str(ROOT / "src/services"), "-idirafter", str(ROOT / "include"), str(path / "test.c"),
                 str(ROOT / "src/services/solar_os_display_layout_core.c"),

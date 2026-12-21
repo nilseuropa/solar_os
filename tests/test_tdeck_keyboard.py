@@ -7,6 +7,7 @@ import unittest
 from tests.test_foreground_presenter import production_functions
 from tests.test_shutdown_policy import run_c
 from tests.test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -73,9 +74,9 @@ int main(void) {
             write_keyboard_layouts(tmp)
             binary = Path(tmp, "keyboard")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-D_POSIX_C_SOURCE=200809L",
-                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),

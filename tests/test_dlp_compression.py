@@ -6,6 +6,7 @@ import random
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,7 +17,7 @@ class CompressionTest(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.directory.cleanup)
         library = Path(cls.directory.name) / "dlp.so"
-        subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-shared", "-fPIC", "-O2", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-fsanitize=undefined", "-I" + str(ROOT / "protocol/display_link/include"),
                         str(ROOT / "protocol/display_link/src/sdlp.c"), "-o", str(library)], check=True)
         cls.dlp = ctypes.CDLL(str(library))

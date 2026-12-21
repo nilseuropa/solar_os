@@ -45,7 +45,14 @@ static solar_os_gfx_icon_t drawn_icons[3];
 static size_t icon_count;
 static solar_os_gfx_font_t current_font;
 
+<<<<<<< HEAD
 size_t strlcpy(char *out, const char *in, size_t capacity)
+||||||| parent of 9fc7b183 (Make the host test harness portable across Linux and macOS)
+static size_t strlcpy(char *out, const char *in, size_t capacity)
+=======
+#if !defined(__APPLE__)
+static size_t strlcpy(char *out, const char *in, size_t capacity)
+>>>>>>> 9fc7b183 (Make the host test harness portable across Linux and macOS)
 {
     const size_t len = strlen(in);
     if (capacity > 0) {
@@ -55,6 +62,7 @@ size_t strlcpy(char *out, const char *in, size_t capacity)
     }
     return len;
 }
+#endif
 
 esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len)
 {

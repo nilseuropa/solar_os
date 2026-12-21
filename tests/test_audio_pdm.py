@@ -4,6 +4,7 @@ import tempfile
 import tomllib
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,7 +13,7 @@ class AudioPDMTest(unittest.TestCase):
     def compile_and_run(self, name, production):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, name)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(ROOT / "tests/host/pdm_stubs"), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/drivers"), "-I", str(ROOT / "src/services"),
@@ -46,7 +47,7 @@ class AudioPDMTest(unittest.TestCase):
                 ("clamp_percent_u32", "audio_abs_i16", "audio_capture_format_supported",
                  "solar_os_audio_measure_stream", "audio_measure_capture_stream", "audio_measure_level_locked")))
             binary = tmp / "level"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-I", str(tmp), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/services"), "-I", str(ROOT / "include"),
                 str(ROOT / "tests/host/audio_capture_level_test.c"), "-o", str(binary)], check=True)
@@ -60,8 +61,8 @@ class AudioPDMTest(unittest.TestCase):
                 ("audio_close_playback", "audio_close_capture", "audio_playback_stream_close",
                  "audio_capture_stream_close")))
             binary = tmp / "audio-close"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-I", str(tmp),
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(), "-I", str(tmp),
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "include"), str(ROOT / "tests/host/audio_stream_close_test.c"),
                 "-o", str(binary)], check=True)

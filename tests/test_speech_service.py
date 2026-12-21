@@ -4,6 +4,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -69,7 +70,7 @@ class SpeechServiceTest(unittest.TestCase):
         services = src / "services"
         include = [f"-I{directory}" for directory in (host / "speech_stubs", host / "native_abi_stubs",
                    host, REPOSITORY / "include", src, services)]
-        flags = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *include]
+        flags = ["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", *include]
         subprocess.run([*flags, "-DSOLAR_OS_PACKAGE_SERVICE_SPEECH=0", "-fsyntax-only",
                         str(services / "solar_os_native_speech.c")], check=True)
         with tempfile.TemporaryDirectory() as temporary:

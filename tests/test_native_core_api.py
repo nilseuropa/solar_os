@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -10,8 +11,8 @@ class NativeCoreApiTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary=Path(tmp)/'core'
             subprocess.run([
-                'cc','-std=c11','-Wall','-Wextra','-Werror','-pthread',
-                '-fsanitize=address,undefined','-fno-pie','-no-pie',
+                'cc', *host_sanitizer_flags(),'-std=c11','-Wall','-Wextra','-Werror','-pthread',
+                '-fsanitize=address,undefined',*host_sanitizer_flags(),
                 '-I',str(ROOT/'tests/host/native_abi_stubs'),
                 '-I',str(ROOT/'tests/host/model_bundle_stubs'),
                 '-I',str(ROOT/'tests/host'),'-I',str(ROOT/'include'),

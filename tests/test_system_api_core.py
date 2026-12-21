@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,8 +50,8 @@ static inline TaskHandle_t xTaskCreateStaticPinnedToCore(void (*entry)(void *), 
                                  '{ (void)name; (void)abi; (void)size; return NULL; }\n')
             (stage / 'system_core_providers.inc').write_text(''.join(stubs))
             binary = stage / 'core'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-I', str(stage), '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'),
                 '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 str(ROOT / 'tests/host/system_api_core_test.c'), str(ROOT / 'src/services/solar_os_system_api.c'),

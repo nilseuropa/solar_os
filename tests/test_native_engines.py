@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -89,7 +90,7 @@ int main(void)
 }
 ''')
             subprocess.run([
-                'cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                'cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
                 '-DSOLAR_OS_PACKAGE_SERVICE_ENGINES=1', '-include', str(fixtures / 'compat.h'),
                 *['-I' + str(path) for path in (stage, fixtures / 'registry_stubs', fixtures, ROOT / 'include', ROOT / 'src', services)],
                 str(stage / 'test.c'), str(services / 'solar_os_engines.c'),

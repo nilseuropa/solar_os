@@ -5,6 +5,7 @@ import tomllib
 import unittest
 
 from test_native_sdk import pack, fixture
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 HERE = ROOT / 'modules/experimental/tinycc'
@@ -16,8 +17,8 @@ class CcProjectTest(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         cls.folder = Path(cls.temp.name)
         cls.binary = cls.folder / 'project'
-        subprocess.run(['cc', '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
-            '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
+        subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+            '-fsanitize=address,undefined', '-fno-omit-frame-pointer', *host_sanitizer_flags(),
             '-I'+str(ROOT/'include'), '-I'+str(HERE), '-I'+str(HERE/'include'),
             str(ROOT/'tests/host/cc_project_test.c'), str(HERE/'project.c'), str(HERE/'sdk_reader.c'),
             '-o', str(cls.binary)], check=True)
