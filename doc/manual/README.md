@@ -336,6 +336,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [Cellular modem](sim7670.md) — Configure cellular profiles without modem-specific AT commands
 - [Device identity](identity.md) — Set the username and hostname shown in the shell and network services
 - [Foreground sessions and applications](sessions.apps.md) — Create shells and inspect resumable foreground applications
+- [Local messaging](messaging.local.md) — Exchange direct messages between two instances on one device
 - [MeshCore companion messaging](meshcore.md) — Secure MeshCore messaging over a local packet radio or BLE companion device
 - [Messaging, contacts, and credential security](messaging.md) — Manage contacts, conversations, trust, and saved credentials
 - [Native IRC](messaging.irc.md) — Connect IRC servers to unified Chat
@@ -347,5 +348,6 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [Boards and hardware targets](boards.md) — Supported boards, capabilities, porting structure, and validation
 - [Firmware packages and flavors](packages.md) — Choose firmware features and create custom builds
 - [Running SolarOS in QEMU](qemu.md) — Build and launch the qemu_esp32s3 boards in Espressif's QEMU, with native input, host storage, audio output, and networking
+- [Write a messaging provider](messaging.local.tutorial.md) — Follow a direct message from Alice to Bob through the native provider ABI
 
 The TOML frontmatter on each topic controls package availability, search metadata, and placement in the documentation tree. Edit the topic itself; do not maintain a separate device or website copy.

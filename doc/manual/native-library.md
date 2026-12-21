@@ -134,6 +134,9 @@ On shutdown, detach instances and close each class. The runtime keeps the
 library loaded while a class registration is outstanding. Keep a separate
 consumer lease while a background worker is executing library code.
 
+See [Write a messaging provider](messaging.local.tutorial.md) for a local
+example that connects two Chat identities on one device.
+
 ## Compile C on the device
 
 The `full` flavor includes the `cc` command and TinyCC provider on every
