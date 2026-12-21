@@ -10,7 +10,7 @@ agent_reference_sections = true
 +++
 # Uxn
 
-The [Uxn module](https://github.com/nilseuropa/solaros-uxn) runs Varvara 79K ROMs
+The [Uxn module](https://github.com/vulcanlogic/solaros-uxn) runs Varvara 79K ROMs
 on ESP32-S3 devices with PSRAM. Use `uxn` for graphical ROMs on devices with a
 display or `uxncli` for console ROMs in any shell.
 
@@ -32,8 +32,8 @@ Install the runner from a compatible catalog with `pkg install uxn` or
 Files opens `.rom` files with the graphical runner. ROM paths can be relative
 to the launching shell's current directory.
 
-The [Uxn manual](https://github.com/nilseuropa/solaros-uxn/blob/main/doc/uxn.md)
+The [Uxn manual](https://github.com/vulcanlogic/solaros-uxn/blob/main/doc/uxn.md)
 covers screen scaling, keyboard and pointer controls, file access, and
 session behavior. See the
-[build instructions](https://github.com/nilseuropa/solaros-uxn#build) to compile
+[build instructions](https://github.com/vulcanlogic/solaros-uxn#build) to compile
 either runner.
