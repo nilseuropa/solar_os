@@ -540,13 +540,49 @@ static void web_set_status(const char *status)
     web.redraw = true;
 }
 
-#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+/* Stage the page source in bounded chunks: the storage write contract is
+ * a bounded operation per call, so large sources compose from 32 KiB
+ * pieces. The first call truncates, the rest append. */
+static esp_err_t solar_os_web_write_chunks(const char *path,
+    const char *data, size_t length)
+{
+    size_t offset = 0;
+    bool append = false;
+    while (offset < length) {
+        const size_t chunk = length - offset > 32768U ?
+            32768U : length - offset;
+        const esp_err_t err = solar_os_storage_write_file(path, data + offset,
+            chunk, append);
+        if (err != ESP_OK) {
+            return err;
+        }
+        offset += chunk;
+        append = true;
+    }
+    return ESP_OK;
+}
+
+static const char *solar_os_web_save_reason(int err)
+{
+    switch (err) {
+    case EFBIG:
+        return "source too large (64 KiB max)";
+    case ENOSPC:
+        return "storage full";
+    case ENOENT:
+        return "storage unavailable";
+    default:
+        return "source save failed";
+    }
+}
+
 /* Ctrl+U: hand the current page source to the editor through plumb.
  * Dispatch is asynchronous; the outcome is correlated by the id nonce
  * from the routing log on subsequent ticks. */
 static char web_plumb_nonce[9];
 static int web_plumb_pending;
 
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
 static void web_plumb_poll(void)
 {
     if (web_plumb_pending == 0) {
@@ -601,9 +637,8 @@ static void web_view_source(void)
         solar_os_storage_makedirs(dir, true) != ESP_OK ||
         solar_os_storage_join_path(dir, "source.html", path,
             sizeof(path)) != ESP_OK ||
-        plumb->io->write(plumb->io->user, path, web.html, web.html_len) !=
-            SOLAR_OS_PLUMB_OK) {
-        web_set_status("source save failed");
+        solar_os_web_write_chunks(path, web.html, web.html_len) != ESP_OK) {
+        web_set_status(solar_os_web_save_reason(errno));
         return;
     }
 
@@ -625,20 +660,6 @@ static void web_view_source(void)
 /* Without the dispatcher package the handoff rides the open-file
  * contract alone: the page source lands where it always did, and the
  * request is staged straight into the editor's data directory. */
-static const char *solar_os_web_save_reason(int err)
-{
-    switch (err) {
-    case EFBIG:
-        return "source too large (64 KiB max)";
-    case ENOSPC:
-        return "storage full";
-    case ENOENT:
-        return "storage unavailable";
-    default:
-        return "source save failed";
-    }
-}
-
 static void web_plumb_poll(void)
 {
 }
@@ -655,8 +676,7 @@ static void web_view_source(void)
         solar_os_storage_makedirs(dir, true) != ESP_OK ||
         solar_os_storage_join_path(dir, "source.html", path,
             sizeof(path)) != ESP_OK ||
-        solar_os_storage_write_file(path, web.html, web.html_len,
-            false) != ESP_OK) {
+        solar_os_web_write_chunks(path, web.html, web.html_len) != ESP_OK) {
         web_set_status(solar_os_web_save_reason(errno));
         return;
     }
