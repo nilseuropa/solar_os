@@ -145,3 +145,9 @@ tests/host/uxn_adapter_test
 usb_hal_isr.lf
 tests/host/plumb_test
 tests/host/plumb_service_test
+tests/host/plumb_test
+tests/host/plumb_service_test
+
+# Host-test working-directory artifacts
+edit.state
+usb_hal_isr.lf
