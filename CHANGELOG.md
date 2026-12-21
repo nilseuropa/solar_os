@@ -33,6 +33,17 @@
   producer posts — and pulses: one stat of the drop directory and the
   two routing tables per tick, draining only when one moved, a producer
   nudged, or a 30 s fallback elapsed. Tables, drop text, parsed message,
+  The consumer pulses on filesystem change and user presence: one
+  second while the user is active, backing off per quiet observation to
+  a cap set by the power profile (30 s on `performance` up to 5 minutes
+  on `lowpower`), skipped entirely while suspended — the idle cost is a
+  few stat calls per capped interval. Tables, drop text, parsed message,
+  Native apps and Uxn ROMs signal the dispatcher through the new
+  `plumb` native service (`post` stages the drop message and wakes the
+  consumer), so the dispatcher sleeps between signalled requests — the
+  wake path drains synchronously in the shell runtime's next pass and
+  launches the target right away. A directory watcher for unsignalled
+  writers stays a separately enabled opt-in. Tables, drop text, parsed message,
   and the open-request scratch live in the dispatcher state rather than
   the task stack. See `doc/design/plumb.md`.
 

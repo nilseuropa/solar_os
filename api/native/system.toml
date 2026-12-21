@@ -7,6 +7,7 @@ extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_
 
 # These public operation(s) provide the named OS capability.
 [operation]
+solar_os_plumb_post = ["plumb.post"]
 solar_os_sc2_sync_start = ["sc2_relay.start"]
 solar_os_sc2_sync_stop = ["sc2_relay.stop"]
 solar_os_sc2_sync_stop_checked = ["sc2_relay.stop"]
@@ -2516,6 +2517,36 @@ solar_os_http_same_origin = ["http.same_origin"]
 solar_os_http_redirect_status = ["http.redirect_status"]
 solar_os_http_redirect_url = ["http.redirect_url"]
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 # Explicitly reviewed plumb internals: producers and targets speak plumb
 # through the filesystem contract (/.plumb drop slots and staged open files),
 # not through the native ABI. The core entry points are consumed by the shell
@@ -2523,118 +2554,285 @@ solar_os_http_redirect_url = ["http.redirect_url"]
 
 [internal.solar_os_plumb_available]
 reason = "The shell runtime probes the dispatcher before registering the plumb command; producers use the filesystem drop instead."
+<<<<<<< HEAD
 review = "4e836be659125f80fb033b5a506532ca752169af751617057fce0db591ed4f41"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "513360b8fbc83d6312bac70c287fb06afc5a8dcb86fc7ccbd0c7821a9aee6c72"
+=======
+review = "449ce2db853c7b5230cfe258562b63b4200eaf660c59822a2fe5523dc7bb1824"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_build_argv]
 reason = "Session launch encodes workspace-relative argv deep links for targets without the open-file convention; producers keep the message contract."
+<<<<<<< HEAD
 review = "72a29c59879a2b9dd6e12a6c9c9bd6dedb699c7665db8a690fe2e026ce9790bc"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8a364b4f27c911376b72ec5ecf102853593db6526f2394d207c13d921c5a1b63"
+=======
+review = "780f650e5f21498a160d6fdf753c990dca9e13e07d4d26b93a114783e401e8a9"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_check_outcome]
 reason = "Demonstrator applications correlate dispatch outcomes by id nonce inside the core; the wire contract stays filesystem-only."
+<<<<<<< HEAD
 review = "a2a9fbf9ac5b63f4f52fd38c419312e552b8abde20c88ab4a01b8be8907571f6"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "f804c50cd2f76b277ba4f712c8ca059d015df9f8abf9dd6a034e24c7b3039cb2"
+=======
+review = "241640f38347222170bc57bc842006d695013e829b0979d07ccc40389e0fb3a0"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_find]
 reason = "The message parser reads key values inside the core; producers and targets use the documented message fields."
+<<<<<<< HEAD
 review = "9baef419d0e533193fb260765c3038c3bb06e625a78b9f38b2e154a26bd45eba"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "ae19f94790385aa8b9548beb9ddbc4dea7b0f856d453a304a3bbafc6d275ca91"
+=======
+review = "9878a3f2ef8a64b938ffaed2797efc03e90b34fcf1d764c1a544bed12cc46653"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_find_target]
 reason = "Resolution looks targets up inside the core; applications register through the targets file, not through this call."
+<<<<<<< HEAD
 review = "67d1a5073ec5da8d17b2388360b5fb3ab7626a8ed4a017f45afe4a4266e30673"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "021f019ac3862816fa45c40cab24027fc1065551dce4c63adaded4fe95d9ae3b"
+=======
+review = "d4711909187fd5ff27f1fff702a25a991bf2b852e9eb7ed7c82cdcaeff1afa5a"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_init]
 reason = "Core shell startup binds the dispatcher io vtables and clears per-boot state; no external producer owns a plumb handle."
+<<<<<<< HEAD
 review = "9d7d6fdb95ae6d2c433d6bc762174d34c06ad4ff36008900a40fed85b45de5ab"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "3edb5efe1851710792650c36e2187eaa8b79ede15480ed5a5c29a29725042675"
+=======
+review = "7a6879c0e89bc4a5accf2f81ed51a85de0f069e258c307a7fadae1651ed7eb7a"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_key_is_reserved]
 reason = "Validation of the fixed reserved key set happens inside the parser; producers pass ordinary text fields."
+<<<<<<< HEAD
 review = "7193537b9b51c7a0ffb7ea86ceeb816b97bd2ae8fb0ee30698396405bc21df1f"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "e0671fca10d2c7dfebbc87c07861d6bc15235db613154761939a0727f932dbf4"
+=======
+review = "d3bda215d459710cbf0979adc2a7f3964991c9da75ec7f0297ad7e3493b2ea59"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_key_is_transport]
 reason = "The parser decides which keys survive delivery inside the core; producers keep the documented field set."
+<<<<<<< HEAD
 review = "8736f3aa35e6d6287c99020565657753d3ed382202ff963e77e02735b9b50734"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "bb07c1602700971ba7f4e8aa4dcf392b7d6089079bfe24eb4b6a669c0f28e033"
+=======
+review = "6dab032428cb08b467166def398a4e4516c730f958811b39488f811feb024780"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_log_append]
 reason = "The core maintains the bounded dispatch log; diagnostics read it through the shell service, not through this call."
+<<<<<<< HEAD
 review = "96018192873f4d7475a84dfd018c15c1191227bbec94d19b22e09d00d2071701"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "00d77c8b72c499d314a81e6f5f3774371b5bd33d6b8b7b1cc43999a8a90bd31e"
+=======
+review = "37adbfbd2e26c78dd5f5630866320f5ed5e4dd43faaa3e0cdd0c803bcb470c83"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_log_buffer]
 reason = "The core exposes its bounded log buffer to the service shell only."
+<<<<<<< HEAD
 review = "0ca12486280208751a0c699bc11d5a57d574217ad0aadecb55f23285a514337a"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "ba96473efa4de552b59c01b9cff07301a087b3e56d98515d3fed0958cdcc76de"
+=======
+review = "e081f7d991d769516ca1ede4feda376d3c80c1ad9aac1c35a29aa8cd66a38989"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_nonce_new]
 reason = "The core generates id nonces for producer correlation; the nonce value itself is the only cross-program token."
+<<<<<<< HEAD
 review = "e6340f28a61e2f32dcb846a6c64a553e892565a2a4f4220c04eab2371dd77276"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "905ff7f891aa4858d00ab266736d4ad09ab97d4535cfd8eb706b833e0356807c"
+=======
+review = "aaac0ca31cd2b4b012923b615a8eda6415edacaf1dc220066de55d3e966779d6"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_nonce_valid]
 reason = "The parser validates id nonce syntax inside the core."
+<<<<<<< HEAD
 review = "a23007716af1c063d2e14c0b449911519be360dd6da37090cf97d1db6773d220"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "48200d1c4ab51a41824230a66b840290271aba62675df9aa81ba86b999946e02"
+=======
+review = "2c9d096026365fcad2f3542c39f1bf975bbd86eb3046b4b30632135065aac4f5"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_parse]
 reason = "The consumer parses staged and dropped messages inside the core; producers only write the message text."
+<<<<<<< HEAD
 review = "75fc92dd41fc79fb6c459265f40d4544b93b34af4c30aed590e87ef9344ebaed"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8d0e35871550f58a5b3c071034859c7532ac14af3a60501111ca6154f07a6927"
+=======
+review = "66c0b1e71fd4ebf2e729055cf0caf847994a7fb98350ad6d6621b51d796a3243"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_parse_position]
 reason = "The core classifies position handoff arguments for the editor; senders use the documented +LINE:COL form."
+<<<<<<< HEAD
 review = "6416e137879e4fabcd10735f598c577bc98a7fb642c463f67f89379a9e74e01d"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "14a5359cffcf142f7443bd89ee0512ffaab1f915f603008140806c10e0c3feda"
+=======
+review = "4036f506d0062fbea785a781622d5bba54fb224769da8e7c7e8c8aedc37b9464"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_parse_routes]
 reason = "The consumer loads /.plumb/routes at startup inside the core; operators edit the file, not the table."
+<<<<<<< HEAD
 review = "fb0e535c72b1769bd7a6a0469f1e850cc72fb8a5c0ea1a71a5e86a08bb9e2d59"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8200b793f60038186add7b2215cf7776d41e3591edbf853fd64caa94caf9cda8"
+=======
+review = "71a207c16d9f9a3112b910323d906b1452ed9870a62d17d9d6fbaa0c8432ef71"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_parse_targets]
 reason = "The consumer loads /.plumb/targets at startup inside the core; operators edit the file, not the table."
+<<<<<<< HEAD
 review = "f3c05f712139ee42f9ffb93f19b923e078e2e40da9d901bfe71ef164d450b29a"
 
 [internal.solar_os_plumb_post]
 reason = "Trusted producers stage a message through this core call for the same staged-rename contract; the filesystem drop remains the general producer path."
 review = "0d2c545a2c86aee9b68a468b631d21eeefcc8cd5f6fcac9917c9a59045174119"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "6605c43389c94ee312d53566a29af597db8f5b946aca16c8c9d1e1aadbf6dfa3"
+
+[internal.solar_os_plumb_post]
+reason = "Trusted producers stage a message through this core call for the same staged-rename contract; the filesystem drop remains the general producer path."
+review = "cd946fbb783d4d00587a8a5dd38766b3051b4efc92f038d0e379712961d2c061"
+=======
+review = "acd54b5d34196239ad79fd1f2221bfafdfd5555472a8ab3c91f7cbabe5195599"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_resolve]
 reason = "Dispatch resolution runs inside the core; producers observe only the verdict in the log or shell report."
+<<<<<<< HEAD
 review = "1aa705e76e13fbe7816bcd0cd311917c0bee712118db5904c59b40197dedbc57"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "5e4a83a98057571bc87ff13dca25d7b128862ece3108353da369f423a85755ee"
+=======
+review = "dc1a63b5e817b4da80c920c7375201afc2265238a0e9b7b38a417e4f6374487d"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_resolve_path]
 reason = "Path resolution and normalization run inside the core; producers send ordinary relative or absolute paths."
+<<<<<<< HEAD
 review = "9dfeb254a17040f427975ed4286bc5015d71cb3ff3130daf6dca94bbb5f1805f"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "a75f4761b885e627ca81eada43128567b3678f38878c1db24a18e26fe0e9189e"
+=======
+review = "20ebcd60023d0e7862db21873842cd0fd9597350a6617304bac8275b2c2c6651"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_route_extension]
 reason = "The core consults its loaded routing table; operators edit /.plumb/routes, not this call."
+<<<<<<< HEAD
 review = "4af62c97f6e097e2f563e18a2288cb615ee6cd6165932928f484eb72590d0216"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "7b114c0d9593f72c43a2bdb5bac98e02055a3918aad5da08dd99f3b8ad318f7c"
+=======
+review = "310ac1c6eec66d85f2e4b44919c6e2bb7f8b6f0a9bb0744a4774a418519dc3c2"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_route_scheme]
 reason = "The core consults its loaded routing table; operators edit /.plumb/routes, not this call."
+<<<<<<< HEAD
 review = "1aacd9ade4d2bf38841a86e7eea1df7a6b607bcfbffcd0415077ae0a9382eac8"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "87a4b26d05bbea53f149dfc70cf572407cc666296f7b971e293ee1d1c03231d6"
+=======
+review = "e95f02217ba364b0b61f03a5dea1b457d2c1261f8daaf7dd5f39aa24dc04c7ae"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_sender_valid]
 reason = "The parser validates sender names inside the core; producers are identified by their staging identity."
+<<<<<<< HEAD
 review = "fc0e8eb9419d3bbbbf5764cd80a3d5916855daa7c80a8aa0abd5753090210cb5"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "02e2a626d44363d59052ad60479c352eb664bf05a2dbf888013e1d2e3bd4e065"
+=======
+review = "6d6c9bc14d1b3abab74bf085fc760482b5d19324caad1027c4f9cd7f42d4c014"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_serialize_open]
 reason = "Delivery re-serializes the open request inside the core; targets read the staged open file."
+<<<<<<< HEAD
 review = "c46c70958f62e108894aa6fa7bbf2258da4cbf46b5c02475fd5ab9f404aee3eb"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "361cb0f2ef4c51fe046fb27c7daccfbac473c1822d40029b34f7d08125f361bf"
+=======
+review = "1f445cb525d9df55a2da88a7819067d432628d543a2ce38695daf1f9c2fd4346"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_service]
 reason = "The service singleton binds the dispatcher to the filesystem and session vtables at core boot."
+<<<<<<< HEAD
 review = "749b277e2297c7a352a71aae1c877c1bc688eee0b6ce212aabd8bbdf935edf94"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8473253c8d1359e1186102360dbf5f8620c683d1275dd085abe22a1b014d7220"
+=======
+review = "bf2d4bd3e281d7eaa1b9e8785f91af6045c9d10af4d1f0fb946637da11e8b7f0"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_service_poll]
 reason = "The core shell schedules the consumer tick; no external caller owns the polling loop."
+<<<<<<< HEAD
 review = "3081579d49163cbbd8e18a0cd5bd92f25706a8126c4e39089ba4bdd64459e151"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "565d24f11ac4076a9f3a3fbef4c1949b001d4a9c5175923b8a6aceb8c2839257"
+=======
+review = "bb5fb2f1a56d3ac671544fcbfd3f8d807b68789ddf6796bc5da37cea1a0971b0"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_shell_command]
 reason = "The shell command surface wraps the core; the manual-documented plumb command is the producer interface."
+<<<<<<< HEAD
 review = "b6bc83bb7d7fba71a125c729b8adc32185d019731df4d4662b40e3c3863cd5cf"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "d67dc52617f2c068de66f7540ec5f4ee97508cc0ae0ec7bf98d76be46c581d23"
+=======
+review = "3197ade0c4c572d5c5b5b57b422f814af5a06a415e09993864d32d448ccda295"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_target_valid]
 reason = "The parser validates target names inside the core; operators edit /.plumb/targets."
+<<<<<<< HEAD
 review = "c7f833ed0e86877dc489b23fae1570e39c09db9e238c44f204327393d246dde3"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "93429cb52c30520d944bb425329241e280dd01e69fd0275ef45a610b1807aaac"
+=======
+review = "66bfb50b7b0340ff2e5e21285253177a517b45c000abddbda406ca4ddc3d758e"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_tick]
 reason = "The consumer drains the drop directory on the core shell tick; producers never call it."
+<<<<<<< HEAD
 review = "b0582a848ae920513adc1acdb72092353f139d0d2c30d6f7328bd5be17bf013d"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "ff3ef4a41d07733bd2440331f66348ae5a5833d284cbca928cd1d817c5a15ef7"
+=======
+review = "f53530952f1434696f2898f386b550e3777c6ea3cd1c4d1dc8aa1c05c657f87d"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 [internal.solar_os_plumb_verdict_name]
 reason = "The core names verdicts for the shell report and log; the vocabulary is documented, not an ABI operation."
+<<<<<<< HEAD
 review = "042a78e9734f6a886d6372bd1694044fb375478c8cdbfba94d12106abf9bb011"
 
 # Explicitly reviewed core routing hooks, not application ABI operations.
@@ -5079,6 +5277,7 @@ review = "f34688958266ad928be6b478b73f0950d9b40de6b1b235b9b2856c26ff9a1a6d"
 reason = "The OS exposes the current launch working directory through the existing application service."
 review = "79421d9d6464b818a7074f098aeff8732b0a05d40094182643dd444a8e6b590c"
 
+<<<<<<< HEAD
 [internal.solar_os_robot_model_get_joint_state]
 reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
 review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
@@ -5099,31 +5298,343 @@ review = "c5394cc870e0f645ee8bb6e310534cb7e996a48b51198e79426563f265a510b2"
 reason = "The OSC TCP job republishes scalar state when its outbound connection is established."
 review = "f4b8850e25588465c00f0aa32326aae5f978c4fdae1fd9a976664dc89702b757"
 
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "4e836be659125f80fb033b5a506532ca752169af751617057fce0db591ed4f41"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "513360b8fbc83d6312bac70c287fb06afc5a8dcb86fc7ccbd0c7821a9aee6c72"
+=======
+review = "449ce2db853c7b5230cfe258562b63b4200eaf660c59822a2fe5523dc7bb1824"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "72a29c59879a2b9dd6e12a6c9c9bd6dedb699c7665db8a690fe2e026ce9790bc"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8a364b4f27c911376b72ec5ecf102853593db6526f2394d207c13d921c5a1b63"
+=======
+review = "780f650e5f21498a160d6fdf753c990dca9e13e07d4d26b93a114783e401e8a9"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "a2a9fbf9ac5b63f4f52fd38c419312e552b8abde20c88ab4a01b8be8907571f6"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "f804c50cd2f76b277ba4f712c8ca059d015df9f8abf9dd6a034e24c7b3039cb2"
+=======
+review = "241640f38347222170bc57bc842006d695013e829b0979d07ccc40389e0fb3a0"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "9baef419d0e533193fb260765c3038c3bb06e625a78b9f38b2e154a26bd45eba"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "ae19f94790385aa8b9548beb9ddbc4dea7b0f856d453a304a3bbafc6d275ca91"
+=======
+review = "9878a3f2ef8a64b938ffaed2797efc03e90b34fcf1d764c1a544bed12cc46653"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "67d1a5073ec5da8d17b2388360b5fb3ab7626a8ed4a017f45afe4a4266e30673"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "021f019ac3862816fa45c40cab24027fc1065551dce4c63adaded4fe95d9ae3b"
+=======
+review = "d4711909187fd5ff27f1fff702a25a991bf2b852e9eb7ed7c82cdcaeff1afa5a"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "9d7d6fdb95ae6d2c433d6bc762174d34c06ad4ff36008900a40fed85b45de5ab"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "3edb5efe1851710792650c36e2187eaa8b79ede15480ed5a5c29a29725042675"
+=======
+review = "7a6879c0e89bc4a5accf2f81ed51a85de0f069e258c307a7fadae1651ed7eb7a"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "7193537b9b51c7a0ffb7ea86ceeb816b97bd2ae8fb0ee30698396405bc21df1f"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "e0671fca10d2c7dfebbc87c07861d6bc15235db613154761939a0727f932dbf4"
+=======
+review = "d3bda215d459710cbf0979adc2a7f3964991c9da75ec7f0297ad7e3493b2ea59"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "8736f3aa35e6d6287c99020565657753d3ed382202ff963e77e02735b9b50734"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "bb07c1602700971ba7f4e8aa4dcf392b7d6089079bfe24eb4b6a669c0f28e033"
+=======
+review = "6dab032428cb08b467166def398a4e4516c730f958811b39488f811feb024780"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "96018192873f4d7475a84dfd018c15c1191227bbec94d19b22e09d00d2071701"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "00d77c8b72c499d314a81e6f5f3774371b5bd33d6b8b7b1cc43999a8a90bd31e"
+=======
+review = "37adbfbd2e26c78dd5f5630866320f5ed5e4dd43faaa3e0cdd0c803bcb470c83"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "0ca12486280208751a0c699bc11d5a57d574217ad0aadecb55f23285a514337a"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "ba96473efa4de552b59c01b9cff07301a087b3e56d98515d3fed0958cdcc76de"
+=======
+review = "e081f7d991d769516ca1ede4feda376d3c80c1ad9aac1c35a29aa8cd66a38989"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "e6340f28a61e2f32dcb846a6c64a553e892565a2a4f4220c04eab2371dd77276"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "905ff7f891aa4858d00ab266736d4ad09ab97d4535cfd8eb706b833e0356807c"
+=======
+review = "aaac0ca31cd2b4b012923b615a8eda6415edacaf1dc220066de55d3e966779d6"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "a23007716af1c063d2e14c0b449911519be360dd6da37090cf97d1db6773d220"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "48200d1c4ab51a41824230a66b840290271aba62675df9aa81ba86b999946e02"
+=======
+review = "2c9d096026365fcad2f3542c39f1bf975bbd86eb3046b4b30632135065aac4f5"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "75fc92dd41fc79fb6c459265f40d4544b93b34af4c30aed590e87ef9344ebaed"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8d0e35871550f58a5b3c071034859c7532ac14af3a60501111ca6154f07a6927"
+=======
+review = "66c0b1e71fd4ebf2e729055cf0caf847994a7fb98350ad6d6621b51d796a3243"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "6416e137879e4fabcd10735f598c577bc98a7fb642c463f67f89379a9e74e01d"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "14a5359cffcf142f7443bd89ee0512ffaab1f915f603008140806c10e0c3feda"
+=======
+review = "4036f506d0062fbea785a781622d5bba54fb224769da8e7c7e8c8aedc37b9464"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "fb0e535c72b1769bd7a6a0469f1e850cc72fb8a5c0ea1a71a5e86a08bb9e2d59"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8200b793f60038186add7b2215cf7776d41e3591edbf853fd64caa94caf9cda8"
+=======
+review = "71a207c16d9f9a3112b910323d906b1452ed9870a62d17d9d6fbaa0c8432ef71"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "f3c05f712139ee42f9ffb93f19b923e078e2e40da9d901bfe71ef164d450b29a"
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "6605c43389c94ee312d53566a29af597db8f5b946aca16c8c9d1e1aadbf6dfa3"
 
+=======
+review = "acd54b5d34196239ad79fd1f2221bfafdfd5555472a8ab3c91f7cbabe5195599"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "1aa705e76e13fbe7816bcd0cd311917c0bee712118db5904c59b40197dedbc57"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "5e4a83a98057571bc87ff13dca25d7b128862ece3108353da369f423a85755ee"
+=======
+review = "dc1a63b5e817b4da80c920c7375201afc2265238a0e9b7b38a417e4f6374487d"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "9dfeb254a17040f427975ed4286bc5015d71cb3ff3130daf6dca94bbb5f1805f"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "a75f4761b885e627ca81eada43128567b3678f38878c1db24a18e26fe0e9189e"
+=======
+review = "20ebcd60023d0e7862db21873842cd0fd9597350a6617304bac8275b2c2c6651"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "4af62c97f6e097e2f563e18a2288cb615ee6cd6165932928f484eb72590d0216"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "7b114c0d9593f72c43a2bdb5bac98e02055a3918aad5da08dd99f3b8ad318f7c"
+=======
+review = "310ac1c6eec66d85f2e4b44919c6e2bb7f8b6f0a9bb0744a4774a418519dc3c2"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "1aacd9ade4d2bf38841a86e7eea1df7a6b607bcfbffcd0415077ae0a9382eac8"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "87a4b26d05bbea53f149dfc70cf572407cc666296f7b971e293ee1d1c03231d6"
+=======
+review = "e95f02217ba364b0b61f03a5dea1b457d2c1261f8daaf7dd5f39aa24dc04c7ae"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "fc0e8eb9419d3bbbbf5764cd80a3d5916855daa7c80a8aa0abd5753090210cb5"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "02e2a626d44363d59052ad60479c352eb664bf05a2dbf888013e1d2e3bd4e065"
+=======
+review = "6d6c9bc14d1b3abab74bf085fc760482b5d19324caad1027c4f9cd7f42d4c014"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "c46c70958f62e108894aa6fa7bbf2258da4cbf46b5c02475fd5ab9f404aee3eb"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "361cb0f2ef4c51fe046fb27c7daccfbac473c1822d40029b34f7d08125f361bf"
+=======
+review = "1f445cb525d9df55a2da88a7819067d432628d543a2ce38695daf1f9c2fd4346"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "749b277e2297c7a352a71aae1c877c1bc688eee0b6ce212aabd8bbdf935edf94"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "8473253c8d1359e1186102360dbf5f8620c683d1275dd085abe22a1b014d7220"
+=======
+review = "bf2d4bd3e281d7eaa1b9e8785f91af6045c9d10af4d1f0fb946637da11e8b7f0"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "3081579d49163cbbd8e18a0cd5bd92f25706a8126c4e39089ba4bdd64459e151"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "565d24f11ac4076a9f3a3fbef4c1949b001d4a9c5175923b8a6aceb8c2839257"
+=======
+review = "bb5fb2f1a56d3ac671544fcbfd3f8d807b68789ddf6796bc5da37cea1a0971b0"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "b6bc83bb7d7fba71a125c729b8adc32185d019731df4d4662b40e3c3863cd5cf"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "d67dc52617f2c068de66f7540ec5f4ee97508cc0ae0ec7bf98d76be46c581d23"
+=======
+review = "3197ade0c4c572d5c5b5b57b422f814af5a06a415e09993864d32d448ccda295"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "c7f833ed0e86877dc489b23fae1570e39c09db9e238c44f204327393d246dde3"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "93429cb52c30520d944bb425329241e280dd01e69fd0275ef45a610b1807aaac"
+=======
+review = "66bfb50b7b0340ff2e5e21285253177a517b45c000abddbda406ca4ddc3d758e"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
 
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "b0582a848ae920513adc1acdb72092353f139d0d2c30d6f7328bd5be17bf013d"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "ff3ef4a41d07733bd2440331f66348ae5a5833d284cbca928cd1d817c5a15ef7"
+=======
+review = "f53530952f1434696f2898f386b550e3777c6ea3cd1c4d1dc8aa1c05c657f87d"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
+
+<<<<<<< HEAD
+||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
+=======
+<<<<<<< HEAD
+review = "042a78e9734f6a886d6372bd1694044fb375478c8cdbfba94d12106abf9bb011"
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+review = "17f4cf5b3efc7d1fb98b0b57c7b05b50cb71e267b5cd212d43a84bdaeef43005"
+=======
+review = "42e5ff775dc165818b3d04cbdf9a643a149d3ff15cbc5241c57fa009202e9af4"
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
+>>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)

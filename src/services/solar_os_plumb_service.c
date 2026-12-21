@@ -40,6 +40,44 @@ static const char plumb_default_targets[] =
 static const solar_os_native_fs_api_v1_t *plumb_fs;
 static const solar_os_native_sessions_api_v1_t *plumb_sessions_api;
 static solar_os_plumb_t plumb_service_instance;
+<<<<<<< HEAD
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+static uint32_t plumb_last_poll_ms;
+static uint32_t plumb_quiet_polls;
+
+/* ------------------------------------------------------------------ */
+/* fs adapter                                                          */
+=======
+
+/* ------------------------------------------------------------------ */
+/* Native service surface: module producers signal the dispatcher       */
+/*                                                                      */
+
+static int plumb_native_post(const char *sender, const char *message,
+    size_t length)
+{
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    }
+    return plumb_result(solar_os_plumb_post(plumb, sender, message, length));
+}
+
+static const solar_os_native_plumb_api_v1_t plumb_api = {
+    .abi_version = SOLAR_OS_NATIVE_PLUMB_ABI, .struct_size = sizeof(plumb_api),
+    .post = plumb_native_post,
+};
+
+const void *solar_os_native_plumb_get_service(const char *name, uint32_t abi,
+    uint32_t minimum)
+{
+#include "generated/native_plumb_dispatch.inc"
+    return NULL;
+}
+
+/* ------------------------------------------------------------------ */
+/* fs adapter                                                          */
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
 
 static int plumb_result(int native)
 {
@@ -428,6 +466,7 @@ solar_os_plumb_t *solar_os_plumb_service(void)
     }
     solar_os_plumb_init(&plumb_service_instance, &plumb_fs_io,
         &plumb_sessions_adapter, plumb_now, plumb_entropy, plumb_root());
+<<<<<<< HEAD
     /* Service start: announce the dispatcher — create the tree, seed the
      * default tables, and write the version marker so the first signalled
      * request dispatches (and the availability probes pass). */
@@ -443,6 +482,145 @@ solar_os_plumb_t *solar_os_plumb_service(void)
         (void)plumb_fs->write(version_path, "1\n", 2, false);
     }
     plumb_seed_default_table(SOLAR_OS_PLUMB_ROUTES_FILE, plumb_default_routes);
+||||||| parent of a2d33a85 (Wake the plumb dispatcher through a native post service)
+    return &plumb_service_instance;
+}
+
+/* The idle pulse backs off by doubling per quiet observation, capped by
+ * the effective power profile: flash traffic during idle stretches is
+ * what plumb costs a sleeping board, and the cap is the bound on the FAT
+ * two-second mtime granularity hiding a staged write. Compiled-in
+ * producers nudge exactly; user input keeps the base cadence. */
+static uint32_t plumb_idle_cap_ms(const solar_os_power_status_t *power)
+{
+    switch (power->effective_profile) {
+    case SOLAR_OS_POWER_PROFILE_LOWPOWER:
+        return 300000;
+    case SOLAR_OS_POWER_PROFILE_BATTERY:
+        return 150000;
+    case SOLAR_OS_POWER_PROFILE_BALANCED:
+        return 60000;
+    case SOLAR_OS_POWER_PROFILE_PERFORMANCE:
+    default:
+        return PLUMB_PULSE_FALLBACK_MS;
+    }
+}
+
+void solar_os_plumb_service_poll(uint32_t now_ms)
+{
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        return;
+    }
+    solar_os_power_status_t power;
+    solar_os_power_get_status(&power);
+    if (power.suspend_active) {
+        /* Nothing produces while suspended; the wake or the elapsed
+         * backoff drains on resume. */
+        return;
+    }
+    const bool wake = plumb->wake;
+    plumb->wake = false;
+    const bool user_active = power.last_activity_ms != 0 &&
+        (uint32_t)(now_ms - power.last_activity_ms) < PLUMB_ACTIVE_WINDOW_MS;
+    if (wake) {
+        plumb_quiet_polls = 0;
+    } else if (user_active) {
+        plumb_quiet_polls = 0;
+    }
+    uint32_t interval = PLUMB_POLL_INTERVAL_MS;
+    if (!wake && !user_active) {
+        const uint32_t cap = plumb_idle_cap_ms(&power);
+        const uint32_t shift = plumb_quiet_polls > 12U ? 12U : plumb_quiet_polls;
+        interval = PLUMB_POLL_INTERVAL_MS << shift;
+        if (interval > cap || interval == 0) {
+            interval = cap;
+        }
+    }
+    if ((uint32_t)(now_ms - plumb_last_poll_ms) < interval) {
+        return;
+    }
+    plumb_last_poll_ms = now_ms;
+    if (!wake && plumb->io->stat_file != NULL) {
+        /* Pulse: three stats — the drop directory, whose mtime moves on
+         * every staged message; and the two routing tables. A full drain
+         * only when one of them moved or a producer nudged. A stat
+         * failure counts as moved only when the entry was seen before
+         * (a table deleted); the first observation always runs the
+         * bootstrapping tick. When the adapter cannot stat, every
+         * scheduled pulse runs, as before the pulse. */
+        char drop_dir[SOLAR_OS_STORAGE_PATH_MAX];
+        snprintf(drop_dir, sizeof(drop_dir), "%s/drop", plumb->root);
+        bool moved = false;
+        long long size = -1, modified = -1;
+        const int drop_err = plumb->io->stat_file(plumb->io->user, drop_dir,
+            &size, &modified);
+        if (drop_err == SOLAR_OS_PLUMB_OK) {
+            if (plumb->drop_seen_valid &&
+                size == plumb->drop_seen_size &&
+                modified == plumb->drop_seen_modified) {
+                /* unchanged drop */
+            } else {
+                moved = true;
+                plumb->drop_seen_size = size;
+                plumb->drop_seen_modified = modified;
+                plumb->drop_seen_valid = true;
+            }
+        } else if (plumb->drop_seen_valid) {
+            moved = true; /* the drop vanished under us */
+        }
+        if (!moved) {
+            plumb_quiet_polls++;
+            long long tsize = -1, tmodified = -1;
+            char path[SOLAR_OS_PLUMB_ROOT_MAX + 16];
+            snprintf(path, sizeof(path), "%s/%s", plumb->root,
+                SOLAR_OS_PLUMB_ROUTES_FILE);
+            if (plumb->io->stat_file(plumb->io->user, path, &tsize,
+                    &tmodified) == SOLAR_OS_PLUMB_OK &&
+                tmodified != plumb->routes_seen_modified) {
+                moved = true;
+            }
+            snprintf(path, sizeof(path), "%s/%s", plumb->root,
+                SOLAR_OS_PLUMB_TARGETS_FILE);
+            if (!moved &&
+                plumb->io->stat_file(plumb->io->user, path, &tsize,
+                    &tmodified) == SOLAR_OS_PLUMB_OK &&
+                tmodified != plumb->targets_seen_modified) {
+                moved = true;
+            }
+        }
+        if (!moved) {
+            return;
+        }
+    }
+    plumb_quiet_polls = 0;
+    plumb_seed_default_table(SOLAR_OS_PLUMB_ROUTES_FILE,
+        plumb_default_routes);
+=======
+    return &plumb_service_instance;
+}
+
+void solar_os_plumb_service_poll(uint32_t now_ms)
+{
+    (void)now_ms;
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        return;
+    }
+    solar_os_power_status_t power;
+    solar_os_power_get_status(&power);
+    if (power.suspend_active) {
+        /* Delivery launches and wakes targets; deferred until resume. A
+         * nudge posted during suspend stays queued through the flag. */
+        return;
+    }
+    if (!plumb->wake) {
+        return; /* the dispatcher sleeps between signalled requests */
+    }
+    plumb->wake = false;
+    plumb_seed_default_table(SOLAR_OS_PLUMB_ROUTES_FILE,
+        plumb_default_routes);
+>>>>>>> a2d33a85 (Wake the plumb dispatcher through a native post service)
     char targets[SOLAR_OS_STORAGE_PATH_MAX + 128];
     char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
     if (solar_os_storage_default_path(".edit", edit_dir,

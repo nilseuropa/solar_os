@@ -344,10 +344,6 @@ typedef struct {
     uint32_t routes_hash;
     bool routes_error_logged;
     bool targets_error_logged;
-    /* Drop-directory pulse baseline: the consumer runs only when the
-     * directory moved, a producer nudged, or the fallback elapsed. */
-    long long drop_seen_size, drop_seen_modified;
-    bool drop_seen_valid;
     solar_os_plumb_origin_t last[SOLAR_OS_PLUMB_TARGETS_MAX];
     bool swept_done;
     bool wake;
