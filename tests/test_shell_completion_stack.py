@@ -34,11 +34,14 @@ class ShellCompletionStackTest(unittest.TestCase):
             },
             'solar_os_shell_fs.c': {'solar_os_shell_cmd_ls': 512},
             'solar_os_shell_io.c': {'solar_os_shell_io_redraw_line': 256},
+            'solar_os_files.c': {'files_event': 512, 'files_pane_load': 512},
         }
         with tempfile.TemporaryDirectory() as temp:
             for database in databases:
                 entries = {Path(c['file']).name: c for c in json.loads(database.read_text())}
                 for source, limits in budgets.items():
+                    if source == 'solar_os_files.c' and source not in entries:
+                        continue
                     with self.subTest(target=database.parent.name, source=source):
                         entry = entries[source]
                         args = shlex.split(entry['command'])
@@ -61,6 +64,11 @@ class ShellCompletionStackTest(unittest.TestCase):
                             dispatch = frames['shell_dispatch_line']
                             dispatch += frames.get('shell_execute_line_step', 0)
                             self.assertLessEqual(dispatch, 640, 'command dispatch and parsing')
+                        if source == 'solar_os_files.c':
+                            # Large navigation helpers can also overflow below a small event frame.
+                            self.assertLessEqual(frames.get('files_change_dir', 0), 384)
+                            self.assertLessEqual(frames.get('files_open_selected', 0), 384)
+                            self.assertLessEqual(frames.get('files_draw_compact', 0), 384)
 
     def test_completion_workspace_lifetime_and_low_memory(self):
         source=(ROOT/'src/apps/solar_os_shell.c').read_text()
