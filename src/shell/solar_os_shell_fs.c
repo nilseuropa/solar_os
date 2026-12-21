@@ -16,6 +16,7 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_shell_parse.h"
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
 #include "solar_os_native_client_ui_utf8.h"
@@ -29,6 +30,7 @@
 #define SHELL_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define SHELL_CAT_MAX_BYTES 4096
 #define SHELL_LS_USAGE "ls [-alh] [path|pattern]"
+#define SHELL_TREE_USAGE "tree [-adfi] [-L level] [--dirsfirst] [--noreport] [--charset ASCII|UTF-8] [directory ...]"
 #define SHELL_ZIP_SOURCE_MAX 64
 #define SHELL_ZIP_TASK_STACK 24576
 #define SHELL_ZIP_TASK_PRIORITY 4
@@ -256,20 +258,24 @@ typedef struct {
     char *name;
     size_t cells;
     bool directory;
-} shell_ls_entry_t;
+} shell_directory_entry_t;
+
+typedef struct {
+    shell_directory_entry_t *entries;
+    size_t count;
+    size_t capacity;
+} shell_directory_entries_t;
 
 typedef struct {
     solar_os_shell_io_t *term;
     shell_ls_options_t options;
-    shell_ls_entry_t *entries;
-    size_t count;
-    size_t capacity;
+    shell_directory_entries_t names;
     size_t widest;
     bool stream;
 } shell_ls_listing_t;
 
 /* Use the same decoding to measure and write names, replacing control characters. */
-static size_t shell_ls_display_name(const char *name, solar_os_shell_io_t *term, bool write)
+static size_t shell_display_filename(const char *name, solar_os_shell_io_t *term, bool write)
 {
     const bool display = solar_os_shell_io_kind(term) == SOLAR_OS_SHELL_IO_KIND_TERMINAL;
     const bool unicode_cells = !display && solar_os_shell_io_charset(term) == SOLAR_OS_SHELL_CHARSET_UTF8;
@@ -304,26 +310,57 @@ static void shell_ls_write_name(const shell_ls_listing_t *listing, const char *n
     solar_os_shell_io_t *term = listing->term;
     const bool bold = term->bold;
     if (directory) solar_os_shell_io_set_bold(term, true);
-    (void)shell_ls_display_name(name, term, true);
+    (void)shell_display_filename(name, term, true);
     if (directory) {
         solar_os_shell_io_set_bold(term, bold);
         solar_os_shell_io_put_char(term, '/');
     }
 }
 
-static int shell_ls_compare_entry(const void *left, const void *right)
+static int shell_directory_compare_entry(const void *left, const void *right)
 {
-    const shell_ls_entry_t *a = left;
-    const shell_ls_entry_t *b = right;
+    const shell_directory_entry_t *a = left;
+    const shell_directory_entry_t *b = right;
     return strcmp(a->name, b->name);
+}
+
+static void shell_directory_clear(shell_directory_entries_t *names)
+{
+    for (size_t i = 0; i < names->count; i++) solar_os_memory_free(names->entries[i].name);
+    solar_os_memory_free(names->entries);
+    *names = (shell_directory_entries_t){0};
+}
+
+static bool shell_directory_add(shell_directory_entries_t *names, const char *name,
+                                bool directory, size_t cells)
+{
+    if (names->count == names->capacity) {
+        const size_t capacity = names->capacity == 0 ? 16U : names->capacity * 2U;
+        if (capacity > SIZE_MAX / sizeof(*names->entries)) return false;
+        shell_directory_entry_t *entries = solar_os_memory_realloc(names->entries,
+            capacity * sizeof(*entries), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.directory");
+        if (entries == NULL) return false;
+        names->entries = entries;
+        names->capacity = capacity;
+    }
+
+    const size_t bytes = strlen(name) + 1U;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.directory");
+    if (copy == NULL) return false;
+    memcpy(copy, name, bytes);
+    names->entries[names->count++] = (shell_directory_entry_t){
+        .name = copy, .cells = cells, .directory = directory,
+    };
+    return true;
 }
 
 static void shell_ls_flush(shell_ls_listing_t *listing)
 {
     static const char spaces[] = "                                ";
-    const size_t count = listing->count;
+    shell_directory_entries_t *names = &listing->names;
+    const size_t count = names->count;
     if (count > 0) {
-        if (count > 1) qsort(listing->entries, count, sizeof(*listing->entries), shell_ls_compare_entry);
+        if (count > 1) qsort(names->entries, count, sizeof(*names->entries), shell_directory_compare_entry);
 
         const size_t cols = solar_os_shell_io_cols(listing->term);
         const size_t limit = cols > 0 ? cols - 1U : 0U;
@@ -335,9 +372,8 @@ static void shell_ls_flush(shell_ls_listing_t *listing)
 
         for (size_t row = 0; row < rows; row++) {
             for (size_t i = row; i < count; i += rows) {
-                const shell_ls_entry_t *entry = &listing->entries[i];
+                const shell_directory_entry_t *entry = &names->entries[i];
                 shell_ls_write_name(listing, entry->name, entry->directory);
-                solar_os_memory_free(entry->name);
                 if (i + rows < count) {
                     size_t padding = stride - entry->cells;
                     while (padding > 0) {
@@ -350,33 +386,14 @@ static void shell_ls_flush(shell_ls_listing_t *listing)
             solar_os_shell_io_newline(listing->term);
         }
     }
-    solar_os_memory_free(listing->entries);
-    listing->entries = NULL;
-    listing->capacity = 0;
-    listing->count = 0;
+    shell_directory_clear(names);
     listing->widest = 0;
 }
 
 static bool shell_ls_collect(shell_ls_listing_t *listing, const char *name, bool directory)
 {
-    if (listing->count == listing->capacity) {
-        const size_t capacity = listing->capacity == 0 ? 16U : listing->capacity * 2U;
-        if (capacity > SIZE_MAX / sizeof(*listing->entries)) return false;
-        shell_ls_entry_t *entries = solar_os_memory_realloc(listing->entries,
-            capacity * sizeof(*entries), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.ls");
-        if (entries == NULL) return false;
-        listing->entries = entries;
-        listing->capacity = capacity;
-    }
-
-    const size_t bytes = strlen(name) + 1U;
-    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.ls");
-    if (copy == NULL) return false;
-    memcpy(copy, name, bytes);
-    const size_t cells = shell_ls_display_name(name, listing->term, false) + directory;
-    listing->entries[listing->count++] = (shell_ls_entry_t){
-        .name = copy, .cells = cells, .directory = directory,
-    };
+    const size_t cells = shell_display_filename(name, listing->term, false) + directory;
+    if (!shell_directory_add(&listing->names, name, directory, cells)) return false;
     if (cells > listing->widest) listing->widest = cells;
     return true;
 }
@@ -542,6 +559,299 @@ void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv)
     }
 
     solar_os_memory_free(work);
+}
+
+static bool shell_fs_cancel_requested(solar_os_shell_io_t *term)
+{
+    uint8_t keys[8];
+    size_t count = 0;
+    if (solar_os_shell_io_poll_input(term, keys, sizeof(keys), &count) != ESP_OK) return false;
+    for (size_t i = 0; i < count; i++) {
+        if (keys[i] == SOLAR_OS_KEY_APP_EXIT || keys[i] == 0x1dU || keys[i] == 0x03U) return true;
+    }
+    return false;
+}
+
+typedef struct shell_tree_frame {
+    struct shell_tree_frame *parent;
+    struct shell_tree_frame *child;
+    shell_directory_entries_t names;
+    size_t path_len;
+    size_t depth;
+    size_t next;
+} shell_tree_frame_t;
+
+typedef struct {
+    solar_os_shell_io_t *term;
+    shell_tree_frame_t *root;
+    shell_tree_frame_t *top;
+    size_t depth_limit;
+    size_t directories;
+    size_t files;
+    unsigned steps;
+    bool show_all;
+    bool dirs_only;
+    bool full_paths;
+    bool no_indent;
+    bool dirs_first;
+    bool no_report;
+    bool ascii;
+    bool cancelled;
+} shell_tree_t;
+
+typedef struct {
+    char path[SHELL_PATH_MAX];
+    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char label[SOLAR_OS_SHELL_COMMAND_LINE_MAX];
+} shell_tree_work_t;
+
+static bool shell_tree_cancelled(shell_tree_t *tree)
+{
+    if (!tree->cancelled && ++tree->steps % 32U == 0) {
+        tree->cancelled = shell_fs_cancel_requested(tree->term);
+    }
+    return tree->cancelled;
+}
+
+static int shell_tree_compare_dirs_first(const void *left, const void *right)
+{
+    const shell_directory_entry_t *a = left;
+    const shell_directory_entry_t *b = right;
+    if (a->directory != b->directory) return a->directory ? -1 : 1;
+    return shell_directory_compare_entry(left, right);
+}
+
+/* Each frame holds a sorted snapshot. Close the directory before descending
+ * so a deep tree doesn't need a directory handle per level. */
+static const char *shell_tree_push(shell_tree_t *tree, shell_tree_work_t *work, size_t depth)
+{
+    DIR *dir = opendir(work->path);
+    if (dir == NULL) return "  [error opening dir]";
+    shell_tree_frame_t *frame = solar_os_memory_calloc(1, sizeof(*frame),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.tree");
+    if (frame == NULL) {
+        closedir(dir);
+        return "  [out of memory]";
+    }
+    frame->path_len = strlen(work->path);
+    frame->depth = depth;
+    const char *error = NULL;
+    int status = 0;
+    unsigned char type;
+    while (!shell_tree_cancelled(tree) &&
+           (status = solar_os_storage_read_dir(dir, work->name, sizeof(work->name), &type)) > 0) {
+        if (strcmp(work->name, ".") == 0 || strcmp(work->name, "..") == 0 ||
+            (!tree->show_all && shell_ls_hidden_name(work->name))) continue;
+
+        bool directory = type == DT_DIR;
+        if (type == DT_UNKNOWN &&
+            solar_os_storage_join_child(work->path, sizeof(work->path), work->path, work->name)) {
+            struct stat st;
+            directory = stat(work->path, &st) == 0 && S_ISDIR(st.st_mode);
+            work->path[frame->path_len] = '\0';
+        }
+        if (tree->dirs_only && !directory) continue;
+        if (!shell_directory_add(&frame->names, work->name, directory, 0)) {
+            error = "  [out of memory]";
+            break;
+        }
+    }
+    if (closedir(dir) != 0 || status < 0) error = "  [error reading dir]";
+    if (error != NULL || tree->cancelled) {
+        shell_directory_clear(&frame->names);
+        solar_os_memory_free(frame);
+        return error;
+    }
+    if (frame->names.count > 1) {
+        qsort(frame->names.entries, frame->names.count, sizeof(*frame->names.entries),
+              tree->dirs_first ? shell_tree_compare_dirs_first : shell_directory_compare_entry);
+    }
+    frame->parent = tree->top;
+    if (frame->parent != NULL) {
+        frame->parent->child = frame;
+    } else {
+        tree->root = frame;
+    }
+    tree->top = frame;
+    return NULL;
+}
+
+static void shell_tree_pop(shell_tree_t *tree)
+{
+    shell_tree_frame_t *frame = tree->top;
+    tree->top = frame->parent;
+    if (tree->top != NULL) tree->top->child = NULL;
+    else tree->root = NULL;
+    shell_directory_clear(&frame->names);
+    solar_os_memory_free(frame);
+}
+
+static void shell_tree_print_branches(const shell_tree_t *tree)
+{
+    if (tree->no_indent) return;
+    for (const shell_tree_frame_t *frame = tree->root; frame != tree->top; frame = frame->child) {
+        const char *indent = frame->next == frame->names.count ? "    " : tree->ascii ? "|   " : "│   ";
+        solar_os_shell_io_write(tree->term, indent);
+    }
+    const bool last = tree->top->next == tree->top->names.count;
+    solar_os_shell_io_write(tree->term, tree->ascii ? (last ? "`-- " : "|-- ") :
+                                                     (last ? "└── " : "├── "));
+}
+
+static void shell_tree_print_path(const shell_tree_t *tree, const shell_tree_work_t *work,
+                                  const char *name, size_t relative_offset, bool joined)
+{
+    if (tree->full_paths) {
+        (void)shell_display_filename(work->label, tree->term, true);
+        if (work->label[strlen(work->label) - 1U] != '/') solar_os_shell_io_put_char(tree->term, '/');
+        if (joined) {
+            name = work->path + relative_offset;
+        } else if (tree->top->path_len > relative_offset) {
+            (void)shell_display_filename(work->path + relative_offset, tree->term, true);
+            solar_os_shell_io_put_char(tree->term, '/');
+        }
+    }
+    (void)shell_display_filename(name, tree->term, true);
+}
+
+static void shell_tree_walk(solar_os_context_t *ctx, shell_tree_t *tree, shell_tree_work_t *work,
+                            const char *path_arg)
+{
+    if (*path_arg == '\0') {
+        solar_os_shell_io_writeln(tree->term, "  [error opening dir]");
+        return;
+    }
+    if (!solar_os_shell_resolve_path_for_command(ctx, tree->term, "tree", path_arg,
+                                               work->path, sizeof(work->path))) return;
+    size_t label_size = strlcpy(work->label, path_arg, sizeof(work->label));
+    if (label_size >= sizeof(work->label)) {
+        solar_os_shell_io_writeln(tree->term, "tree: path too long");
+        return;
+    }
+    while (label_size > 1U && work->label[label_size - 1U] == '/') work->label[--label_size] = '\0';
+    const size_t root_len = strlen(work->path);
+    const size_t relative_offset = root_len + (work->path[root_len - 1U] != '/');
+
+    (void)shell_display_filename(work->label, tree->term, true);
+    const char *error = shell_tree_push(tree, work, 0);
+    if (error != NULL) {
+        struct stat st;
+        if (stat(work->path, &st) == 0 && !S_ISDIR(st.st_mode)) tree->files++;
+        solar_os_shell_io_write(tree->term, error);
+    } else if (tree->root != NULL && tree->root->names.count > 0) {
+        tree->directories++;
+    }
+    solar_os_shell_io_newline(tree->term);
+
+    while (tree->top != NULL && !shell_tree_cancelled(tree)) {
+        shell_tree_frame_t *frame = tree->top;
+        if (frame->next == frame->names.count) {
+            shell_tree_pop(tree);
+            continue;
+        }
+
+        const shell_directory_entry_t *entry = &frame->names.entries[frame->next++];
+        work->path[frame->path_len] = '\0';
+        const bool joined = solar_os_storage_join_child(work->path, sizeof(work->path),
+                                                       work->path, entry->name);
+        shell_tree_print_branches(tree);
+        shell_tree_print_path(tree, work, entry->name, relative_offset, joined);
+        if (entry->directory) {
+            tree->directories++;
+            if (frame->depth + 1U < tree->depth_limit) {
+                error = joined ? shell_tree_push(tree, work, frame->depth + 1U) : "  [path too long]";
+                if (error != NULL) solar_os_shell_io_write(tree->term, error);
+            }
+        } else {
+            tree->files++;
+        }
+        solar_os_shell_io_newline(tree->term);
+    }
+    while (tree->top != NULL) shell_tree_pop(tree);
+}
+
+static bool shell_tree_parse(shell_tree_t *tree, int argc, char **argv, size_t *operands)
+{
+    bool end_options = false;
+    for (int i = 1; i < argc; i++) {
+        const char *arg = argv[i];
+        if (end_options || arg[0] != '-' || arg[1] == '\0') {
+            argv[1U + (*operands)++] = argv[i];
+        } else if (strcmp(arg, "--") == 0) {
+            end_options = true;
+        } else if (strcmp(arg, "--dirsfirst") == 0) {
+            tree->dirs_first = true;
+        } else if (strcmp(arg, "--noreport") == 0) {
+            tree->no_report = true;
+        } else if (strcmp(arg, "--charset") == 0 || strncmp(arg, "--charset=", 10) == 0) {
+            const char *charset = arg[9] == '=' ? arg + 10 : ++i < argc ? argv[i] : "";
+            if (strcasecmp(charset, "ASCII") == 0) {
+                tree->ascii = true;
+            } else if (strcasecmp(charset, "UTF-8") == 0 || strcasecmp(charset, "UTF8") == 0) {
+                tree->ascii = false;
+            } else {
+                return false;
+            }
+        } else {
+            for (const char *option = arg + 1; *option != '\0'; option++) {
+                switch (*option) {
+                case 'a': tree->show_all = true; break;
+                case 'd': tree->dirs_only = true; break;
+                case 'f': tree->full_paths = true; break;
+                case 'i': tree->no_indent = true; break;
+                case 'L': {
+                    const char *level = option[1] != '\0' ? option + 1 : ++i < argc ? argv[i] : "";
+                    char *end;
+                    errno = 0;
+                    const unsigned long limit = strtoul(level, &end, 10);
+                    if (*level < '0' || *level > '9' || *end != '\0' || errno != 0 || limit == 0) return false;
+                    tree->depth_limit = limit;
+                    option += strlen(option) - 1U;
+                    break;
+                }
+                default: return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+void solar_os_shell_cmd_tree(solar_os_context_t *ctx, int argc, char **argv)
+{
+    solar_os_shell_io_t *term = terminal(ctx);
+    shell_tree_t tree = {
+        .term = term,
+        .depth_limit = SIZE_MAX,
+        .ascii = solar_os_shell_io_charset(term) == SOLAR_OS_SHELL_CHARSET_ASCII,
+    };
+    size_t count = 0;
+    if ((argc == 2 && strcmp(argv[1], "--help") == 0) ||
+        !shell_tree_parse(&tree, argc, argv, &count)) {
+        solar_os_shell_io_writeln(term, "usage: " SHELL_TREE_USAGE);
+        return;
+    }
+    shell_tree_work_t *work = solar_os_memory_alloc(sizeof(*work),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.tree");
+    if (work == NULL) {
+        solar_os_shell_diag_esp(term, "tree", ESP_ERR_NO_MEM, NULL, NULL);
+        return;
+    }
+    if (count == 0) shell_tree_walk(ctx, &tree, work, ".");
+    for (size_t i = 0; i < count && !tree.cancelled; i++) {
+        shell_tree_walk(ctx, &tree, work, argv[i + 1U]);
+    }
+    solar_os_memory_free(work);
+    if (tree.cancelled) {
+        solar_os_shell_io_writeln(term, "tree: cancelled");
+    } else if (!tree.no_report) {
+        solar_os_shell_io_printf(term, "\n%zu %s", tree.directories,
+                                 tree.directories == 1 ? "directory" : "directories");
+        if (!tree.dirs_only) {
+            solar_os_shell_io_printf(term, ", %zu %s", tree.files, tree.files == 1 ? "file" : "files");
+        }
+        solar_os_shell_io_newline(term);
+    }
 }
 
 static bool shell_cat_file(solar_os_shell_io_t *term, const char *path, const char *display_path)
@@ -957,16 +1267,7 @@ typedef struct {
 static bool shell_copy_cancelled(void *user)
 {
     shell_copy_move_action_t *action = user;
-    uint8_t keys[8];
-    size_t count = 0;
-    if (solar_os_shell_io_poll_input(action->term, keys, sizeof(keys), &count) == ESP_OK) {
-        for (size_t i = 0; i < count; i++) {
-            if (keys[i] == SOLAR_OS_KEY_APP_EXIT || keys[i] == 0x1dU || keys[i] == 0x03U) {
-                action->cancelled = true;
-                break;
-            }
-        }
-    }
+    if (!action->cancelled) action->cancelled = shell_fs_cancel_requested(action->term);
     return action->cancelled;
 }
 

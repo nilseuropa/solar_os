@@ -32,7 +32,10 @@ class ShellCompletionStackTest(unittest.TestCase):
                 'shell_dispatch_line': 512,
                 'shell_launch_registered_app': 512,
             },
-            'solar_os_shell_fs.c': {'solar_os_shell_cmd_ls': 512},
+            'solar_os_shell_fs.c': {
+                'solar_os_shell_cmd_ls': 512,
+                'solar_os_shell_cmd_tree': 512,
+            },
             'solar_os_shell_io.c': {'solar_os_shell_io_redraw_line': 256},
             'solar_os_files.c': {'files_event': 512, 'files_pane_load': 512},
         }

@@ -75,6 +75,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [load command](commands.md) — Validate, relocate, run, and unload one native ELF module from storage.
 - [log command](commands.md) — Show runtime log ring status.
 - [ls command](commands.md) — List names in columns or use `-l` for a detailed list. Use `-a` to include hidden files.
+- [tree command](commands.md) — Show directory contents as a tree, with options for hidden entries, directories only, and depth.
 - [man command](commands.md) — Read or search the package-aware SolarOS manual.
 - [mem command](commands.md) — Print heap and managed PSRAM status. Display shells under 48 columns show free SRAM, PSRAM, and DMA memory in three lines. Use mem policy for detailed heap status, allocation-class counters, guarded fallback limits, and the last tagged failure.
 - [meshcore command](commands.hardware.md) — Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state.

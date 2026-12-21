@@ -823,6 +823,7 @@ static const shell_command_t shell_builtin_commands[] = {
 #if SOLAR_OS_PACKAGE_CORE_FS_COMMANDS
     {"cd", "change directory", solar_os_shell_cmd_cd},
     {"ls", "list storage files", solar_os_shell_cmd_ls},
+    {"tree", "list directory contents as a tree", solar_os_shell_cmd_tree},
     {"cat", "print a small text file", solar_os_shell_cmd_cat},
     {"sh", "run a shell script", cmd_sh},
     {"mkdir", "create directories", solar_os_shell_cmd_mkdir},
@@ -1748,7 +1749,10 @@ static const char * const ping_count_values[] = {"1", "4", "10"};
 static const char * const netscan_port_values[] = {"22", "80", "443", "22,80,443", "1-1024"};
 static const char * const ntp_server_values[] = {"pool.ntp.org", "time.google.com"};
 #endif
-static const char * const ls_options[] = {"-a", "-h", "--"};
+static const char * const ls_options[] = {"-a", "-l", "-h", "--"};
+static const char * const tree_options[] = {
+    "-a", "-d", "-f", "-i", "-L", "--dirsfirst", "--noreport", "--charset", "--help", "--",
+};
 static const char * const cp_options[] = {"-r", "--"};
 static const char * const rm_options[] = {"-f", "-rf"};
 static const char * const zip_options[] = {"-0", "--"};
@@ -1855,6 +1859,7 @@ static const char * const reader_options[] = {"--pager"};
 static const char * const status_options[] = {"--brief", "--full"};
 static const char * const path_status[] = {"status"};
 static const char * const path_ls[] = {"ls"};
+static const char * const path_tree[] = {"tree"};
 static const char * const path_cp[] = {"cp"};
 static const char * const path_rm[] = {"rm"};
 #if SOLAR_OS_PACKAGE_APP_APLAY
@@ -3459,6 +3464,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_MANUAL(path_man, man_options),
     SHELL_COMPLETION_MANUAL(path_help, help_subcommands),
     SHELL_COMPLETION_OPTIONS(path_ls, ls_options),
+    SHELL_COMPLETION_OPTIONS(path_tree, tree_options),
     SHELL_COMPLETION_OPTIONS(path_cp, cp_options),
     SHELL_COMPLETION_OPTIONS(path_rm, rm_options),
 #if SOLAR_OS_PACKAGE_APP_APLAY
@@ -6009,6 +6015,7 @@ static bool shell_is_path_command(const char *command)
     if (app && app->file_extensions && app->file_extensions[0]) return true;
     return strcmp(command, "cd") == 0 ||
            strcmp(command, "ls") == 0 ||
+           strcmp(command, "tree") == 0 ||
            strcmp(command, "cat") == 0 ||
            strcmp(command, "sh") == 0 ||
            strcmp(command, "mkdir") == 0 ||
@@ -6072,7 +6079,7 @@ static bool shell_is_path_command(const char *command)
 
 static bool shell_path_completion_dirs_only(const char *command)
 {
-    return strcmp(command, "cd") == 0;
+    return strcmp(command, "cd") == 0 || strcmp(command, "tree") == 0;
 }
 
 static void join_path(char *out, size_t out_len, const char *dir, const char *name)

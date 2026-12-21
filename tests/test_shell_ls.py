@@ -16,7 +16,8 @@ class ShellLsTest(unittest.TestCase):
         listing_start = source.index("typedef struct {\n    char *name;\n    size_t cells;")
         listing_end = source.index("} shell_ls_listing_t;", listing_start) + len("} shell_ls_listing_t;")
         functions = production_functions(source, (
-            "shell_ls_display_name", "shell_ls_write_name", "shell_ls_compare_entry",
+            "shell_display_filename", "shell_ls_write_name", "shell_directory_compare_entry",
+            "shell_directory_clear", "shell_directory_add",
             "shell_ls_flush", "shell_ls_collect",
         ))
         run_c(r'''
@@ -72,7 +73,7 @@ static void check(solar_os_shell_io_kind_t kind, uint16_t cols, const char *expe
     assert(shell_ls_collect(&listing, "cafe\xcc\x81", false));
     shell_ls_flush(&listing);
     assert(strcmp(output, expected) == 0);
-    assert(listing.entries == NULL && listing.count == 0 && !io.bold);
+    assert(listing.names.entries == NULL && listing.names.count == 0 && !io.bold);
 }
 
 int main(void)
@@ -83,7 +84,7 @@ int main(void)
 
     solar_os_shell_io_t io = {.kind = SOLAR_OS_SHELL_IO_KIND_PORT};
     length = 0;
-    assert(shell_ls_display_name("a\t\x1b\xff", &io, true) == 4);
+    assert(shell_display_filename("a\t\x1b\xff", &io, true) == 4);
     assert(strcmp(output, "a???") == 0);
     return 0;
 }

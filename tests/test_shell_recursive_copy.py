@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ShellRecursiveCopyTest(unittest.TestCase):
-    def test_cp_copies_directory_trees_and_preserves_file_copy(self):
+    def test_recursive_copy_and_tree_listing(self):
         with tempfile.TemporaryDirectory() as temporary:
             fixture = Path(temporary)
             source = fixture / "fixture.c"
@@ -47,6 +47,8 @@ void *solar_os_memory_calloc(size_t count, size_t size, solar_os_memory_class_t 
 { (void)kind; (void)tag; return calloc(count, size); }
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t kind, const char *tag)
 { (void)kind; (void)tag; return malloc(size); }
+void *solar_os_memory_realloc(void *ptr, size_t size, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return realloc(ptr, size); }
 void solar_os_memory_free(void *memory) { free(memory); }
 bool solar_os_disk_image_path_busy(const char *path) { (void)path; return false; }
 uint32_t esp_random(void) { return 42U; }
@@ -83,6 +85,23 @@ esp_err_t solar_os_ramfs_path_mount_point(const char *path, char *mount, size_t 
 
 solar_os_shell_io_t *solar_os_shell_context_io(solar_os_context_t *ctx)
 { (void)ctx; return &io; }
+solar_os_shell_io_kind_t solar_os_shell_io_kind(const solar_os_shell_io_t *term)
+{ return term->kind; }
+solar_os_shell_charset_t solar_os_shell_io_charset(const solar_os_shell_io_t *term)
+{ (void)term; return SOLAR_OS_SHELL_CHARSET_UTF8; }
+esp_err_t solar_os_shell_io_write_len(solar_os_shell_io_t *term, const char *text, size_t count)
+{ (void)term; return fwrite(text, 1, count, stdout) == count ? ESP_OK : ESP_FAIL; }
+esp_err_t solar_os_shell_io_write(solar_os_shell_io_t *term, const char *text)
+{ return solar_os_shell_io_write_len(term, text, strlen(text)); }
+esp_err_t solar_os_shell_io_put_char(solar_os_shell_io_t *term, char ch)
+{ return solar_os_shell_io_write_len(term, &ch, 1); }
+esp_err_t solar_os_shell_io_newline(solar_os_shell_io_t *term)
+{ return solar_os_shell_io_put_char(term, '\n'); }
+esp_err_t solar_os_shell_io_writeln(solar_os_shell_io_t *term, const char *text)
+{
+    esp_err_t err = solar_os_shell_io_write(term, text);
+    return err == ESP_OK ? solar_os_shell_io_newline(term) : err;
+}
 esp_err_t solar_os_shell_io_printf(solar_os_shell_io_t *term, const char *format, ...)
 {
     (void)term;
@@ -125,6 +144,9 @@ void solar_os_shell_diag_missing(solar_os_shell_io_t *term, const char *command,
 void solar_os_shell_diag_unexpected(solar_os_shell_io_t *term, const char *command,
     const char *argument, const char *usage)
 { solar_os_shell_io_printf(term, "%s: unexpected %s\n%s\n", command, argument, usage); }
+void solar_os_shell_diag_esp(solar_os_shell_io_t *term, const char *command,
+    esp_err_t error, const char *detail, const char *usage)
+{ (void)detail; (void)usage; solar_os_shell_io_printf(term, "%s: error %d\n", command, error); }
 
 int main(int argc, char **argv)
 {
@@ -138,6 +160,8 @@ int main(int argc, char **argv)
         assert(errno == ECANCELED && done > 0U);
     } else if (strcmp(argv[1], "mv") == 0) {
         solar_os_shell_cmd_mv(&ctx, argc - 1, argv + 1);
+    } else if (strcmp(argv[1], "tree") == 0) {
+        solar_os_shell_cmd_tree(&ctx, argc - 1, argv + 1);
     } else {
         solar_os_shell_cmd_cp(&ctx, argc - 1, argv + 1);
     }
@@ -159,6 +183,7 @@ int main(int argc, char **argv)
                 str(ROOT / "src/services/solar_os_storage_dir.c"),
                 str(ROOT / "src/services/solar_os_storage_walk.c"),
                 str(ROOT / "src/services/solar_os_utf8.c"),
+                str(ROOT / "src/services/solar_os_tui_widgets.c"),
                 "-Wl,--gc-sections",
                 "-o", str(binary),
             ], check=True)
@@ -172,6 +197,18 @@ int main(int argc, char **argv)
             payload = bytes(range(256)) * 9
             (tree / "nested" / "data.bin").write_bytes(payload)
             (tree / ".hidden").write_text("hidden")
+            self.assertEqual(shell("tree", "tree"),
+                             "tree\n└── nested\n    ├── data.bin\n    └── empty\n\n3 directories, 1 file\n")
+            self.assertEqual(shell("tree", "-af", "-L", "1", "--charset=ASCII", "tree", "tree/nested"),
+                             "tree\n|-- tree/.hidden\n`-- tree/nested\n"
+                             "tree/nested\n|-- tree/nested/data.bin\n`-- tree/nested/empty\n\n"
+                             "4 directories, 2 files\n")
+            self.assertEqual(shell("tree", "-di", "--noreport", "tree"), "tree\nnested\nempty\n")
+            self.assertIn("usage: tree", shell("tree", "-L", "0"))
+            link = tree / "parent"
+            link.symlink_to(fixture, target_is_directory=True)
+            self.assertEqual(shell("tree", "-L", "2", "tree").count("parent"), 1)
+            link.unlink()
             original = fixture / "original.bin"
             original.write_bytes(b"keep this destination")
             self.assertEqual(shell("cancel-overwrite", tree / "nested/data.bin", original), "")
@@ -222,6 +259,7 @@ int main(int argc, char **argv)
 
             parts = Path(*(["d"] * 55))
             (fixture / "deep" / parts).mkdir(parents=True)
+            self.assertIn("56 directories, 0 files", shell("tree", "deep"))
             self.assertEqual(shell("cp", "-r", "deep", "deep-copy"), "")
             self.assertTrue((fixture / "deep-copy" / parts).is_dir())
 
