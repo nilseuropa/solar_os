@@ -232,9 +232,11 @@ static esp_err_t seesaw_read_raw(const solar_os_seesaw_device_t *device,
     if (err != ESP_OK) {
         return err;
     }
-    /* The helper MCU needs about 250 us. Sleep one 1 ms tick instead of
-     * spinning, so the wait costs no CPU time. */
-    vTaskDelay(1);
+    /* Sleep instead of spinning, so the wait costs no CPU time. vTaskDelay(1)
+     * can return almost at once, when the next tick is near. The helper adds
+     * one tick, so the sleep is never shorter than the settle time. */
+    vTaskDelay((TickType_t)solar_os_seesaw_settle_ticks(SOLAR_OS_SEESAW_READ_SETTLE_US,
+                                                        (uint32_t)portTICK_PERIOD_MS * 1000U));
     return solar_os_bus_i2c_receive(device->i2c_bus, device->address, data, len);
 }
 

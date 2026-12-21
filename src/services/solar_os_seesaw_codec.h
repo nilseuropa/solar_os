@@ -67,6 +67,16 @@ typedef struct {
     uint32_t pressed_ms;
 } solar_os_seesaw_button_t;
 
+/* Time that the helper MCU needs between the register write and the reply
+ * read. This is the default read delay of the Adafruit seesaw driver. */
+#define SOLAR_OS_SEESAW_READ_SETTLE_US 250U
+
+/* Ticks to pass to vTaskDelay() so that the task sleeps for at least
+ * settle_us. A delay of N ticks ends at the Nth tick interrupt from now, and
+ * the first one can arrive at once, so N ticks guarantee only N - 1 full
+ * periods. Return 0 when tick_period_us is 0. */
+uint32_t solar_os_seesaw_settle_ticks(uint32_t settle_us, uint32_t tick_period_us);
+
 /* True for the hardware ID codes of the SAMD09 and ATtiny seesaw chips. */
 bool solar_os_seesaw_hw_id_known(uint8_t hw_id);
 

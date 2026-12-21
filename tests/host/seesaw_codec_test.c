@@ -164,6 +164,25 @@ static void test_button_held_at_attach(void)
     assert(solar_os_seesaw_button_update(NULL, true, 0, 25, 600) == SOLAR_OS_SEESAW_BUTTON_NONE);
 }
 
+static void test_settle_ticks(void)
+{
+    /* 1 kHz tick: one full period covers 250 us, plus one tick for the
+     * partial first period. */
+    assert(solar_os_seesaw_settle_ticks(SOLAR_OS_SEESAW_READ_SETTLE_US, 1000U) == 2U);
+    assert(solar_os_seesaw_settle_ticks(1000U, 1000U) == 2U);
+    assert(solar_os_seesaw_settle_ticks(1001U, 1000U) == 3U);
+    assert(solar_os_seesaw_settle_ticks(SOLAR_OS_SEESAW_READ_SETTLE_US, 10000U) == 2U);
+    assert(solar_os_seesaw_settle_ticks(SOLAR_OS_SEESAW_READ_SETTLE_US, 100U) == 4U);
+    assert(solar_os_seesaw_settle_ticks(0U, 1000U) == 1U);
+    assert(solar_os_seesaw_settle_ticks(SOLAR_OS_SEESAW_READ_SETTLE_US, 0U) == 0U);
+    /* The guaranteed sleep, (ticks - 1) periods, is never below the request. */
+    for (uint32_t period = 100U; period <= 10000U; period += 100U) {
+        for (uint32_t settle = 0U; settle <= 3000U; settle += 50U) {
+            assert((solar_os_seesaw_settle_ticks(settle, period) - 1U) * period >= settle);
+        }
+    }
+}
+
 static void test_tick_wrap(void)
 {
     solar_os_seesaw_button_t button;
@@ -188,6 +207,7 @@ int main(void)
     test_button_click_and_long();
     test_button_held_at_attach();
     test_tick_wrap();
+    test_settle_ticks();
     puts("seesaw codec tests passed");
     return 0;
 }

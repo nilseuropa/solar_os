@@ -2,6 +2,15 @@
 
 #include <string.h>
 
+uint32_t solar_os_seesaw_settle_ticks(uint32_t settle_us, uint32_t tick_period_us)
+{
+    if (tick_period_us == 0U) {
+        return 0U;
+    }
+    const uint32_t full_periods = settle_us / tick_period_us + (settle_us % tick_period_us != 0U ? 1U : 0U);
+    return full_periods + 1U;
+}
+
 bool solar_os_seesaw_hw_id_known(uint8_t hw_id)
 {
     switch (hw_id) {
