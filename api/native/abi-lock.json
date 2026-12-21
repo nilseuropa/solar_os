@@ -820,6 +820,8 @@
     "SOLAR_OS_NATIVE_MEMORY_STATUS_SERVICE": "\"memory.status\"",
     "SOLAR_OS_NATIVE_MESHCORE_BLE_ABI": "1U",
     "SOLAR_OS_NATIVE_MESHCORE_BLE_SERVICE": "\"meshcore.ble\"",
+    "SOLAR_OS_NATIVE_MESHCORE_HOST_ABI": "1U",
+    "SOLAR_OS_NATIVE_MESHCORE_HOST_SERVICE": "\"meshcore.host\"",
     "SOLAR_OS_NATIVE_MESHCORE_RADIO_ABI": "1U",
     "SOLAR_OS_NATIVE_MESHCORE_RADIO_SERVICE": "\"meshcore.radio\"",
     "SOLAR_OS_NATIVE_MESHCORE_STREAM_ABI": "1U",
@@ -2728,6 +2730,12 @@
       "name": "meshcore.ble",
       "scoped": false,
       "type": "solar_os_native_meshcore_ble_api_v1_t"
+    },
+    "meshcore_host": {
+      "abi": 1,
+      "name": "meshcore.host",
+      "scoped": false,
+      "type": "solar_os_native_meshcore_host_api_v1_t"
     },
     "meshcore_radio": {
       "abi": 1,
@@ -5038,6 +5046,9 @@
     "solar_os_native_datetime_v1_t": {
       "declaration": "struct { uint32_t year , month , day , hour , minute , second , weekday , clock_integrity ; } solar_os_native_datetime_v1_t"
     },
+    "solar_os_native_detailed_job_descriptor_v1_t": {
+      "declaration": "struct { solar_os_native_named_job_descriptor_v1_t named ; void ( * detail ) ( solar_os_native_job_write_fn , void * ) ; } solar_os_native_detailed_job_descriptor_v1_t"
+    },
     "solar_os_native_disk_image_api_v1_t": {
       "table": [
         "uint32_t abi_version , struct_size",
@@ -6101,6 +6112,9 @@
         "const void * ( * get_service ) ( const char * , uint32_t , uint32_t )"
       ]
     },
+    "solar_os_native_job_write_fn": {
+      "declaration": "int ( * solar_os_native_job_write_fn ) ( const char * , size_t , void * )"
+    },
     "solar_os_native_jobs_api_v1_t": {
       "table": [
         "uint32_t abi_version , struct_size",
@@ -6478,6 +6492,12 @@
         "bool ( * provider_next ) ( solar_os_messaging_provider_id_t * , solar_os_messaging_provider_status_t * )",
         "int ( * status ) ( solar_os_messaging_provider_id_t , solar_os_meshcore_ble_status_t * )",
         "const char * ( * state_name ) ( solar_os_meshcore_ble_state_t )"
+      ]
+    },
+    "solar_os_native_meshcore_host_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "const struct solar_os_meshcore_port_v1 * ( * get_port ) ( void )"
       ]
     },
     "solar_os_native_meshcore_radio_api_v1_t": {

@@ -10,3 +10,8 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(meshcore_ble_api), const 
 if (name && !strcmp(name, "meshcore.ble") && abi == 1U &&
     minimum <= sizeof(meshcore_ble_api)) return &meshcore_ble_api;
 #endif
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
+_Static_assert(__builtin_types_compatible_p(__typeof__(meshcore_host_api), const solar_os_native_meshcore_host_api_v1_t), "native service table type");
+if (name && !strcmp(name, "meshcore.host") && abi == 1U &&
+    minimum <= sizeof(meshcore_host_api)) return &meshcore_host_api;
+#endif

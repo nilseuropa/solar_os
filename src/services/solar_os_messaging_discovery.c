@@ -3,9 +3,6 @@
 
 #include <stdatomic.h>
 
-#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
-#include "solar_os_meshcore_instances.h"
-#endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
 #include <string.h>
 
@@ -58,20 +55,11 @@ esp_err_t solar_os_messaging_discover(void)
     static atomic_flag discovering = ATOMIC_FLAG_INIT;
     if (atomic_flag_test_and_set(&discovering)) return ESP_ERR_INVALID_STATE;
 
-    static esp_err_t (*const adapters[])(void) = {
-#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
-        solar_os_meshcore_instances_init,
-#endif
 #if SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES
-        discover_libraries,
+    const esp_err_t error = discover_libraries();
+#else
+    const esp_err_t error = ESP_OK;
 #endif
-        NULL,
-    };
-    esp_err_t first_error = ESP_OK;
-    for (size_t i = 0; adapters[i]; i++) {
-        const esp_err_t error = adapters[i]();
-        if (first_error == ESP_OK && error != ESP_OK && error != ESP_ERR_NOT_FOUND) first_error = error;
-    }
     atomic_flag_clear(&discovering);
-    return first_error;
+    return error == ESP_ERR_NOT_FOUND ? ESP_OK : error;
 }

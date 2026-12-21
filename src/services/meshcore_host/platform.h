@@ -32,7 +32,7 @@
 
 struct meshcore_instance;
 
-typedef struct {
+typedef struct solar_os_meshcore_port_v1 {
     uint32_t abi_version, struct_size, sdk_layout;
     bool radio, ble;
     bool (*reclaiming)(void);

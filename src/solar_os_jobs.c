@@ -265,7 +265,8 @@ static bool job_status_from_runtime(size_t index, solar_os_job_status_t *status)
         .last_tick_ms = runtime->last_tick_ms,
         .generation = runtime->generation,
         .has_event = job_has_event(runtime->entry->job),
-        .has_detail = runtime->entry->job != NULL && runtime->entry->job->detail != NULL,
+        .has_detail = runtime->entry->job != NULL &&
+            (runtime->entry->job->detail || runtime->entry->job->detail_with_user),
         .worker_stack_bytes =
             runtime->entry->job != NULL ? runtime->entry->job->worker_stack_bytes : 0,
         .worker_stack_external =
@@ -743,8 +744,9 @@ esp_err_t solar_os_jobs_print_detail(solar_os_context_t *ctx, const char *name)
     solar_os_job_runtime_t *runtime = job_retain_for_detail(name);
     if (!runtime) return ESP_ERR_NOT_FOUND;
     const solar_os_job_t *job = runtime->entry->job;
-    const bool supported = job->detail != NULL;
-    if (supported) job->detail(ctx);
+    const bool supported = job->detail || job->detail_with_user;
+    if (job->detail_with_user) job->detail_with_user(job->callback_user, ctx);
+    else if (job->detail) job->detail(ctx);
     job_release_detail(runtime);
     return supported ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
 }

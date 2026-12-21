@@ -1,7 +1,7 @@
 /*
  * SC2 portable core: public-key and AEAD primitives.
  *
- * Ed25519 reuses the orlp sources in src/vendor/meshcore/ed25519 and adds
+ * Ed25519 reuses the orlp sources in src/vendor/ed25519 and adds
  * the strict checks libsodium applies (canonical S, canonical and
  * non-small-order public key and R). X25519 and XChaCha20-Poly1305 reuse
  * the WireGuard reference code in components/wireguard_lwip/src/crypto/refc.

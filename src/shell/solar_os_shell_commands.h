@@ -155,11 +155,6 @@ void solar_os_shell_cmd_network(solar_os_context_t *ctx, int argc, char **argv);
 #if SOLAR_OS_PACKAGE_EXPANSION_NEOPIXEL
 void solar_os_shell_cmd_neopixel(solar_os_context_t *ctx, int argc, char **argv);
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
-void solar_os_shell_cmd_meshcore(solar_os_context_t *ctx,
-                                 int argc,
-                                 char **argv);
-#endif
 #if SOLAR_OS_PACKAGE_SERVICE_NET
 void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv);
 #endif

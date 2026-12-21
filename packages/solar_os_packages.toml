@@ -481,14 +481,14 @@ category = "Radio"
 members = ["job_radio_link"]
 
 [groups.meshcore]
-label = "MeshCore"
+label = "MeshCore radio module support"
 category = "Radio"
-members = ["job_meshcore"]
+members = ["service_meshcore"]
 
 [groups.meshcore_ble]
-label = "MeshCore BLE companion"
+label = "MeshCore BLE module support"
 category = "Radio"
-members = ["job_meshcore_ble"]
+members = ["service_meshcore_ble"]
 
 [groups.reticulum]
 label = "Host services for the Reticulum module"
@@ -4093,22 +4093,6 @@ depends = ["service_espnow", "service_inbox", "service_link"]
 sources = ["jobs/solar_os_espnow_link_job.c"]
 capabilities = ["wifi"]
 
-[packages.job_meshcore]
-label = "job.meshcore"
-depends = ["service_meshcore"]
-sources = [
-  "jobs/solar_os_meshcore_job.c",
-  "shell/solar_os_shell_meshcore.c",
-]
-capabilities = ["psram"]
-any_capabilities = ["expansion_spi", "expansion_gpio", "expansion_uart"]
-
-[packages.job_meshcore_ble]
-label = "job.meshcore-ble"
-depends = ["service_meshcore_ble"]
-sources = ["jobs/solar_os_meshcore_ble_job.c"]
-capabilities = ["ble", "psram"]
-
 [groups.ssd1685]
 label = "SSD1685 e-paper expansion"
 description = "GDEY029T71H 168x384 monochrome panels"
@@ -4242,11 +4226,10 @@ sources = [
   "../protocol/sc2/src/sc2_wordlist_en.c",
   "../protocol/sc2/src/sc2_x25519.c",
   "../protocol/sc2/src/sc2_x3dh.c",
-  # Shared with service_meshcore: identical paths are compiled once.
-  "vendor/meshcore/ed25519/fe.c",
-  "vendor/meshcore/ed25519/ge.c",
-  "vendor/meshcore/ed25519/sc.c",
-  "vendor/meshcore/ed25519/sha512.c",
+  "vendor/ed25519/fe.c",
+  "vendor/ed25519/ge.c",
+  "vendor/ed25519/sc.c",
+  "vendor/ed25519/sha512.c",
 ]
 # X25519 and ChaCha20-Poly1305 come from the WireGuard component, which is
 # linked once whether or not service_wireguard is selected.

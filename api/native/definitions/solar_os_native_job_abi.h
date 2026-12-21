@@ -30,6 +30,14 @@ typedef struct {
     const char *name;
 } solar_os_native_named_job_descriptor_v1_t;
 
+/* Optional status output. The writer and user are valid only for the
+ * duration of the detail callback. */
+typedef int (*solar_os_native_job_write_fn)(const char *text, size_t size, void *user);
+typedef struct {
+    solar_os_native_named_job_descriptor_v1_t named;
+    void (*detail)(solar_os_native_job_write_fn write, void *user);
+} solar_os_native_detailed_job_descriptor_v1_t;
+
 typedef struct {
     uint32_t abi_version;
     uint32_t struct_size;

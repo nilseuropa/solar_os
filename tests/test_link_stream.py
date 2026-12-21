@@ -9,6 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class LinkStreamTest(unittest.TestCase):
     def test_loss_reconnect_backpressure_and_close_retry(self):
+        self.run_stream_cases()
+
+    def run_stream_cases(self, meshcore_engine=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "freertos").mkdir()
@@ -45,12 +48,11 @@ class LinkStreamTest(unittest.TestCase):
                 'static inline esp_err_t esp_efuse_mac_get_default(uint8_t *mac) '
                 '{ (void)mac; return ESP_FAIL; }\n')
             flags = ['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L',
-                     '-DESP_ERR_INVALID_VERSION=0x10a', '-DSOLAR_OS_PACKAGE_SERVICE_LINK=1', '-DSOLAR_OS_PACKAGE_SERVICE_MESHCORE=1', '-Wall', '-Wextra', '-Werror',
+                     '-DESP_ERR_INVALID_VERSION=0x10a', '-DSOLAR_OS_PACKAGE_SERVICE_LINK=1', '-Wall', '-Wextra', '-Werror',
                      '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
                      '-include', str(ROOT / 'tests/host/compat.h'),
                      '-I' + directory, '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
-                     '-I' + str(ROOT / 'src'), '-I' + str(ROOT / 'src/services'),
-                     '-I' + str(ROOT / 'modules/meshcore/engine')]
+                     '-I' + str(ROOT / 'src'), '-I' + str(ROOT / 'src/services')]
             cases = {
                 'stream': [ROOT / 'tests/host/link_stream_test.c'],
                 'close-and-abi': [
@@ -59,11 +61,15 @@ class LinkStreamTest(unittest.TestCase):
                     ROOT / 'src/services/solar_os_link_stream.c',
                     ROOT / 'src/services/solar_os_native_link.c',
                     ROOT / 'src/services/solar_os_link_repeater.c',
-                    ROOT / 'modules/meshcore/engine/solar_os_meshcore_stream.c',
-                    ROOT / 'modules/meshcore/engine/solar_os_meshcore_stream_codec.c',
                     ROOT / 'src/services/solar_os_native_handles.c',
                 ],
             }
+            if meshcore_engine:
+                flags += ['-DSOLAR_OS_PACKAGE_SERVICE_MESHCORE=1', '-I' + str(meshcore_engine)]
+                cases['close-and-abi'] += [
+                    meshcore_engine / 'solar_os_meshcore_stream.c',
+                    meshcore_engine / 'solar_os_meshcore_stream_codec.c',
+                ]
             for name, sources in cases.items():
                 with self.subTest(name=name):
                     binary = path / name

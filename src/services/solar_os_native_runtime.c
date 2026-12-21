@@ -1,3 +1,4 @@
+#include "solar_os_shell_io.h"
 #include "solar_os_native_runtime.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -56,6 +57,7 @@ typedef struct native_resident_slot {
     char summary[SOLAR_OS_NATIVE_SUMMARY_MAX];
     void *image;
     solar_os_native_job_descriptor_v1_t job_descriptor;
+    void (*job_detail)(solar_os_native_job_write_fn write, void *user);
     solar_os_native_driver_descriptor_v1_t driver_descriptor;
     solar_os_native_library_descriptor_v1_t library_descriptor;
     solar_os_native_library_api_header_v1_t library_api_header;
@@ -385,6 +387,10 @@ int solar_os_native_register_job(
         name = named->name;
     }
     slot->job_descriptor = *descriptor;
+    if (descriptor->struct_size >= sizeof(solar_os_native_detailed_job_descriptor_v1_t)) {
+        const solar_os_native_detailed_job_descriptor_v1_t *detailed = (const void *)descriptor;
+        slot->job_detail = detailed->detail;
+    }
     snprintf(slot->job_name, sizeof(slot->job_name), "%s", name);
     snprintf(slot->summary, sizeof(slot->summary), "%s", descriptor->summary);
     slot->registered = true;
@@ -506,6 +512,21 @@ static void native_job_stop_callback(void *user, solar_os_context_t *ctx)
     }
     slot->job_descriptor.stop();
     native_slot_release(slot);
+}
+
+static int native_job_detail_write(const char *text, size_t size, void *user)
+{
+    return solar_os_native_result(solar_os_shell_io_write_len(user, text, size));
+}
+
+static void native_job_detail_callback(void *user, solar_os_context_t *ctx)
+{
+    native_resident_slot_t *slot = user;
+    solar_os_shell_io_t *io = solar_os_context_shell_io(ctx);
+    if (io && native_slot_acquire(slot)) {
+        slot->job_detail(native_job_detail_write, io);
+        native_slot_release(slot);
+    }
 }
 
 static bool native_job_event_callback(void *user,
@@ -700,6 +721,7 @@ static esp_err_t native_register_resident(native_resident_slot_t *slot)
             .callback_user = slot,
             .start_with_user = native_job_start_callback,
             .stop_with_user = native_job_stop_callback,
+            .detail_with_user = slot->job_detail ? native_job_detail_callback : NULL,
             .event_with_user = slot->job_descriptor.tick != NULL ?
                 native_job_event_callback : NULL,
         };

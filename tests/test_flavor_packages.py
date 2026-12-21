@@ -893,11 +893,11 @@ class FlavorPackagesTest(unittest.TestCase):
         )
         self.assertEqual(
             self.catalog.group_defs["meshcore"].members,
-            ("job_meshcore",),
+            ("service_meshcore",),
         )
         self.assertEqual(
             self.catalog.group_defs["meshcore_ble"].members,
-            ("job_meshcore_ble",),
+            ("service_meshcore_ble",),
         )
         self.assertEqual(
             self.catalog.group_defs["pcm1808"].members,
@@ -1183,8 +1183,7 @@ class FlavorPackagesTest(unittest.TestCase):
             "job_osc",
             "job_pocsag",
             "job_radio_link",
-            "job_meshcore",
-            "job_meshcore_ble",
+            "service_meshcore_ble",
             "app_lua",
             "app_logic",
             "app_synth",
