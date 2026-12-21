@@ -277,26 +277,32 @@ static void shell_ls_print_entry_with_options(solar_os_shell_io_t *term,
     solar_os_shell_io_table_put_char(term, '\n');
 }
 
+typedef struct {
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char child_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+} shell_ls_work_t;
+
 static void shell_list_directory(solar_os_shell_io_t *term,
-                                 const char *path,
+                                 shell_ls_work_t *work,
                                  const shell_ls_options_t *options)
 {
+    const char *path = work->path;
     DIR *dir = opendir(path);
     if (dir == NULL) {
         solar_os_shell_io_table_printf(term, "ls: cannot open %s: %s\n", path, strerror(errno));
         return;
     }
 
-    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
     int status;
-    while ((status = solar_os_storage_read_dir(dir, name, sizeof(name), NULL)) > 0) {
-        char child_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    while ((status = solar_os_storage_read_dir(dir, work->name, sizeof(work->name), NULL)) > 0) {
+        const char *name = work->name;
         if ((options == NULL || !options->show_all) && shell_ls_hidden_name(name)) continue;
-        if (!solar_os_storage_join_child(child_path, sizeof(child_path), path, name)) {
+        if (!solar_os_storage_join_child(work->child_path, sizeof(work->child_path), path, name)) {
             solar_os_shell_io_table_printf(term, "%8s %s\n", "?", name);
             continue;
         }
-        shell_ls_print_entry_with_options(term, child_path, name, options);
+        shell_ls_print_entry_with_options(term, work->child_path, name, options);
     }
     if (status < 0)
         solar_os_shell_io_table_printf(term, "ls: cannot finish listing %s: %s\n", path, strerror(errno));
@@ -374,7 +380,6 @@ void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (path_arg != NULL && shell_arg_has_wildcards(path_arg)) {
         bool had_error = false;
         const size_t match_count =
@@ -383,17 +388,25 @@ void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    if (!solar_os_shell_resolve_path_for_command(ctx, term, "ls", path_arg, path, sizeof(path))) {
+    shell_ls_work_t *work = solar_os_memory_alloc(sizeof(*work),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.ls");
+    if (work == NULL) {
+        solar_os_shell_diag_esp(term, "ls", ESP_ERR_NO_MEM, NULL, NULL);
         return;
     }
 
-    struct stat st;
-    if (stat(path, &st) == 0 && !S_ISDIR(st.st_mode)) {
-        shell_ls_print_entry_with_options(term, path, path_arg != NULL ? path_arg : path, &options);
-        return;
+    if (solar_os_shell_resolve_path_for_command(ctx, term, "ls", path_arg,
+                                               work->path, sizeof(work->path))) {
+        struct stat st;
+        if (stat(work->path, &st) == 0 && !S_ISDIR(st.st_mode)) {
+            shell_ls_print_entry_with_options(term, work->path,
+                path_arg != NULL ? path_arg : work->path, &options);
+        } else {
+            shell_list_directory(term, work, &options);
+        }
     }
 
-    shell_list_directory(term, path, &options);
+    solar_os_memory_free(work);
 }
 
 static bool shell_cat_file(solar_os_shell_io_t *term, const char *path, const char *display_path)

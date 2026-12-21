@@ -1030,34 +1030,15 @@ esp_err_t solar_os_shell_io_clear_line_from(solar_os_shell_io_t *io, size_t row,
     return ESP_ERR_INVALID_STATE;
 }
 
-esp_err_t solar_os_shell_io_redraw_line(solar_os_shell_io_t *io,
-                                        size_t row,
-                                        size_t col,
-                                        const char *text,
-                                        size_t text_len,
-                                        size_t cursor_offset)
+/* Keep the port sequence buffer out of the display task's redraw path. */
+static esp_err_t __attribute__((noinline)) shell_io_port_redraw_line(
+    solar_os_shell_io_t *io,
+    size_t row,
+    size_t col,
+    const char *text,
+    size_t text_len,
+    size_t cursor_offset)
 {
-    if (io == NULL || (text == NULL && text_len > 0) || cursor_offset > text_len) {
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    if (io->kind == SOLAR_OS_SHELL_IO_KIND_TERMINAL) {
-        esp_err_t err = solar_os_shell_io_clear_line_from(io, row, col);
-        if (err == ESP_OK) {
-            err = solar_os_shell_io_set_cursor(io, row, col);
-        }
-        if (err == ESP_OK && text_len > 0) {
-            err = solar_os_shell_io_write_len(io, text, text_len);
-        }
-        if (err == ESP_OK) {
-            err = solar_os_shell_io_set_cursor(io, row, col + cursor_offset);
-        }
-        return err;
-    }
-
-    if (io->kind != SOLAR_OS_SHELL_IO_KIND_PORT) {
-        return ESP_ERR_INVALID_STATE;
-    }
     if (!shell_io_port_supports_ansi_controls(io)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
@@ -1101,6 +1082,37 @@ esp_err_t solar_os_shell_io_redraw_line(solar_os_shell_io_t *io,
         io->cursor_col = col + cursor_offset;
     }
     return err;
+}
+
+esp_err_t solar_os_shell_io_redraw_line(solar_os_shell_io_t *io,
+                                        size_t row,
+                                        size_t col,
+                                        const char *text,
+                                        size_t text_len,
+                                        size_t cursor_offset)
+{
+    if (io == NULL || (text == NULL && text_len > 0) || cursor_offset > text_len) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    if (io->kind == SOLAR_OS_SHELL_IO_KIND_TERMINAL) {
+        esp_err_t err = solar_os_shell_io_clear_line_from(io, row, col);
+        if (err == ESP_OK) {
+            err = solar_os_shell_io_set_cursor(io, row, col);
+        }
+        if (err == ESP_OK && text_len > 0) {
+            err = solar_os_shell_io_write_len(io, text, text_len);
+        }
+        if (err == ESP_OK) {
+            err = solar_os_shell_io_set_cursor(io, row, col + cursor_offset);
+        }
+        return err;
+    }
+
+    if (io->kind != SOLAR_OS_SHELL_IO_KIND_PORT) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return shell_io_port_redraw_line(io, row, col, text, text_len, cursor_offset);
 }
 
 static esp_err_t shell_io_port_draw_footer(solar_os_shell_io_t *io,
