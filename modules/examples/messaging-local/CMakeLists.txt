@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+project(solaros_native_messaging_local)
+include(elf_loader)
+project_elf(solaros_native_messaging_local)
+include("${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake/solar_os_native_sdk.cmake")
+solar_os_native_sdk(solaros_native_messaging_local.app.elf solaros_native_messaging_local.library.elf)

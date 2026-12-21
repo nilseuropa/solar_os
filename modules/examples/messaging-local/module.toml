@@ -1,0 +1,28 @@
+schema_version = 2
+type = "library"
+# SolarOS checks installed libraries with the messaging- prefix for providers.
+id = "messaging-local"
+name = "Local Messaging"
+version = "1.0.0"
+description = "Exchange direct messages between two instances on one device."
+target = "esp32s3"
+native_abi = 1
+lifecycle_abi = 1
+minimum_host_api_size = 24
+required_capabilities = ["psram"]
+# Sizes are bytes on ESP32-S3. Match the service tables requested in main().
+required_services = [
+    { name = "messages", abi = 1, minimum_struct_size = 192 },
+    { name = "messages.provider", abi = 1, minimum_struct_size = 48 },
+    { name = "contacts", abi = 1, minimum_struct_size = 56 },
+    { name = "thread", abi = 1, minimum_struct_size = 76 },
+]
+artifact = "solaros_native_messaging_local.library.elf"
+
+[sdk.headers]
+"messaging_local_api.h" = "main/messaging_local_api.h"
+
+[build]
+entry = "main"
+sources = ["main/messaging_local.c", "main/transport.c"]
+include_dirs = ["main"]

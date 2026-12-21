@@ -1,0 +1,20 @@
+schema_version = 2
+type = "job"
+id = "local-sync"
+name = "Local Sync"
+version = "1.0.0"
+description = "Deliver queued direct messages between local instances."
+target = "esp32s3"
+native_abi = 1
+lifecycle_abi = 1
+minimum_host_api_size = 24
+required_capabilities = ["psram"]
+# Sizes are bytes on ESP32-S3. Match the service tables requested in main().
+required_services = [
+    { name = "library", abi = 1, minimum_struct_size = 24 },
+    { name = "thread", abi = 1, minimum_struct_size = 76 },
+    { name = "time", abi = 1, minimum_struct_size = 16 },
+]
+# Installing the job also installs the library it acquires at startup.
+dependencies = [{ id = "messaging-local", version = "1.0.0" }]
+artifact = "solaros_native_local_sync.job.elf"
