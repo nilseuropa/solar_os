@@ -29,6 +29,7 @@
 #include "solar_os_stb_image.h"
 #include <errno.h>
 #include "solar_os_storage.h"
+#include "solar_os_config.h"
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui_widgets.h"
