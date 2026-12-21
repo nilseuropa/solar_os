@@ -26,6 +26,17 @@ bool solar_os_storage_path_overlaps(const char *source, const char *target)
     return strncmp(source, target, length) == 0 &&
         (target[length] == '\0' || target[length] == '/');
 }
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *dir, const char *name)
+{
+    const size_t length = strlen(dir);
+    const bool separator = length > 0 && dir[length - 1U] != '/';
+    const size_t bytes = strlen(name) + 1U;
+    if (length + separator + bytes > capacity) return false;
+    if (out != dir) memcpy(out, dir, length);
+    if (separator) out[length] = '/';
+    memcpy(out + length + separator, name, bytes);
+    return true;
+}
 esp_err_t solar_os_storage_normalize_path(const char *path, char *out, size_t size)
 { return strlcpy(out, path, size) < size ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 
@@ -159,6 +170,31 @@ static void check_paths(void)
     assert(!unlink(name) && !unlink("a"));
 }
 
+static void check_deep_measurement(void)
+{
+    char path[FILES_PATH_MAX];
+    strlcpy(path, root, sizeof(path));
+    const size_t root_length = strlen(path);
+    for (size_t depth = 1; depth <= 120; depth++) {
+        memcpy(path + root_length + 2U * (depth - 1U), "/d", 3);
+        assert(!mkdir(path, 0700));
+    }
+
+    char source[FILES_PATH_MAX];
+    snprintf(source, sizeof(source), "%s/d", root);
+    const char *paths[] = {source};
+    files.worker.sources = (files_source_list_t){.sources = paths, .count = 1};
+    strlcpy(files.worker.destination, root, sizeof(files.worker.destination));
+    doc_test_memory_budget(8U * 1024U);
+    assert(files_worker_measure_sources(true) && files.worker.total == 120);
+    assert(!doc_test_memory_used());
+    files.worker.sources = (files_source_list_t){0};
+    for (size_t depth = 120; depth > 0; depth--) {
+        assert(!rmdir(path));
+        path[root_length + 2U * (depth - 1U)] = '\0';
+    }
+}
+
 int main(void)
 {
     files_state_t state = {0};
@@ -168,6 +204,7 @@ int main(void)
     check_paths();
     files_pane_clear(files_active_pane());
     files_pane_clear(files_other_pane());
+    check_deep_measurement();
     assert(!doc_test_memory_used());
     assert(!chdir("/") && !rmdir(root));
     return 0;

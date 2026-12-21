@@ -947,10 +947,11 @@ file_search_test: file_search_test.c $(WRITER_DIR)/solar_os_file_search.h $(ROOT
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		file_search_test.c $(ROOT)/src/services/solar_os_text_search.c $(ROOT)/src/services/solar_os_utf8.c -o $@
 
-files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_files.c $(ROOT)/src/services/solar_os_storage_dir.c
+files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_files.c \
+        $(ROOT)/src/services/solar_os_storage_dir.c $(ROOT)/src/services/solar_os_storage_walk.c
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
 		-Ihid_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(WRITER_DIR) \
-		files_paths_test.c doc_test_support.c $(ROOT)/src/services/solar_os_storage_dir.c -Wl,--gc-sections -o $@
+		$(filter-out $(WRITER_DIR)/solar_os_files.c,$(filter %.c,$^)) -Wl,--gc-sections -o $@
 
 file_shortcuts_test: file_shortcuts_test.c $(WRITER_DIR)/solar_os_file_shortcuts.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \

@@ -806,12 +806,6 @@ typedef struct {
     bool cancelled;
 } shell_copy_move_action_t;
 
-typedef struct {
-    DIR *dir;
-    size_t source_len;
-    size_t dest_len;
-} shell_copy_dir_t;
-
 static bool shell_copy_cancelled(void *user)
 {
     shell_copy_move_action_t *action = user;
@@ -828,106 +822,19 @@ static bool shell_copy_cancelled(void *user)
     return action->cancelled;
 }
 
-static bool shell_copy_enter_dir(shell_copy_dir_t *frame, const char *source, const char *dest)
+static esp_err_t shell_copy_tree_entry(solar_os_storage_walk_phase_t phase,
+    const char *path, const char *target, const struct stat *info, void *user)
 {
-    DIR *dir = opendir(source);
-    if (dir == NULL) {
-        return false;
+    if (phase == SOLAR_OS_STORAGE_WALK_LEAVE) return ESP_OK;
+    if (phase == SOLAR_OS_STORAGE_WALK_ENTER) {
+        const esp_err_t result = solar_os_storage_mkdir(target);
+        return result != ESP_OK && errno == EEXIST && shell_path_is_dir(target) ? ESP_OK : result;
     }
-    if (solar_os_storage_mkdir(dest) != ESP_OK &&
-        (errno != EEXIST || !shell_path_is_dir(dest))) {
-        const int error = errno;
-        closedir(dir);
-        errno = error;
-        return false;
+    if (!S_ISREG(info->st_mode)) {
+        errno = ENOTSUP;
+        return ESP_ERR_NOT_SUPPORTED;
     }
-    *frame = (shell_copy_dir_t){.dir = dir, .source_len = strlen(source), .dest_len = strlen(dest)};
-    return true;
-}
-
-static esp_err_t shell_copy_directory(shell_copy_move_action_t *action,
-                                      const char *source, const char *dest)
-{
-    typedef struct copy_frame {
-        struct copy_frame *parent;
-        shell_copy_dir_t dir;
-    } copy_frame_t;
-    char *source_path = solar_os_memory_alloc(2U * SHELL_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
-        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.cp.paths");
-    if (source_path == NULL) {
-        errno = ENOMEM;
-        return ESP_ERR_NO_MEM;
-    }
-    char *dest_path = source_path + SHELL_PATH_MAX;
-    char *name = dest_path + SHELL_PATH_MAX;
-    memcpy(source_path, source, strlen(source) + 1U);
-    memcpy(dest_path, dest, strlen(dest) + 1U);
-
-    copy_frame_t *top = NULL;
-    int error = 0;
-    bool enter = true;
-    while (error == 0 && (enter || top != NULL)) {
-        if (shell_copy_cancelled(action)) {
-            error = ECANCELED;
-            break;
-        }
-        if (enter) {
-            copy_frame_t *frame = solar_os_memory_alloc(sizeof(*frame),
-                SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.cp.frame");
-            if (frame == NULL) {
-                error = ENOMEM;
-                break;
-            }
-            if (!shell_copy_enter_dir(&frame->dir, source_path, dest_path)) {
-                error = errno != 0 ? errno : EIO;
-                solar_os_memory_free(frame);
-                break;
-            }
-            frame->parent = top;
-            top = frame;
-            enter = false;
-        }
-        source_path[top->dir.source_len] = '\0';
-        dest_path[top->dir.dest_len] = '\0';
-        const int status = solar_os_storage_read_dir(top->dir.dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL);
-        if (status <= 0) {
-            if (status < 0) error = errno != 0 ? errno : EIO;
-            if (closedir(top->dir.dir) != 0 && error == 0) error = errno != 0 ? errno : EIO;
-            copy_frame_t *previous = top->parent;
-            solar_os_memory_free(top);
-            top = previous;
-            continue;
-        }
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
-        if (!solar_os_storage_join_child(source_path, SHELL_PATH_MAX, source_path, name) ||
-            !solar_os_storage_join_child(dest_path, SHELL_PATH_MAX, dest_path, name)) {
-            error = ENAMETOOLONG;
-            break;
-        }
-        struct stat st;
-        if (stat(source_path, &st) != 0) {
-            error = errno != 0 ? errno : EIO;
-        } else if (S_ISDIR(st.st_mode)) {
-            enter = true;
-        } else if (!S_ISREG(st.st_mode)) {
-            error = ENOTSUP;
-        } else if (solar_os_storage_copy_file_progress_cancel(source_path, dest_path,
-                    NULL, shell_copy_cancelled, action) != ESP_OK) {
-            error = errno != 0 ? errno : EIO;
-        }
-    }
-    while (top != NULL) {
-        closedir(top->dir.dir);
-        copy_frame_t *previous = top->parent;
-        solar_os_memory_free(top);
-        top = previous;
-    }
-    solar_os_memory_free(source_path);
-    if (error != 0) {
-        errno = error;
-        return ESP_FAIL;
-    }
-    return ESP_OK;
+    return solar_os_storage_copy_file_progress_cancel(path, target, NULL, shell_copy_cancelled, user);
 }
 
 static void shell_copy_or_move_path(shell_copy_move_action_t *action,
@@ -968,7 +875,8 @@ static void shell_copy_or_move_path(shell_copy_move_action_t *action,
                     "cp: destination may be the source directory or inside it: %s\n", target_path);
                 return;
             }
-            err = shell_copy_directory(action, source_path, target_path);
+            err = solar_os_storage_walk_tree(source_path, target_path,
+                shell_copy_tree_entry, shell_copy_cancelled, action);
         } else if (action->recursive) {
             if (solar_os_storage_path_overlaps(source_path, target_path)) {
                 errno = EINVAL;

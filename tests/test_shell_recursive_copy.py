@@ -157,6 +157,7 @@ int main(int argc, char **argv)
                 str(source), str(ROOT / "src/shell/solar_os_shell_fs.c"),
                 str(ROOT / "src/services/solar_os_storage.c"),
                 str(ROOT / "src/services/solar_os_storage_dir.c"),
+                str(ROOT / "src/services/solar_os_storage_walk.c"),
                 str(ROOT / "src/services/solar_os_utf8.c"),
                 "-Wl,--gc-sections",
                 "-o", str(binary),

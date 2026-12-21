@@ -1276,76 +1276,19 @@ static void files_worker_publish(const char *path,
     (void)xQueueOverwrite(files.worker.events, &event);
 }
 
-/* Keep the scratch buffers off the recursive worker stack. */
-static char *files_worker_directory_buffer(DIR *dir, size_t paths_size)
+static esp_err_t files_worker_measure_entry(solar_os_storage_walk_phase_t phase,
+    const char *path, const char *target, const struct stat *info, void *user)
 {
-    char *buffer = solar_os_memory_alloc(SOLAR_OS_STORAGE_FILENAME_UTF8_MAX + paths_size,
-                                        SOLAR_OS_MEMORY_TRANSIENT, "files.directory");
-    if (!buffer) {
-        closedir(dir);
-        errno = ENOMEM;
-    }
-    return buffer;
-}
+    (void)user;
+    if (phase == SOLAR_OS_STORAGE_WALK_LEAVE) return ESP_OK;
 
-static bool files_worker_close_directory(DIR *dir, char *buffer, bool ok)
-{
-    const int error = errno;
-    closedir(dir);
-    solar_os_memory_free(buffer);
-    if (!ok) errno = error ? error : EIO;
-    return ok;
-}
-
-static bool files_worker_measure_tree(const char *path,
-                                      bool include_file_bytes,
-                                      size_t path_capacity)
-{
-    if (files_worker_should_cancel(NULL)) {
-        errno = ECANCELED;
-        return false;
-    }
-    struct stat st;
-    if (stat(path, &st) != 0) {
-        return false;
-    }
     uint64_t work = 1U;
-    if (include_file_bytes && !S_ISDIR(st.st_mode)) {
-        if (st.st_size < 0 || !files_work_add(&work, (uint64_t)st.st_size)) {
-            return false;
-        }
+    if (target != NULL && phase == SOLAR_OS_STORAGE_WALK_FILE) {
+        if (info->st_size < 0 || !files_work_add(&work, (uint64_t)info->st_size)) return ESP_FAIL;
     }
-    if (!files_work_add(&files.worker.total, work)) {
-        return false;
-    }
+    if (!files_work_add(&files.worker.total, work)) return ESP_FAIL;
     files_worker_publish(path, 0U, false);
-
-    if (!S_ISDIR(st.st_mode)) {
-        return true;
-    }
-    DIR *dir = opendir(path);
-    if (dir == NULL) {
-        return false;
-    }
-    char *name = files_worker_directory_buffer(dir, path_capacity);
-    if (!name) return false;
-    char *child = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
-    bool ok = true;
-    int status;
-    while ((status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
-        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
-        if (!files_join_path(child, path_capacity, path, name)) {
-            errno = ENAMETOOLONG;
-            ok = false;
-            break;
-        }
-        if (!files_worker_measure_tree(child, include_file_bytes, path_capacity)) {
-            ok = false;
-            break;
-        }
-    }
-    ok = files_worker_close_directory(dir, name, ok && status == 0);
-    return ok;
+    return ESP_OK;
 }
 
 static void files_copy_progress(uint64_t bytes_done,
@@ -1359,112 +1302,46 @@ static void files_copy_progress(uint64_t bytes_done,
     files_worker_publish(path, done, true);
 }
 
-static bool files_worker_copy_recursive(const char *source, const char *dest)
+static esp_err_t files_worker_copy_entry(solar_os_storage_walk_phase_t phase,
+    const char *path, const char *target, const struct stat *info, void *user)
 {
-    if (files_worker_should_cancel(NULL)) {
-        errno = ECANCELED;
-        return false;
-    }
-    struct stat st;
-    if (stat(source, &st) != 0) {
-        return false;
-    }
-    if (!S_ISDIR(st.st_mode)) {
-        const uint64_t size = st.st_size >= 0 ? (uint64_t)st.st_size : 0U;
-        if (solar_os_storage_copy_file_progress_cancel(source,
-                                                       dest,
-                                                       files_copy_progress,
-                                                       files_worker_should_cancel,
-                                                       (void *)source) != ESP_OK) {
-            return false;
-        }
-        files.worker.done += size + 1U;
-        files_worker_publish(source, files.worker.done, true);
-        return true;
-    }
-
-    if (solar_os_storage_mkdir(dest) != ESP_OK && errno != EEXIST) {
-        return false;
-    }
-    files.worker.done++;
-    files_worker_publish(source, files.worker.done, true);
-
-    DIR *dir = opendir(source);
-    if (dir == NULL) {
-        return false;
-    }
-
-    char *name = files_worker_directory_buffer(dir, 2U * FILES_PATH_MAX);
-    if (!name) return false;
-    char *child_source = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
-    char *child_dest = child_source + FILES_PATH_MAX;
-    bool ok = true;
-    int status;
-    while ((status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
-        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
-        if (!files_join_path(child_source, FILES_PATH_MAX, source, name) ||
-            !files_join_path(child_dest, FILES_PATH_MAX, dest, name)) {
-            errno = ENAMETOOLONG;
-            ok = false;
-            break;
-        }
-        if (!files_worker_copy_recursive(child_source, child_dest)) {
-            ok = false;
-            break;
-        }
-    }
-    ok = files_worker_close_directory(dir, name, ok && status == 0);
-    return ok;
-}
-
-static bool files_worker_remove_recursive(const char *path)
-{
-    if (files_worker_should_cancel(NULL)) {
-        errno = ECANCELED;
-        return false;
-    }
-    struct stat st;
-    if (stat(path, &st) != 0) {
-        return false;
-    }
-    if (!S_ISDIR(st.st_mode)) {
-        if (solar_os_storage_remove(path) != ESP_OK) {
-            return false;
+    (void)user;
+    if (phase == SOLAR_OS_STORAGE_WALK_LEAVE) return ESP_OK;
+    if (phase == SOLAR_OS_STORAGE_WALK_ENTER) {
+        const esp_err_t result = solar_os_storage_mkdir(target);
+        if (result != ESP_OK) {
+            struct stat destination;
+            if (errno != EEXIST || stat(target, &destination) != 0) return result;
+            if (!S_ISDIR(destination.st_mode)) {
+                errno = ENOTDIR;
+                return ESP_ERR_INVALID_STATE;
+            }
         }
         files.worker.done++;
-        files_worker_publish(path, files.worker.done, true);
-        return true;
+    } else {
+        const esp_err_t result = solar_os_storage_copy_file_progress_cancel(
+            path, target, files_copy_progress, files_worker_should_cancel, (void *)path);
+        if (result != ESP_OK) return result;
+        files.worker.done += (info->st_size >= 0 ? (uint64_t)info->st_size : 0U) + 1U;
     }
-
-    DIR *dir = opendir(path);
-    if (dir == NULL) {
-        return false;
-    }
-
-    char *name = files_worker_directory_buffer(dir, FILES_PATH_MAX);
-    if (!name) return false;
-    char *child = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
-    bool ok = true;
-    int status;
-    while ((status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
-        if (!strcmp(name, ".") || !strcmp(name, "..")) continue;
-        if (!files_join_path(child, FILES_PATH_MAX, path, name)) {
-            errno = ENAMETOOLONG;
-            ok = false;
-            break;
-        }
-        if (!files_worker_remove_recursive(child)) {
-            ok = false;
-            break;
-        }
-    }
-    ok = files_worker_close_directory(dir, name, ok && status == 0);
-    if (!ok || solar_os_storage_rmdir(path) != ESP_OK) {
-        return false;
-    }
-    files.worker.done++;
     files_worker_publish(path, files.worker.done, true);
-    return true;
+    return ESP_OK;
+}
+
+static esp_err_t files_worker_remove_entry(solar_os_storage_walk_phase_t phase,
+    const char *path, const char *target, const struct stat *info, void *user)
+{
+    (void)target;
+    (void)info;
+    (void)user;
+    if (phase == SOLAR_OS_STORAGE_WALK_ENTER) return ESP_OK;
+    const esp_err_t result = phase == SOLAR_OS_STORAGE_WALK_FILE ?
+        solar_os_storage_remove(path) : solar_os_storage_rmdir(path);
+    if (result == ESP_OK) {
+        files.worker.done++;
+        files_worker_publish(path, files.worker.done, true);
+    }
+    return result;
 }
 
 static bool files_source_list_alloc(files_source_list_t *list, size_t capacity)
@@ -1642,22 +1519,14 @@ static bool files_worker_measure_sources(bool copy)
     files.worker.total = 0U;
     for (size_t i = 0; i < files.worker.sources.count; i++) {
         const char *source = files.worker.sources.sources[i];
-        size_t path_capacity = FILES_PATH_MAX;
-        if (copy) {
-            char destination[FILES_PATH_MAX];
-            if (!files_worker_destination(source, destination, sizeof(destination))) {
-                errno = ENAMETOOLONG;
-                files_worker_record_error(source);
-                return false;
-            }
-            /* Descendants append the same suffix to both paths. */
-            const size_t src_len = strlen(source);
-            const size_t dst_len = strlen(destination);
-            if (dst_len > src_len) {
-                path_capacity -= dst_len - src_len;
-            }
+        char destination[FILES_PATH_MAX];
+        if (copy && !files_worker_destination(source, destination, sizeof(destination))) {
+            errno = ENAMETOOLONG;
+            files_worker_record_error(source);
+            return false;
         }
-        if (!files_worker_measure_tree(source, copy, path_capacity)) {
+        if (solar_os_storage_walk_tree(source, copy ? destination : NULL,
+                files_worker_measure_entry, files_worker_should_cancel, NULL) != ESP_OK) {
             if (!files_worker_should_cancel(NULL)) {
                 files_worker_record_error(source);
             }
@@ -1696,7 +1565,8 @@ static void files_worker_task(void *arg)
                 errno = ENAMETOOLONG;
                 ok = false;
             } else {
-                ok = files_worker_copy_recursive(source, destination);
+                ok = solar_os_storage_walk_tree(source, destination,
+                    files_worker_copy_entry, files_worker_should_cancel, NULL) == ESP_OK;
             }
         } else if (files.worker.kind == FILES_TRANSACTION_MOVE) {
             char destination[FILES_PATH_MAX];
@@ -1711,7 +1581,8 @@ static void files_worker_task(void *arg)
                 }
             }
         } else if (files.worker.kind == FILES_TRANSACTION_DELETE) {
-            ok = files_worker_remove_recursive(source);
+            ok = solar_os_storage_walk_tree(source, NULL,
+                files_worker_remove_entry, files_worker_should_cancel, NULL) == ESP_OK;
         }
 
         if (ok) {

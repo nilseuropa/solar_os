@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <sys/stat.h>
 
 #include "esp_err.h"
 #include "solar_os_path_limits.h"
@@ -226,6 +227,17 @@ typedef void (*solar_os_storage_copy_progress_fn)(uint64_t bytes_done,
                                                   uint64_t bytes_total,
                                                   void *user);
 typedef bool (*solar_os_storage_cancel_fn)(void *user);
+typedef enum {
+    SOLAR_OS_STORAGE_WALK_FILE,
+    SOLAR_OS_STORAGE_WALK_ENTER,
+    SOLAR_OS_STORAGE_WALK_LEAVE,
+} solar_os_storage_walk_phase_t;
+typedef esp_err_t (*solar_os_storage_walk_fn)(solar_os_storage_walk_phase_t phase,
+    const char *path, const char *target, const struct stat *info, void *user);
+/* Walk in directory order. Paths are borrowed, target is optional, and info
+ * is NULL on LEAVE. A visitor error or cancellation closes all directories. */
+esp_err_t solar_os_storage_walk_tree(const char *root, const char *target,
+    solar_os_storage_walk_fn visit, solar_os_storage_cancel_fn cancel, void *user);
 esp_err_t solar_os_storage_copy_file_progress_cancel(
     const char *source_path,
     const char *dest_path,

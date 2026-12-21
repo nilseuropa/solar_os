@@ -1131,6 +1131,7 @@ sources = [
   "services/solar_os_splash.c",
   "services/solar_os_storage.c",
   "services/solar_os_storage_dir.c",
+  "services/solar_os_storage_walk.c",
   "services/solar_os_disk_image.c",
   "services/solar_os_terminal.c",
   "services/solar_os_terminal_geometry.c",

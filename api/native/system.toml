@@ -2919,15 +2919,15 @@ review = "b1db2d6d248f5f7e397d8c7562080d7073eb3a656039988eea5294aafb0bf5b9"
 
 [internal.solar_os_disk_image_close_owner]
 reason = "The native foreground host closes images owned by its private context before freeing that context."
-review = "3951f5beffa096e65ea6cd0e4f021ef194b94e2b117e3c9f95c51f7f7a7e98c0"
+review = "55d6e500ece7fd117098acf2a23ef45b2062ec33c979d0d0943daa7440e4efc0"
 
 [internal.solar_os_disk_image_registry_lock]
 reason = "Storage, filesystem and USB service operations serialize registry transitions before exposing a result."
-review = "93e7f23dfd82f40cf5bbb3c02be0f7e1c11dedb4b3f446e5199ef99cb949b267"
+review = "c574d16367f0e25d8a1dcedf1864cb075f0303e186505639f86fb5df41490da8"
 
 [internal.solar_os_disk_image_registry_unlock]
 reason = "Storage, filesystem and USB service operations release the private disk registry lock after a serialized transition."
-review = "49e6c2e1299f1e63d34861093f0a0ba2ea8d88d025c32ad6cd8d2726b2c1eda9"
+review = "73ebb94f6cdcd38ce4029061d270bf97624825dc60237e817158cceb4f509048"
 
 [internal.solar_os_native_controllers_get_service]
 reason = "The root resolver dispatches controller service discovery through this provider. Clients discover controllers from the root table."
@@ -3135,11 +3135,11 @@ review = "42689f20ae20c8fd2d4372e7d48950b8e5f51db46b14185db5025623f9461dae"
 
 [internal.solar_os_storage_init]
 reason = "The boot coordinator discovers storage providers and applies Core mount policy."
-review = "111515c85040775c550e709f5b3d88c1604333aaf0783dfb3b53fce002d23c5e"
+review = "8b854fdce0209a99d6875ec554936111ce48252dc64d4ea1c96ae823cd5d3410"
 
 [internal.solar_os_storage_prepare_shutdown]
 reason = "System shutdown drains storage operations before unmounting and releasing backends."
-review = "6c5b9be8f68531a9199f53223988ff096e843dc1b43165ee01a191a340dc4012"
+review = "7c0d303ace7520cecdef38c6353f1f5707f37eac9a6b1fb172d7c170540e841c"
 
 [internal.solar_os_stream_init]
 reason = "Boot initializes the common endpoint registry before registering providers."
@@ -3155,7 +3155,7 @@ review = "d1887a1ca89ed2ee16c58a53026d518ca55e9ccb7e318a42e778ffced33b8b80"
 
 [internal.solar_os_usb_storage_init]
 reason = "The storage service initializes its USB volume integration before exposing mounts."
-review = "db5f539e03a5f172f39354b57f0e926f20078641cf8a0feef150e63febaa5224"
+review = "ff7a0c52502ecf5f55088e6a2ad7fdc23056ee0c4a59af76171c6f4f7bb4153c"
 
 [internal.solar_os_wifi_init]
 reason = "Boot creates the Wi-Fi transport and its event coordination before clients use network services."
@@ -3431,27 +3431,27 @@ review = "c139500a53ca08384d996c234d9ea2f55fed9973175ae6f4f42aa61b78c35dab"
 
 [internal.solar_os_module_packages_init]
 reason = "Boot activates installed resident job and driver packages. Libraries are loaded by the separate library acquisition lifecycle."
-review = "8def8986ff718a884c133afa7f6dc6323474591e3d4761e35138e01474625a84"
+review = "2e84066d9a985f1aafaae8cf4d4c1fa470db674470ce86175f71afff8602e6f0"
 
 [internal.solar_os_module_source_get]
 reason = "The package shell reports the repository trust configuration."
-review = "8f1f73270e0dbe234c0be026dcda737acfa6fb55a409b2d40aaf62077a989678"
+review = "d3d245ec70849cbc2c486296c1ec5d66d03b5ab8853821491f1989cefc95eb19"
 
 [internal.solar_os_module_source_set]
 reason = "The package shell explicitly selects a repository and authorizes its public key."
-review = "4af16d58d8b45083e4a0fe0ad6e9f1290ca36e8940820fb0d3ab098ebaa3d7a9"
+review = "2ea0eaa9bee6587f80eb1ab04c8b4b072ca1d8aaaa48a8c621bbba6900e0f9bf"
 
 [internal.solar_os_module_source_reset]
 reason = "The package shell restores the firmware's built-in repository trust configuration."
-review = "a9e3a2750694238948e0c7f08e5c81e34a2166a18c08afb0a4e63dd7d5bced7a"
+review = "63628ce30e07575643536e9896a90832d94165e6f3aae779c3fc3a29b65bac7f"
 
 [internal.solar_os_module_catalog_is_current]
 reason = "The package browser discards a catalog snapshot after the operator switches repository trust."
-review = "8d8f68ce16f75f48b537c255e7c1ce2c0efd6eb3aeee1a3572009c9a695ea7df"
+review = "07b4237431546ce1a0bca08b230618efe2cfe24c9e99641bdaa95a982f2cbc61"
 
 [internal.solar_os_module_package_install_from_catalog]
 reason = "The package browser binds confirmation to the repository used to display the module. Native callers install by ID from the active repository."
-review = "218b9b91a611e3b3a921c1dfd65e533a0df615ba0f616a9ccb9f648819d17d95"
+review = "89ffe85f23752784105f645007f254713273d8af09221edf5ce523acda8d841d"
 
 [internal.solar_os_onewire_init]
 reason = "Boot and the bus service initialize the private OneWire registry and driver dependencies before transfers."
@@ -3487,7 +3487,7 @@ review = "9ee0b17d3e9dd3b7acab8df7606be0d3c75f02d8af0e020e9d01b5eebe25ac38"
 
 [internal.solar_os_storage_shutdown_hardware]
 reason = "The final shutdown stage powers off storage hardware after the storage service has drained and unmounted filesystems."
-review = "9a25a4f106a14c42cf8fe49eb82e5003fd89518e7a660c4d63fb2c838d41f73d"
+review = "7e17cc83db36ab3dd8820f6bd619df0cd1aa910a2da8f27e655b31d3325f466b"
 
 [internal.solar_os_wifi_prepare_sleep]
 reason = "The power coordinator quiesces the Wi-Fi station across the system sleep and shutdown sequence."
@@ -3855,11 +3855,11 @@ review = "0ee340ed1f18fff195a7669dc05bb16eeb60a1dbf93fd9f83f124f734d2d621a"
 
 [internal.solar_os_usb_storage_start]
 reason = "The USB role owner enables the mass-storage worker before opening enumeration and rolls it back on failure."
-review = "8652e8fb0c59ff42f0713e2c1fbe4d7f38771e6130e22bb90b1e1a154a7b2c78"
+review = "b142f450614e0de04492e91d53c80510022fb9f91906df3606d900a4a9ce0bec"
 
 [internal.solar_os_usb_storage_stop]
 reason = "The USB role owner joins the storage worker, protects open volume users and releases the class driver."
-review = "defa197c8ec5104c9ef238deedbc42c83d7c8f632a13b6e4ff9648da6795de89"
+review = "abdf061b7f168b706b955dfeef28ef8d0fb424b69c524ab12513d345f78bf8ce"
 
 [internal.solar_os_board_usb_set_vbus]
 reason = "The board backend switches its VBUS GPIO at the appropriate point in the USB role transition."
@@ -4295,35 +4295,35 @@ review = "97b28dc004c81984f49b359dd3fdc98fe02bd8974111c517a80a3fe7a1ccb0bf"
 
 [internal.solar_os_playground_build_package]
 reason = "Builds verified source in the private installer staging directory before the app is published."
-review = "4fcb8b45d07cf7936e65ff95cbe4b96e5147b8bbe7e14ff4984bd1bd8685d977"
+review = "432126021530a13352cc4c17b136de91548afc594c0acb98948704ff77fe3d93"
 
 [internal.solar_os_playground_compiler_available]
 reason = "The installer checks whether the required on-device compiler is present. Public callers use the app compatibility record."
-review = "2e67cef120eb06a344c0368af3ad0537013492901186685156e4f0c54c3f20f3"
+review = "ea3a6165a24bef2a9395acef5dd0aacf5aef820efa47a7e2816bbaaf0cc5526e"
 
 [internal.solar_os_playground_install_with_detail]
 reason = "The built-in browser receives compiler phases and diagnostics from the same transaction as the public install operation."
-review = "25d3e6127715148992cc42fe973476972bc8f7f5c3e54877ce70814b50da56d2"
+review = "c968171957771c149f7b902d320721ffcc74bbeb60dde7b63c3f1cd8abeb83d7"
 
 [internal.solar_os_playground_livescript_binary]
 reason = "Validates the local compiled artifact and rebuilds it from the installed source under Core transaction ownership."
-review = "34a264f1cb9b5d45d430ecfe3b0f5d4b6d55d00341520bd9a20738583ee47b1a"
+review = "bb61c4d5db4fd20eec3714be29f03e014d76d6ef722cd990e10de8e971468823"
 
 [internal.solar_os_playground_prepare_livescript]
 reason = "The launch path uses the Core transaction lock while validating or rebuilding a compiled LiveScript entry."
-review = "0c363a1efbd65fbaa2b77a6e9131f83a65069748ce991a1b94cdcb97c6674964"
+review = "c0d4bf28f80aca32a08229f328818492aa0a3589028730d67a71e3f66d4b8aea"
 
 [internal.solar_os_playground_init]
 reason = "The Core service initializes stored Playground source and storage preferences and refreshes shell aliases. The public preference and catalog operations initialize it on demand."
-review = "956d66156e36c5e5931200882e2efdfb68357a527c4385c9cddb75d4b2b506f2"
+review = "c820d7a2ac6e58275a9f092fb5473052aeca54af105ccfb056b1caacfd702447"
 
 [internal.solar_os_playground_runtime_available]
 reason = "Core checks the interpreter or compiler required by a Playground app. The public catalog API reports compatibility in its app records."
-review = "a1f511653eadcd4c707fb5f190c5aabcb6791b77b7c3075dd225beecd2e5bbd9"
+review = "8c7aa043ecbdadd8e5ae22e96ceda78ed2726768d783ea8bc19636e12d28d432"
 
 [internal.solar_os_playground_get_app_metadata]
 reason = "The Playground browser reads catalog records while arranging rows. The public catalog API also checks the installed runtime."
-review = "b29f1f64483d2a5f58e722a1f7eeae4abfef22f09bc68439f4aa27afb1b277a0"
+review = "51e4299bbf8427d21319ddf377e5c9592777c6a60777a9f496809e2c4c81cd83"
 
 [internal.solar_os_aogmaneo_active]
 reason = "Interpreter teardown checks whether its local AoGmaNeo adapter is executing a library call before terminating the interpreter task."
@@ -4847,11 +4847,11 @@ review = "1df78635c8e59683e05d2af4553a4f880ac01f9edea583872faab49e85519ab0"
 
 [internal.solar_os_storage_fat_legacy_path]
 reason = "Writer migration reads recovery keys made from the old local FAT filename encoding."
-review = "e57234a9467a2a95cad74f8623aeaaf717fe891a541db2086696c77f1d56ae60"
+review = "caf3cadd9db8d393f070bb870e8fed849dee6173f36996728889f40f9f01d027"
 
 [internal.solar_os_storage_read_dir]
 reason = "Core filesystem consumers enumerate exact names through their task-owned VFS directory streams."
-review = "97093a0ab8ec6cceb9a807758913945eb8fd5e5f238eb2644cf60184b95dfc34"
+review = "202c1f7803fb53fd0d375c77ddf87575870c541518a891e25730c0fc0bf37200"
 
 [internal.solar_os_text_search_match_prefix]
 reason = "Built-in file managers share the document search case folding for literal runs in filename patterns."
@@ -4907,35 +4907,35 @@ review = "d186d4f62077bef4ecb6e755da9ea6f7df062cde15777c66391fa49c42e47ca8"
 
 [internal.solar_os_storage_join_child]
 reason = "OS filesystem callers join literal names using a common capacity checked path builder."
-review = "c08687e93bfc33839759e1d724ec8925ceb25390ef63c2c10bcef60122d178a0"
+review = "70edcdda945ada5293dd55dc8064a98401d2daa2a99e9981733d78830ba64307"
 
 [internal.solar_os_storage_scan_directory]
 reason = "Script storage bindings enumerate full names through a synchronous metadata visitor."
-review = "a07acbdd24f096cc5376aa1bae9b1731d818ef8fff1c7f8bc919051cb78e3066"
+review = "446d78ecaf2093c4b15706e0b580f3be9a6f974ac4799ac35c4ae4dd2a27c441"
 
 [internal.solar_os_storage_check_destination]
 reason = "File writers check that destination paths can be represented exactly on FAT before publishing."
-review = "e19c8f549f8025ec9a4e9e1d5b70a19708ca16b81e70c7a298d4e88d165a1089"
+review = "df83c833f2704e921976f9654f7e0850dda661b8d043a668c3905b37dbf1cf9c"
 
 [internal.solar_os_storage_alloc_sibling]
 reason = "File writers allocate short sibling staging paths without altering the target basename."
-review = "937da54533f2836fccc8d2a9cf8c816670d9d9fc2a1cc414c6039014e2962dce"
+review = "ac6eb02a62848c413163d89b0230e22fd384697c70f2e9ce8ab1fe1b574bffaa"
 
 [internal.solar_os_storage_stage_file]
 reason = "File writers create exclusive staging files before publishing replacements."
-review = "a4802e19a744d04629f15086f75e40269772cba3aedb4757d03087c1b0f106fb"
+review = "53631dfb84416caef2acbbcc9025c1b4dec77db0440e078518052e8960a28520"
 
 [internal.solar_os_m3u_read_items]
 reason = "Built-in media playlists enumerate complete paths using a borrowed item view."
-review = "d7845030774324b27e6b8a56dee40ff4725efc2715c326f761c2e32a1a6d466f"
+review = "52d2e6a176c133856977b75e68268ab43a6b3f3476fa387045ecc22fc15ce5e5"
 
 [internal.solar_os_m3u_write_items]
 reason = "Built-in media playlists write path views without imposing the legacy M3U record width."
-review = "ed1239a7b5d640726896c2455102f872bbf2fd3e80481bca95056c8bbbd291a1"
+review = "af1a1608d8b0ccc1c415149ecb47e52fecc6801502531a4f067e68d14f8dadf3"
 
 [internal.solar_os_m3u_display_item]
 reason = "Media widgets adapt full playlist paths to the fixed display row fields."
-review = "29c366b6feed5d26deb6955f953ffc379eea5822f950079f3a9fe3e5658103af"
+review = "b13041827e1a07ba2c6e99659fa6376d236c74449e592e335c0e8d36b0fd6d1b"
 
 [internal.solar_os_script_copy_args]
 reason = "The Lua and Python runtimes retain exact copies of their launch arguments using the OS argument budget."
@@ -4943,8 +4943,12 @@ review = "e84dfab8877ccc2f1a7a1975a88b50257eb7460d3858ee033e96519d8cf25429"
 
 [internal.solar_os_storage_path_overlaps]
 reason = "Local file commands check resolved paths for copy and move overlap."
-review = "c662de3db4ead9f4d5b8180c718a35b8de990cb8e4bba7d0e8436c6c2f14f7eb"
+review = "7246bb34049d2327aa95d484d320f5c0ae651d67c9d45ef751647866e9a123cf"
 
 [internal.solar_os_storage_write_file_staged]
 reason = "Built-in file writers publish synced content through the local storage replacement path."
-review = "1d322aabe8dc3f76b715b8cf0cffb56400c6ad291b5c113ceb63532098346bb9"
+review = "b3ebd892bd83aaf495cece9abd3607c336125de5ee89232fc1220b7e346d1ea5"
+
+[internal.solar_os_storage_walk_tree]
+reason = "Local storage commands share synchronous directory traversal and cancellation."
+review = "120a0a1d4b4011ba42dd0c4bbf36ffe6128db39f8351eb9255753d28f7b34a7e"
