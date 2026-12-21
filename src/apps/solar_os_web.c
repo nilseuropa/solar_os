@@ -27,6 +27,7 @@
 #include "solar_os_plumb_service.h"
 #include "solar_os_queue.h"
 #include "solar_os_stb_image.h"
+#include <errno.h>
 #include "solar_os_storage.h"
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
@@ -624,6 +625,20 @@ static void web_view_source(void)
 /* Without the dispatcher package the handoff rides the open-file
  * contract alone: the page source lands where it always did, and the
  * request is staged straight into the editor's data directory. */
+static const char *solar_os_web_save_reason(int err)
+{
+    switch (err) {
+    case EFBIG:
+        return "source too large (64 KiB max)";
+    case ENOSPC:
+        return "storage full";
+    case ENOENT:
+        return "storage unavailable";
+    default:
+        return "source save failed";
+    }
+}
+
 static void web_plumb_poll(void)
 {
 }
@@ -642,7 +657,7 @@ static void web_view_source(void)
             sizeof(path)) != ESP_OK ||
         solar_os_storage_write_file(path, web.html, web.html_len,
             false) != ESP_OK) {
-        web_set_status("source save failed");
+        web_set_status(solar_os_web_save_reason(errno));
         return;
     }
     char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
@@ -651,7 +666,7 @@ static void web_view_source(void)
     if (solar_os_storage_default_path(".edit", edit_dir, sizeof(edit_dir)) !=
             ESP_OK ||
         solar_os_storage_makedirs(edit_dir, true) != ESP_OK) {
-        web_set_status("source save failed");
+        web_set_status(solar_os_web_save_reason(errno));
         return;
     }
     snprintf(open_path, sizeof(open_path), "%s/open", edit_dir);
@@ -664,7 +679,7 @@ static void web_view_source(void)
             false) != ESP_OK ||
         solar_os_storage_rename(staged, open_path) != ESP_OK) {
         (void)solar_os_storage_remove(staged);
-        web_set_status("source save failed");
+        web_set_status(solar_os_web_save_reason(errno));
         return;
     }
     web_set_status("source staged; open edit");
