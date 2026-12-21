@@ -1,6 +1,7 @@
 {
   "schema": 1,
 <<<<<<< HEAD
+<<<<<<< HEAD
   "sha256": "3aaa07af56ae26919cbcb6c494e68329ae20af052b3a6ae24af67c15cdcaad31"
 ||||||| parent of 6fa1e728 (Wake the plumb dispatcher through a native post service)
   "sha256": "d6ee4482dffdae8aaf6e675989d35041d7ae9f8927143bccfb785f33ce870744"
@@ -9,4 +10,11 @@
   "sha256": "2037db558c5d1bf230a34b25b33dd9645c126e2f33701cfcf8d5ef0a3f727273"
   "sha256": "de9109c82e6b1fd7b07d2957c3697b0e5f7265a4f4b8880a5c5269a121ca02ef"
 >>>>>>> 6fa1e728 (Wake the plumb dispatcher through a native post service)
+||||||| parent of e0cf7bc4 (Cover the module plumb signal in the adapter test)
+  "sha256": "d6ee4482dffdae8aaf6e675989d35041d7ae9f8927143bccfb785f33ce870744"
+  "sha256": "2037db558c5d1bf230a34b25b33dd9645c126e2f33701cfcf8d5ef0a3f727273"
+  "sha256": "de9109c82e6b1fd7b07d2957c3697b0e5f7265a4f4b8880a5c5269a121ca02ef"
+=======
+  "sha256": "97d121e4463f665abcf33425120207a1af290058aba87106c65b5d2e31cdabbd"
+>>>>>>> e0cf7bc4 (Cover the module plumb signal in the adapter test)
 }
