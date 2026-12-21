@@ -6,6 +6,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
@@ -17,13 +18,17 @@
 #include "solar_os_shell_io.h"
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_storage.h"
 #include "solar_os_task.h"
+#include "solar_os_terminal_cells.h"
+#include "solar_os_tui_cells.h"
 #include "solar_os_zip.h"
 #include "solar_os_utf8.h"
 
 #define SHELL_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define SHELL_CAT_MAX_BYTES 4096
+#define SHELL_LS_USAGE "ls [-alh] [path|pattern]"
 #define SHELL_ZIP_SOURCE_MAX 64
 #define SHELL_ZIP_TASK_STACK 24576
 #define SHELL_ZIP_TASK_PRIORITY 4
@@ -32,6 +37,7 @@ SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(SHELL_ZIP_TASK_STACK);
 
 typedef struct {
     bool show_all;
+    bool long_format;
     bool human;
 } shell_ls_options_t;
 
@@ -246,35 +252,161 @@ static void shell_format_file_size(char *buffer, size_t buffer_len, off_t size, 
     }
 }
 
-static void shell_ls_print_entry_with_options(solar_os_shell_io_t *term,
-                                              const char *full_path,
-                                              const char *display_name,
-                                              const shell_ls_options_t *options)
+typedef struct {
+    char *name;
+    size_t cells;
+    bool directory;
+} shell_ls_entry_t;
+
+typedef struct {
+    solar_os_shell_io_t *term;
+    shell_ls_options_t options;
+    shell_ls_entry_t *entries;
+    size_t count;
+    size_t capacity;
+    size_t widest;
+    bool stream;
+} shell_ls_listing_t;
+
+/* Use the same decoding to measure and write names, replacing control characters. */
+static size_t shell_ls_display_name(const char *name, solar_os_shell_io_t *term, bool write)
 {
+    const bool display = solar_os_shell_io_kind(term) == SOLAR_OS_SHELL_IO_KIND_TERMINAL;
+    const bool unicode_cells = !display && solar_os_shell_io_charset(term) == SOLAR_OS_SHELL_CHARSET_UTF8;
+    const char *run = name;
+    size_t remaining = strlen(name);
+    size_t cells = 0;
+    while (remaining > 0) {
+        uint32_t codepoint = 0;
+        size_t bytes = solar_os_ui_utf8_decode_checked(name, remaining, &codepoint);
+        const bool substitute = bytes == 0 || codepoint < 0x20U ||
+                                (codepoint >= 0x7fU && codepoint <= 0x9fU);
+        if (bytes == 0) bytes = 1;
+        if (substitute && write) {
+            if (name != run) solar_os_shell_io_write_len(term, run, (size_t)(name - run));
+            solar_os_shell_io_put_char(term, '?');
+            run = name + bytes;
+        }
+        if (!substitute && unicode_cells) {
+            cells += solar_os_tui_unicode_cell_width(codepoint);
+        } else if (substitute || !display || !solar_os_terminal_ignores_combining_codepoint(codepoint)) {
+            cells++;
+        }
+        name += bytes;
+        remaining -= bytes;
+    }
+    if (write && name != run) solar_os_shell_io_write_len(term, run, (size_t)(name - run));
+    return cells;
+}
+
+static void shell_ls_write_name(const shell_ls_listing_t *listing, const char *name, bool directory)
+{
+    solar_os_shell_io_t *term = listing->term;
+    const bool bold = term->bold;
+    if (directory) solar_os_shell_io_set_bold(term, true);
+    (void)shell_ls_display_name(name, term, true);
+    if (directory) {
+        solar_os_shell_io_set_bold(term, bold);
+        solar_os_shell_io_put_char(term, '/');
+    }
+}
+
+static int shell_ls_compare_entry(const void *left, const void *right)
+{
+    const shell_ls_entry_t *a = left;
+    const shell_ls_entry_t *b = right;
+    return strcmp(a->name, b->name);
+}
+
+static void shell_ls_flush(shell_ls_listing_t *listing)
+{
+    static const char spaces[] = "                                ";
+    const size_t count = listing->count;
+    if (count > 0) {
+        if (count > 1) qsort(listing->entries, count, sizeof(*listing->entries), shell_ls_compare_entry);
+
+        const size_t cols = solar_os_shell_io_cols(listing->term);
+        const size_t limit = cols > 0 ? cols - 1U : 0U;
+        const size_t stride = listing->widest + 2U;
+        size_t columns = (limit + 2U) / stride;
+        if (columns > count) columns = count;
+        if (columns == 0) columns = 1;
+        const size_t rows = (count + columns - 1U) / columns;
+
+        for (size_t row = 0; row < rows; row++) {
+            for (size_t i = row; i < count; i += rows) {
+                const shell_ls_entry_t *entry = &listing->entries[i];
+                shell_ls_write_name(listing, entry->name, entry->directory);
+                solar_os_memory_free(entry->name);
+                if (i + rows < count) {
+                    size_t padding = stride - entry->cells;
+                    while (padding > 0) {
+                        const size_t chunk = padding < sizeof(spaces) ? padding : sizeof(spaces) - 1U;
+                        solar_os_shell_io_write_len(listing->term, spaces, chunk);
+                        padding -= chunk;
+                    }
+                }
+            }
+            solar_os_shell_io_newline(listing->term);
+        }
+    }
+    solar_os_memory_free(listing->entries);
+    listing->entries = NULL;
+    listing->capacity = 0;
+    listing->count = 0;
+    listing->widest = 0;
+}
+
+static bool shell_ls_collect(shell_ls_listing_t *listing, const char *name, bool directory)
+{
+    if (listing->count == listing->capacity) {
+        const size_t capacity = listing->capacity == 0 ? 16U : listing->capacity * 2U;
+        if (capacity > SIZE_MAX / sizeof(*listing->entries)) return false;
+        shell_ls_entry_t *entries = solar_os_memory_realloc(listing->entries,
+            capacity * sizeof(*entries), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.ls");
+        if (entries == NULL) return false;
+        listing->entries = entries;
+        listing->capacity = capacity;
+    }
+
+    const size_t bytes = strlen(name) + 1U;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.ls");
+    if (copy == NULL) return false;
+    memcpy(copy, name, bytes);
+    const size_t cells = shell_ls_display_name(name, listing->term, false) + directory;
+    listing->entries[listing->count++] = (shell_ls_entry_t){
+        .name = copy, .cells = cells, .directory = directory,
+    };
+    if (cells > listing->widest) listing->widest = cells;
+    return true;
+}
+
+static void shell_ls_add(shell_ls_listing_t *listing, const char *path, const char *name,
+                         unsigned char type)
+{
+    const bool stat_needed = listing->options.long_format || type == DT_UNKNOWN || type == DT_LNK;
     struct stat st;
-    const bool stat_ok = full_path != NULL && stat(full_path, &st) == 0;
-    const bool is_dir = stat_ok ? S_ISDIR(st.st_mode) : shell_path_is_dir(full_path);
-    char size_text[16];
-
-    if (is_dir) {
-        strlcpy(size_text, "<DIR>", sizeof(size_text));
-    } else if (stat_ok) {
-        shell_format_file_size(size_text,
-                               sizeof(size_text),
-                               st.st_size,
-                               options != NULL && options->human);
-    } else {
-        strlcpy(size_text, "?", sizeof(size_text));
+    const bool stat_ok = stat_needed && path != NULL && stat(path, &st) == 0;
+    const bool directory = stat_ok ? S_ISDIR(st.st_mode) :
+        type == DT_DIR || (stat_needed && path != NULL && shell_path_is_dir(path));
+    if (listing->options.long_format) {
+        char size_text[24];
+        if (directory) {
+            strlcpy(size_text, "<DIR>", sizeof(size_text));
+        } else if (stat_ok) {
+            shell_format_file_size(size_text, sizeof(size_text), st.st_size, listing->options.human);
+        } else {
+            strlcpy(size_text, "?", sizeof(size_text));
+        }
+        solar_os_shell_io_printf(listing->term, "%8s ", size_text);
+    } else if (!listing->stream) {
+        if (shell_ls_collect(listing, name, directory)) return;
+        /* Finish the listing one entry at a time when the snapshot cannot grow. */
+        shell_ls_flush(listing);
+        listing->stream = true;
     }
-
-    solar_os_shell_io_table_printf(term, "%8s ", size_text);
-    if (is_dir) {
-        solar_os_shell_io_table_write_bold(term, display_name);
-        solar_os_shell_io_table_put_char(term, '/');
-    } else {
-        solar_os_shell_io_table_write(term, display_name);
-    }
-    solar_os_shell_io_table_put_char(term, '\n');
+    shell_ls_write_name(listing, name, directory);
+    solar_os_shell_io_newline(listing->term);
 }
 
 typedef struct {
@@ -283,10 +415,9 @@ typedef struct {
     char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
 } shell_ls_work_t;
 
-static void shell_list_directory(solar_os_shell_io_t *term,
-                                 shell_ls_work_t *work,
-                                 const shell_ls_options_t *options)
+static void shell_list_directory(shell_ls_listing_t *listing, shell_ls_work_t *work)
 {
+    solar_os_shell_io_t *term = listing->term;
     const char *path = work->path;
     DIR *dir = opendir(path);
     if (dir == NULL) {
@@ -295,19 +426,19 @@ static void shell_list_directory(solar_os_shell_io_t *term,
     }
 
     int status;
-    while ((status = solar_os_storage_read_dir(dir, work->name, sizeof(work->name), NULL)) > 0) {
+    unsigned char type;
+    while ((status = solar_os_storage_read_dir(dir, work->name, sizeof(work->name), &type)) > 0) {
         const char *name = work->name;
-        if ((options == NULL || !options->show_all) && shell_ls_hidden_name(name)) continue;
-        if (!solar_os_storage_join_child(work->child_path, sizeof(work->child_path), path, name)) {
-            solar_os_shell_io_table_printf(term, "%8s %s\n", "?", name);
-            continue;
-        }
-        shell_ls_print_entry_with_options(term, work->child_path, name, options);
+        if (!listing->options.show_all && shell_ls_hidden_name(name)) continue;
+        const bool joined = solar_os_storage_join_child(work->child_path, sizeof(work->child_path),
+                                                       path, name);
+        shell_ls_add(listing, joined ? work->child_path : NULL, name, type);
     }
-    if (status < 0)
-        solar_os_shell_io_table_printf(term, "ls: cannot finish listing %s: %s\n", path, strerror(errno));
-
+    const int read_error = status < 0 ? errno : 0;
     closedir(dir);
+    shell_ls_flush(listing);
+    if (read_error != 0)
+        solar_os_shell_io_table_printf(term, "ls: cannot finish listing %s: %s\n", path, strerror(read_error));
 }
 
 static bool shell_ls_match(solar_os_context_t *ctx,
@@ -316,13 +447,13 @@ static bool shell_ls_match(solar_os_context_t *ctx,
                            const char *name,
                            void *user)
 {
-    solar_os_shell_io_t *term = terminal(ctx);
-    const shell_ls_options_t *options = (const shell_ls_options_t *)user;
+    (void)ctx;
+    shell_ls_listing_t *listing = user;
 
-    if ((options == NULL || !options->show_all) && shell_ls_hidden_name(name)) {
+    if (!listing->options.show_all && shell_ls_hidden_name(name)) {
         return true;
     }
-    shell_ls_print_entry_with_options(term, full_path, display_path, options);
+    shell_ls_add(listing, full_path, display_path, DT_UNKNOWN);
     return true;
 }
 
@@ -350,10 +481,13 @@ static bool shell_ls_parse_options(solar_os_shell_io_t *term,
                     options->show_all = true;
                 } else if (*p == 'h') {
                     options->human = true;
+                    options->long_format = true;
+                } else if (*p == 'l') {
+                    options->long_format = true;
                 } else {
                     char option[3] = {'-', *p, '\0'};
-                    solar_os_shell_diag_invalid(term, "ls", "option", option, "-a or -h",
-                                                "ls [-a] [-h] [path|pattern]", false);
+                    solar_os_shell_diag_invalid(term, "ls", "option", option, "-a, -l or -h",
+                                                SHELL_LS_USAGE, false);
                     return false;
                 }
             }
@@ -361,7 +495,7 @@ static bool shell_ls_parse_options(solar_os_shell_io_t *term,
         }
 
         if (*path_arg != NULL) {
-            solar_os_shell_diag_unexpected(term, "ls", arg, "ls [-a] [-h] [path|pattern]");
+            solar_os_shell_diag_unexpected(term, "ls", arg, SHELL_LS_USAGE);
             return false;
         }
         *path_arg = arg;
@@ -373,17 +507,18 @@ static bool shell_ls_parse_options(solar_os_shell_io_t *term,
 void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
-    shell_ls_options_t options;
+    shell_ls_listing_t listing = {.term = term};
     const char *path_arg = NULL;
 
-    if (!shell_ls_parse_options(term, argc, argv, &options, &path_arg)) {
+    if (!shell_ls_parse_options(term, argc, argv, &listing.options, &path_arg)) {
         return;
     }
 
     if (path_arg != NULL && shell_arg_has_wildcards(path_arg)) {
         bool had_error = false;
         const size_t match_count =
-            shell_for_each_wildcard_match(ctx, "ls", path_arg, shell_ls_match, &options, &had_error);
+            shell_for_each_wildcard_match(ctx, "ls", path_arg, shell_ls_match, &listing, &had_error);
+        shell_ls_flush(&listing);
         shell_report_no_wildcard_matches(term, "ls", path_arg, match_count, had_error);
         return;
     }
@@ -399,10 +534,10 @@ void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv)
                                                work->path, sizeof(work->path))) {
         struct stat st;
         if (stat(work->path, &st) == 0 && !S_ISDIR(st.st_mode)) {
-            shell_ls_print_entry_with_options(term, work->path,
-                path_arg != NULL ? path_arg : work->path, &options);
+            listing.stream = true;
+            shell_ls_add(&listing, work->path, path_arg != NULL ? path_arg : work->path, DT_REG);
         } else {
-            shell_list_directory(term, work, &options);
+            shell_list_directory(&listing, work);
         }
     }
 

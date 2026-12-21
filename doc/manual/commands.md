@@ -866,7 +866,7 @@ same job again stops the previous instance and starts it with the new arguments.
 | `ramfs` | `ramfs unmount /path` | Unmount a ramfs mount. |
 | `df` | `df` | Show free space on mounted storage volumes. Display shells under 50 columns show the mount path, free space, and total space on separate lines. |
 | `cd` | `cd [path]` | Change current shell directory. |
-| `ls` | `ls [-a] [-h] [path\|pattern]` | List files. Hidden files are shown only with `-a`; sizes are human-readable with `-h`. |
+| `ls` | `ls [-alh] [path\|pattern]` | List names in columns sized to the terminal. Use `-l` for one entry per line with sizes, `-a` to include hidden files, or `-h` for the detailed list with human-readable sizes. |
 | `cat` | `cat <path\|pattern>` | Print a small text file. |
 | `mkdir` | `mkdir <path> [path...]` | Create directories. |
 | `rm` | `rm [-f\|-rf] <path\|pattern> [path\|pattern...]` | Remove files. `-f` allows directories; `-rf` removes directories recursively. |
@@ -878,7 +878,7 @@ same job again stops the previous instance and starts it with the new arguments.
 Examples:
 
 ```text
-ls -ah /.ssh
+ls -lah /.ssh
 cp *.txt /backup
 cp -r /photos /backup
 rm -rf /tmp/old
