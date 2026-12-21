@@ -24,7 +24,7 @@ static int32_t application_argc(void) { return solar_os_context_argc(application
 static const char *application_argv(uint32_t index)
 { return index < SOLAR_OS_APP_ARG_MAX ? solar_os_context_argv(application_context(), index) : NULL; }
 static const char *application_cwd(void)
-{ solar_os_context_t *ctx = application_context(); return ctx ? ctx->launch_cwd : NULL; }
+{ solar_os_context_t *ctx = application_context(); return ctx ? solar_os_context_launch_cwd(ctx) : NULL; }
 static void *application_state(void)
 { const solar_os_app_t *app = solar_os_application_descriptor(); return app && app->state_slot ? *app->state_slot : NULL; }
 static solar_os_terminal_t *application_terminal(void)

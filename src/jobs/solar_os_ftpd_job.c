@@ -16,7 +16,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "esp_random.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lwip/inet.h"
@@ -24,6 +23,7 @@
 #include "solar_os_jobs.h"
 #include "solar_os_log.h"
 #include "solar_os_storage.h"
+#include "solar_os_memory.h"
 #include "solar_os_task.h"
 #include "solar_os_shutdown.h"
 
@@ -33,7 +33,7 @@
 #define FTPD_SELECT_MS 100U
 #define FTPD_DATA_TIMEOUT_MS 10000U
 #define FTPD_STOP_WAIT_MS 2000U
-#define FTPD_LINE_MAX 384U
+#define FTPD_LINE_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 64U)
 #define FTPD_IO_CHUNK 2048U
 #define FTPD_CREDENTIAL_MAX 64U
 
@@ -48,7 +48,7 @@ typedef struct {
     int passive_fd;
     uint16_t port;
     uint32_t generation;
-    char root[SOLAR_OS_STORAGE_PATH_MAX];
+    char root[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char username[FTPD_CREDENTIAL_MAX];
     char password[FTPD_CREDENTIAL_MAX];
     uint32_t connection_count;
@@ -61,8 +61,11 @@ typedef struct {
 typedef struct {
     bool authenticated;
     bool user_ok;
-    char cwd[SOLAR_OS_STORAGE_PATH_MAX];
-    char rename_from[SOLAR_OS_STORAGE_PATH_MAX];
+    char cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char rename_from[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char virtual_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char line[FTPD_LINE_MAX];
 } ftpd_client_t;
 
 static ftpd_state_t ftpd = {
@@ -108,23 +111,28 @@ static bool ftpd_send_all(int fd, const void *data, size_t len)
 
 static bool ftpd_reply(int fd, int code, const char *format, ...)
 {
-    char line[FTPD_LINE_MAX];
-    const int prefix = snprintf(line, sizeof(line), "%d ", code);
-    if (prefix < 0 || (size_t)prefix >= sizeof(line)) {
-        return false;
-    }
+    char short_line[192];
+    const int prefix = snprintf(short_line, sizeof(short_line), "%d ", code);
     va_list args;
     va_start(args, format);
-    const int body = vsnprintf(line + prefix, sizeof(line) - (size_t)prefix - 2U,
-                               format, args);
+    const int body = vsnprintf(short_line + prefix, sizeof(short_line) - (size_t)prefix, format, args);
     va_end(args);
-    if (body < 0 || (size_t)body >= sizeof(line) - (size_t)prefix - 2U) {
-        return false;
-    }
+    if (body < 0 || (size_t)body + (size_t)prefix + 2U > FTPD_LINE_MAX) return false;
     const size_t used = (size_t)prefix + (size_t)body;
+    char *line = short_line;
+    if (used + 2U > sizeof(short_line)) {
+        line = solar_os_memory_alloc(used + 2U, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "ftpd.reply");
+        if (line == NULL) return false;
+        memcpy(line, short_line, (size_t)prefix);
+        va_start(args, format);
+        (void)vsnprintf(line + prefix, (size_t)body + 1U, format, args);
+        va_end(args);
+    }
     line[used] = '\r';
     line[used + 1U] = '\n';
-    return ftpd_send_all(fd, line, used + 2U);
+    const bool sent = ftpd_send_all(fd, line, used + 2U);
+    if (line != short_line) solar_os_memory_free(line);
+    return sent;
 }
 
 static bool ftpd_read_line(int fd, char *line, size_t line_len)
@@ -172,44 +180,19 @@ static bool ftpd_normalize_virtual(const char *cwd,
         strchr(argument, '\r') != NULL || strchr(argument, '\n') != NULL) {
         return false;
     }
-    char work[SOLAR_OS_STORAGE_PATH_MAX * 2U];
-    const int written = argument[0] == '/' ? snprintf(work, sizeof(work), "%s", argument) :
-        snprintf(work, sizeof(work), "%s%s%s", cwd,
-                 strcmp(cwd, "/") == 0 ? "" : "/", argument);
-    if (written < 0 || (size_t)written >= sizeof(work)) {
-        return false;
+    for (const unsigned char *p = (const unsigned char *)argument; *p; p++) {
+        if (*p < ' ' || *p == '\\') return false;
     }
-    char result[SOLAR_OS_STORAGE_PATH_MAX] = "/";
-    size_t result_len = 1U;
-    char *save = NULL;
-    for (char *part = strtok_r(work, "/", &save); part != NULL;
-         part = strtok_r(NULL, "/", &save)) {
-        if (strcmp(part, ".") == 0 || part[0] == '\0') {
-            continue;
-        }
-        if (strcmp(part, "..") == 0) {
-            while (result_len > 1U && result[result_len - 1U] != '/') {
-                result_len--;
-            }
-            if (result_len > 1U) {
-                result_len--;
-            }
-            result[result_len] = '\0';
-            continue;
-        }
-        const size_t part_len = strlen(part);
-        const bool slash = result_len > 1U;
-        if (result_len + (slash ? 1U : 0U) + part_len >= sizeof(result)) {
-            return false;
-        }
-        if (slash) {
-            result[result_len++] = '/';
-        }
-        memcpy(result + result_len, part, part_len + 1U);
-        result_len += part_len;
+    if (argument[0] == '/') {
+        return solar_os_storage_join_path("/", argument, out, out_len) == ESP_OK;
     }
-    strlcpy(out, result, out_len);
-    return strlen(result) < out_len;
+    const size_t capacity = strlen(cwd) + strlen(argument) + 2U;
+    char *path = solar_os_memory_alloc(capacity, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "ftpd.resolve");
+    if (path == NULL) return false;
+    const bool ok = solar_os_storage_join_child(path, capacity, cwd, argument) &&
+        solar_os_storage_join_path("/", path, out, out_len) == ESP_OK;
+    solar_os_memory_free(path);
+    return ok;
 }
 
 static bool ftpd_map_path(const ftpd_client_t *client,
@@ -225,10 +208,8 @@ static bool ftpd_map_path(const ftpd_client_t *client,
                                 virtual_len)) {
         return false;
     }
-    const int written = strcmp(virtual_path, "/") == 0 ?
-        snprintf(local_path, local_len, "%s", ftpd.root) :
-        snprintf(local_path, local_len, "%s%s", ftpd.root, virtual_path);
-    return written >= 0 && (size_t)written < local_len;
+    if (strcmp(virtual_path, "/") == 0) return strlcpy(local_path, ftpd.root, local_len) < local_len;
+    return solar_os_storage_join_child(local_path, local_len, ftpd.root, virtual_path + 1U);
 }
 
 static bool ftpd_open_passive(int client_fd, bool extended)
@@ -330,33 +311,38 @@ static bool ftpd_send_listing(int client_fd,
         return true;
     }
     bool ok = true;
-    struct dirent *entry;
-    while (ok && !ftpd_should_stop() && (entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
+    char *child = solar_os_memory_alloc(SOLAR_OS_STORAGE_LONG_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX +
+        FTPD_LINE_MAX, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "ftpd.list");
+    if (child == NULL) {
+        ok = false;
+    } else {
+        char *name = child + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+        char *line = name + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX;
+        int status = 0;
+        while (ok && !ftpd_should_stop() &&
+               (status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+            if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+            struct stat st;
+            if (strchr(name, '\r') || strchr(name, '\n') ||
+                !solar_os_storage_join_child(child, SOLAR_OS_STORAGE_LONG_PATH_MAX, path, name) ||
+                stat(child, &st) != 0) {
+                ok = false;
+                break;
+            }
+            const int length = machine_readable ?
+                snprintf(line, FTPD_LINE_MAX, "type=%s;size=%" PRIu64 "; %s\r\n",
+                         S_ISDIR(st.st_mode) ? "dir" : "file",
+                         S_ISDIR(st.st_mode) ? 0U : (uint64_t)st.st_size, name) :
+                snprintf(line, FTPD_LINE_MAX, "%s 1 solaros solaros %" PRIu64
+                         " Jan 01 00:00 %s\r\n",
+                         S_ISDIR(st.st_mode) ? "drwxr-xr-x" : "-rw-r--r--",
+                         S_ISDIR(st.st_mode) ? 0U : (uint64_t)st.st_size, name);
+            ok = length > 0 && (size_t)length < FTPD_LINE_MAX &&
+                ftpd_send_all(data_fd, line, (size_t)length);
         }
-        char child[SOLAR_OS_STORAGE_PATH_MAX];
-        const int joined = snprintf(child, sizeof(child), "%s%s%s", path,
-                                    path[strlen(path) - 1U] == '/' ? "" : "/",
-                                    entry->d_name);
-        struct stat st;
-        if (joined < 0 || (size_t)joined >= sizeof(child) || stat(child, &st) != 0) {
-            continue;
-        }
-        char line[FTPD_LINE_MAX];
-        const int length = machine_readable ?
-            snprintf(line, sizeof(line), "type=%s;size=%" PRIu64 "; %s\r\n",
-                     S_ISDIR(st.st_mode) ? "dir" : "file",
-                     S_ISDIR(st.st_mode) ? 0U : (uint64_t)st.st_size,
-                     entry->d_name) :
-            snprintf(line, sizeof(line), "%s 1 solaros solaros %" PRIu64
-                     " Jan 01 00:00 %s\r\n",
-                     S_ISDIR(st.st_mode) ? "drwxr-xr-x" : "-rw-r--r--",
-                     S_ISDIR(st.st_mode) ? 0U : (uint64_t)st.st_size,
-                     entry->d_name);
-        ok = length > 0 && (size_t)length < sizeof(line) &&
-            ftpd_send_all(data_fd, line, (size_t)length);
+        if (status < 0) ok = false;
     }
+    solar_os_memory_free(child);
     closedir(dir);
     ftpd_close(&data_fd);
     if (!ok || ftpd_should_stop()) {
@@ -411,43 +397,11 @@ static bool ftpd_store(int client_fd, const char *path)
         ftpd_close(&ftpd.passive_fd);
         return ftpd_reply(client_fd, 550, "Target is not a regular file.");
     }
-    char staged_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char backup_path[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t err = ESP_ERR_NOT_FOUND;
-    for (size_t attempt = 0; attempt < 32U; attempt++) {
-        const uint32_t token = esp_random();
-        char staged_suffix[32];
-        char backup_suffix[32];
-        snprintf(staged_suffix, sizeof(staged_suffix), ".ftp-part-%08" PRIx32, token);
-        snprintf(backup_suffix, sizeof(backup_suffix), ".ftp-bak-%08" PRIx32, token);
-        err = solar_os_storage_sibling_path(path,
-                                             staged_suffix,
-                                             staged_path,
-                                             sizeof(staged_path));
-        if (err == ESP_OK) {
-            err = solar_os_storage_sibling_path(path,
-                                                 backup_suffix,
-                                                 backup_path,
-                                                 sizeof(backup_path));
-        }
-        if (err != ESP_OK) {
-            break;
-        }
-        struct stat info;
-        const bool staged_absent = stat(staged_path, &info) != 0 && errno == ENOENT;
-        const bool backup_absent = stat(backup_path, &info) != 0 && errno == ENOENT;
-        if (staged_absent && backup_absent) {
-            err = ESP_OK;
-            break;
-        }
-        err = ESP_ERR_NOT_FOUND;
-    }
+    char *staged_path = NULL;
+    char *backup_path = NULL;
+    FILE *file = NULL;
+    esp_err_t err = solar_os_storage_stage_file(path, &staged_path, &backup_path, &file);
     if (err != ESP_OK) {
-        ftpd_close(&ftpd.passive_fd);
-        return ftpd_reply(client_fd, 550, "File path is too long.");
-    }
-    FILE *file = fopen(staged_path, "wb");
-    if (file == NULL) {
         ftpd_close(&ftpd.passive_fd);
         return ftpd_reply(client_fd, 550, "File unavailable.");
     }
@@ -455,6 +409,8 @@ static bool ftpd_store(int client_fd, const char *path)
     if (!ftpd_begin_transfer(client_fd, &data_fd)) {
         fclose(file);
         (void)solar_os_storage_remove(staged_path);
+        solar_os_memory_free(staged_path);
+        solar_os_memory_free(backup_path);
         return true;
     }
     uint8_t buffer[FTPD_IO_CHUNK];
@@ -484,14 +440,21 @@ static bool ftpd_store(int client_fd, const char *path)
     ftpd_close(&data_fd);
     if (!ok || ftpd_should_stop()) {
         (void)solar_os_storage_remove(staged_path);
+        solar_os_memory_free(staged_path);
+        solar_os_memory_free(backup_path);
         return ftpd_should_stop() ? false :
             ftpd_reply(client_fd, 426, "Transfer aborted.");
     }
-    err = solar_os_storage_replace_file(staged_path, path, backup_path);
+    err = solar_os_storage_check_destination(path);
+    if (err == ESP_OK) err = solar_os_storage_replace_file(staged_path, path, backup_path);
     if (err != ESP_OK) {
         (void)solar_os_storage_remove(staged_path);
+        solar_os_memory_free(staged_path);
+        solar_os_memory_free(backup_path);
         return ftpd_reply(client_fd, 451, "Could not install uploaded file.");
     }
+    solar_os_memory_free(staged_path);
+    solar_os_memory_free(backup_path);
     ftpd.transfer_count++;
     ftpd.transferred_bytes += bytes;
     return ftpd_reply(client_fd, 226, "Transfer complete.");
@@ -505,9 +468,9 @@ static bool ftpd_command_path(const ftpd_client_t *client,
     return ftpd_map_path(client,
                          argument,
                          virtual_path,
-                         SOLAR_OS_STORAGE_PATH_MAX,
+                         SOLAR_OS_STORAGE_LONG_PATH_MAX,
                          local_path,
-                         SOLAR_OS_STORAGE_PATH_MAX);
+                         SOLAR_OS_STORAGE_LONG_PATH_MAX);
 }
 
 static bool ftpd_handle_authenticated(int fd,
@@ -515,8 +478,8 @@ static bool ftpd_handle_authenticated(int fd,
                                       const char *command,
                                       const char *argument)
 {
-    char virtual_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char *virtual_path = client->virtual_path;
+    char *local_path = client->local_path;
     if (strcmp(command, "PWD") == 0 || strcmp(command, "XPWD") == 0) {
         return ftpd_reply(fd, 257, "\"%s\" is the current directory.", client->cwd);
     }
@@ -682,18 +645,21 @@ static bool ftpd_handle_command(int fd, ftpd_client_t *client, char *line)
 
 static void ftpd_serve_client(int fd)
 {
-    ftpd_client_t client = {.cwd = "/"};
-    const char *mode = ftpd.username[0] != '\0' ? "password login" : "anonymous login";
-    if (!ftpd_reply(fd, 220, "SolarOS FTP ready (%s, unencrypted).", mode)) {
+    ftpd_client_t *client = solar_os_memory_calloc(1U, sizeof(*client),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "ftpd.client");
+    if (client == NULL) {
+        (void)ftpd_reply(fd, 421, "Out of memory.");
         return;
     }
-    char line[FTPD_LINE_MAX];
-    while (!ftpd_should_stop() && ftpd_read_line(fd, line, sizeof(line))) {
-        if (!ftpd_handle_command(fd, &client, line)) {
-            break;
+    strcpy(client->cwd, "/");
+    const char *mode = ftpd.username[0] != '\0' ? "password login" : "anonymous login";
+    if (ftpd_reply(fd, 220, "SolarOS FTP ready (%s, unencrypted).", mode)) {
+        while (!ftpd_should_stop() && ftpd_read_line(fd, client->line, sizeof(client->line))) {
+            if (!ftpd_handle_command(fd, client, client->line)) break;
         }
     }
     ftpd_close(&ftpd.passive_fd);
+    solar_os_memory_free(client);
 }
 
 static void ftpd_task(void *arg)
@@ -856,7 +822,7 @@ static esp_err_t ftpd_start(solar_os_context_t *ctx, int argc, char **argv)
     if (busy) {
         return ESP_ERR_INVALID_STATE;
     }
-    char root[SOLAR_OS_STORAGE_PATH_MAX];
+    char root[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = solar_os_storage_resolve_path(root_arg, root, sizeof(root));
     struct stat st;
     if (err != ESP_OK || stat(root, &st) != 0 || !S_ISDIR(st.st_mode)) {

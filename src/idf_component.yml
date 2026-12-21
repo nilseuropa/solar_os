@@ -11,10 +11,24 @@ dependencies:
     version: "==1.0.2"
   idf:
     version: ">=5.5.0"
+  espressif/cjson:
+    version: "^1.7.19"
+    rules:
+      - if: "idf_version >=6.0"
+  espressif/mqtt:
+    version: "^1.0.0"
+    rules:
+      - if: "idf_version >=6.0"
   skuodi/libssh2_esp:
     version: "~1.1.0"
+    rules:
+      - if: "idf_version <6.0"
   espressif/esp_codec_dev:
     version: "~1.4.0"
+    matches:
+      - if: "idf_version <6.0"
+      - if: "idf_version >=6.0"
+        version: "==1.6.2"
   espressif/onewire_bus:
     version: "~1.1.1"
   espressif/esp-dsp:

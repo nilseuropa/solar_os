@@ -96,6 +96,7 @@ typedef struct {
     uint32_t max_transfer;
     size_t selected;
     bool editing_name;
+    solar_os_tui_input_state_t name_input;
 } io_form_t;
 
 typedef struct {
@@ -1105,7 +1106,7 @@ static esp_err_t io_bus_create_command(const solar_os_bus_info_t *bus,
         if (host == NULL) {
             return ESP_ERR_INVALID_ARG;
         }
-        char miso[12];
+        char miso[16];
         if (bus->config.spi.miso_pin >= 0) {
             snprintf(miso, sizeof(miso), "gpio%d", bus->config.spi.miso_pin);
         } else {
@@ -1706,7 +1707,7 @@ static void io_render_form(void)
     const size_t label_width = cols >= 40U ? 10U : cols >= 24U ? 8U :
         cols >= 16U ? 6U : cols / 3U;
     const size_t value_width = cols > label_width + 6U ? cols - label_width - 6U : 0U;
-    size_t name_cursor = 0U;
+
     char title[64];
     snprintf(title, sizeof(title), " Create %s bus",
              io.form.can ? "can" : solar_os_bus_protocol_name(io.form.protocol));
@@ -1720,18 +1721,8 @@ static void io_render_form(void)
             char value[64];
             io_form_field(index, label, sizeof(label), value, sizeof(value));
             if (value[0] != '\0' || index == 0U) {
-                const size_t value_len = strlen(value);
-                const char *shown = value;
-                if (index == 0U && io.form.editing_name && value_len > value_width) {
-                    shown += value_len - value_width;
-                }
-                snprintf(line, sizeof(line), " %-*.*s [ %.*s ]",
-                         (int)label_width, (int)label_width, label,
-                         (int)value_width, shown);
-                if (index == 0U) {
-                    name_cursor = label_width + 4U +
-                        (value_len < value_width ? value_len : value_width);
-                }
+                snprintf(line, sizeof(line), " %-*.*s [ %s ]",
+                         (int)label_width, (int)label_width, label, value);
             } else {
                 snprintf(line, sizeof(line), " [ %s ]", label);
             }
@@ -1754,10 +1745,11 @@ static void io_render_form(void)
                            : (cols < 56U ? "Arrows Enter:OK Esc" :
                               " arrows fields/values  Enter edit/create  Esc back"));
     }
-    if (io.form.editing_name && name_cursor < cols) {
-        solar_os_tui_move(&io.tui, 1U, name_cursor);
+    solar_os_tui_set_cursor_visible(&io.tui, false);
+    if (io.form.editing_name && value_width > 0) {
+        (void)solar_os_tui_draw_input(&io.tui, 1U, label_width + 4U, value_width,
+            "", io.form.name, &io.form.name_input, SOLAR_OS_TUI_ATTR_INVERSE);
     }
-    solar_os_tui_set_cursor_visible(&io.tui, io.form.editing_name);
     solar_os_tui_refresh(&io.tui);
 }
 
@@ -2381,27 +2373,18 @@ static void io_handle_protocol_key(uint8_t key)
     io_render();
 }
 
-static void io_form_edit_name(uint8_t key)
-{
-    const size_t len = strlen(io.form.name);
-    if (key == SOLAR_OS_KEY_ESCAPE) {
-        strlcpy(io.form.name, io.form.original_name, sizeof(io.form.name));
-        io.form.editing_name = false;
-    } else if (key == '\r' || key == '\n') {
-        io.form.editing_name = false;
-    } else if ((key == '\b' || key == 0x7fU || key == SOLAR_OS_KEY_DELETE) && len > 0) {
-        io.form.name[len - 1U] = '\0';
-    } else if (isprint(key) && len + 1U < sizeof(io.form.name)) {
-        io.form.name[len] = (char)key;
-        io.form.name[len + 1U] = '\0';
-    }
-    io_render();
-}
-
-static void io_handle_form_key(uint8_t key)
+static void io_handle_form_key(uint8_t key, const solar_os_event_t *event)
 {
     if (io.form.editing_name) {
-        io_form_edit_name(key);
+        const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+            io.form.name, sizeof(io.form.name), &io.form.name_input, event);
+        if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
+            strlcpy(io.form.name, io.form.original_name, sizeof(io.form.name));
+        }
+        if (action == SOLAR_OS_TUI_INPUT_CANCEL || action == SOLAR_OS_TUI_INPUT_SUBMIT) {
+            io.form.editing_name = false;
+        }
+        io_render();
         return;
     }
     const size_t count = io_form_field_count();
@@ -2419,6 +2402,7 @@ static void io_handle_form_key(uint8_t key)
         if (io.form.selected == 0) {
             strlcpy(io.form.original_name, io.form.name, sizeof(io.form.original_name));
             io.form.editing_name = true;
+            io.form.name_input = (solar_os_tui_input_state_t){.cursor = strlen(io.form.name)};
         } else if (io.form.selected + 1U == count) {
             const esp_err_t err = io_form_create();
             if (err == ESP_OK) {
@@ -2550,10 +2534,9 @@ static bool io_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         io_render();
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !io.form.editing_name)) return false;
     if (key == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(io.ctx, 0, NULL);
         return true;
@@ -2569,7 +2552,7 @@ static bool io_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         io_handle_protocol_key(key);
         break;
     case IO_MODE_FORM:
-        io_handle_form_key(key);
+        io_handle_form_key(key, event);
         break;
     case IO_MODE_I2C_SPEED:
         io_handle_i2c_speed_key(key);
@@ -2593,7 +2576,7 @@ const solar_os_app_t solar_os_io_app = {
     .name = "io",
     .summary = "expansion pin and bus manager",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = io_start,
     .suspend = io_suspend,
     .resume = io_resume,

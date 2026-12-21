@@ -14,8 +14,12 @@
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_storage.h"
+#include "solar_os_terminal.h"
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "solar_os_playground_build.h"
+#include "solar_os_task.h"
 #endif
 
 static esp_err_t native_shell_write(const char *text, size_t text_len, void *user)
@@ -70,6 +74,13 @@ static bool native_shell_cancelled(void *user)
     if (code != ESP_OK && code != ESP_ERR_TIMEOUT) return true;
     for (size_t i = 0; i < count; ++i)
         if ((uint8_t)keys[i] == SOLAR_OS_KEY_APP_EXIT || keys[i] == 0x1d || keys[i] == 0x03) return true;
+
+    /* The command is blocking the shell's regular redraw. */
+    if (!solar_os_context_graphics_active(ctx) &&
+        solar_os_shell_io_kind(io) == SOLAR_OS_SHELL_IO_KIND_TERMINAL &&
+        solar_os_terminal_needs_draw(io->terminal)) {
+        (void)solar_os_shell_io_flush(io);
+    }
     return false;
 }
 
@@ -98,6 +109,12 @@ static esp_err_t native_shell_run(solar_os_shell_io_t *io,
     };
     char detail[128];
     esp_err_t err;
+    /* Port shells and command workers can run outside an application callback.
+     * Bind native commands to the launching context for terminal services. */
+    solar_os_application_scope_t scope;
+    const solar_os_app_t *owner = solar_os_application_descriptor();
+    if (!owner) owner = ctx->app;
+    solar_os_application_scope_enter(&scope, owner ? owner : solar_os_shell_app(), ctx);
     if (builtin_entry) {
         int status = 0;
         err = solar_os_native_run_builtin(builtin_entry, argc, argv, &options, &status);
@@ -110,6 +127,7 @@ static esp_err_t native_shell_run(solar_os_shell_io_t *io,
                                               result,
                                               detail,
                                               sizeof(detail));
+    solar_os_application_scope_leave(&scope);
     if (err != ESP_OK) {
         solar_os_shell_diag_esp(io, command, err, detail, NULL);
     }
@@ -124,6 +142,28 @@ esp_err_t solar_os_shell_run_native_builtin(solar_os_context_t *ctx,
 }
 
 #if SOLAR_OS_PACKAGE_SERVICE_PLAYGROUND
+#define PLAYGROUND_COMMAND_STACK (16U * 1024U)
+SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(PLAYGROUND_COMMAND_STACK);
+
+typedef struct {
+    solar_os_context_t *ctx;
+    solar_os_shell_io_t *io;
+    const char *path;
+    int argc;
+    char **argv;
+    SemaphoreHandle_t done;
+    esp_err_t result;
+} playground_command_t;
+
+static void native_shell_playground_worker(void *arg)
+{
+    playground_command_t *work = arg;
+    work->result = native_shell_run(work->io, "playground", work->path,
+        work->argc, work->argv, NULL, work->ctx, NULL);
+    xSemaphoreGive(work->done);
+    solar_os_task_delete_internal(NULL);
+}
+
 typedef struct {
     solar_os_shell_io_t *io;
     bool active;
@@ -188,7 +228,30 @@ esp_err_t solar_os_shell_run_playground_elf(solar_os_context_t *ctx,
         return err;
     }
     if (app) return native_shell_launch_foreground(ctx, "playground", path, app, argc, argv);
-    return native_shell_run(io, "playground", path, argc, argv, NULL, ctx, NULL);
+    if (solar_os_shell_io_kind(io) != SOLAR_OS_SHELL_IO_KIND_TERMINAL)
+        return native_shell_run(io, "playground", path, argc, argv, NULL, ctx, NULL);
+
+    /* A display command can run from a deeply nested input callback on app_main.
+     * Wait for the worker so the launching context and its terminal stay owned
+     * by this command until its ELF and services have been released. */
+    SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    if (!done) {
+        solar_os_shell_diag_esp(io, "playground", ESP_ERR_NO_MEM, "could not allocate command worker", NULL);
+        return ESP_ERR_NO_MEM;
+    }
+    playground_command_t work = {
+        .ctx = ctx, .io = io, .path = path, .argc = argc, .argv = argv, .done = done,
+    };
+    if (solar_os_task_create_pinned_internal(native_shell_playground_worker,
+            "playground-c", PLAYGROUND_COMMAND_STACK, &work, tskIDLE_PRIORITY + 1U,
+            NULL, tskNO_AFFINITY, SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) {
+        vSemaphoreDelete(done);
+        solar_os_shell_diag_esp(io, "playground", ESP_ERR_NO_MEM, "could not start command worker", NULL);
+        return ESP_ERR_NO_MEM;
+    }
+    xSemaphoreTake(done, portMAX_DELAY);
+    vSemaphoreDelete(done);
+    return work.result;
 }
 #endif
 

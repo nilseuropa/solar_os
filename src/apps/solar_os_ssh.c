@@ -12,6 +12,7 @@
 #include "solar_os_ble_keyboard.h"
 #include "solar_os_identity.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_tui_widgets.h"
 #include "solar_os_ssh.h"
 #include "solar_os_ssh_keys.h"
 #include "solar_os_terminal.h"
@@ -57,7 +58,6 @@ typedef struct {
     char username[SOLAR_OS_SSH_USERNAME_MAX];
     char host[SOLAR_OS_SSH_HOST_MAX];
     char password[SSH_PASSWORD_PROMPT_MAX];
-    size_t password_len;
     uint16_t port;
     bool cursor_application_mode;
     bool alt_prefix_pending;
@@ -103,13 +103,6 @@ static void ssh_request_close(solar_os_context_t *ctx,
                               const char *status)
 {
     solar_os_context_finish(ctx, exit_code, status);
-}
-
-static bool ssh_is_printable(char ch)
-{
-    const unsigned char value = (unsigned char)ch;
-
-    return isprint(value) || value >= 0xa0;
 }
 
 static void ssh_render_usage(solar_os_context_t *ctx)
@@ -215,7 +208,6 @@ static esp_err_t ssh_begin_connect(solar_os_context_t *ctx)
 
     const esp_err_t err = solar_os_ssh_start(&config, &ssh_app.session);
     memset(ssh_app.password, 0, sizeof(ssh_app.password));
-    ssh_app.password_len = 0;
     if (err != ESP_OK) {
         char status[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
         snprintf(status,
@@ -1069,11 +1061,9 @@ static bool ssh_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         ssh_drain_events(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const char ch = event->data.ch;
+    uint8_t input_key;
+    if (!solar_os_tui_event_key(event, &input_key) && event->type != SOLAR_OS_EVENT_TEXT) return false;
+    const char ch = (char)input_key;
     if ((uint8_t)ch == SOLAR_OS_KEY_APP_EXIT) {
         if (ssh_app.session != NULL) {
             solar_os_shell_io_writeln(ssh_io(ctx), "\nssh: closing");
@@ -1087,26 +1077,22 @@ static bool ssh_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 
     switch (ssh_app.mode) {
     case SSH_APP_PASSWORD:
-        if (ch == '\b') {
-            if (ssh_app.password_len > 0) {
-                ssh_app.password_len--;
-                ssh_app.password[ssh_app.password_len] = '\0';
-                solar_os_shell_io_write(ssh_io(ctx), "\b \b");
-                ssh_flush(ctx);
-            }
-        } else if (ch == '\r' || ch == '\n') {
+        if (ch == '\r' || ch == '\n') {
             solar_os_shell_io_newline(ssh_io(ctx));
             (void)ssh_begin_connect(ctx);
-        } else if (ssh_is_printable(ch) && ssh_app.password_len + 1 < sizeof(ssh_app.password)) {
-            ssh_app.password[ssh_app.password_len++] = ch;
-            ssh_app.password[ssh_app.password_len] = '\0';
-            solar_os_shell_io_put_char(ssh_io(ctx), '*');
-            ssh_flush(ctx);
+        } else {
+            solar_os_tui_edit_password(ssh_io(ctx), ssh_app.password,
+                                       sizeof(ssh_app.password), event);
         }
         break;
     case SSH_APP_CONNECTING:
     case SSH_APP_CONNECTED:
-        ssh_send_key(ch);
+        if (event->type == SOLAR_OS_EVENT_TEXT && ssh_app.session != NULL) {
+            (void)solar_os_ssh_send(ssh_app.session, event->data.text,
+                                   strnlen(event->data.text, sizeof(event->data.text)));
+        } else {
+            ssh_send_key(ch);
+        }
         ssh_drain_events(ctx);
         break;
     default:
@@ -1120,7 +1106,7 @@ const solar_os_app_t solar_os_ssh_app = {
     .name = "ssh",
     .summary = "SSH client",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = ssh_start,
     .suspend = ssh_suspend,
     .resume = ssh_resume,

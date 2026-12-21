@@ -166,13 +166,10 @@ static int session_open_display_app(const solar_os_native_display_app_request_v1
     if (argc < app->min_argc || (app->max_argc && argc > app->max_argc))
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
 
-    for (size_t i = 1; i < argc; ++i) {
-        const char *arg = request->arguments[i - 1];
-        if (!arg) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-        if (strlen(arg) >= SOLAR_OS_APP_ARG_LEN) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    }
+    char *argv[SOLAR_OS_APP_ARG_MAX] = {(char *)app->name};
+    for (size_t i = 1; i < argc; ++i) argv[i] = (char *)request->arguments[i - 1];
     solar_os_context_t *ctx = solar_os_application_context();
-    char directory[SOLAR_OS_APP_ARG_LEN] = {0};
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
     if (!request->cwd) {
         const esp_err_t error = ctx ? solar_os_shell_resolve_path(ctx, NULL, directory, sizeof(directory)) :
             solar_os_storage_resolve_path_at(NULL, NULL, directory, sizeof(directory));
@@ -184,32 +181,21 @@ static int session_open_display_app(const solar_os_native_display_app_request_v1
     }
 
     if (ctx && session_application_uses_display(request->display)) {
-        const esp_err_t error = solar_os_app_registry_request_launch(ctx, request->name,
-            request->argument_count, request->arguments);
-        if (!error) {
-            memcpy(ctx->launch_cwd, directory, sizeof(directory));
-            out->deferred = true;
-        }
+        const esp_err_t error = solar_os_context_request_launch_at(ctx, app->app, argc, argv,
+            SOLAR_OS_LAUNCH_CHILD_RETURN, directory);
+        if (!error) out->deferred = true;
         return solar_os_native_result(error);
     }
-    /* Input strings can refer to the launching application's argument buffer.
-     * The scheduler replaces that buffer while it starts the requested app. */
-    const size_t name_size = strlen(app->name) + 1;
-    if (name_size > SOLAR_OS_APP_ARG_LEN) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    char (*storage)[SOLAR_OS_APP_ARG_LEN] = solar_os_memory_alloc(argc * SOLAR_OS_APP_ARG_LEN,
-        SOLAR_OS_MEMORY_TRANSIENT, "session.launch.args");
-    if (!storage) return SOLAR_OS_NATIVE_ERROR_NO_MEMORY;
-    char *argv[SOLAR_OS_APP_ARG_MAX] = {storage[0]};
-    memcpy(storage[0], app->name, name_size);
-    for (size_t i = 1; i < argc; ++i) {
-        argv[i] = storage[i];
-        const char *arg = request->arguments[i - 1];
-        memcpy(argv[i], arg, strlen(arg) + 1);
-    }
+    /* The scheduler can replace the launching context while the caller waits. */
+    solar_os_arguments_t arguments = {0};
+    const esp_err_t packed = solar_os_arguments_set(&arguments, argc, (const char *const *)argv,
+        directory, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED);
+    if (packed != ESP_OK) return solar_os_native_result(packed);
+    for (size_t i = 0; i < argc; ++i) argv[i] = (char *)solar_os_arguments_get(&arguments, i);
     uint8_t id = 0;
     const esp_err_t error = solar_os_sessions_create_display_app_at(app->app, request->display,
-        argc, argv, directory, &id, out->busy_owner, sizeof(out->busy_owner));
-    solar_os_memory_free(storage);
+        argc, argv, solar_os_arguments_cwd(&arguments), &id, out->busy_owner, sizeof(out->busy_owner));
+    solar_os_arguments_clear(&arguments);
     if (!error) out->id = id;
     return solar_os_native_result(error);
 }

@@ -114,8 +114,21 @@ void solar_os_http_buffered_response_clear(solar_os_http_buffered_response_t *re
  * enforce that verification precedes parsing and that host checks run on reload. */
 static esp_err_t module_verify_catalog_signature(const void *body, size_t n, const char *sig, const char *key)
 { (void)body; (void)n; signature_checks++; return !strcmp(sig, key) ? ESP_OK : ESP_ERR_INVALID_CRC; }
-static esp_err_t module_parse_catalog(const void *body,size_t n,const char *url,solar_os_module_catalog_t *out)
-{ (void)url;parses++;if(n!=7 || memcmp(body,"current",7))return ESP_ERR_NOT_SUPPORTED;out->packages=solar_os_memory_calloc(1,sizeof(*out->packages),1,"entries");if(!out->packages)return ESP_ERR_NO_MEM;out->count=1;strcpy(out->packages[0].id,"robot");out->packages[0].installed=installed;return ESP_OK; }
+static esp_err_t module_parse_catalog(const void *body, size_t n, const char *url,
+    bool require_running_version, solar_os_module_catalog_t *out)
+{
+    assert(!strncmp(url, "https://", 8));
+    ++parses;
+    const bool previous = n == 8 && !memcmp(body, "outdated", 8);
+    if (previous ? require_running_version : (n != 7 || memcmp(body, "current", 7))) return ESP_ERR_NOT_SUPPORTED;
+    out->packages = solar_os_memory_calloc(1, sizeof(*out->packages), 1, "entries");
+    if (!out->packages) return ESP_ERR_NO_MEM;
+    out->count = 1;
+    strcpy(out->host_version, previous ? "1.2.2" : SOLAR_OS_VERSION);
+    strcpy(out->packages[0].id, "robot");
+    out->packages[0].installed = installed;
+    return ESP_OK;
+}
 esp_err_t solar_os_storage_default_path(const char *r,char *out,size_t n) { return snprintf(out,n,"%s",r)<(int)n?ESP_OK:ESP_ERR_INVALID_SIZE; }
 esp_err_t solar_os_storage_makedirs(const char *p,bool ok)
 { (void)ok;(void)mkdir("modules",0700);(void)mkdir("modules/.catalog",0700);return mkdir(p,0700)==0 || access(p,F_OK)==0?ESP_OK:ESP_FAIL; }
@@ -152,7 +165,13 @@ int main(void) {
     unsigned old_parses=parses;
     assert(solar_os_module_catalog_load(&out,detail,sizeof(detail))==ESP_ERR_INVALID_CRC && !out && parses==old_parses);
     assert(module_catalog_save(&builtin,"outdated",8,"valid",5)==ESP_OK);
-    assert(solar_os_module_catalog_load(&out,detail,sizeof(detail))==ESP_ERR_NOT_SUPPORTED && !out);
+    assert(solar_os_module_catalog_load(&out,detail,sizeof(detail))==ESP_OK);
+    assert(out->signature_verified && !strcmp(out->host_version, "1.2.2"));
+    solar_os_module_catalog_free(out);
+    assert(module_catalog_fetch(&out,NULL,NULL,detail,sizeof(detail))==ESP_OK && !detail[0]);
+    solar_os_module_catalog_free(out);
+    assert(solar_os_module_catalog_load(&out,detail,sizeof(detail))==ESP_OK && out->signature_verified);
+    solar_os_module_catalog_free(out);
     char oversized[MODULE_SIGNATURE_MAX_BYTES+1];memset(oversized,'a',sizeof(oversized));
     assert(module_catalog_save(&builtin,"current",7,oversized,sizeof(oversized))==ESP_OK);
     assert(solar_os_module_catalog_load(&out,detail,sizeof(detail))==ESP_ERR_INVALID_SIZE && !out);

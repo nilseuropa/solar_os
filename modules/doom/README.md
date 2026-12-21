@@ -8,7 +8,7 @@ The SolarOS adapter is GPL-2.0-or-later. No game WAD is bundled.
 
 ## Build and launch
 
-Build with ESP-IDF 5.5 for ESP32-S3, from this directory:
+Build with ESP-IDF 6.1 for ESP32-S3, from this directory:
 
 ```sh
 idf.py set-target esp32s3

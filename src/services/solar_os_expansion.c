@@ -16,7 +16,7 @@
 #include "solar_os_stream.h"
 #include "solar_os_sync.h"
 #include "solar_os_task.h"
-#include "soc/soc_caps.h"
+#include "solar_os_i2s_ports.h"
 
 static const solar_os_expansion_driver_t manual_expansion_driver = {
     .name = "manual",
@@ -556,7 +556,7 @@ static bool binding_valid(const solar_os_expansion_binding_t *binding,
             (allow_board_pins &&
              solar_os_pin_get_info_by_pin(binding->value, NULL));
     case SOLAR_OS_EXPANSION_BINDING_I2S_PORT:
-        return binding->value >= 0 && binding->value < SOC_I2S_NUM &&
+        return binding->value >= 0 && binding->value < SOLAR_OS_I2S_PORT_COUNT &&
             (allow_board_pins ||
              (solar_os_board_has(SOLAR_OS_BOARD_CAP_EXPANSION_I2S) &&
               (SOLAR_OS_BOARD_RUNTIME_I2S_PORT_MASK &

@@ -482,10 +482,10 @@ static void draw_terminal_if_needed(void)
         terminal != NULL &&
         solar_os_terminal_needs_draw(terminal)) {
         const uint32_t now_ms = millis_u32();
-        if (SOLAR_OS_BOARD_DISPLAY_FRAME_INTERVAL_MS != 0U &&
+        const uint32_t frame_interval_ms = SOLAR_OS_BOARD_DISPLAY_FRAME_INTERVAL_MS;
+        if (frame_interval_ms != 0U &&
             last_terminal_draw_ms != 0U &&
-            now_ms - last_terminal_draw_ms <
-                SOLAR_OS_BOARD_DISPLAY_FRAME_INTERVAL_MS) {
+            now_ms - last_terminal_draw_ms < frame_interval_ms) {
             return;
         }
         last_terminal_draw_ms = now_ms;
@@ -2701,6 +2701,7 @@ void app_main(void)
             if (shell_terminal != NULL) {
                 solar_os_terminal_init(shell_terminal, display_u8g2);
                 terminal = shell_terminal;
+                solar_os_context_clear_arguments(&os_ctx);
                 solar_os_context_init(&os_ctx, terminal, &gfx);
                 ESP_ERROR_CHECK(solar_os_sessions_init(&os_ctx,
                                                        shell_terminal,

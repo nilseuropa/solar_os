@@ -21,8 +21,6 @@
 #define tskIDLE_PRIORITY 0
 #define tskNO_AFFINITY 0
 #define SOLAR_OS_TASK_ROLE_FOREGROUND 0
-#define SOLAR_OS_MEMORY_EXTERNAL_PREFERRED 0
-#define SOLAR_OS_MEMORY_INTERNAL_CRITICAL 1
 #define SHELL_INPUT_MAX SOLAR_OS_SHELL_COMMAND_LINE_MAX
 #define SHELL_PATH_MAX 160
 #define SHELL_SCRIPT_MAX_DEPTH 3
@@ -68,7 +66,7 @@ static bool in_worker, fail_task;
 static uint8_t cancel_key;
 static const solar_os_event_t tick = {.type = SOLAR_OS_EVENT_TICK};
 
-static void *solar_os_memory_calloc(size_t count, size_t size, int cls, const char *tag)
+void *solar_os_memory_calloc(size_t count, size_t size, solar_os_memory_class_t cls, const char *tag)
 {
     (void)cls;
     (void)tag;
@@ -78,16 +76,18 @@ static void *solar_os_memory_calloc(size_t count, size_t size, int cls, const ch
     return memory;
 }
 
-static void *solar_os_memory_alloc(size_t size, int cls, const char *tag)
+void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t cls, const char *tag)
 {
     return solar_os_memory_calloc(1, size, cls, tag);
 }
 
-static void solar_os_memory_free(void *memory)
+void solar_os_memory_free(void *memory)
 {
     if (memory) allocations--;
     free(memory);
 }
+
+void solar_os_arguments_clear(solar_os_arguments_t *arguments) { assert(!arguments->heap); }
 
 static QueueHandle_t solar_os_queue_create(size_t count, size_t size)
 {

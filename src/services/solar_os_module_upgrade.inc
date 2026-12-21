@@ -7,6 +7,7 @@ typedef struct {
     uint32_t size;
     char sha256[SOLAR_OS_MODULE_PACKAGE_SHA256_MAX];
     solar_os_module_receipt_t receipt;
+    char bundle_owner[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
 } module_upgrade_local_t;
 
 static esp_err_t module_local_fingerprint(solar_os_module_type_t type, const char *id,
@@ -65,7 +66,7 @@ static esp_err_t module_local_fingerprint(solar_os_module_type_t type, const cha
     if (err != ESP_OK) return err;
     local->installed = true;
     local->size = total;
-    err = solar_os_module_package_receipt(type, id, &local->receipt);
+    err = module_receipt_read(type, id, &local->receipt, local->bundle_owner);
     if (err == ESP_ERR_NO_MEM) return err;
     local->tracked = err == ESP_OK && local->receipt.size == local->size &&
         !strcasecmp(local->receipt.sha256, local->sha256);
@@ -78,6 +79,17 @@ static bool module_local_matches(const module_upgrade_local_t *local,
     if (local->compiled) return local->installed && !strcmp(local->receipt.version, package->version);
     return local->installed && local->size == package->artifact_size &&
         !strcasecmp(local->sha256, package->artifact_sha256);
+}
+
+static void module_set_upgrade_entry(solar_os_module_upgrade_entry_t *entry,
+    size_t index, const module_upgrade_local_t *local)
+{
+    entry->package_index = index;
+    entry->installed = local->installed;
+    entry->previous_size = local->size;
+    strlcpy(entry->previous_sha256, local->sha256, sizeof(entry->previous_sha256));
+    if (local->tracked)
+        strlcpy(entry->previous_version, local->receipt.version, sizeof(entry->previous_version));
 }
 
 esp_err_t solar_os_module_package_inspect(const solar_os_module_catalog_t *catalog,
@@ -202,6 +214,11 @@ esp_err_t solar_os_module_upgrade_plan(const char *id,
         module_set_detail(detail, detail_len, "no usable saved catalog; run pkg update first");
         goto done;
     }
+    if (strcmp(plan->catalog->host_version, SOLAR_OS_VERSION) != 0) {
+        module_set_detail(detail, detail_len, "run pkg update to get the catalog for this SolarOS version");
+        err = ESP_ERR_NOT_SUPPORTED;
+        goto done;
+    }
     if (plan->catalog->count) {
         plan->entries = solar_os_memory_calloc(plan->catalog->count, sizeof(*plan->entries),
             SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "modules.upgrade.entries");
@@ -212,6 +229,7 @@ esp_err_t solar_os_module_upgrade_plan(const char *id,
     if (!local) { err = ESP_ERR_NO_MEM; goto done; }
     int root = id ? module_catalog_index(plan->catalog, id) : -1;
     if (id && root < 0) { err = ESP_ERR_NOT_FOUND; module_set_detail(detail, detail_len, "module is not in the saved catalog"); goto done; }
+    if (root >= 0) root = (int)module_bundle_root(plan->catalog, (size_t)root);
     uint8_t state[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX] = {0};
     uint8_t order[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX];
     size_t count = 0;
@@ -231,6 +249,7 @@ esp_err_t solar_os_module_upgrade_plan(const char *id,
     }
     for (size_t i = 0; i < plan->catalog->count; ++i) {
         const solar_os_module_package_t *package = &plan->catalog->packages[i];
+        if (plan->catalog->bundle_owner[i]) continue;
         if (!local[i].installed || (id && (int)i != root)) continue;
         if (!package->compatible || !module_upgrade_version_allowed(&local[i], package)) {
             if (id) {
@@ -250,18 +269,14 @@ esp_err_t solar_os_module_upgrade_plan(const char *id,
     for (size_t i = 0; i < count; ++i) {
         size_t index = order[i];
         const solar_os_module_package_t *package = &plan->catalog->packages[index];
-        if (module_local_matches(&local[index], package)) continue;
+        if (module_local_matches(&local[index], package) &&
+            !strcmp(local[index].bundle_owner, module_bundle_owner_id(plan->catalog, index))) continue;
         if (!module_upgrade_version_allowed(&local[index], package)) {
             if (detail && detail_len) snprintf(detail, detail_len, "dependency %s would downgrade or has unordered versions", package->id);
             err = ESP_ERR_NOT_SUPPORTED; goto done;
         }
         solar_os_module_upgrade_entry_t *entry = &plan->entries[plan->count++];
-        entry->package_index = index;
-        entry->installed = local[index].installed;
-        entry->previous_size = local[index].size;
-        strlcpy(entry->previous_sha256, local[index].sha256, sizeof(entry->previous_sha256));
-        if (local[index].tracked)
-            strlcpy(entry->previous_version, local[index].receipt.version, sizeof(entry->previous_version));
+        module_set_upgrade_entry(entry, index, &local[index]);
         plan->download_bytes += package->artifact_size;
     }
     if (!id) {
@@ -394,7 +409,8 @@ esp_err_t solar_os_module_upgrade_apply(solar_os_module_upgrade_plan_t *plan,
             module_set_detail(detail, detail_len, "upgrade cancelled"); err = ESP_ERR_TIMEOUT; goto done;
         }
         const solar_os_module_package_t *package = &plan->catalog->packages[plan->entries[i].package_index];
-        err = module_install_one_ex(package, options, NULL, detail, detail_len, true);
+        err = module_install_one_ex(package, options, NULL, detail, detail_len, true,
+            module_bundle_owner_id(plan->catalog, plan->entries[i].package_index));
         if (err != ESP_OK) goto done;
     }
     err = solar_os_module_upgrade_check(plan, options, detail, detail_len);
@@ -424,5 +440,37 @@ done:
     }
     solar_os_memory_free(items);
     solar_os_memory_free(paths);
+    return err;
+}
+
+static esp_err_t module_install_bundle(solar_os_module_catalog_t *catalog, size_t root,
+    const uint8_t *order, const bool *reuse, size_t count,
+    const solar_os_module_install_options_t *options, solar_os_module_install_result_t *result,
+    char *detail, size_t detail_len)
+{
+    solar_os_module_upgrade_plan_t plan = {.catalog = catalog};
+    plan.entries = solar_os_memory_calloc(count, sizeof(*plan.entries),
+        SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "modules.bundle.plan");
+    if (!plan.entries) return ESP_ERR_NO_MEM;
+    esp_err_t err = ESP_OK;
+    for (size_t i = 0; i < count; ++i) {
+        const solar_os_module_package_t *package = &catalog->packages[order[i]];
+        if (reuse[i]) continue;
+        module_upgrade_local_t local;
+        err = module_local_fingerprint(package->type, package->id, options, &local);
+        if (err != ESP_OK) goto done;
+        module_set_upgrade_entry(&plan.entries[plan.count++], order[i], &local);
+    }
+    err = solar_os_module_upgrade_apply(&plan, options, NULL, detail, detail_len);
+    if (err == ESP_OK && result) {
+        const solar_os_module_package_t *package = &catalog->packages[root];
+        result->type = package->type;
+        strlcpy(result->id, package->id, sizeof(result->id));
+        strlcpy(result->version, package->version, sizeof(result->version));
+        result->bytes = package->artifact_size;
+        err = solar_os_module_package_path(package->type, package->id, result->path, sizeof(result->path));
+    }
+done:
+    solar_os_memory_free(plan.entries);
     return err;
 }

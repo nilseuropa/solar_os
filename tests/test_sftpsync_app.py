@@ -38,7 +38,8 @@ class SftpsyncAppTest(unittest.TestCase):
         self.assertIn("libssh2_sftp_init", SERVICE)
         self.assertIn("remote->filesize", SERVICE)
         self.assertIn("remote->mtime", SERVICE)
-        self.assertIn(".solaros-sftpsync-part", SERVICE)
+        self.assertIn("solar_os_storage_stage_file", SERVICE)
+        self.assertIn("LIBSSH2_FXF_EXCL", SERVICE)
         self.assertIn("sftpsync_remote_rename", SERVICE)
 
     def test_shell_resolves_local_operand_before_launch(self):

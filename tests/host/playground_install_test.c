@@ -13,6 +13,7 @@
 #include "solar_os_playground.h"
 
 static bool lua_installed;
+static const char *flash_root;
 
 const solar_os_app_registry_entry_t *solar_os_app_registry_find(const char *name)
 {
@@ -72,13 +73,16 @@ esp_err_t solar_os_storage_replace_files(const solar_os_storage_replacement_t *i
     return ESP_OK;
 }
 
-size_t solar_os_storage_mount_count(void) { return 1; }
+size_t solar_os_storage_mount_count(void) { return 2; }
 
 bool solar_os_storage_get_mount(size_t index, solar_os_storage_mount_info_t *mount)
 {
-    if (index) return false;
-    *mount = (solar_os_storage_mount_info_t){.type = SOLAR_OS_STORAGE_MOUNT_SD};
-    assert(strlcpy(mount->mount_point, mount_root, sizeof(mount->mount_point)) < sizeof(mount->mount_point));
+    if (index > 1) return false;
+    *mount = (solar_os_storage_mount_info_t){
+        .type = index == 0 ? SOLAR_OS_STORAGE_MOUNT_SD : SOLAR_OS_STORAGE_MOUNT_FLASH,
+    };
+    assert(strlcpy(mount->mount_point, index == 0 ? mount_root : flash_root,
+                   sizeof(mount->mount_point)) < sizeof(mount->mount_point));
     return true;
 }
 
@@ -285,10 +289,28 @@ static void test_zip_writer(void)
     verify_no_zip_workspace(target);
 }
 
+static void previous_app(const char *mount, const char *id, const char *version,
+                         char *entry, size_t entry_len)
+{
+    char relative[64], root[SOLAR_OS_STORAGE_PATH_MAX], manifest[SOLAR_OS_STORAGE_PATH_MAX];
+    assert(snprintf(relative, sizeof(relative), "playground/lua/%s", id) < (int)sizeof(relative));
+    assert(!solar_os_storage_join_path(mount, relative, root, sizeof(root)));
+    assert(!solar_os_storage_makedirs(root, true));
+    assert(!solar_os_storage_join_path(root, "manifest.json", manifest, sizeof(manifest)));
+    assert(!solar_os_storage_join_path(root, "main.lua", entry, entry_len));
+    char metadata[256];
+    int size = snprintf(metadata, sizeof(metadata),
+        "{\"id\":\"%s\",\"runtime\":\"lua\",\"version\":\"%s\",\"entry\":\"main.lua\"}", id, version);
+    assert(size > 0 && size < (int)sizeof(metadata));
+    assert(!solar_os_storage_write_file(manifest, metadata, (size_t)size, false));
+    assert(!solar_os_storage_write_file(entry, "return", 6, false));
+}
+
 int main(int argc, char **argv)
 {
-    assert(argc == 5);
+    assert(argc == 6);
     mount_root = argv[1];
+    flash_root = argv[5];
     server = argv[2];
     mode = "normal";
 
@@ -308,17 +330,37 @@ int main(int argc, char **argv)
     assert(!solar_os_storage_sibling_path(entry, ".saved", old_entry, sizeof(old_entry)));
     assert(!rename(entry, old_entry));
     assert(!solar_os_storage_write_file(entry, "existing", 8, false));
+    char previous_sd[SOLAR_OS_STORAGE_PATH_MAX], previous_flash[SOLAR_OS_STORAGE_PATH_MAX];
+    char unrelated[SOLAR_OS_STORAGE_PATH_MAX], interrupted[SOLAR_OS_STORAGE_PATH_MAX];
+    previous_app(mount_root, "tool", "0.9.0", previous_sd, sizeof(previous_sd));
+    previous_app(flash_root, "tool", "0.9.0", previous_flash, sizeof(previous_flash));
+    previous_app(mount_root, "other", "0.9.0", unrelated, sizeof(unrelated));
+    previous_app(mount_root, "tool.retired", "0.8.0", interrupted, sizeof(interrupted));
 
     assert(solar_os_playground_install(&app, target, NULL, cancel_before_extract, &app) == ESP_ERR_TIMEOUT);
+    assert(!access(previous_sd, F_OK) && !access(previous_flash, F_OK));
     mode = "swap-failure";
     assert(solar_os_playground_install(&app, target, NULL, NULL, NULL) == ESP_FAIL);
     mode = "normal";
     assert(!access(old_entry, F_OK));
+    assert(!access(previous_sd, F_OK) && !access(previous_flash, F_OK));
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     assert(!solar_os_storage_join_path(mount_root, "playground/python/.stage-tool", path, sizeof(path)));
     assert(access(path, F_OK) != 0);
     assert(!solar_os_playground_install(&app, target, NULL, NULL, NULL));
     assert(access(old_entry, F_OK) != 0);
+    assert(access(previous_sd, F_OK) != 0 && access(previous_flash, F_OK) != 0);
+    assert(access(interrupted, F_OK) != 0);
+    assert(!access(unrelated, F_OK));
+    solar_os_playground_app_info_t installed;
+    assert(solar_os_playground_find_installed_app("tool", &installed) && installed.runtime == app.runtime);
+    previous_app(flash_root, "tool", "2.0.0", previous_flash, sizeof(previous_flash));
+    assert(!solar_os_playground_install(&app, target, NULL, NULL, NULL));
+    assert(!access(previous_flash, F_OK));
+    const solar_os_playground_app_info_t newer = {
+        .id = "tool", .entry = "main.lua", .runtime = SOLAR_OS_PLAYGROUND_RUNTIME_LUA,
+    };
+    assert(!solar_os_playground_uninstall(&newer, NULL, NULL));
     assert(!solar_os_playground_uninstall(&app, NULL, NULL));
     assert(access(entry, F_OK) != 0);
     test_portable_catalog();

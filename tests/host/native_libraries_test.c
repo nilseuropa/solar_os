@@ -12,6 +12,8 @@
 _Thread_local int solar_test_task_identity;
 static atomic_int allocations, images, loads, shutdowns;
 static int fail_allocation, fail_load, bad_registration, fail_shutdown, fail_reclaimer;
+static uint32_t shutdown_registration;
+static const char *expected_job_name;
 static int builtin_loads, builtin_shutdowns, fail_builtin;
 static int builtin_entry(int, char **);
 static const solar_os_component_t builtin = {
@@ -43,6 +45,10 @@ static int shutdown_library(void) {
     atomic_fetch_add(&shutdowns, 1);
     uint32_t token; const void *p;
     assert(solar_os_native_library_acquire("example", 7, sizeof(api), &token, &p) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
+    if (shutdown_registration) {
+        assert(solar_os_native_library_release(shutdown_registration) == SOLAR_OS_NATIVE_OK);
+        shutdown_registration = 0;
+    }
     return fail_shutdown ? SOLAR_OS_NATIVE_ERROR_INVALID_STATE : SOLAR_OS_NATIVE_OK;
 }
 static int shutdown_builtin(void) { builtin_shutdowns++; return 0; }
@@ -103,9 +109,16 @@ void solar_os_native_image_close(void *image)
     atomic_fetch_sub(&images, 1); solar_os_memory_free(image);
 }
 esp_err_t solar_os_jobs_register_dynamic(const char *id, const char *summary, const solar_os_job_t *job)
-{ (void)id; (void)summary; (void)job; return ESP_ERR_NOT_SUPPORTED; }
+{
+    if (!expected_job_name) return ESP_ERR_NOT_SUPPORTED;
+    assert(!strcmp(id, expected_job_name) && !strcmp(job->name, id) && summary[0]);
+    return ESP_OK;
+}
 esp_err_t solar_os_jobs_unregister_dynamic(const char *id, const solar_os_job_t *job)
-{ (void)id; (void)job; return ESP_OK; }
+{
+    assert(expected_job_name && !strcmp(id, expected_job_name) && !strcmp(job->name, id));
+    return ESP_OK;
+}
 /* Compile the complete production runtime. Internal access below exercises
  * refusal and reclamation races without substituting lifecycle functions. */
 #include "../../src/services/solar_os_native_runtime.c"
@@ -183,6 +196,55 @@ static void test_registration(void) {
     assert(solar_os_native_register_library(&descriptor) == -2);
     native_registering_slot = NULL;
 }
+static void test_owned_registration(void)
+{
+    uint32_t lease, registration, bad;
+    const void *p;
+    acquire(&lease, &p);
+    assert(!solar_os_native_library_retain_registration(lease, &registration));
+    assert(solar_os_native_library_retain(registration, &bad) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE && !bad);
+    assert(!solar_os_native_library_release(lease));
+    const int before = shutdowns;
+    assert(solar_os_native_library_unload("example") == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
+    assert(shutdowns == before + 1 && images == 1);
+    shutdown_registration = registration;
+    assert(!solar_os_native_library_unload("example"));
+    assert(!shutdown_registration && !images && !allocations && !native_library_lease_count);
+}
+static int named_job_start(int argc, char **argv)
+{ (void)argc; (void)argv; return ESP_OK; }
+static void named_job_stop(void) {}
+
+static void test_job_entry_name(void)
+{
+    native_resident_slot_t slot = {.type = SOLAR_OS_MODULE_TYPE_JOB, .id = "probe-worker"};
+    char name[] = "probe";
+    solar_os_native_named_job_descriptor_v1_t descriptor = {
+        .base = {
+            .abi_version = SOLAR_OS_NATIVE_JOB_LIFECYCLE_ABI, .struct_size = sizeof(descriptor),
+            .id = "probe-worker", .summary = "Test job", .start = named_job_start, .stop = named_job_stop,
+        },
+        .name = "../invalid",
+    };
+    native_registering_slot = &slot;
+    assert(solar_os_native_register_job(&descriptor.base) == ESP_ERR_INVALID_ARG);
+    descriptor.name = name;
+    assert(solar_os_native_register_job(&descriptor.base) == ESP_OK);
+    name[0] = 'x';
+    expected_job_name = "probe";
+    assert(native_register_resident(&slot) == ESP_OK);
+    assert(native_unregister_resident(&slot) == ESP_OK);
+    assert(!strcmp(slot.id, "probe-worker"));
+
+    slot.registered = false;
+    descriptor.base.struct_size = sizeof(descriptor.base);
+    assert(solar_os_native_register_job(&descriptor.base) == ESP_OK);
+    expected_job_name = "probe-worker";
+    assert(native_register_resident(&slot) == ESP_OK);
+    assert(native_unregister_resident(&slot) == ESP_OK);
+    expected_job_name = NULL;
+    native_registering_slot = NULL;
+}
 static void *reader(void *unused) {
     (void)unused;
     for (unsigned i=0; i<2000; ++i) {
@@ -212,6 +274,8 @@ int main(void) {
     fail_reclaimer = 0;
     test_registration();
     test_lifecycle();
+    test_owned_registration();
+    test_job_entry_name();
     uint32_t builtin_lease; const void *builtin_table;
     fail_builtin = 1;
     assert(solar_os_native_library_acquire("tinycc", 7, sizeof(api), &builtin_lease, &builtin_table) == SOLAR_OS_NATIVE_ERROR_NO_MEMORY);

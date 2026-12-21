@@ -24,6 +24,9 @@
 #define SSD1677_BUFFER_BYTES (SSD1677_BUFFER_ROW_BYTES * SSD1677_TILE_HEIGHT)
 #define SSD1677_PANEL_ROW_BYTES (SSD1677_WIDTH / 8U)
 #define SSD1677_TRANSFER_BYTES (SSD1677_PANEL_ROW_BYTES * 8U)
+#define SSD1677_PULSE_MAX_WINDOWS 8U
+/* Approximate the cost of addressing and sending both planes of an extra window. */
+#define SSD1677_PULSE_WINDOW_OVERHEAD 128U
 #define SSD1677_BUSY_TIMEOUT_MS 30000U
 #define SSD1677_AUTO_FULL_INTERVAL 20U
 #define SSD1677_PAPERMONO_FULL_INTERVAL 50U
@@ -70,6 +73,11 @@ typedef struct {
     uint16_t y_start;
     uint16_t y_end;
 } ssd1677_window_t;
+
+typedef struct {
+    uint8_t start;
+    uint8_t end; /* Exclusive. Zero denotes an empty row. */
+} ssd1677_row_span_t;
 
 static const u8x8_display_info_t ssd1677_display_info = {
     .chip_enable_level = 0,
@@ -680,7 +688,8 @@ static esp_err_t allocate_budget(void *context)
     if (!d->shadow) return ESP_ERR_NO_MEM;
     const bool allocated = d->epd.budget.pixels != NULL;
     const esp_err_t err = solar_os_epd_allocate_budget(&d->epd, SSD1677_WIDTH * SSD1677_HEIGHT,
-        &d->pulse_planes, SSD1677_BUFFER_BYTES * 2U, &pulse_storage);
+        &d->pulse_planes, SSD1677_BUFFER_BYTES * 2U +
+            SSD1677_HEIGHT * sizeof(ssd1677_row_span_t) * 2U, &pulse_storage);
     if (err == ESP_OK && !allocated) d->pulse_needs_cleanup = true;
     return err;
 }
@@ -731,47 +740,107 @@ static esp_err_t pulse_prepare(epd_ssd1677_t *d, const uint8_t *source,
     return solar_os_epd_prepare(&adapter, source, fresh, baseline);
 }
 
+static size_t pulse_window_bytes(const ssd1677_window_t *window)
+{
+    return 2U * (window->x_end_byte - window->x_start_byte + 1U) *
+        (window->y_end - window->y_start + 1U);
+}
+
+static unsigned pulse_plan_windows(const ssd1677_row_span_t *current,
+                                   const ssd1677_row_span_t *previous,
+                                   ssd1677_window_t windows[SSD1677_PULSE_MAX_WINDOWS])
+{
+    ssd1677_window_t bounds = {SSD1677_PANEL_ROW_BYTES - 1U, 0, SSD1677_HEIGHT - 1U, 0};
+    unsigned count = 0;
+    size_t cost = 0;
+
+    for (unsigned y = 0; y < SSD1677_HEIGHT; ++y) {
+        ssd1677_row_span_t span = current[y];
+        const ssd1677_row_span_t old = previous[y];
+        if (old.end) {
+            if (!span.end || old.start < span.start) span.start = old.start;
+            if (old.end > span.end) span.end = old.end;
+        }
+        if (!span.end) continue;
+
+        const ssd1677_window_t row = {span.start, span.end - 1U, y, y};
+        if (row.x_start_byte < bounds.x_start_byte) bounds.x_start_byte = row.x_start_byte;
+        if (row.x_end_byte > bounds.x_end_byte) bounds.x_end_byte = row.x_end_byte;
+        if (y < bounds.y_start) bounds.y_start = y;
+        bounds.y_end = y;
+        if (count > SSD1677_PULSE_MAX_WINDOWS) continue;
+
+        const size_t row_cost = pulse_window_bytes(&row) + SSD1677_PULSE_WINDOW_OVERHEAD;
+        if (count) {
+            ssd1677_window_t *last = &windows[count - 1U];
+            ssd1677_window_t merged = *last;
+            if (row.x_start_byte < merged.x_start_byte) merged.x_start_byte = row.x_start_byte;
+            if (row.x_end_byte > merged.x_end_byte) merged.x_end_byte = row.x_end_byte;
+            merged.y_end = y;
+            const size_t added_bytes = pulse_window_bytes(&merged) - pulse_window_bytes(last);
+            if (added_bytes <= row_cost) {
+                *last = merged;
+                cost += added_bytes;
+                continue;
+            }
+        }
+        if (count < SSD1677_PULSE_MAX_WINDOWS) windows[count] = row;
+        ++count;
+        cost += row_cost;
+    }
+
+    if (count > SSD1677_PULSE_MAX_WINDOWS ||
+        (count > 1U && pulse_window_bytes(&bounds) + SSD1677_PULSE_WINDOW_OVERHEAD <= cost)) {
+        windows[0] = bounds;
+        return 1U;
+    }
+    return count;
+}
+
 static esp_err_t pulse_cycle(void *context)
 {
     epd_ssd1677_t *d = context;
     const int64_t transfer_started = esp_timer_get_time();
+    size_t upload_bytes = 0;
+    unsigned window_count = 0;
     TRY(load_fastwave(d));
     if (d->pulse_mask_dirty || d->pulse_mask_pending != d->epd.budget.pending) {
-        ssd1677_window_t active = {SSD1677_PANEL_ROW_BYTES - 1U, 0, SSD1677_HEIGHT - 1U, 0};
-        bool changed = false;
         uint8_t *black = d->pulse_planes, *white = black + SSD1677_BUFFER_BYTES;
+        ssd1677_row_span_t *current = (ssd1677_row_span_t *)(white + SSD1677_BUFFER_BYTES);
+        ssd1677_row_span_t *previous = current + SSD1677_HEIGHT;
         memset(d->pulse_planes, 0, SSD1677_BUFFER_BYTES * 2U);
+        memset(current, 0, SSD1677_HEIGHT * sizeof(*current));
+        bool active = false;
         for (size_t i = 0; i < d->epd.budget.active_count; ++i) {
             const size_t p = d->epd.budget.active[i];
             const epd_pixel_drive_t drive = epd_pixel_budget_drive(&d->epd.budget, p);
             if (drive == EPD_PIXEL_HOLD) continue;
             const size_t x = p % SSD1677_WIDTH, y = p / SSD1677_WIDTH;
             const unsigned byte = x / 8U;
-            if (byte < active.x_start_byte) active.x_start_byte = byte;
-            if (byte > active.x_end_byte) active.x_end_byte = byte;
-            if (y < active.y_start) active.y_start = y;
-            if (y > active.y_end) active.y_end = y;
-            changed = true;
+            ssd1677_row_span_t *span = &current[y];
+            if (!span->end || byte < span->start) span->start = byte;
+            if (byte + 1U > span->end) span->end = byte + 1U;
             const size_t offset = (y / 8U) * SSD1677_WIDTH + x;
             (drive == EPD_PIXEL_DRIVE_BLACK ? black : white)[offset] |= (uint8_t)(1U << (y % 8U));
+            active = true;
         }
-        if (!changed) return ESP_ERR_INVALID_STATE;
-        ssd1677_window_t window = {0, SSD1677_PANEL_ROW_BYTES - 1U, 0, SSD1677_HEIGHT - 1U};
+        if (!active) return ESP_ERR_INVALID_STATE;
+        ssd1677_window_t windows[SSD1677_PULSE_MAX_WINDOWS] = {
+            {0, SSD1677_PANEL_ROW_BYTES - 1U, 0, SSD1677_HEIGHT - 1U},
+        };
+        window_count = 1U;
         if (d->pulse_window_valid) {
-            window = active;
-            /* Clear pixels from the preceding mask as they finish settling. */
-            if (d->pulse_x_start < window.x_start_byte) window.x_start_byte = d->pulse_x_start;
-            if (d->pulse_x_end > window.x_end_byte) window.x_end_byte = d->pulse_x_end;
-            if (d->pulse_y_start < window.y_start) window.y_start = d->pulse_y_start;
-            if (d->pulse_y_end > window.y_end) window.y_end = d->pulse_y_end;
+            /* Clear the preceding drive bits wherever the current mask holds. */
+            window_count = pulse_plan_windows(current, previous, windows);
+            if (!window_count) return ESP_ERR_INVALID_STATE;
         }
         TRY(ssd1677_cmd_data(d, 0x21, (uint8_t[]){0}, 1));
-        TRY(ssd1677_write_plane(d, 0x26, black, &window, false));
-        TRY(ssd1677_write_plane(d, 0x24, white, &window, false));
-        d->pulse_x_start = active.x_start_byte;
-        d->pulse_x_end = active.x_end_byte;
-        d->pulse_y_start = active.y_start;
-        d->pulse_y_end = active.y_end;
+        for (unsigned i = 0; i < window_count; ++i) {
+            TRY(ssd1677_write_plane(d, 0x26, black, &windows[i], false));
+            TRY(ssd1677_write_plane(d, 0x24, white, &windows[i], false));
+            upload_bytes += pulse_window_bytes(&windows[i]);
+        }
+        memcpy(previous, current, SSD1677_HEIGHT * sizeof(*previous));
         d->pulse_window_valid = true;
         d->pulse_mask_dirty = false;
         d->pulse_mask_pending = d->epd.budget.pending;
@@ -790,6 +859,8 @@ static esp_err_t pulse_cycle(void *context)
     TRY(ssd1677_wait_ready(d));
     d->epd.last_transfer_us = drive_started - transfer_started;
     d->epd.last_busy_us = esp_timer_get_time() - drive_started;
+    d->pulse_upload_bytes = upload_bytes;
+    d->pulse_window_count = window_count;
     epd_pixel_budget_advance(&d->epd.budget);
     return ESP_OK;
 }
@@ -1276,7 +1347,7 @@ const char *epd_ssd1677_controller_mode(const epd_ssd1677_t *d)
              "cleanup-every=%u cleanup-policy=%s cleanup-peak-cycles=%u cleanup-limit-cycles=%u cleanup-age=%u "
              "pulse-scan=%s pulse-period=%u pulse-power=%s pulse-spi-khz=%u invert=%s "
              "scan-last-us=%lld scan-interval-us=%lld scan-count=%u frame-count=%u frame-interval-us=%lld "
-             "scan-submitted=%u scan-coalesced=%u pending=%u",
+             "scan-submitted=%u scan-coalesced=%u pending=%u pulse-upload-bytes=%u pulse-window-count=%u",
              refresh, d->refresh_mode == EPD_SSD1677_REFRESH_PULSE ? "fastwave" : "otp",
              d->epd.tuning.drive_cycles, d->epd.tuning.pulse_frames, d->epd.tuning.waveform_fr,
              d->epd.tuning.cleanup_every, d->epd.tuning.cleanup_adaptive ? "adaptive" : "fixed",
@@ -1287,7 +1358,8 @@ const char *epd_ssd1677_controller_mode(const epd_ssd1677_t *d)
              (unsigned)(d->pulse_spi_clock_hz / 1000), d->invert ? "true" : "false",
              (long long)stats.last_scan_us, (long long)stats.last_interval_us, (unsigned)stats.scans,
              (unsigned)stats.frames, (long long)stats.last_frame_interval_us,
-             (unsigned)stats.submitted, (unsigned)stats.coalesced, (unsigned)d->epd.budget.pending);
+             (unsigned)stats.submitted, (unsigned)stats.coalesced, (unsigned)d->epd.budget.pending,
+             (unsigned)d->pulse_upload_bytes, d->pulse_window_count);
     solar_os_epd_append_mode(&d->epd, description, sizeof(d->mode_description));
     if (d->lock) xSemaphoreGive(d->lock);
     return description;

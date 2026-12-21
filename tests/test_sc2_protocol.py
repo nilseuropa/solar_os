@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "protocol/sc2"
-ED = ROOT / "src/vendor/meshcore/ed25519"
+ED = ROOT / "src/vendor/ed25519"
 WG = ROOT / "components/wireguard_lwip/src"
 HOST = ROOT / "tests/host"
 VENDOR = [ED / "fe.c", ED / "ge.c", ED / "sc.c", ED / "sha512.c",
@@ -71,8 +71,11 @@ class Sc2ProtocolTest(unittest.TestCase):
         allowed_vendor = {"crypto/refc/chacha20poly1305.h", "ge.h", "sc.h", "sha512.h", "crypto/refc/x25519.h", "crypto.h"}
         for path in list((LIB / "src").glob("*.c")) + list((LIB / "include").glob("*.h")):
             text = path.read_text()
-            # mbedTLS headers only inside the opt-in backend block
-            text = re.sub(r"#if defined\(SC2_USE_MBEDTLS\).*?#else", "", text, flags=re.S)
+            # Crypto dependency headers are allowed inside the opt-in branches.
+            text = re.sub(
+                r"(?m)^#(?:if|elif) defined\(SC2_USE_(?:MBEDTLS|PSA)\)[^\n]*\n"
+                r"(?:#include [<\"](?:mbedtls|psa)/[^\n]*\n)+",
+                "", text)
             for inc in re.findall(r'#include\s+[<"]([^>"]+)[>"]', text):
                 ok = (inc.startswith("sc2") or inc in allowed_vendor or
                       inc in {"stdint.h", "stddef.h", "stdbool.h", "string.h", "stdlib.h", "limits.h"})

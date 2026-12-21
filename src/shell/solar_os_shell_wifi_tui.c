@@ -1031,11 +1031,10 @@ static bool wifi_tui_event(solar_os_context_t *ctx, const solar_os_event_t *even
         return true;
     }
 
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !((wifi_tui.view == WIFI_TUI_VIEW_STATION_PASSWORD || wifi_tui.view == WIFI_TUI_VIEW_AP_SSID ||
+         wifi_tui.view == WIFI_TUI_VIEW_AP_PASSWORD)))) return false;
     if (key == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(wifi_tui.ctx, 0, NULL);
         return true;
@@ -1051,14 +1050,8 @@ static bool wifi_tui_event(solar_os_context_t *ctx, const solar_os_event_t *even
     }
 
     if (wifi_tui.view == WIFI_TUI_VIEW_STATION_PASSWORD) {
-        const size_t cols = solar_os_tui_cols(&wifi_tui.tui);
-        const size_t label_width = strlen(WIFI_TUI_PASSWORD_LABEL);
-        const solar_os_tui_input_action_t action = solar_os_tui_input_key(
-            wifi_tui.password,
-            sizeof(wifi_tui.password),
-            &wifi_tui.password_input,
-            key,
-            cols > label_width ? cols - label_width : 1U);
+        const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+            wifi_tui.password, sizeof(wifi_tui.password), &wifi_tui.password_input, event);
         if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
             memset(wifi_tui.password, 0, sizeof(wifi_tui.password));
             memset(&wifi_tui.password_input, 0, sizeof(wifi_tui.password_input));
@@ -1143,18 +1136,11 @@ static bool wifi_tui_event(solar_os_context_t *ctx, const solar_os_event_t *even
     if (wifi_tui.view == WIFI_TUI_VIEW_AP_SSID ||
         wifi_tui.view == WIFI_TUI_VIEW_AP_PASSWORD) {
         const bool password = wifi_tui.view == WIFI_TUI_VIEW_AP_PASSWORD;
-        const size_t cols = solar_os_tui_cols(&wifi_tui.tui);
-        const size_t label_width = strlen(
-            password ? WIFI_TUI_PASSWORD_LABEL : WIFI_TUI_SSID_LABEL);
         char *text = password ? wifi_tui.ap_password : wifi_tui.ap_ssid;
         const size_t capacity = password ? sizeof(wifi_tui.ap_password) :
                                            sizeof(wifi_tui.ap_ssid);
-        const solar_os_tui_input_action_t action = solar_os_tui_input_key(
-            text,
-            capacity,
-            &wifi_tui.ap_input,
-            key,
-            cols > label_width ? cols - label_width : 1U);
+        const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+            text, capacity, &wifi_tui.ap_input, event);
         if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
             if (password) {
                 wifi_tui.view = WIFI_TUI_VIEW_AP_SSID;
@@ -1220,6 +1206,7 @@ static const solar_os_app_t wifi_tui_app = {
     .name = "wifi",
     .summary = "Wi-Fi control",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
+    .flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = wifi_tui_start,
     .stop = wifi_tui_stop,
     .event = wifi_tui_event,

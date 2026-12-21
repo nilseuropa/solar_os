@@ -27,16 +27,15 @@ SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(SOLAR_OS_SCP_TASK_STACK);
 #define SOLAR_OS_SCP_EVENT_QUEUE_LEN 16
 #define SOLAR_OS_SCP_BUFFER_SIZE 2048
 #define SOLAR_OS_SCP_PROGRESS_STEP 4096
-#define SOLAR_OS_SCP_PROTOCOL_LINE_MAX 256
-#define SOLAR_OS_SCP_COMMAND_MAX (SOLAR_OS_STORAGE_PATH_MAX * 6 + 16)
+#define SOLAR_OS_SCP_PROTOCOL_LINE_MAX (SOLAR_OS_STORAGE_FILENAME_UTF8_MAX + 32U)
 
 struct solar_os_scp_session {
     solar_os_scp_direction_t direction;
     char host[SOLAR_OS_SSH_HOST_MAX];
     char username[SOLAR_OS_SSH_USERNAME_MAX];
     char password[SOLAR_OS_SSH_PASSWORD_MAX];
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
+    const char *local_path;
+    const char *remote_path;
     uint16_t port;
     bool remote_glob;
     QueueHandle_t events;
@@ -333,13 +332,11 @@ static bool scp_quote_remote_glob_path(const char *path, char *out, size_t out_l
 
 static bool scp_build_remote_glob_command(const char *path, char *command, size_t command_len)
 {
-    char quoted[SOLAR_OS_SCP_COMMAND_MAX];
-    if (!scp_quote_remote_glob_path(path, quoted, sizeof(quoted))) {
-        return false;
-    }
-
-    const int written = snprintf(command, command_len, "scp -f %s", quoted);
-    return written >= 0 && (size_t)written < command_len;
+    static const char prefix[] = "scp -f ";
+    const size_t bytes = sizeof(prefix) - 1U;
+    if (command_len <= bytes) return false;
+    memcpy(command, prefix, bytes);
+    return scp_quote_remote_glob_path(path, command + bytes, command_len - bytes);
 }
 
 static LIBSSH2_CHANNEL *scp_exec_channel_open(solar_os_scp_session_t *session,
@@ -818,8 +815,11 @@ static esp_err_t scp_download_glob(solar_os_scp_session_t *session,
         return ESP_ERR_INVALID_ARG;
     }
 
-    char command[SOLAR_OS_SCP_COMMAND_MAX];
-    if (!scp_build_remote_glob_command(session->remote_path, command, sizeof(command))) {
+    const size_t command_size = strlen(session->remote_path) * 6U + 16U;
+    char *command = solar_os_memory_alloc(command_size, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "scp.command");
+    if (command == NULL) return ESP_ERR_NO_MEM;
+    if (!scp_build_remote_glob_command(session->remote_path, command, command_size)) {
+        solar_os_memory_free(command);
         scp_send_error(session, "remote path too long");
         return ESP_ERR_INVALID_ARG;
     }
@@ -830,6 +830,7 @@ static esp_err_t scp_download_glob(solar_os_scp_session_t *session,
              session->local_path);
     LIBSSH2_CHANNEL *channel =
         scp_exec_channel_open(session, lib_session, socket_fd, command, "opening remote files");
+    solar_os_memory_free(command);
     if (channel == NULL) {
         return ESP_FAIL;
     }
@@ -928,7 +929,7 @@ static esp_err_t scp_download_glob(solar_os_scp_session_t *session,
             break;
         }
 
-        char local_path[SOLAR_OS_STORAGE_PATH_MAX];
+        char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         if (!scp_join_local_path(local_path, sizeof(local_path), session->local_path, remote_name)) {
             scp_send_error(session, "local file path too long");
             scp_write_protocol_fatal(session,
@@ -1145,8 +1146,13 @@ esp_err_t solar_os_scp_start(const solar_os_scp_config_t *config,
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (strlen(config->local_path) >= SOLAR_OS_STORAGE_LONG_PATH_MAX ||
+        strlen(config->remote_path) >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+
+    const size_t local_bytes = strlen(config->local_path) + 1U;
+    const size_t remote_bytes = strlen(config->remote_path) + 1U;
     solar_os_scp_session_t *session = solar_os_memory_calloc(1,
-                                                             sizeof(*session),
+                                                             sizeof(*session) + local_bytes + remote_bytes,
                                                              SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
                                                              "scp.session");
     if (session == NULL) {
@@ -1157,21 +1163,11 @@ esp_err_t solar_os_scp_start(const solar_os_scp_config_t *config,
     strlcpy(session->host, config->host, sizeof(session->host));
     strlcpy(session->username, config->username, sizeof(session->username));
     strlcpy(session->password, config->password != NULL ? config->password : "", sizeof(session->password));
-    strlcpy(session->local_path, config->local_path, sizeof(session->local_path));
-    strlcpy(session->remote_path, config->remote_path, sizeof(session->remote_path));
-    session->port = config->port > 0 ? config->port : SOLAR_OS_SCP_DEFAULT_PORT;
-    session->remote_glob = config->remote_glob;
-
-    SOLAR_OS_LOGI(TAG,
-             "start request: %s %s@%s:%" PRIu16 " local=%s remote=%s password=%s",
-             scp_direction_name(session->direction),
-             session->username,
-             session->host,
-             session->port,
-             session->local_path,
-             session->remote_path,
-             session->password[0] != '\0' ? "yes" : "no");
-
+    char *paths = (char *)(session + 1);
+    memcpy(paths, config->local_path, local_bytes);
+    memcpy(paths + local_bytes, config->remote_path, remote_bytes);
+    session->local_path = paths;
+    session->remote_path = paths + local_bytes;
     session->events = solar_os_queue_create(SOLAR_OS_SCP_EVENT_QUEUE_LEN,
                                              sizeof(solar_os_scp_event_t));
     if (session->events == NULL) {

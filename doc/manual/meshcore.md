@@ -3,15 +3,21 @@ id = "meshcore"
 title = "MeshCore companion messaging"
 section = "service"
 summary = "Secure MeshCore messaging over a local packet radio or BLE companion device"
-aliases = ["meshcore.job", "meshcore.radio"]
+aliases = ["meshcore.job", "meshcore.radio", "command.meshcore"]
 keywords = "meshcore lora radio ble companion identity advert contacts direct group public psk trust stream serial com shell bridge repeater"
-packages_any = ["service_meshcore", "job_meshcore", "service_meshcore_ble", "job_meshcore_ble"]
+packages_any = ["service_meshcore", "service_meshcore_ble"]
 +++
 # MeshCore companion messaging
 
 MeshCore is an optional module for ESP32-S3 builds with PSRAM.
-Install it with `pkg install meshcore`. The available transports depend on the
-firmware flavor and the board’s radio expansion and BLE capabilities.
+Install the [MeshCore bundle](https://github.com/vulcanlogic/solaros-meshcore) with
+`pkg install meshcore`. It includes the shell command, both workers, and the
+`messaging-meshcore` provider. The available transports depend on the firmware
+flavor and the board’s radio expansion and BLE capabilities.
+
+If upgrading from the standalone MeshCore library, run `pkg remove meshcore`
+before installing the bundle. This preserves saved bindings, identities,
+contacts, and message history.
 
 SolarOS exposes MeshCore through two background jobs. `meshcore`
 implements a non-forwarding companion node on a locally attached packet radio.
@@ -82,7 +88,7 @@ MeshCore acknowledgement; group sends become `sent` after the device accepts
 them.
 
 Stop both jobs and remove any MeshCore stream ports before using
-`pkg unload meshcore` or `pkg remove meshcore`. Saved bindings, identities,
+`pkg unload messaging-meshcore` or `pkg remove meshcore`. Saved bindings, identities,
 contacts, and message history remain on the device.
 
 Job status lists each instance, its connection state, and its current detail.
@@ -108,8 +114,10 @@ ports are currently available only with that local implementation.
 
 ## Named instances
 
-Start either available job to load the module after installation. The jobs can
-start with no arguments, then pick up named connections as you enable them.
+After installation, choose **Messages → Add instance → MeshCore radio** or
+**MeshCore BLE** to configure a connection. Use **Start worker** in
+**Connections** to launch the corresponding job. The jobs can start with no
+arguments and pick up named connections as you enable them.
 Create independent connections with the common Messaging commands:
 
 ```text

@@ -382,6 +382,20 @@ parent = "root"
 getter = "solar_os_native_fs_get_service"
 
 [[service]]
+id = "saved_config"
+name = "settings.blob"
+abi = 1
+header = "solar_os_native_saved_config_abi.h"
+type = "solar_os_native_saved_config_api_v1_t"
+scoped = false
+provider = "saved_config"
+table = "saved_config_api"
+
+[[provider]]
+parent = "root"
+getter = "solar_os_native_saved_config_get_service"
+
+[[service]]
 id = "osc"
 name = "osc"
 abi = 1
@@ -2137,6 +2151,17 @@ scoped = false
 provider = "meshcore"
 table = "meshcore_ble_api"
 gate = "SOLAR_OS_PACKAGE_SERVICE_MESHCORE_BLE"
+
+[[service]]
+id = "meshcore_host"
+name = "meshcore.host"
+abi = 1
+header = "solar_os_native_meshcore_abi.h"
+type = "solar_os_native_meshcore_host_api_v1_t"
+scoped = false
+provider = "meshcore"
+table = "meshcore_host_api"
+gate = "SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON"
 
 [[provider]]
 parent = "root"

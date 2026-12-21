@@ -31,7 +31,7 @@ it with `cc sdk export NEW_DIRECTORY`.
 
 ## Build and catalog
 
-Use the project's ESP-IDF 5.5 toolchain with GCC 14.2.0 and PlatformIO installed:
+Use the project's ESP-IDF 6.1 toolchain with GCC 15.2.0 and PlatformIO installed:
 
 ```sh
 python3 modules/espdl/build.py

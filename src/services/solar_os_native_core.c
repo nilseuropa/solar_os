@@ -1,6 +1,7 @@
 #include "solar_os_native_core.h"
 #include <string.h>
 #include "solar_os_native_crypto_abi.h"
+#include "solar_os_native_crypto_ops.h"
 #include "solar_os_native_ports_abi.h"
 #include "solar_os_native_clock_values.h"
 #include "solar_os_native_device_providers.h"
@@ -69,11 +70,27 @@ static int hash_once(const void *bytes, size_t size, uint8_t digest[32])
     if ((!bytes && size) || !digest) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     return solar_os_native_result(solar_os_crypto_sha256_once(bytes,size,digest));
 }
+static int hash_clone(solar_os_native_handle_t destination, solar_os_native_handle_t source)
+{
+    if (destination == source) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    solar_os_crypto_sha256_t *dst = solar_os_native_handle_acquire(destination, SOLAR_OS_NATIVE_HANDLE_SHA256);
+    if (!dst) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    solar_os_crypto_sha256_t *src = solar_os_native_handle_acquire(source, SOLAR_OS_NATIVE_HANDLE_SHA256);
+    const int result = src ? solar_os_native_result(solar_os_crypto_sha256_clone(dst, src)) :
+        SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    if (src) solar_os_native_handle_release(source);
+    solar_os_native_handle_release(destination);
+    return result;
+}
+
 static int crypto_close(solar_os_native_handle_t id)
 {
     int result=solar_os_native_handle_close_kind(id,SOLAR_OS_NATIVE_HANDLE_SHA256);
-    return result==SOLAR_OS_NATIVE_ERROR_NOT_FOUND ?
-        solar_os_native_handle_close_kind(id,SOLAR_OS_NATIVE_HANDLE_RANDOM) : result;
+    if (result == SOLAR_OS_NATIVE_ERROR_NOT_FOUND)
+        result = solar_os_native_handle_close_kind(id, SOLAR_OS_NATIVE_HANDLE_RANDOM);
+    if (result == SOLAR_OS_NATIVE_ERROR_NOT_FOUND)
+        result = solar_os_native_handle_close_kind(id, SOLAR_OS_NATIVE_HANDLE_HMAC);
+    return result;
 }
 static int random_bytes(uint8_t *bytes, size_t size)
 {
@@ -98,9 +115,14 @@ static int random_read(solar_os_native_handle_t id, uint8_t *bytes, size_t size)
     if (!bytes && size) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     solar_os_crypto_rng_t *state=solar_os_native_handle_acquire(id,SOLAR_OS_NATIVE_HANDLE_RANDOM);
     if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    const size_t max_request = 1024;
+#else
+    const size_t max_request = MBEDTLS_CTR_DRBG_MAX_REQUEST;
+#endif
     int result=SOLAR_OS_NATIVE_OK;
     while (size && !result) {
-        size_t chunk=size>MBEDTLS_CTR_DRBG_MAX_REQUEST?MBEDTLS_CTR_DRBG_MAX_REQUEST:size;
+        size_t chunk = size > max_request ? max_request : size;
         if (solar_os_crypto_rng_mbedtls(state,bytes,chunk)) result=SOLAR_OS_NATIVE_ERROR_FAILED;
         else { bytes+=chunk;size-=chunk; }
     }
@@ -140,6 +162,11 @@ static const solar_os_native_crypto_api_v1_t crypto_api = {
     .hex_to_bytes=hex_to_bytes,.hash_matches_hex=solar_os_crypto_sha256_matches_hex,
     .base64_decode=base64_decode,.verify_p256_sha256=verify_signature,
     .wipe=solar_os_secure_wipe,
+    .hash_clone = hash_clone, .sha512 = solar_os_native_crypto_sha512,
+    .hmac_open = solar_os_native_crypto_hmac_open, .hmac_update = solar_os_native_crypto_hmac_update,
+    .hmac_finish = solar_os_native_crypto_hmac_finish, .aes_cbc = solar_os_native_crypto_aes_cbc,
+    .secure_random = solar_os_native_crypto_secure_random,
+    .secure_random_reseed = solar_os_native_crypto_secure_random_reseed,
 };
 
 static void port_info_copy(const solar_os_port_info_t *source,solar_os_native_port_info_v1_t *out)

@@ -56,7 +56,6 @@
 #define AGENT_TOOL_STORAGE_PATCH_EDIT_MAX 8U
 #define AGENT_TOOL_STORAGE_PATCH_INSERT_MAX 2048U
 #define AGENT_TOOL_STORAGE_PATCH_FILE_MAX (128U * 1024U)
-#define AGENT_TOOL_JSON_SCRATCH_MAX 512U
 #define AGENT_TOOL_SCRIPT_SOURCE_MAX 640U
 #define AGENT_TOOL_SCRIPT_OUTPUT_MAX 384U
 #define AGENT_TOOL_JSON_ESCAPE_FACTOR 6U
@@ -945,6 +944,26 @@ static bool agent_tool_output_append_json_byte(agent_tool_output_t *output,
     return true;
 }
 
+static esp_err_t agent_tool_output_append_json_text(agent_tool_output_t *output, const char *text)
+{
+    for (const unsigned char *p = (const unsigned char *)text; *p; p++) {
+        if (!agent_tool_output_append_json_byte(output, *p, 0U)) return ESP_ERR_INVALID_SIZE;
+    }
+    return ESP_OK;
+}
+
+static char *agent_tool_alloc_escaped_path(const char *path)
+{
+    const size_t bytes = strlen(path) * AGENT_TOOL_JSON_ESCAPE_FACTOR + 1U;
+    char *escaped = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "agent.path");
+    if (escaped != NULL && solar_os_json_escape_string(path, escaped, bytes) != ESP_OK) {
+        solar_os_memory_free(escaped);
+        return NULL;
+    }
+    return escaped;
+}
+
+
 static esp_err_t agent_tool_output_append_json_string(
     agent_tool_output_t *output,
     const char *text)
@@ -993,7 +1012,7 @@ static esp_err_t agent_tool_storage_path(
     char *path,
     size_t path_len)
 {
-    char requested[SOLAR_OS_STORAGE_PATH_MAX];
+    char requested[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const solar_os_json_value_t *path_value =
         solar_os_json_object_get(root, "path");
     esp_err_t err = solar_os_json_get_string(path_value,
@@ -1163,7 +1182,7 @@ static esp_err_t agent_tool_storage_list(const char *arguments,
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = agent_tool_storage_path(root, request, path, sizeof(path));
     solar_os_json_free(doc);
     if (err != ESP_OK) {
@@ -1175,83 +1194,47 @@ static esp_err_t agent_tool_storage_list(const char *arguments,
         return ESP_ERR_NOT_FOUND;
     }
 
-    char escaped_path[AGENT_TOOL_JSON_SCRATCH_MAX];
-    err = solar_os_json_escape_string(path,
-                                      escaped_path,
-                                      sizeof(escaped_path));
-    agent_tool_output_t output = {
-        .buffer = result,
-        .capacity = result_len,
-    };
-    if (err == ESP_OK) {
-        err = agent_tool_output_append(&output,
-                                       "{\"path\":\"%s\",\"entries\":[",
-                                       escaped_path);
-    }
+    agent_tool_output_t output = {.buffer = result, .capacity = result_len};
+    err = agent_tool_output_append(&output, "{\"path\":\"");
+    if (err == ESP_OK) err = agent_tool_output_append_json_text(&output, path);
+    if (err == ESP_OK) err = agent_tool_output_append(&output, "\",\"entries\":[");
 
-    bool first = true;
     bool truncated = false;
     size_t count = 0;
-    struct dirent *entry = NULL;
-    while (err == ESP_OK && (entry = readdir(directory)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 ||
-            strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
+    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char full_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    int status = 0;
+    while (err == ESP_OK &&
+           (status = solar_os_storage_read_dir(directory, name, sizeof(name), NULL)) > 0) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
         if (count >= AGENT_TOOL_STORAGE_ENTRY_MAX) {
             truncated = true;
             break;
         }
-
-        char escaped_name[AGENT_TOOL_JSON_SCRATCH_MAX];
-        if (solar_os_json_escape_string(entry->d_name,
-                                        escaped_name,
-                                        sizeof(escaped_name)) != ESP_OK) {
-            truncated = true;
-            break;
-        }
-        char full_path[SOLAR_OS_STORAGE_PATH_MAX];
-        const int path_written = strcmp(path, "/") == 0 ?
-            snprintf(full_path,
-                     sizeof(full_path),
-                     "/%s",
-                     entry->d_name) :
-            snprintf(full_path,
-                     sizeof(full_path),
-                     "%s/%s",
-                     path,
-                     entry->d_name);
-        struct stat status;
-        memset(&status, 0, sizeof(status));
-        const bool has_status =
-            path_written >= 0 &&
-            (size_t)path_written < sizeof(full_path) &&
-            stat(full_path, &status) == 0;
+        struct stat info;
+        const bool has_status = solar_os_storage_join_child(full_path, sizeof(full_path), path, name) &&
+            stat(full_path, &info) == 0;
         const char *type = !has_status ? "unknown" :
-            (S_ISDIR(status.st_mode) ? "directory" :
-             (S_ISREG(status.st_mode) ? "file" : "other"));
+            (S_ISDIR(info.st_mode) ? "directory" : (S_ISREG(info.st_mode) ? "file" : "other"));
 
-        char item[AGENT_TOOL_JSON_SCRATCH_MAX];
-        const int item_written = snprintf(
-            item,
-            sizeof(item),
-            "%s{\"name\":\"%s\",\"type\":\"%s\",\"size_bytes\":%" PRIu64 "}",
-            first ? "" : ",",
-            escaped_name,
-            type,
-            has_status ? (uint64_t)status.st_size : 0);
-        const size_t tail_reserve = sizeof("],\"truncated\":true}");
-        if (item_written < 0 ||
-            (size_t)item_written >= sizeof(item) ||
-            output.length + (size_t)item_written + tail_reserve >=
-                output.capacity) {
+        const size_t previous = output.length;
+        err = agent_tool_output_append(&output, "%s{\"name\":\"", count == 0 ? "" : ",");
+        if (err == ESP_OK) err = agent_tool_output_append_json_text(&output, name);
+        if (err == ESP_OK) {
+            err = agent_tool_output_append(&output, "\",\"type\":\"%s\",\"size_bytes\":%" PRIu64 "}",
+                                           type, has_status ? (uint64_t)info.st_size : 0U);
+        }
+        if (err == ESP_ERR_INVALID_SIZE ||
+            output.capacity - output.length < sizeof("],\"truncated\":true}")) {
+            output.length = previous;
+            output.buffer[previous] = '\0';
+            err = ESP_OK;
             truncated = true;
             break;
         }
-        err = agent_tool_output_append(&output, "%s", item);
-        first = false;
         count++;
     }
+    if (status < 0 && err == ESP_OK) err = ESP_FAIL;
     closedir(directory);
     if (err == ESP_OK) {
         err = agent_tool_output_append(&output,
@@ -1273,7 +1256,7 @@ static esp_err_t agent_tool_storage_stat(const char *arguments,
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = agent_tool_storage_path(root, request, path, sizeof(path));
     solar_os_json_free(doc);
     if (err != ESP_OK) {
@@ -1292,10 +1275,8 @@ static esp_err_t agent_tool_storage_stat(const char *arguments,
     const uint64_t size =
         exists && status.st_size > 0 ? (uint64_t)status.st_size : 0U;
 
-    char escaped_path[AGENT_TOOL_JSON_SCRATCH_MAX];
-    err = solar_os_json_escape_string(path,
-                                      escaped_path,
-                                      sizeof(escaped_path));
+    char *escaped_path = err == ESP_OK ? agent_tool_alloc_escaped_path(path) : NULL;
+    if (err == ESP_OK && escaped_path == NULL) err = ESP_ERR_NO_MEM;
     if (err != ESP_OK) {
         return err;
     }
@@ -1308,6 +1289,7 @@ static esp_err_t agent_tool_storage_stat(const char *arguments,
         exists ? "true" : "false",
         type,
         size);
+    solar_os_memory_free(escaped_path);
     return written >= 0 && (size_t)written < result_len ?
         ESP_OK : ESP_ERR_INVALID_SIZE;
 }
@@ -1324,7 +1306,7 @@ static esp_err_t agent_tool_storage_read(const char *arguments,
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = agent_tool_storage_path(root, request, path, sizeof(path));
     solar_os_json_free(doc);
     if (err != ESP_OK) {
@@ -1340,10 +1322,8 @@ static esp_err_t agent_tool_storage_read(const char *arguments,
         return ESP_FAIL;
     }
 
-    char escaped_path[AGENT_TOOL_JSON_SCRATCH_MAX];
-    err = solar_os_json_escape_string(path,
-                                      escaped_path,
-                                      sizeof(escaped_path));
+    char *escaped_path = err == ESP_OK ? agent_tool_alloc_escaped_path(path) : NULL;
+    if (err == ESP_OK && escaped_path == NULL) err = ESP_ERR_NO_MEM;
     agent_tool_output_t output = {
         .buffer = result,
         .capacity = result_len,
@@ -1389,6 +1369,7 @@ static esp_err_t agent_tool_storage_read(const char *arguments,
                                        "\",\"truncated\":%s}",
                                        truncated ? "true" : "false");
     }
+    solar_os_memory_free(escaped_path);
     return err;
 }
 
@@ -1404,7 +1385,7 @@ static esp_err_t agent_tool_storage_write(const char *arguments,
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = agent_tool_storage_path(root, request, path, sizeof(path));
     char *content = solar_os_memory_calloc(
         1,
@@ -1427,44 +1408,26 @@ static esp_err_t agent_tool_storage_write(const char *arguments,
         return err;
     }
 
-    struct stat status;
-    if (stat(path, &status) == 0 && S_ISDIR(status.st_mode)) {
-        solar_os_memory_free(content);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    FILE *file = fopen(path, "wb");
-    if (file == NULL) {
-        solar_os_memory_free(content);
-        return ESP_FAIL;
-    }
     const size_t content_len = strlen(content);
-    const size_t written = fwrite(content, 1U, content_len, file);
-    const int flush_result = fflush(file);
-    const int close_result = fclose(file);
-    const bool write_ok =
-        written == content_len && flush_result == 0 && close_result == 0;
-    if (!write_ok) {
-        solar_os_memory_free(content);
-        return ESP_FAIL;
-    }
-
-    char escaped_path[AGENT_TOOL_JSON_SCRATCH_MAX];
-    err = solar_os_json_escape_string(path,
-                                      escaped_path,
-                                      sizeof(escaped_path));
+    char *escaped_path = agent_tool_alloc_escaped_path(path);
+    if (escaped_path == NULL) err = ESP_ERR_NO_MEM;
     if (err == ESP_OK) {
         const int result_written = snprintf(
             result,
             result_len,
             "{\"ok\":true,\"path\":\"%s\",\"bytes_written\":%u}",
             escaped_path,
-            (unsigned)written);
+            (unsigned)content_len);
         err = result_written >= 0 && (size_t)result_written < result_len ?
             ESP_OK : ESP_ERR_INVALID_SIZE;
     }
+    if (err == ESP_OK) {
+        err = solar_os_storage_write_file_staged(path, content, content_len);
+        if (err != ESP_OK) result[0] = '\0';
+    }
     memset(content, 0, AGENT_TOOL_STORAGE_CONTENT_MAX + 1U);
     solar_os_memory_free(content);
+    solar_os_memory_free(escaped_path);
     return err;
 }
 
@@ -1481,7 +1444,7 @@ static esp_err_t agent_tool_storage_search(
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char query[65];
     err = agent_tool_storage_path(root, request, path, sizeof(path));
     if (err == ESP_OK) {
@@ -1501,41 +1464,15 @@ static esp_err_t agent_tool_storage_search(
         return ESP_ERR_NOT_FOUND;
     }
 
-    char (*paths)[SOLAR_OS_STORAGE_PATH_MAX] = solar_os_memory_calloc(
-        AGENT_TOOL_STORAGE_SEARCH_PATH_MAX,
-        SOLAR_OS_STORAGE_PATH_MAX,
-        SOLAR_OS_MEMORY_EXTERNAL_REQUIRED,
-        "agent.tool.storage-search");
-    if (paths == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
-    strlcpy(paths[0], path, SOLAR_OS_STORAGE_PATH_MAX);
+    const char *paths[AGENT_TOOL_STORAGE_SEARCH_PATH_MAX] = {path};
     size_t queue_head = 0U;
     size_t queue_tail = 1U;
-
-    char escaped_path[(SOLAR_OS_STORAGE_PATH_MAX *
-                       AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
-    char escaped_query[(64U * AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
-    err = solar_os_json_escape_string(path,
-                                      escaped_path,
-                                      sizeof(escaped_path));
-    if (err == ESP_OK) {
-        err = solar_os_json_escape_string(query,
-                                          escaped_query,
-                                          sizeof(escaped_query));
-    }
-    agent_tool_output_t output = {
-        .buffer = result,
-        .capacity = result_len,
-    };
-    if (err == ESP_OK) {
-        err = agent_tool_output_append(&output,
-                                       "{\"path\":\"%s\",\"query\":\"%s\","
-                                       "\"matches\":[",
-                                       escaped_path,
-                                       escaped_query);
-    }
-
+    agent_tool_output_t output = {.buffer = result, .capacity = result_len};
+    err = agent_tool_output_append(&output, "{\"path\":\"");
+    if (err == ESP_OK) err = agent_tool_output_append_json_text(&output, path);
+    if (err == ESP_OK) err = agent_tool_output_append(&output, "\",\"query\":\"");
+    if (err == ESP_OK) err = agent_tool_output_append_json_text(&output, query);
+    if (err == ESP_OK) err = agent_tool_output_append(&output, "\",\"matches\":[");
     size_t files_scanned = 0U;
     size_t bytes_scanned = 0U;
     size_t matches = 0U;
@@ -1553,38 +1490,30 @@ static esp_err_t agent_tool_storage_search(
             if (directory == NULL) {
                 continue;
             }
-            struct dirent *entry = NULL;
-            while ((entry = readdir(directory)) != NULL) {
-                if (strcmp(entry->d_name, ".") == 0 ||
-                    strcmp(entry->d_name, "..") == 0) {
-                    continue;
-                }
-                char child[SOLAR_OS_STORAGE_PATH_MAX];
-                const int written = strcmp(current, "/") == 0 ?
-                    snprintf(child,
-                             sizeof(child),
-                             "/%s",
-                             entry->d_name) :
-                    snprintf(child,
-                             sizeof(child),
-                             "%s/%s",
-                             current,
-                             entry->d_name);
-                if (written < 0 || (size_t)written >= sizeof(child)) {
+            char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+            char child[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+            int status;
+            while ((status = solar_os_storage_read_dir(directory, name, sizeof(name), NULL)) > 0) {
+                if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+                if (!solar_os_storage_join_child(child, sizeof(child), current, name)) {
                     truncated = true;
-                    break;
-                }
-                if (agent_tool_path_has_segment(child, ".ssh")) {
                     continue;
                 }
+                if (agent_tool_path_has_segment(child, ".ssh")) continue;
                 if (queue_tail >= AGENT_TOOL_STORAGE_SEARCH_PATH_MAX) {
                     truncated = true;
                     break;
                 }
-                strlcpy(paths[queue_tail++],
-                        child,
-                        SOLAR_OS_STORAGE_PATH_MAX);
+                const size_t bytes = strlen(child) + 1U;
+                char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "agent.search-path");
+                if (copy == NULL) {
+                    err = ESP_ERR_NO_MEM;
+                    break;
+                }
+                memcpy(copy, child, bytes);
+                paths[queue_tail++] = copy;
             }
+            if (status < 0) truncated = true;
             closedir(directory);
             continue;
         }
@@ -1630,39 +1559,21 @@ static esp_err_t agent_tool_storage_search(
             char excerpt[161];
             memcpy(excerpt, line, excerpt_len);
             excerpt[excerpt_len] = '\0';
-            char escaped_current[(SOLAR_OS_STORAGE_PATH_MAX *
-                                  AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
-            char escaped_excerpt[(160U *
-                                  AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
-            if (solar_os_json_escape_string(current,
-                                            escaped_current,
-                                            sizeof(escaped_current)) != ESP_OK ||
-                solar_os_json_escape_string(excerpt,
-                                            escaped_excerpt,
-                                            sizeof(escaped_excerpt)) != ESP_OK) {
-                err = ESP_ERR_INVALID_SIZE;
-                break;
-            }
-            char item[1400];
-            const int item_written = snprintf(
-                item,
-                sizeof(item),
-                "%s{\"path\":\"%s\",\"line\":%" PRIu32
-                ",\"excerpt\":\"%s\"}",
-                first ? "" : ",",
-                escaped_current,
-                line_number,
-                escaped_excerpt);
-            const size_t tail_reserve = 160U;
-            if (item_written < 0 ||
-                (size_t)item_written >= sizeof(item) ||
-                output.length + (size_t)item_written + tail_reserve >=
-                    output.capacity) {
+            const size_t previous = output.length;
+            err = agent_tool_output_append(&output, "%s{\"path\":\"", first ? "" : ",");
+            if (err == ESP_OK) err = agent_tool_output_append_json_text(&output, current);
+            if (err == ESP_OK) err = agent_tool_output_append(&output, "\",\"line\":%" PRIu32
+                                                              ",\"excerpt\":\"", line_number);
+            if (err == ESP_OK) err = agent_tool_output_append_json_text(&output, excerpt);
+            if (err == ESP_OK) err = agent_tool_output_append(&output, "\"}");
+            if (err == ESP_ERR_INVALID_SIZE || output.capacity - output.length < 160U) {
+                output.length = previous;
+                output.buffer[previous] = '\0';
+                err = ESP_OK;
                 truncated = true;
                 stop = true;
                 break;
             }
-            err = agent_tool_output_append(&output, "%s", item);
             first = false;
             matches++;
             if (matches >= AGENT_TOOL_STORAGE_SEARCH_MATCH_MAX) {
@@ -1688,7 +1599,7 @@ static esp_err_t agent_tool_storage_search(
             (unsigned)bytes_scanned,
             truncated ? "true" : "false");
     }
-    solar_os_memory_free(paths);
+    for (size_t i = 1; i < queue_tail; i++) solar_os_memory_free((void *)paths[i]);
     return err;
 }
 
@@ -1705,7 +1616,7 @@ static esp_err_t agent_tool_storage_read_range(
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     uint32_t offset = 0U;
     uint32_t requested_length = 0U;
     err = agent_tool_storage_path(root, request, path, sizeof(path));
@@ -1743,13 +1654,8 @@ static esp_err_t agent_tool_storage_read_range(
         err = ESP_FAIL;
     }
 
-    char escaped_path[(SOLAR_OS_STORAGE_PATH_MAX *
-                       AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
-    if (err == ESP_OK) {
-        err = solar_os_json_escape_string(path,
-                                          escaped_path,
-                                          sizeof(escaped_path));
-    }
+    char *escaped_path = err == ESP_OK ? agent_tool_alloc_escaped_path(path) : NULL;
+    if (err == ESP_OK && escaped_path == NULL) err = ESP_ERR_NO_MEM;
     agent_tool_output_t output = {
         .buffer = result,
         .capacity = result_len,
@@ -1800,6 +1706,7 @@ static esp_err_t agent_tool_storage_read_range(
             eof ? "true" : "false",
             truncated ? "true" : "false");
     }
+    solar_os_memory_free(escaped_path);
     return err;
 }
 
@@ -1816,7 +1723,7 @@ static esp_err_t agent_tool_storage_patch(
         return err;
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char expected_sha256[SOLAR_OS_CRYPTO_SHA256_HEX_LEN];
     err = agent_tool_storage_path(root, request, path, sizeof(path));
     if (err == ESP_OK) {
@@ -1894,6 +1801,9 @@ static esp_err_t agent_tool_storage_patch(
         solar_os_memory_free(edits);
         return ESP_ERR_NO_MEM;
     }
+    char *escaped_path = NULL;
+    char *temp_path = NULL;
+    char *backup_path = NULL;
     FILE *file = fopen(path, "rb");
     if (file == NULL) {
         err = ESP_FAIL;
@@ -1915,12 +1825,9 @@ static esp_err_t agent_tool_storage_patch(
                                            current_sha256,
                                            sizeof(current_sha256));
     }
-    char escaped_path[(SOLAR_OS_STORAGE_PATH_MAX *
-                       AGENT_TOOL_JSON_ESCAPE_FACTOR) + 1U];
     if (err == ESP_OK) {
-        err = solar_os_json_escape_string(path,
-                                          escaped_path,
-                                          sizeof(escaped_path));
+        escaped_path = agent_tool_alloc_escaped_path(path);
+        if (escaped_path == NULL) err = ESP_ERR_NO_MEM;
     }
     if (err != ESP_OK) {
         goto cleanup_patch;
@@ -1984,58 +1891,12 @@ static esp_err_t agent_tool_storage_patch(
            original + source_offset,
            original_size - source_offset);
 
-    char temp_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char backup_path[SOLAR_OS_STORAGE_PATH_MAX];
-    bool staging_paths_available = false;
-    for (unsigned i = 0U; i < 4U; i++) {
-        const int temp_written = snprintf(temp_path,
-                                          sizeof(temp_path),
-                                          "%s.agent%u.tmp",
-                                          path,
-                                          i);
-        const int backup_written = snprintf(backup_path,
-                                            sizeof(backup_path),
-                                            "%s.agent%u.bak",
-                                            path,
-                                            i);
-        if (temp_written < 0 ||
-            (size_t)temp_written >= sizeof(temp_path) ||
-            backup_written < 0 ||
-            (size_t)backup_written >= sizeof(backup_path)) {
-            err = ESP_ERR_INVALID_SIZE;
-            break;
-        }
-        struct stat temp_status;
-        struct stat backup_status;
-        if (stat(temp_path, &temp_status) != 0 &&
-            stat(backup_path, &backup_status) != 0) {
-            staging_paths_available = true;
-            break;
-        }
-    }
-    if (err != ESP_OK || !staging_paths_available) {
-        if (err == ESP_OK) {
-            err = ESP_ERR_INVALID_STATE;
-        }
+    err = solar_os_storage_stage_file(path, &temp_path, &backup_path, &file);
+    bool staging_no_space = err == ESP_FAIL && errno == ENOSPC;
+    if (staging_no_space) err = ESP_OK;
+    if (err != ESP_OK) {
         solar_os_memory_free(patched);
         goto cleanup_patch;
-    }
-
-    bool staging_no_space = false;
-    errno = 0;
-    file = fopen(temp_path, "wb");
-    if (file == NULL) {
-        const int open_errno = errno;
-        if (open_errno == ENOSPC) {
-            (void)remove(temp_path);
-            staging_no_space = true;
-        } else {
-            err = ESP_FAIL;
-        }
-        if (err != ESP_OK) {
-            solar_os_memory_free(patched);
-            goto cleanup_patch;
-        }
     }
     if (!staging_no_space) {
         errno = 0;
@@ -2052,7 +1913,7 @@ static esp_err_t agent_tool_storage_patch(
                 write_errno == ENOSPC ||
                 flush_errno == ENOSPC ||
                 close_errno == ENOSPC;
-            (void)remove(temp_path);
+            if (temp_path != NULL) (void)remove(temp_path);
             if (no_space) {
                 staging_no_space = true;
             } else {
@@ -2061,13 +1922,13 @@ static esp_err_t agent_tool_storage_patch(
         }
     }
     if (err != ESP_OK) {
-        (void)remove(temp_path);
+        if (temp_path != NULL) (void)remove(temp_path);
         solar_os_memory_free(patched);
         goto cleanup_patch;
     }
     file = fopen(path, "rb");
     if (file == NULL) {
-        (void)remove(temp_path);
+        if (temp_path != NULL) (void)remove(temp_path);
         solar_os_memory_free(patched);
         err = ESP_FAIL;
         goto cleanup_patch;
@@ -2075,7 +1936,7 @@ static esp_err_t agent_tool_storage_patch(
     err = agent_tool_sha256_file(file, current_sha256);
     const int verify_close = fclose(file);
     if (err != ESP_OK || verify_close != 0) {
-        (void)remove(temp_path);
+        if (temp_path != NULL) (void)remove(temp_path);
         solar_os_memory_free(patched);
         if (err == ESP_OK) {
             err = ESP_FAIL;
@@ -2083,7 +1944,7 @@ static esp_err_t agent_tool_storage_patch(
         goto cleanup_patch;
     }
     if (strcasecmp(current_sha256, expected_sha256) != 0) {
-        (void)remove(temp_path);
+        if (temp_path != NULL) (void)remove(temp_path);
         solar_os_memory_free(patched);
         const int written = snprintf(
             result,
@@ -2109,26 +1970,12 @@ static esp_err_t agent_tool_storage_patch(
             goto cleanup_patch;
         }
     } else {
-        /*
-         * ESP VFS filesystems do not consistently replace an existing rename
-         * destination. Preserve the verified original until the staged file
-         * has acquired the public path so a failed second rename can be
-         * rolled back.
-         */
-        if (rename(path, backup_path) != 0) {
-            (void)remove(temp_path);
+        err = solar_os_storage_replace_file(temp_path, path, backup_path);
+        if (err != ESP_OK) {
+            if (temp_path != NULL) (void)remove(temp_path);
             solar_os_memory_free(patched);
-            err = ESP_FAIL;
             goto cleanup_patch;
         }
-        if (rename(temp_path, path) != 0) {
-            const int rollback_result = rename(backup_path, path);
-            (void)remove(temp_path);
-            solar_os_memory_free(patched);
-            err = rollback_result == 0 ? ESP_FAIL : ESP_ERR_INVALID_STATE;
-            goto cleanup_patch;
-        }
-        (void)remove(backup_path);
     }
 
     char new_sha256[SOLAR_OS_CRYPTO_SHA256_HEX_LEN];
@@ -2157,6 +2004,9 @@ static esp_err_t agent_tool_storage_patch(
     }
 
 cleanup_patch:
+    solar_os_memory_free(escaped_path);
+    solar_os_memory_free(temp_path);
+    solar_os_memory_free(backup_path);
     memset(original, 0, original_size + 1U);
     solar_os_memory_free(original);
     if (edits != NULL) {
@@ -3064,7 +2914,7 @@ static esp_err_t agent_tool_script_run_file(
     }
 
     char language_name[8];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = solar_os_json_get_string(
         solar_os_json_object_get(root, "language"),
         language_name,

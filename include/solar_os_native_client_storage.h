@@ -12,7 +12,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(storage, "storage", solar_os_native_storage_api_v1_t
     M(stop_requested) \
     M(directory_entry) \
     M(make_directories) \
-    M(remove_path)
+    M(remove_path) \
+    M(directory_entry_name)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
@@ -116,6 +117,17 @@ SOLAR_OS_NATIVE_DECLARE_GET(volumes, "storage.volumes", solar_os_native_volumes_
     M(unmount) \
     M(format) \
     M(rescan)
+SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
+#undef SOLAR_OS_NATIVE_CLIENT_METHODS
+#undef SOLAR_OS_NATIVE_CLIENT_METHOD
+
+SOLAR_OS_NATIVE_DECLARE_GET(saved_config, "settings.blob", solar_os_native_saved_config_api_v1_t, 1U)
+#define SOLAR_OS_NATIVE_CLIENT_METHOD(method) SOLAR_OS_NATIVE_DECLARE_HAS(saved_config, solar_os_native_saved_config_api_v1_t, 1U, method)
+#define SOLAR_OS_NATIVE_CLIENT_METHODS(M) \
+    M(open) \
+    M(load) \
+    M(save) \
+    M(close)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
@@ -294,7 +306,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(credentials, "credentials", solar_os_native_credenti
     M(remove) \
     M(remove_provider) \
     M(wipe) \
-    M(kind_name)
+    M(kind_name) \
+    M(location)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

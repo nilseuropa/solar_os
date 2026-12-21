@@ -74,7 +74,8 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [link command](link.md) — List active SolarOS Link instances and their queue/protocol counters.
 - [load command](commands.md) — Validate, relocate, run, and unload one native ELF module from storage.
 - [log command](commands.md) — Show runtime log ring status.
-- [ls command](commands.md) — List files. Hidden files are shown only with -a; sizes are human-readable with -h.
+- [ls command](commands.md) — List names in columns or use `-l` for a detailed list. Use `-a` to include hidden files.
+- [tree command](commands.md) — Show directory contents as a tree, with options for hidden entries, directories only, and depth.
 - [man command](commands.md) — Read or search the package-aware SolarOS manual.
 - [mem command](commands.md) — Print heap and managed PSRAM status. Display shells under 48 columns show free SRAM, PSRAM, and DMA memory in three lines. Use mem policy for detailed heap status, allocation-class counters, guarded fallback limits, and the last tagged failure.
 - [meshcore command](commands.hardware.md) — Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state.
@@ -201,6 +202,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [synth application](apps.md#synth) — Open the native synthesizer and sound designer:
 - [telnet application](apps.md#telnet) — Telnet client for classic TCP terminal sessions. It supports basic Telnet option negotiation, terminal type reporting, window size reporting, and raw mode.
 - [Tiny386 application](app.tiny386.md) — Boot PC floppy and hard-disk images with the external 386 emulator
+- [Uxn application](app.uxn.md) — Run Varvara ROMs with the external uxn and uxncli foreground modules
 - [view application](apps.md#view) — Graphical image viewer. It supports the image formats compiled into the current firmware, including common PNG/JPEG/GIF/WebP paths and automatic animated GIF playback when the media package is enabled. Images are decoded as RGB on a negotiated indexed-color display and as grayscale on a one-bit display. In the default fit mode, JPEG decoding produces a display-sized raster for both color and monochrome displays. Actual size uses the full decoded raster and requires more memory.
 - [vplay application](apps.md#vplay) — Graphical MPEG-1 media player with optional MP2 audio. The bottom controls show playback status and elapsed time above the volume bar; full screen hides the controls and time. The middle Stop/Play icon indicates pause while paused.
 - [web application](apps.md#web) — Graphical browser for lightweight HTML pages, with an editable address bar, Back, Forward, Reload/Stop, Go, pointer navigation, and text zoom. Embedded and direct PNG, JPEG, GIF, and WebP images retain color on indexed-color displays; one-bit displays use grayscale decoding and dithering. Direct MJPEG URLs are shown as live video.
@@ -278,7 +280,6 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [SPD2010 QSPI display](spd2010.md) — Attach a 412x412 RGB565 display over a dedicated four-line SPI interface
 - [Time, battery, and environment APIs](time.sensors.md) — Read clocks, battery state, environment, and IMU measurements
 - [USB host](usb.host.md) — Select USB off/device/host mode and use input, serial adapters, or FAT storage
-- [Uxn application](app.uxn.md) — Run Varvara ROMs with the external uxn and uxncli foreground modules
 - [XPT2046 resistive touch](xpt2046.md) — Attach an SPI resistive touch controller to a named display
 
 ## Scripting APIs

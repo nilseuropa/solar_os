@@ -469,6 +469,12 @@ int main(void) {
         for path in ("include/solar_os_synth_types_v1.h", "src/services/solar_os_synth.h", "src/services/solar_os_synth_voice.h",
                      "include/solar_os_dsp_types_v1.h", "src/services/solar_os_dsp.h"):
             headers += without_includes(source(path))
+        app = source("src/apps/solar_os_synth_app.c")
+        presets = re.search(r"typedef enum \{[^}]*\} synth_wave_baseline_t;", app).group()
+        presets += "\n" + re.search(r"^#define SYNTH_APP_DEFAULT_WAVE_STEPS .*", app, re.M).group()
+        presets += "\n" + re.search(r"static const char \*const synth_factory_preset_names\[\] = \{[^}]*\};", app).group()
+        for name in ("synth_default_config", "synth_default_performance", "synth_factory_preset_config"):
+            presets += function(app, name)
         providers = r"""
 static solar_os_synth_status_t publisher;
 static solar_os_synth_render_cb_t render_callback;
@@ -529,6 +535,107 @@ int main(void) {
     assert(solar_os_synth_voice_note_off("test", 660) == ESP_OK);
     assert(solar_os_synth_voice_all_notes_off("test") == ESP_OK);
     assert(solar_os_synth_voice_stop("test") == ESP_OK && live == 0);
+
+    /* A gated mono step reattacks while both oscillators keep sliding. */
+    config.release_ms = 20;
+    assert(solar_os_synth_voice_configure("test", &config) == ESP_OK);
+    assert(solar_os_synth_voice_note_on("test", 440, 100) == ESP_OK);
+    render_callback(first, 256, 16000, render_user);
+    assert(solar_os_synth_voice_note_off("test", 440) == ESP_OK);
+    render_callback(first, 16, 16000, render_user);
+    const synth_voice_t *mono = &voice_state.voices[0];
+    const uint32_t tail_phase = mono->phase;
+    const uint32_t tail_step = mono->phase_step;
+    const uint32_t tail_step2 = mono->oscillator2_phase_step;
+    assert(mono->stage == VOICE_STAGE_RELEASE);
+    assert(solar_os_synth_voice_note_on_from("test", 660, 80, 440) == ESP_OK);
+    assert(mono->stage == VOICE_STAGE_REATTACK && mono->phase == tail_phase);
+    assert(mono->phase_step == tail_step && mono->oscillator2_phase_step == tail_step2);
+    assert(mono->glide_frames_remaining == 640);
+    render_callback(first, 256, 16000, render_user);
+    const uint32_t intermediate_step = mono->phase_step;
+    assert(intermediate_step > tail_step && intermediate_step < mono->phase_step_target);
+    assert(mono->oscillator2_phase_step > tail_step2 &&
+           mono->oscillator2_phase_step < mono->oscillator2_phase_step_target);
+    assert(solar_os_synth_voice_note_off("test", 660) == ESP_OK);
+    assert(solar_os_synth_voice_note_on_from("test", 660, 80, 660) == ESP_OK);
+    assert(mono->phase_step == intermediate_step && mono->glide_frames_remaining == 384);
+    render_callback(first, 256, 16000, render_user);
+    render_callback(first, 128, 16000, render_user);
+    assert(mono->phase_step == mono->phase_step_target && mono->glide_frames_remaining == 0);
+
+    /* The next step can glide even after the gate's release tail is silent. */
+    assert(solar_os_synth_voice_note_off("test", 660) == ESP_OK);
+    render_callback(first, 256, 16000, render_user);
+    render_callback(first, 256, 16000, render_user);
+    assert(!mono->active);
+    assert(solar_os_synth_voice_note_on_from("test", 440, 100, 660) == ESP_OK);
+    assert(mono->stage == VOICE_STAGE_ATTACK);
+    render_callback(first, 1, 16000, render_user);
+    assert(mono->glide_frames_remaining == 639);
+    assert(mono->phase_step > mono->phase_step_target && mono->phase_step <
+           voice_phase_step_for_frequency(660, 16000));
+    assert(solar_os_synth_voice_note_off("test", 440) == ESP_OK);
+    assert(solar_os_synth_voice_note_on("test", 660, 100) == ESP_OK);
+    assert(mono->phase_step == mono->phase_step_target && mono->glide_frames_remaining == 0);
+    assert(solar_os_synth_voice_stop("test") == ESP_OK && live == 0);
+
+    size_t bell = 0;
+    while (bell < sizeof(synth_factory_preset_names) / sizeof(synth_factory_preset_names[0]) &&
+           strcmp(synth_factory_preset_names[bell], "DIGITAL BELL") != 0) {
+        bell++;
+    }
+    assert(bell < sizeof(synth_factory_preset_names) / sizeof(synth_factory_preset_names[0]));
+    synth_wave_baseline_t baseline;
+    size_t wave_steps;
+    config = synth_factory_preset_config(bell, &baseline, &wave_steps, &performance);
+    assert(!performance.mono && config.attack_ms == 0 && config.filter.attack_ms == 0);
+    assert(solar_os_synth_voice_configure("test", &config) == ESP_OK);
+    assert(solar_os_synth_voice_configure_performance("test", &performance) == ESP_OK);
+    assert(solar_os_synth_voice_note_on("test", 440, 100) == ESP_OK);
+    for (size_t block = 0; block < 16; block++) {
+        render_callback(first, 256, 16000, render_user);
+    }
+    assert(solar_os_synth_voice_note_off("test", 440) == ESP_OK);
+    render_callback(first, 193, 16000, render_user);
+    const synth_voice_t tail = voice_state.voices[0];
+    assert(tail.stage == VOICE_STAGE_RELEASE && tail.envelope > ENVELOPE_MAX / 2);
+    int16_t continued[2], retriggered[2];
+    render_callback(continued, 1, 16000, render_user);
+    const synth_voice_t continued_voice = voice_state.voices[0];
+    assert(abs(continued[0]) > 500);
+    const uint8_t velocities[] = {100, 70, 127};
+    for (size_t i = 0; i < sizeof(velocities) / sizeof(velocities[0]); i++) {
+        voice_state.voices[0] = tail;
+        assert(solar_os_synth_voice_note_on("test", 440, velocities[i]) == ESP_OK);
+        render_callback(retriggered, 1, 16000, render_user);
+        if (retriggered[0] != continued[0]) {
+            fprintf(stderr, "Digital Bell restart at velocity %u: continuation %d, actual %d\n",
+                    (unsigned)velocities[i], (int)continued[0], (int)retriggered[0]);
+        }
+        assert(retriggered[0] == continued[0]);
+        const synth_voice_t *voice = &voice_state.voices[0];
+        assert(voice->phase == continued_voice.phase);
+        assert(voice->oscillator2_phase == continued_voice.oscillator2_phase);
+        assert(voice->filter_ic1eq == continued_voice.filter_ic1eq &&
+               voice->filter_ic2eq == continued_voice.filter_ic2eq);
+        assert(voice->envelope > tail.envelope && voice->envelope < ENVELOPE_MAX);
+        assert(voice->filter_envelope > tail.filter_envelope && voice->filter_envelope < ENVELOPE_MAX);
+        render_callback(second, 64, 16000, render_user);
+        assert(voice->stage == VOICE_STAGE_DECAY && voice->filter_stage == VOICE_STAGE_DECAY);
+        assert(voice->velocity_gain == velocities[i] * VOICE_VELOCITY_SCALE);
+    }
+    solar_os_synth_voice_get_status(&status);
+    assert(status.active_voices == 1 && status.stolen_voices == 0);
+
+    /* A bell held beyond its decay has no ringing tail to carry forward. */
+    for (size_t block = 0; block < 100; block++) {
+        render_callback(second, 256, 16000, render_user);
+    }
+    assert(voice_state.voices[0].envelope == 0);
+    assert(solar_os_synth_voice_note_on("test", 440, 100) == ESP_OK);
+    assert(voice_state.voices[0].phase == 0 && voice_state.voices[0].oscillator2_phase == 0);
+    assert(solar_os_synth_voice_stop("test") == ESP_OK && live == 0);
     return 0;
 }
 """
@@ -536,7 +643,7 @@ int main(void) {
         for enabled in (1, 0):
             with self.subTest(external_bss=enabled):
                 self.run_c(f"#define CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY {enabled}\n"
-                           + headers + providers + real + main)
+                           + headers + providers + real + presets + main)
 
     def test_provider_storage_internal_and_telnet_release_after_client_cleanup(self):
         for path, declaration in (

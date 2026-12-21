@@ -16,8 +16,8 @@ class StoragePathCompletionTest(unittest.TestCase):
         work_end = source.index("} shell_path_completion_work_t;", work_start)
         work_type = source[work_start:work_end + len("} shell_path_completion_work_t;")]
         helpers = production_functions(source, (
-            "starts_with", "shell_arg_has_wildcards", "shell_wildcard_match",
-            "join_path", "shell_path_is_dir", "shell_path_entry_is_dir",
+            "starts_with", "shell_arg_has_wildcards",
+            "join_path_checked", "shell_path_is_dir", "shell_path_entry_is_dir",
             "shell_print_path_match", "shell_alloc_path_completion_work",
             "shell_update_common_prefix", "shell_path_entry_matches",
             "shell_path_completion_mount_entry", "shell_path_completion_is_mount",
@@ -32,6 +32,8 @@ class StoragePathCompletionTest(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "solar_os_shell_completion.h"
+#include "solar_os_storage.h"
+#include "solar_os_utf8.h"
 
 #define SHELL_PATH_MAX 512
 #define SHELL_INPUT_MAX 1024
@@ -44,7 +46,6 @@ typedef struct {
     int history_index;
 } solar_os_context_t;
 typedef int solar_os_shell_io_t;
-typedef struct { char mount_point[64]; } solar_os_storage_mount_info_t;
 static char fixture[SHELL_PATH_MAX], output[4096];
 static bool usb_mounted = true, default_mounted = true, usb_cwd;
 static solar_os_shell_io_t io;
@@ -67,13 +68,13 @@ static void *solar_os_memory_calloc(size_t n, size_t size, int cls, const char *
     (void)cls; (void)tag; return calloc(n, size);
 }
 static void solar_os_memory_free(void *p) { free(p); }
-static size_t strlcpy(char *dst, const char *src, size_t size) {
+size_t strlcpy(char *dst, const char *src, size_t size) {
     size_t len = strlen(src);
     if (size) { size_t n = len < size - 1 ? len : size - 1; memcpy(dst, src, n); dst[n] = 0; }
     return len;
 }
-static size_t solar_os_storage_mount_count(void) { return usb_mounted ? 2 : 1; }
-static bool solar_os_storage_get_mount(size_t index, solar_os_storage_mount_info_t *mount) {
+size_t solar_os_storage_mount_count(void) { return usb_mounted ? 2 : 1; }
+bool solar_os_storage_get_mount(size_t index, solar_os_storage_mount_info_t *mount) {
     if (index >= solar_os_storage_mount_count()) return false;
     strcpy(mount->mount_point, index == 0 ? "/flash" : "/usb0"); return true;
 }
@@ -147,9 +148,13 @@ int main(int argc, char **argv) {
                 (stage / "usb" / name).write_text("USB file")
             binary = stage / "completion"
             subprocess.run([
-                "cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", "-x", "c", "-std=c11", "-D_DEFAULT_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                "-I", str(ROOT / "src/shell"), "-o", str(binary), "-",
+                "-I", str(ROOT / "src/shell"), "-I", str(ROOT / "src/services"),
+                "-I", str(ROOT / "tests/host"), "-idirafter", str(ROOT / "include"),
+                "-o", str(binary), "-",
                 str(ROOT / "src/shell/solar_os_shell_completion.c"),
+                str(ROOT / "src/services/solar_os_storage_dir.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
             ], input=code, text=True, check=True)
             subprocess.run([str(binary), str(stage)], check=True)

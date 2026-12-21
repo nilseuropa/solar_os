@@ -8,7 +8,11 @@
 #include <strings.h>
 
 #include "mbedtls/base64.h"
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "psa/crypto.h"
+#else
 #include "mbedtls/md5.h"
+#endif
 
 #ifdef ESP_PLATFORM
 #include "nvs.h"
@@ -49,7 +53,15 @@ static esp_err_t md5_hex(const char *text, size_t capacity, int formatted, char 
 {
     if (formatted < 0 || (size_t)formatted >= capacity) return ESP_ERR_INVALID_SIZE;
     uint8_t digest[16];
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    size_t written = 0;
+    const bool ok = psa_crypto_init() == PSA_SUCCESS &&
+        psa_hash_compute(PSA_ALG_MD5, (const unsigned char *)text, (size_t)formatted,
+                         digest, sizeof(digest), &written) == PSA_SUCCESS &&
+        written == sizeof(digest);
+#else
     const bool ok = mbedtls_md5((const unsigned char *)text, (size_t)formatted, digest) == 0;
+#endif
     if (ok) hex_encode(digest, sizeof(digest), out);
     solar_os_rtsp_auth_wipe(digest, sizeof(digest));
     return ok ? ESP_OK : ESP_FAIL;

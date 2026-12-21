@@ -132,6 +132,11 @@ static int messages_settings_read(const char *class_name, solar_os_messaging_pro
     return solar_os_native_result(solar_os_messaging_settings_read(class_name, provider, form, out));
 }
 
+static int messages_discover(void)
+{
+    return solar_os_native_result(solar_os_messaging_discover());
+}
+
 static int messages_settings_write(const char *class_name, solar_os_messaging_provider_id_t provider,
     uint32_t form, const char *name, const solar_os_message_setting_values_v1_t *in,
     solar_os_messaging_provider_id_t *result)
@@ -241,6 +246,7 @@ static const solar_os_native_messages_api_v1_t messages_api = {
     .join_update = messages_join_update,
     .outbox_peek = messages_outbox_peek,
     .outbox_update = messages_outbox_update,
+    .discover = messages_discover,
 };
 #endif
 
@@ -275,6 +281,7 @@ static const solar_os_native_credentials_api_v1_t credentials_api = {
     .put = credentials_put, .read_secret = credentials_read, .remove = credentials_remove,
     .remove_provider = credentials_remove_provider, .wipe = solar_os_credentials_wipe,
     .kind_name = solar_os_credential_kind_name,
+    .location = solar_os_credentials_location,
 };
 #endif
 

@@ -75,8 +75,8 @@ typedef struct {
 typedef struct {
     bool running;
     solar_os_tui_t tui;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    char display_name[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char title[NOTES_LINE_MAX];
     char message[NOTES_MESSAGE_MAX];
     notes_category_t *categories;
     notes_item_t *items;
@@ -157,17 +157,6 @@ static bool notes_alloc_buffers(void)
         return false;
     }
     return true;
-}
-
-static void notes_trim_line(char *line)
-{
-    if (line == NULL) {
-        return;
-    }
-    size_t len = strlen(line);
-    while (len > 0 && (line[len - 1U] == '\n' || line[len - 1U] == '\r')) {
-        line[--len] = '\0';
-    }
 }
 
 static const char *notes_skip_space(const char *text)
@@ -622,13 +611,7 @@ static void notes_render(solar_os_context_t *ctx)
     solar_os_tui_clear(&notes.tui);
     solar_os_tui_set_cursor_visible(&notes.tui, false);
 
-    char title[NOTES_LINE_MAX];
-    snprintf(title,
-             sizeof(title),
-             "notes %s%s",
-             notes.display_name[0] ? notes.display_name : notes.path,
-             "");
-    solar_os_tui_draw_title(&notes.tui, title, NULL);
+    solar_os_tui_draw_title(&notes.tui, notes.title[0] ? notes.title : "notes", NULL);
 
     if (rows <= 1U) {
         solar_os_tui_refresh(&notes.tui);
@@ -761,19 +744,51 @@ static esp_err_t notes_save(void)
     return ok ? ESP_OK : ESP_FAIL;
 }
 
-static void notes_add_preamble(const char *line)
+static esp_err_t notes_read_line(FILE *file, char line[NOTES_LINE_MAX])
+{
+    size_t len = 0;
+    int byte;
+    while ((byte = fgetc(file)) != EOF && byte != '\n') {
+        if (byte == '\0') {
+            notes_set_message("NUL byte in file");
+            return ESP_ERR_INVALID_ARG;
+        }
+        /* Reserve space for the newline and terminator in the line limit. */
+        if (len >= NOTES_LINE_MAX - 2U) {
+            notes_set_message("line too long");
+            return ESP_ERR_INVALID_SIZE;
+        }
+        line[len++] = (char)byte;
+    }
+    if (byte == EOF) {
+        if (ferror(file)) {
+            notes_set_message("read failed");
+            return ESP_FAIL;
+        }
+        if (len == 0) {
+            return ESP_ERR_NOT_FOUND;
+        }
+    }
+    while (len > 0 && line[len - 1U] == '\r') {
+        len--;
+    }
+    line[len] = '\0';
+    return ESP_OK;
+}
+
+static bool notes_add_preamble(const char *line)
 {
     if (notes.preamble_count >= NOTES_MAX_PREAMBLE_LINES) {
-        return;
+        notes_set_message("preamble limit reached");
+        return false;
     }
-    strlcpy(notes.preamble[notes.preamble_count++],
-            line != NULL ? line : "",
-            NOTES_TEXT_MAX);
+    strlcpy(notes.preamble[notes.preamble_count++], line, NOTES_TEXT_MAX);
+    return true;
 }
 
 static esp_err_t notes_load(void)
 {
-    FILE *file = fopen(notes.path, "r");
+    FILE *file = fopen(notes.path, "rb");
     if (file == NULL) {
         if (errno == ENOENT) {
             notes_set_message("new note");
@@ -784,41 +799,57 @@ static esp_err_t notes_load(void)
     }
 
     uint32_t current_category = 0;
-    bool seen_content = false;
+    bool pending_separator = false;
     char line[NOTES_LINE_MAX];
-    while (fgets(line, sizeof(line), file) != NULL) {
-        notes_trim_line(line);
-
-        const char *heading = NULL;
+    esp_err_t read_err;
+    while ((read_err = notes_read_line(file, line)) == ESP_OK) {
+        if (current_category != 0 && notes_blank(line)) {
+            continue;
+        }
+        const char *text = line;
         bool checked = false;
-        const char *text = NULL;
-        if (notes_parse_heading(line, &heading)) {
-            if (notes_add_category_at(notes.category_count, heading, false, &current_category)) {
-                seen_content = true;
+        const bool heading = notes_parse_heading(line, &text);
+        const bool item = !heading && notes_parse_check_item(line, &checked, &text);
+        /* A blank directly between the preamble and checklist is added by notes_save(). */
+        if (pending_separator && !heading && !item && !notes_add_preamble("")) {
+            goto too_large;
+        }
+        pending_separator = current_category == 0 && notes.preamble_count > 0 && line[0] == '\0';
+        if (pending_separator) {
+            continue;
+        }
+        if (strlen(text) >= NOTES_TEXT_MAX) {
+            snprintf(notes.message, sizeof(notes.message), "text exceeds %u bytes", NOTES_TEXT_MAX - 1U);
+            goto too_large;
+        }
+        if (heading) {
+            if (!notes_add_category_at(notes.category_count, text, false, &current_category)) {
+                goto too_large;
             }
-        } else if (notes_parse_check_item(line, &checked, &text)) {
+        } else if (item) {
             if (current_category == 0) {
                 current_category = notes_default_category_id();
             }
-            (void)notes_add_item_at(notes.item_count, current_category, checked, text, NULL);
-            seen_content = true;
-        } else if (!seen_content) {
-            notes_add_preamble(line);
-        } else if (!notes_blank(line)) {
-            notes_add_preamble(line);
+            if (!notes_add_item_at(notes.item_count, current_category, checked, text, NULL)) {
+                goto too_large;
+            }
+        } else if (!notes_add_preamble(line)) {
+            goto too_large;
         }
     }
-    const bool read_ok = !ferror(file);
     fclose(file);
+    if (read_err != ESP_ERR_NOT_FOUND) {
+        return read_err;
+    }
+    if (pending_separator && !notes_add_preamble("")) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     notes_reorder_items(NOTES_SELECT_NONE, 0);
-    if (!read_ok) {
-        notes_set_message("read failed");
-        return ESP_FAIL;
-    }
-    if (notes.message[0] == '\0') {
-        notes_set_message("");
-    }
     return ESP_OK;
+
+too_large:
+    fclose(file);
+    return ESP_ERR_INVALID_SIZE;
 }
 
 static uint32_t notes_selected_category_id(void)
@@ -1011,16 +1042,13 @@ static void notes_cancel_input(void)
     notes_set_message("cancelled");
 }
 
-static bool notes_handle_input(uint8_t ch)
+static bool notes_handle_input(const solar_os_event_t *event)
 {
-    const size_t cols = solar_os_tui_cols(&notes.tui);
-    const size_t label_width = strlen(notes_input_label());
     solar_os_tui_input_state_t state = {
         .cursor = notes.input_cursor, .view = notes.input_view_offset,
     };
-    const solar_os_tui_input_action_t action = solar_os_tui_input_key(
-        notes.input, sizeof(notes.input), &state, ch,
-        cols > label_width ? cols - label_width : 1U);
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(notes.input, sizeof(notes.input), &state, event);
     notes.input_cursor = state.cursor;
     notes.input_view_offset = state.view;
     notes.input_len = strlen(notes.input);
@@ -1375,7 +1403,13 @@ static esp_err_t notes_start(solar_os_context_t *ctx)
     if (argc != 2) {
         (void)notes_ensure_default_dir();
     }
-    strlcpy(notes.display_name, arg, sizeof(notes.display_name));
+    const char prefix[] = "notes ";
+    const size_t prefix_bytes = sizeof(prefix) - 1U;
+    size_t title_bytes = strnlen(arg, sizeof(notes.title) - sizeof(prefix));
+    while (title_bytes > 0 && ((unsigned char)arg[title_bytes] & 0xc0U) == 0x80U) title_bytes--;
+    memcpy(notes.title, prefix, prefix_bytes);
+    memcpy(notes.title + prefix_bytes, arg, title_bytes);
+    notes.title[prefix_bytes + title_bytes] = '\0';
 
     const esp_err_t path_err = solar_os_storage_resolve_path(arg, notes.path, sizeof(notes.path));
     if (path_err != ESP_OK) {
@@ -1417,23 +1451,24 @@ static void notes_resume(solar_os_context_t *ctx)
 
 static bool notes_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    if (event == NULL || event->type != SOLAR_OS_EVENT_CHAR) {
+    if (event == NULL || (event->type != SOLAR_OS_EVENT_CHAR && event->type != SOLAR_OS_EVENT_TEXT)) {
         return false;
     }
 
-    const uint8_t ch = (uint8_t)event->data.ch;
-    if (ch == SOLAR_OS_KEY_APP_EXIT) {
+    if (event->type == SOLAR_OS_EVENT_CHAR && (uint8_t)event->data.ch == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
     }
 
     notes_build_view(NOTES_SELECT_NONE, 0);
     if (notes.input_mode != NOTES_INPUT_NONE) {
-        const bool handled = notes_handle_input(ch);
+        const bool handled = notes_handle_input(event);
         notes_render(ctx);
         return handled;
     }
 
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch)) return true;
     switch (ch) {
     case SOLAR_OS_KEY_ESCAPE:
     case 'q':
@@ -1506,7 +1541,7 @@ const solar_os_app_t solar_os_notes_app = {
     .name = "notes",
     .summary = "Markdown checklist notes",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = notes_start,
     .resume = notes_resume,
     .stop = notes_stop,

@@ -20,7 +20,8 @@ class RadioScanWorkerTest(unittest.TestCase):
                 "-I", str(ROOT / "src/shell"),
                 "-I", str(ROOT / "src"), "-idirafter", str(ROOT / "include"),
                 str(ROOT / "tests/host/rfscan_controls_test.c"),
-                str(ROOT / "src/services/solar_os_tui_widgets.c"), "-o", str(binary),
+                str(ROOT / "src/services/solar_os_tui_widgets.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True, timeout=15)
 

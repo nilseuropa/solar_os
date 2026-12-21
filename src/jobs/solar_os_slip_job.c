@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "esp_err.h"
+#include "esp_idf_version.h"
 #include "esp_netif.h"
 #include "esp_netif_net_stack.h"
 #include "freertos/FreeRTOS.h"
@@ -96,7 +97,12 @@ static slip_job_state_t slip_job = {
     .last_error = ESP_OK,
 };
 
-#ifdef CONFIG_ESP_NETIF_RECEIVE_REPORT_ERRORS
+#if ESP_IDF_VERSION_MAJOR >= 6
+typedef esp_err_t slip_input_result_t;
+#else
+typedef esp_netif_recv_ret_t slip_input_result_t;
+#endif
+#if ESP_IDF_VERSION_MAJOR >= 6 || defined(CONFIG_ESP_NETIF_RECEIVE_REPORT_ERRORS)
 #define SLIP_INPUT_RETURN(err) return (err)
 #else
 #define SLIP_INPUT_RETURN(err) return
@@ -417,7 +423,7 @@ static err_t slip_netif_init(struct netif *netif)
     return ERR_OK;
 }
 
-static esp_netif_recv_ret_t slip_lwip_input(void *handle, void *buffer, size_t len, void *rx_buffer)
+static slip_input_result_t slip_lwip_input(void *handle, void *buffer, size_t len, void *rx_buffer)
 {
     (void)rx_buffer;
 

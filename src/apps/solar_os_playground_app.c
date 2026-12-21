@@ -18,6 +18,7 @@
 #include "solar_os_terminal.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
+#include "solar_os_text_search.h"
 
 #define PLAYGROUND_APP_TASK_STACK 16384U
 #define PLAYGROUND_APP_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
@@ -52,6 +53,7 @@ typedef struct {
     uint32_t collapsed_categories;
     char search[PLAYGROUND_APP_SEARCH_MAX];
     bool searching;
+    solar_os_tui_input_state_t search_input;
     bool details;
     bool uninstall_prompt;
     bool uninstall_confirmed;
@@ -88,25 +90,10 @@ static solar_os_shell_io_t *playground_io(solar_os_context_t *ctx)
 
 static bool playground_contains_casefold(const char *text, const char *query)
 {
-    if (query == NULL || query[0] == '\0') {
-        return true;
-    }
-    if (text == NULL) {
-        return false;
-    }
-    const size_t query_len = strlen(query);
-    for (const char *start = text; *start != '\0'; start++) {
-        size_t i = 0U;
-        while (i < query_len && start[i] != '\0' &&
-               tolower((unsigned char)start[i]) ==
-                   tolower((unsigned char)query[i])) {
-            i++;
-        }
-        if (i == query_len) {
-            return true;
-        }
-    }
-    return false;
+    if (!query || !*query) return true;
+    solar_os_text_search_match_t match;
+    return text && solar_os_text_search_find(text, strlen(text), query, 0, false,
+                                              SOLAR_OS_TEXT_SEARCH_FORWARD, &match);
 }
 
 static bool playground_app_matches(
@@ -315,9 +302,8 @@ static void playground_app_marker(
 static void playground_render_header(void)
 {
     char header[PLAYGROUND_APP_LINE_MAX];
-    if (playground.searching || playground.search[0] != '\0') {
-        snprintf(header, sizeof(header), "Playground /%s%s", playground.search,
-                 playground.searching ? "_" : "");
+    if (playground.search[0] != '\0') {
+        snprintf(header, sizeof(header), "Playground /%s", playground.search);
     } else {
         strlcpy(header, "Playground", sizeof(header));
     }
@@ -472,10 +458,21 @@ static void playground_render_details(void)
     }
 }
 
+static solar_os_playground_progress_stage_t playground_progress_stage(void)
+{
+    portENTER_CRITICAL(&playground_app_lock);
+    const solar_os_playground_progress_stage_t stage = playground.progress.stage;
+    portEXIT_CRITICAL(&playground_app_lock);
+    return stage;
+}
+
 static bool playground_operation_cancellable(void)
 {
-    return playground.operation == PLAYGROUND_OPERATION_REFRESH ||
-        playground.operation == PLAYGROUND_OPERATION_INSTALL;
+    const solar_os_playground_progress_stage_t stage = playground_progress_stage();
+    return (playground.operation == PLAYGROUND_OPERATION_REFRESH ||
+            playground.operation == PLAYGROUND_OPERATION_INSTALL) &&
+        stage != SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL &&
+        stage != SOLAR_OS_PLAYGROUND_PROGRESS_DONE;
 }
 
 static void playground_render_progress(void)
@@ -496,6 +493,8 @@ static void playground_render_progress(void)
         label = "Loading local catalog";
     } else if (playground.operation == PLAYGROUND_OPERATION_UNINSTALL) {
         label = "Removing";
+    } else if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL) {
+        label = "Removing previous version";
     } else if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_VERIFY || package_received) {
         label = refresh ? "Checking catalog" : "Verifying";
     } else if (progress.stage == SOLAR_OS_PLAYGROUND_PROGRESS_INSTALL) {
@@ -525,7 +524,8 @@ static void playground_render(void)
     playground_render_header();
     if (!playground.busy ||
         (playground.operation != PLAYGROUND_OPERATION_RELOAD &&
-         playground.operation != PLAYGROUND_OPERATION_UNINSTALL)) {
+         playground.operation != PLAYGROUND_OPERATION_UNINSTALL &&
+         playground_progress_stage() != SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL)) {
         if (playground.details) {
             playground_render_details();
         } else {
@@ -538,8 +538,9 @@ static void playground_render(void)
     const bool show_cursor = playground.searching && !playground.busy;
     solar_os_tui_set_cursor_visible(&playground.tui, show_cursor);
     if (show_cursor) {
-        const size_t col = strlen("Playground /") + strlen(playground.search);
-        solar_os_tui_move(&playground.tui, 0U, col);
+        (void)solar_os_tui_draw_input(&playground.tui, 0, 0, solar_os_tui_cols(&playground.tui),
+            "Playground /", playground.search, &playground.search_input,
+            SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_BOLD);
     }
     solar_os_tui_refresh(&playground.tui);
 }
@@ -681,6 +682,11 @@ static void playground_finish_operation(void)
             message = "application uninstalled";
         }
         strlcpy(playground.status, message, sizeof(playground.status));
+    } else if (completed_operation == PLAYGROUND_OPERATION_INSTALL &&
+               playground_progress_stage() == SOLAR_OS_PLAYGROUND_PROGRESS_UNINSTALL) {
+        snprintf(playground.status, sizeof(playground.status),
+                 "Installed. Previous version cleanup failed (%s). Reinstall to retry.",
+                 esp_err_to_name(result));
     } else if (playground.stop_requested) {
         strlcpy(playground.status, "cancelled", sizeof(playground.status));
     } else if (playground.build_detail[0]) {
@@ -1184,35 +1190,18 @@ static void playground_title(solar_os_context_t *ctx,
     }
 }
 
-static bool playground_handle_search(uint8_t ch)
+static void playground_handle_search(const solar_os_event_t *event)
 {
-    const size_t len = strlen(playground.search);
-    if (ch == SOLAR_OS_KEY_ESCAPE) {
+    const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+        playground.search, sizeof(playground.search), &playground.search_input, event);
+    if (action == SOLAR_OS_TUI_INPUT_CANCEL) playground.search[0] = '\0';
+    if (action == SOLAR_OS_TUI_INPUT_CHANGED || action == SOLAR_OS_TUI_INPUT_CANCEL) {
+        playground.cursor = 0;
+        playground.top = 0;
+    }
+    if (action == SOLAR_OS_TUI_INPUT_CANCEL || action == SOLAR_OS_TUI_INPUT_SUBMIT) {
         playground.searching = false;
-        playground.search[0] = '\0';
-        playground.cursor = 0U;
-        playground.top = 0U;
-        return true;
     }
-    if (ch == '\r' || ch == '\n') {
-        playground.searching = false;
-        return true;
-    }
-    if (ch == '\b' || ch == 0x7fU) {
-        if (len > 0U) {
-            playground.search[len - 1U] = '\0';
-            playground.cursor = 0U;
-            playground.top = 0U;
-        }
-        return true;
-    }
-    if (isprint(ch) && len + 1U < sizeof(playground.search)) {
-        playground.search[len] = (char)ch;
-        playground.search[len + 1U] = '\0';
-        playground.cursor = 0U;
-        playground.top = 0U;
-    }
-    return true;
 }
 
 static bool playground_event(solar_os_context_t *ctx,
@@ -1256,10 +1245,9 @@ static bool playground_event(solar_os_context_t *ctx,
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return true;
-    }
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !playground.searching)) return false;
     if (playground.uninstall_confirmed) {
         return true;
     }
@@ -1273,7 +1261,7 @@ static bool playground_event(solar_os_context_t *ctx,
         return true;
     }
     if (playground.searching) {
-        (void)playground_handle_search(ch);
+        playground_handle_search(event);
         playground_render();
         return true;
     }
@@ -1318,6 +1306,7 @@ static bool playground_event(solar_os_context_t *ctx,
     switch (ch) {
     case '/':
         playground.searching = true;
+        playground.search_input = (solar_os_tui_input_state_t){0};
         playground.search[0] = '\0';
         playground.cursor = 0U;
         playground.top = 0U;
@@ -1401,7 +1390,7 @@ const solar_os_app_t solar_os_playground_app = {
     .name = "playground",
     .summary = "browse, install and run community scripts",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = playground_start,
     .resume = playground_resume,
     .stop = playground_stop,

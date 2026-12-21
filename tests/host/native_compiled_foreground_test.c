@@ -16,10 +16,10 @@ typedef struct {
     const foreground_slot_t *slot;
     _Atomic(TaskHandle_t) worker;
     atomic_bool done, stop_requested;
-    int argc, exit_code;
+    int exit_code;
     esp_err_t result;
-    char args[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN], detail[160];
-    char cwd[SOLAR_OS_APP_ARG_LEN];
+    solar_os_arguments_t arguments;
+    char detail[160];
     solar_os_native_storage_context_t command_storage;
 } foreground_state_t;
 static foreground_slot_t *foreground_slots;
@@ -95,8 +95,7 @@ int main(void)
     assert(foreground_prepare_slot("bad", &changed, NULL, false, &again) == ESP_ERR_INVALID_RESPONSE);
     changed = manifest; strcpy(changed.id, "other");
     assert(foreground_prepare_slot("compiled", &changed, &component, false, &again) == ESP_ERR_INVALID_RESPONSE);
-    foreground_state_t state = {.slot = foreground_find_slot(app), .argc = 1};
-    strcpy(state.args[0], "compiled");
+    foreground_state_t state = {.slot = foreground_find_slot(app), .arguments.argc = 1};
     foreground_worker(&state);
     assert(state.result == ESP_OK && atomic_load(&state.done) && !atomic_load(&state.worker));
     assert(dispatches == 1 && cleanups == 1 && deletions == 1);
@@ -108,6 +107,8 @@ int main(void)
     const solar_os_app_t *livescript = NULL;
     assert(solar_os_native_foreground_resolve_livescript("/livescript.elf", &livescript) == ESP_OK);
     assert(livescript && livescript->app_class == SOLAR_OS_APP_CLASS_COMMAND);
+    assert(livescript->flags & SOLAR_OS_APP_FLAG_POINTER_EVENTS);
+    assert(livescript->flags & SOLAR_OS_APP_FLAG_RESUMABLE);
     while (foreground_slots) {
         foreground_slot_t *slot = foreground_slots;
         foreground_slots = slot->next;

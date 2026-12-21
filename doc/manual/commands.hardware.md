@@ -39,8 +39,8 @@ command reference](commands.md) for shell conventions and other commands.
 | `say` | `say [-v <0..100>] [--volume <0..100>] [--pitch <50..200>] [--speed <20..500>] [--drop-if-busy] (--file <path> \| [--] <text...>)` | Queue text for offline speech, or stream a plain UTF-8 text file aloud with live progress. Pitch and speed default to 100. File mode submits bounded chunks through one continuous PicoTTS/audio session, completes paths with Tab, and remains responsive; press Esc or Ctrl+C to stop. Start `speechd` with a PicoTTS voice directory first. |
 | `led` | `led [status\|on\|off\|toggle]` | Inspect or control the built-in status LED when available. |
 | `camera` | `camera [status]` | Initialize on first use; show sensor, settings, owner, leases, captures, and last error. |
-| `camera` | `camera resolutions` | Probe the camera and list its supported image dimensions. |
-| `camera` | `camera capture <path> [<width>x<height>\|qvga\|vga]` | Save a JPEG, replacing the file. Driver defaults apply; aliases mean 320x240 and 640x480. Unsupported sizes fail. |
+| `camera` | `camera resolutions` | Probe the camera and list supported dimensions with their capture formats. |
+| `camera` | `camera capture <path> [<width>x<height>\|qvga\|vga] [--format jpeg\|rgb565]` | Replace the file with a JPEG (default) or uncompressed RGB565. The size aliases mean 320x240 and 640x480. Unsupported format and size combinations fail. |
 | `camera` | `camera orientation [normal\|mirror\|flip\|180]` | Show or set normal, horizontal mirror, vertical flip, or both. Applies to future frames until reboot or detach; never saved. Support depends on the driver; 90°/270° is unavailable. |
 | `camera` | `camera off` | Stop an idle camera and free its image buffers. The native ESP32 driver also stops the sensor clock. |
 | `expansion` | `expansion` | Open the expansion device manager. Browse attached devices and driver categories, inspect details, attach supported drivers, save runtime attachments to the selected startup script, and detach runtime devices. Bus lifecycle remains in the `io` app. |
@@ -125,25 +125,6 @@ command reference](commands.md) for shell conventions and other commands.
 | `radio` | `radio profile apply <radio> <profile>` | Apply one complete profile to a radio, restoring the prior config if application fails. |
 | `radio` | `radio profile save <radio> <profile>` | Save or replace a user profile from the radio's complete current config. |
 | `radio` | `radio profile remove <profile>` | Remove a user profile. Built-in profiles are read-only. |
-| `meshcore` | `meshcore status` | Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state. |
-| `meshcore` | `meshcore identity show\|generate\|import\|export` | Inspect or explicitly manage the private MeshCore identity. |
-| `meshcore` | `meshcore name [name]` | Show or set the MeshCore-specific advertised name. |
-| `meshcore` | `meshcore advert zero\|flood` | Queue a local or explicitly network-wide advert. |
-| `meshcore` | `meshcore channel list\|add\|remove\|public` | Join public hashtag channels or manage bounded shared-key groups while the job is stopped. |
-| `meshcore` | `meshcore stream list` or `meshcore stream status [port]` | Inspect trusted peer-bound virtual serial ports carried by encrypted MeshCore direct packets. |
-| `meshcore` | `meshcore stream create <port> <trusted-endpoint-id>` | Register a reliable MeshCore virtual serial port for one exact trusted endpoint. Configure both peers. |
-| `meshcore` | `meshcore stream remove <port>` | Remove an unclaimed MeshCore virtual serial port. |
-| `reticulum` | `reticulum status` | Show Reticulum identity, destination, the TCP server and LoRa radio in use, frame, announce, exception, and stack counters. |
-| `reticulum` | `reticulum identity show\|generate\|import\|export` | Inspect or explicitly manage the private Reticulum identity. |
-| `reticulum` | `reticulum announce` | Announce the SolarOS destination to the connected Reticulum network. |
-| `reticulum` | `reticulum announces` | List announces heard from other Reticulum destinations. |
-| `reticulum` | `reticulum lxmf status [instance]` | Show each LXMF instance's delivery destination, the number of new peers learned from announces, and message counters. |
-| `reticulum` | `reticulum lxmf announce [instance]` | Announce each LXMF instance's delivery destination so peers can reach it. |
-| `reticulum` | `reticulum lxmf open <destination-hex>` | Start a conversation with a peer on the first LXMF instance; `messages query` names the instance. |
-| `reticulum` | `reticulum lxmf identity generate <instance> [--force]` | Give an LXMF instance a new identity, and so a new address; replacing one that works takes `--force` with the instance disconnected. |
-| `reticulum` | `reticulum lxmf sync [instance]` | Collect the messages the propagation node holds for each LXMF instance. |
-| `reticulum` | `reticulum lxmf propagation [node <destination-hex>\|auto\|none]` | Show or set the propagation node every LXMF instance uses. None is the default; `auto` sends through the nearest heard but collects from it only when asked. |
-| `reticulum` | `reticulum lxmf propagation interval <minutes>\|off` | Set how often messages are collected unasked from the propagation node set. |
 | `radio` | `radio state <name> [sleep\|standby\|rx\|tx]` | Show or change radio operating state. |
 | `radio` | `radio send <name> <text\|byte...>` | Send one packet. |
 | `radio` | `radio recv <name> [timeout-ms]` | Receive one packet and print metadata plus payload. |

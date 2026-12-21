@@ -87,9 +87,7 @@ typedef struct {
     size_t frame_size;
     bool themed_index2;
     uint8_t buttons_source;
-    int argc;
-    char args[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char cwd[SOLAR_OS_APP_ARG_LEN];
+    solar_os_arguments_t arguments;
     solar_os_native_storage_context_t command_storage;
     char detail[160];
     esp_err_t result;
@@ -664,7 +662,7 @@ static int foreground_resolve_path(const char *path, char *resolved, size_t reso
     foreground_state_t *state = foreground_current();
     if (!foreground_caller()) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     if (!path || !resolved || !resolved_size) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    return foreground_result(solar_os_storage_resolve_path_at(state->cwd, path, resolved, resolved_size));
+    return foreground_result(solar_os_storage_resolve_path_at(solar_os_arguments_cwd(&state->arguments), path, resolved, resolved_size));
 }
 
 static int foreground_file_size(const char *path, uint32_t *size)
@@ -1053,7 +1051,8 @@ static void foreground_worker(void *arg)
     foreground_state_t *state = arg;
     atomic_store(&state->worker, xTaskGetCurrentTaskHandle());
     char *argv[SOLAR_OS_APP_ARG_MAX];
-    for (int i = 0; i < state->argc; ++i) argv[i] = state->args[i];
+    argv[0] = (char *)state->slot->path;
+    for (int i = 1; i < state->arguments.argc; ++i) argv[i] = (char *)solar_os_arguments_get(&state->arguments, i);
     const solar_os_native_run_options_t options = {
         .write = foreground_write, .write_user = state,
         .get_service = foreground_get_service, .service_user = state,
@@ -1063,7 +1062,7 @@ static void foreground_worker(void *arg)
     char detail[160] = {0};
     state->result = ESP_OK;
     if (state->slot->command) {
-        state->result = solar_os_native_storage_init(&state->command_storage, state->cwd,
+        state->result = solar_os_native_storage_init(&state->command_storage, solar_os_arguments_cwd(&state->arguments),
             foreground_command_cancelled, state);
     }
     if (state->result != ESP_OK) {
@@ -1071,7 +1070,7 @@ static void foreground_worker(void *arg)
     } else if (state->slot->component) {
         int code = 0;
         state->result = solar_os_native_run_compiled_app(state->slot->component,
-            state->argc, argv, &options, &code);
+            state->arguments.argc, argv, &options, &code);
         if (state->result == ESP_OK && code) {
             state->result = ESP_FAIL;
             strlcpy(detail, "compiled app entry returned an error", sizeof(detail));
@@ -1081,9 +1080,9 @@ static void foreground_worker(void *arg)
         /* Lifecycle-2 ELF modules run as the session's foreground app so the
          * Application service reports the descriptor, argv and launch cwd. */
         solar_os_application_scope_t app_scope = {0};
-        solar_os_application_scope_enter(&app_scope, &((foreground_slot_t *)state->slot)->app,
-                                         state->ctx);
-        state->result = solar_os_native_run(state->slot->path, state->argc, argv,
+        solar_os_application_scope_enter_with_arguments(&app_scope, &state->slot->app,
+            state->ctx, &state->arguments);
+        state->result = solar_os_native_run(state->slot->path, state->arguments.argc, argv,
             &options, NULL, detail, sizeof(detail));
         solar_os_application_scope_leave(&app_scope);
 #else
@@ -1132,7 +1131,9 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
     atomic_init(&state->axis_reset, false);
     atomic_init(&state->stop_requested, false);
     atomic_init(&state->redraw_requested, false);
-    atomic_init(&state->resumable,
+    /* Command binaries have no lifecycle-2 manifest of their own. An older
+     * binary must call enable_suspend() before we wait for a checkpoint. */
+    atomic_init(&state->resumable, !state->slot->command &&
         (state->slot->manifest.flags & SOLAR_OS_NATIVE_APP_RESUMABLE));
     atomic_init(&state->suspend_requested, false);
     atomic_init(&state->suspended, false);
@@ -1141,16 +1142,21 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
     state->stop_deadline_us = 0;
     state->worker_started = false;
     const bool console = (state->slot->manifest.flags & SOLAR_OS_NATIVE_APP_CONSOLE) != 0U;
-    if ((!ctx->gfx && !(console && ctx->shell_io)) || ctx->argc < 1) {
+    if ((!ctx->gfx && !(console && ctx->shell_io)) || solar_os_context_argc(ctx) < 1) {
         atomic_store(&((foreground_slot_t *)state->slot)->active, false);
         return ESP_ERR_NOT_SUPPORTED;
     }
     state->gfx = ctx->gfx;
     state->ctx = ctx;
-    state->argc = ctx->argc;
-    memcpy(state->args, ctx->argv, sizeof(state->args));
-    strlcpy(state->args[0], state->slot->path, sizeof(state->args[0]));
-    memcpy(state->cwd, ctx->launch_cwd, sizeof(state->cwd));
+    const int argc = solar_os_context_argc(ctx);
+    const char *args[SOLAR_OS_APP_ARG_MAX];
+    for (int i = 0; i < argc; i++) args[i] = solar_os_context_argv(ctx, i);
+    const esp_err_t packed = solar_os_arguments_set(&state->arguments, argc, args,
+        solar_os_context_launch_cwd(ctx), SOLAR_OS_MEMORY_EXTERNAL_REQUIRED);
+    if (packed != ESP_OK) {
+        atomic_store(&((foreground_slot_t *)state->slot)->active, false);
+        return packed;
+    }
     atomic_store(&state->done, false);
     state->exit_code = state->slot->command ? 0 : 1;
     state->keys = xQueueCreate(64U, sizeof(solar_os_native_foreground_key_v1_t));
@@ -1173,6 +1179,7 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
         state->keys = state->pointers = state->axes = NULL;
         atomic_store(&state->done, true);
         atomic_store(&((foreground_slot_t *)state->slot)->active, false);
+        solar_os_arguments_clear(&state->arguments);
         return ESP_ERR_NO_MEM;
     }
     if (!console) solar_os_context_set_streaming_graphics_active(ctx, true);
@@ -1189,6 +1196,7 @@ static esp_err_t foreground_start(solar_os_context_t *ctx)
         state->axes = NULL;
         solar_os_context_set_streaming_graphics_active(ctx, false);
         atomic_store(&((foreground_slot_t *)state->slot)->active, false);
+        solar_os_arguments_clear(&state->arguments);
         return ESP_ERR_NO_MEM;
     }
     state->worker_started = true;
@@ -1247,6 +1255,7 @@ static void foreground_stop(solar_os_context_t *ctx)
         solar_os_queue_delete(state->console);
     }
     state->console = NULL;
+    solar_os_arguments_clear(&state->arguments);
     atomic_store(&((foreground_slot_t *)state->slot)->active, false);
 }
 
@@ -1551,7 +1560,10 @@ esp_err_t solar_os_native_foreground_resolve_livescript(const char *path,
         .lifecycle_abi = SOLAR_OS_NATIVE_APP_LIFECYCLE_ABI,
         .struct_size = sizeof(manifest),
         .app_class = SOLAR_OS_NATIVE_APP_CLASS_TUI,
-        .flags = SOLAR_OS_NATIVE_APP_CONSOLE,
+        /* Pointer events: scripts read touch through read_pointer(), routed to
+         * their display and rotated with it. */
+        .flags = SOLAR_OS_NATIVE_APP_CONSOLE | SOLAR_OS_NATIVE_APP_POINTER_EVENTS |
+            SOLAR_OS_NATIVE_APP_RESUMABLE,
         .worker_stack_bytes = 16384U,
         .worker_priority = 2U,
         .tick_interval_ms = 10U,
@@ -1581,14 +1593,12 @@ esp_err_t solar_os_native_foreground_launch(solar_os_context_t *ctx,
     if (!ctx->gfx && (!ctx->shell_io || !slot ||
         !(slot->manifest.flags & SOLAR_OS_NATIVE_APP_CONSOLE))) return ESP_ERR_NOT_SUPPORTED;
     if (argc < 1 || argc > SOLAR_OS_APP_ARG_MAX) return ESP_ERR_INVALID_ARG;
-    char cwd[sizeof(ctx->launch_cwd)] = {0};
+    char cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
     esp_err_t err = ctx->shell_session ?
         solar_os_shell_resolve_path(ctx, NULL, cwd, sizeof(cwd)) :
         solar_os_storage_resolve_path_at(NULL, NULL, cwd, sizeof(cwd));
     if (err != ESP_OK) return err;
-    err = solar_os_context_request_launch(ctx, app, argc, argv);
-    if (err == ESP_OK) memcpy(ctx->launch_cwd, cwd, sizeof(ctx->launch_cwd));
-    return err;
+    return solar_os_context_request_launch_at(ctx, app, argc, argv, SOLAR_OS_LAUNCH_REPLACE, cwd);
 }
 
 const solar_os_app_registry_entry_t *solar_os_native_foreground_find(const char *id)

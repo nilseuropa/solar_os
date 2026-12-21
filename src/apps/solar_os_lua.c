@@ -317,9 +317,7 @@ typedef struct {
     bool repl_exit_requested;
     int exit_code;
     uint32_t device_input_dropped;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    int argc;
-    char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
+    solar_os_arguments_t arguments;
     char repl_input[SOLUA_REPL_INPUT_MAX];
     solar_os_gfx_t *claimed_gfx;
     char gfx_target[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
@@ -327,8 +325,7 @@ typedef struct {
 #if SOLAR_OS_PACKAGE_SERVICE_IMAGE
     solar_os_raster_image_t *images[SOLUA_RASTER_IMAGE_MAX];
 #endif
-    size_t repl_input_len;
-    size_t repl_input_cursor;
+    solar_os_tui_input_state_t repl_editor;
     size_t repl_input_row;
     size_t repl_input_col;
 } solua_state_t;
@@ -408,13 +405,16 @@ static bool solua_runtime_claim(solua_runtime_owner_t owner)
 
 static void solua_runtime_release(solua_runtime_owner_t owner)
 {
+    char *arg_storage = NULL;
     portENTER_CRITICAL(&solua_runtime_lock);
     if (solua_runtime_owner == owner) {
+        if (solua_runtime_state != NULL) arg_storage = solua.arguments.heap;
         solua_runtime_owner = SOLUA_RUNTIME_OWNER_NONE;
         solua_runtime_state = NULL;
         solua_tick_interval_ms = 0;
     }
     portEXIT_CRITICAL(&solua_runtime_lock);
+    solar_os_memory_free(arg_storage);
 }
 
 static bool solua_runtime_is_owned_by(solua_runtime_owner_t owner)
@@ -887,10 +887,10 @@ static void solua_push_storage_metadata(lua_State *L,
     solua_set_int(L, -1, "mode", (lua_Integer)metadata->mode);
 }
 
-static void solua_push_storage_entry(lua_State *L, const solar_os_storage_entry_t *entry)
+static void solua_push_storage_entry(lua_State *L, const char *name, const solar_os_storage_metadata_t *metadata)
 {
-    solua_push_storage_metadata(L, &entry->metadata);
-    solua_set_str(L, -1, "name", entry->name);
+    solua_push_storage_metadata(L, metadata);
+    solua_set_str(L, -1, "name", name);
 }
 
 static void solua_push_storage_block(lua_State *L, const solar_os_storage_block_t *block)
@@ -5204,7 +5204,7 @@ static int solua_audio_loopback(lua_State *L)
 
 static int solua_audio_wav_info(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -5215,7 +5215,7 @@ static int solua_audio_wav_info(lua_State *L)
 
 static int solua_audio_record_wav(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -5236,7 +5236,7 @@ static int solua_audio_record_wav(lua_State *L)
 
 static int solua_audio_play_wav(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -6014,30 +6014,31 @@ static int solua_jobs_start(lua_State *L)
 
     const char *name = luaL_checkstring(L, 1);
     int argc = 0;
-    char arg_storage[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char *argv[SOLAR_OS_APP_ARG_MAX];
+    const char *args[SOLAR_OS_APP_ARG_MAX];
 
     if (!lua_isnoneornil(L, 2)) {
         luaL_checktype(L, 2, LUA_TTABLE);
         const size_t count = lua_rawlen(L, 2);
-        if (count > SOLAR_OS_APP_ARG_MAX) {
-            return luaL_error(L, "too many job arguments");
-        }
+        if (count > SOLAR_OS_APP_ARG_MAX) return luaL_error(L, "too many job arguments");
         argc = (int)count;
+        luaL_checkstack(L, argc, NULL);
+        /* Keep the strings rooted through argument packing, including numbers
+         * that luaL_checkstring converts to strings on the stack. */
         for (size_t i = 0; i < count; i++) {
             lua_rawgeti(L, 2, (lua_Integer)i + 1);
-            const char *arg = luaL_checkstring(L, -1);
-            if (strlen(arg) >= SOLAR_OS_APP_ARG_LEN) {
-                lua_pop(L, 1);
-                return luaL_error(L, "job argument too long");
-            }
-            strlcpy(arg_storage[i], arg, sizeof(arg_storage[i]));
-            argv[i] = arg_storage[i];
-            lua_pop(L, 1);
+            args[i] = luaL_checkstring(L, -1);
         }
     }
 
-    return solua_check_esp(L, solar_os_jobs_start(solua.ctx, name, argc, argv));
+    solar_os_arguments_t arguments = {0};
+    esp_err_t err = solar_os_script_copy_args(argc, args, &arguments);
+    if (err == ESP_OK) {
+        char *argv[SOLAR_OS_APP_ARG_MAX];
+        for (int i = 0; i < argc; i++) argv[i] = (char *)solar_os_arguments_get(&arguments, i);
+        err = solar_os_jobs_start(solua.ctx, name, argc, argv);
+    }
+    solar_os_arguments_clear(&arguments);
+    return solua_check_esp(L, err);
 }
 
 static int solua_jobs_stop(lua_State *L)
@@ -6497,7 +6498,7 @@ static int solua_input_keymap_info(lua_State *L)
 
 static int solua_input_load_keymap(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const char *name = luaL_checkstring(L, 1);
     solua_resolve_path(L, 2, path, sizeof(path));
     (void)solua_check_esp(L, solar_os_input_keymap_load(name, path));
@@ -7281,7 +7282,7 @@ static int solua_image_open(lua_State *L)
         return luaL_error(L, "too many open images");
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     solar_os_raster_image_t *image = NULL;
     (void)solua_check_esp(L, solar_os_raster_image_open(path, &image));
@@ -7513,6 +7514,7 @@ static int solua_messages_instances(lua_State *L)
 }
 static int solua_messages_classes(lua_State *L)
 {
+    (void)solar_os_messaging_discover();
     lua_newtable(L); unsigned index = 0;
     char cursor[16] = ""; solar_os_messaging_class_status_t status;
     while (solar_os_messaging_class_next(cursor, &status)) {
@@ -7925,9 +7927,9 @@ static int solua_load_repl_line(lua_State *L, const char *line)
 static void solua_set_args(lua_State *L)
 {
     lua_newtable(L);
-    for (int i = 0; i < solua.argc; i++) {
+    for (int i = 0; i < solua.arguments.argc; i++) {
         lua_pushinteger(L, i);
-        lua_pushstring(L, solua.argv[i]);
+        lua_pushstring(L, solar_os_arguments_get(&solua.arguments, i));
         lua_settable(L, -3);
     }
     lua_setglobal(L, "arg");
@@ -7936,7 +7938,7 @@ static void solua_set_args(lua_State *L)
 static bool solua_run_script(lua_State *L)
 {
     solua_set_args(L);
-    int status = luaL_loadfilex(L, solua.path, "t");
+    int status = luaL_loadfilex(L, solar_os_arguments_get(&solua.arguments, 0), "t");
     if (status != LUA_OK) {
         solua_report_error(lua_tostring(L, -1));
         lua_pop(L, 1);
@@ -7975,17 +7977,10 @@ esp_err_t solar_os_lua_run(const solar_os_script_run_request_t *request,
     solua_runtime_state = runner_state;
     memset(&solua, 0, sizeof(solua));
     solua.ctx = request->context;
-    solua.argc = request->argc;
-    for (int i = 0; i < request->argc; i++) {
-        if (request->argv[i] == NULL ||
-            strlcpy(solua.argv[i],
-                    request->argv[i],
-                    sizeof(solua.argv[i])) >= sizeof(solua.argv[i])) {
-            solar_os_script_run_error(&control,
-                                      ESP_ERR_INVALID_ARG,
-                                      "Lua argument is too long");
-            goto cleanup;
-        }
+    err = solar_os_script_copy_args(request->argc, request->argv, &solua.arguments);
+    if (err != ESP_OK) {
+        solar_os_script_run_error(&control, err, "Lua could not copy arguments");
+        goto cleanup;
     }
 
     size_t source_len = request->input_len;
@@ -8318,10 +8313,9 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
     }
 
     solua.mode = repl_mode ? SOLUA_MODE_REPL : SOLUA_MODE_SCRIPT;
-    solua.argc = repl_mode ? 1 : argc - 1;
-    strlcpy(solua.argv[0], repl_mode ? "lua" : solar_os_context_argv(ctx, 1), sizeof(solua.argv[0]));
-
     if (repl_mode) {
+        const char *const args[] = {"lua"};
+        (void)solar_os_script_copy_args(1, args, &solua.arguments);
         solar_os_shell_io_clear(io);
         solar_os_shell_io_write_bold(io, LUA_RELEASE " on SolarOS");
         solar_os_shell_io_newline(io);
@@ -8337,9 +8331,10 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
             return ESP_OK;
         }
 
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         esp_err_t path_err = solar_os_storage_resolve_path(script_arg,
-                                                           solua.path,
-                                                           sizeof(solua.path));
+                                                           path,
+                                                           sizeof(path));
         if (path_err != ESP_OK) {
             solar_os_shell_io_printf(io, "lua: invalid path: %s\n", esp_err_to_name(path_err));
             solar_os_shell_io_flush(io);
@@ -8352,7 +8347,7 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
             solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
             return ESP_OK;
         }
-        if (!solua_path_has_suffix(solua.path, ".lua")) {
+        if (!solua_path_has_suffix(path, ".lua")) {
             solar_os_shell_io_writeln(io, "lua: expected .lua file");
             solar_os_shell_io_flush(io);
             solua_return_to_shell(ctx, 2, "lua: expected .lua file");
@@ -8361,22 +8356,25 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
         }
 
         struct stat st;
-        if (stat(solua.path, &st) != 0 || !S_ISREG(st.st_mode)) {
-            solar_os_shell_io_printf(io, "lua: not found: %s\n", solua.path);
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+            solar_os_shell_io_printf(io, "lua: not found: %s\n", path);
             solar_os_shell_io_flush(io);
-            char message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
-            snprintf(message, sizeof(message), "lua: not found: %s", solua.path);
-            solua_return_to_shell(ctx, 1, message);
+            solua_return_to_shell(ctx, 1, "lua: script not found");
             solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
             return ESP_OK;
         }
 
-        for (int i = 1; i < argc; i++) {
-            strlcpy(solua.argv[i - 1],
-                    solar_os_context_argv(ctx, i),
-                    sizeof(solua.argv[i - 1]));
+        const char *args[SOLAR_OS_APP_ARG_MAX] = {path};
+        for (int i = 2; i < argc; i++) args[i - 1] = solar_os_context_argv(ctx, i);
+        const esp_err_t args_err = solar_os_script_copy_args(
+            argc - 1, args, &solua.arguments);
+        if (args_err != ESP_OK) {
+            solar_os_shell_io_printf(io, "lua: could not copy arguments: %s\n", esp_err_to_name(args_err));
+            solar_os_shell_io_flush(io);
+            solua_return_to_shell(ctx, 1, "lua: could not copy arguments");
+            solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
+            return ESP_OK;
         }
-        strlcpy(solua.argv[0], solua.path, sizeof(solua.argv[0]));
     }
 
     solua.events = solar_os_queue_create(SOLUA_EVENT_QUEUE_LEN,
@@ -8586,100 +8584,6 @@ static void solua_stop(solar_os_context_t *ctx)
     solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
 }
 
-static bool solua_is_printable_char(char ch)
-{
-    const unsigned char uch = (unsigned char)ch;
-    return uch >= 0x20 && uch < 0x7f;
-}
-
-static size_t solua_repl_max_input_len(solar_os_context_t *ctx)
-{
-    (void)ctx;
-    return sizeof(solua.repl_input) - 1;
-}
-
-static void solua_repl_render_input(solar_os_context_t *ctx)
-{
-    solar_os_shell_io_t *io = solua_io(ctx);
-    solar_os_shell_io_clear_line_from(io, solua.repl_input_row, solua.repl_input_col);
-    solar_os_shell_io_set_cursor(io, solua.repl_input_row, solua.repl_input_col);
-    solar_os_shell_io_write_len(io, solua.repl_input, solua.repl_input_len);
-    solar_os_shell_io_set_cursor(io,
-                                 solua.repl_input_row,
-                                 solua.repl_input_col + solua.repl_input_cursor);
-    solar_os_shell_io_flush(io);
-}
-
-static void solua_repl_move_cursor_left(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor > 0) {
-        solua.repl_input_cursor--;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_move_cursor_right(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor < solua.repl_input_len) {
-        solua.repl_input_cursor++;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_move_cursor_home(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor != 0) {
-        solua.repl_input_cursor = 0;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_move_cursor_end(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor != solua.repl_input_len) {
-        solua.repl_input_cursor = solua.repl_input_len;
-        solua_repl_render_input(ctx);
-    }
-}
-
-static void solua_repl_insert_char(solar_os_context_t *ctx, char ch)
-{
-    if (solua.repl_input_len >= solua_repl_max_input_len(ctx)) {
-        return;
-    }
-    memmove(&solua.repl_input[solua.repl_input_cursor + 1],
-            &solua.repl_input[solua.repl_input_cursor],
-            solua.repl_input_len - solua.repl_input_cursor + 1);
-    solua.repl_input[solua.repl_input_cursor++] = ch;
-    solua.repl_input_len++;
-    solua_repl_render_input(ctx);
-}
-
-static void solua_repl_backspace(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor == 0) {
-        return;
-    }
-    memmove(&solua.repl_input[solua.repl_input_cursor - 1],
-            &solua.repl_input[solua.repl_input_cursor],
-            solua.repl_input_len - solua.repl_input_cursor + 1);
-    solua.repl_input_cursor--;
-    solua.repl_input_len--;
-    solua_repl_render_input(ctx);
-}
-
-static void solua_repl_delete(solar_os_context_t *ctx)
-{
-    if (solua.repl_input_cursor >= solua.repl_input_len) {
-        return;
-    }
-    memmove(&solua.repl_input[solua.repl_input_cursor],
-            &solua.repl_input[solua.repl_input_cursor + 1],
-            solua.repl_input_len - solua.repl_input_cursor);
-    solua.repl_input_len--;
-    solua_repl_render_input(ctx);
-}
-
 static void solua_repl_submit(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = solua_io(ctx);
@@ -8689,8 +8593,7 @@ static void solua_repl_submit(solar_os_context_t *ctx)
     solua_input_t input = {0};
     strlcpy(input.line, solua.repl_input, sizeof(input.line));
     solua.repl_input_active = false;
-    solua.repl_input_len = 0;
-    solua.repl_input_cursor = 0;
+    solua.repl_editor = (solar_os_tui_input_state_t){0};
     solua.repl_input[0] = '\0';
 
     if (solua.input == NULL || xQueueSend(solua.input, &input, 0) != pdPASS) {
@@ -8951,8 +8854,7 @@ static void solua_drain_events(solar_os_context_t *ctx)
             break;
         case SOLUA_EVENT_PROMPT:
             solua.repl_input_active = true;
-            solua.repl_input_len = 0;
-            solua.repl_input_cursor = 0;
+            solua.repl_editor = (solar_os_tui_input_state_t){0};
             solua.repl_input[0] = '\0';
             solar_os_shell_io_write(io, event.data_len > 0 ? event.data : "> ");
             solua.repl_input_row = solar_os_shell_io_cursor_row(io);
@@ -9090,11 +8992,14 @@ static bool solua_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         solua_finish_handoff(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
+    if (event->type == SOLAR_OS_EVENT_TEXT && (solua.mode == SOLUA_MODE_SCRIPT || (solua.mode == SOLUA_MODE_REPL && solua.repl_executing))) {
+        for (size_t i = 0; i < sizeof(event->data.text) && event->data.text[i]; i++) {
+            solua_queue_script_key(event->data.text[i]);
+        }
+        return true;
     }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && event->type != SOLAR_OS_EVENT_TEXT) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         if (solua.mode == SOLUA_MODE_REPL && solua.repl_executing && !solua.interrupt_requested) {
             solar_os_shell_io_t *io = solua_io(ctx);
@@ -9132,48 +9037,21 @@ static bool solua_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         }
         return true;
     }
-    if (solua.mode != SOLUA_MODE_REPL || !solua.repl_input_active) {
-        return true;
-    }
-
-    switch (ch) {
-    case SOLAR_OS_KEY_LEFT:
-        solua_repl_move_cursor_left(ctx);
-        break;
-    case SOLAR_OS_KEY_RIGHT:
-        solua_repl_move_cursor_right(ctx);
-        break;
-    case SOLAR_OS_KEY_HOME:
-    case SOLAR_OS_KEY_CTRL_HOME:
-        solua_repl_move_cursor_home(ctx);
-        break;
-    case SOLAR_OS_KEY_END:
-    case SOLAR_OS_KEY_CTRL_END:
-        solua_repl_move_cursor_end(ctx);
-        break;
-    case SOLAR_OS_KEY_DELETE:
-        solua_repl_delete(ctx);
-        break;
-    case SOLAR_OS_KEY_ESCAPE:
-        if (solua.repl_input_len > 0) {
-            solua.repl_input_len = 0;
-            solua.repl_input_cursor = 0;
-            solua.repl_input[0] = '\0';
-            solua_repl_render_input(ctx);
+    if (solua.mode == SOLUA_MODE_REPL && solua.repl_input_active) {
+        solar_os_shell_io_t *io = solua_io(ctx);
+        if (ch == SOLAR_OS_KEY_ESCAPE) {
+            if (solua.repl_input[0]) {
+                solua.repl_editor = (solar_os_tui_input_state_t){0};
+                solua.repl_input[0] = '\0';
+                solar_os_shell_io_clear_line_from(io, solua.repl_input_row, solua.repl_input_col);
+                solar_os_shell_io_flush(io);
+            }
+        } else if (ch == '\r' || ch == '\n') {
+            solua_repl_submit(ctx);
+        } else {
+            solar_os_tui_edit_prompt(io, solua.repl_input_row, solua.repl_input_col,
+                solua.repl_input, sizeof(solua.repl_input), &solua.repl_editor, event);
         }
-        break;
-    case '\r':
-    case '\n':
-        solua_repl_submit(ctx);
-        break;
-    case '\b':
-        solua_repl_backspace(ctx);
-        break;
-    default:
-        if (solua_is_printable_char((char)ch)) {
-            solua_repl_insert_char(ctx, (char)ch);
-        }
-        break;
     }
 
     return true;
@@ -9240,7 +9118,7 @@ const solar_os_app_t solar_os_lua_app = {
     .summary = "Lua runtime",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
     .flags = SOLAR_OS_APP_FLAG_POINTER_EVENTS | SOLAR_OS_APP_FLAG_AXIS_EVENTS |
-        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT,
+        SOLAR_OS_APP_FLAG_GESTURE_EVENTS | SOLAR_OS_APP_FLAG_RESUME_SNAPSHOT | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = solua_start,
 #if SOLAR_OS_PACKAGE_SERVICE_EMOTION || SOLAR_OS_PACKAGE_SERVICE_JET
     .suspend = solua_scene_suspend,

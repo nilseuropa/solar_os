@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include "solar_os_media_playlist.h"
 #include "solar_os_memory.h"
+#include "storage_stage_fixture.h"
 #include "freertos/semphr.h"
 
 static char root[] = "/tmp/solaros-playlist-XXXXXX";
@@ -36,11 +37,11 @@ esp_err_t solar_os_storage_join_path(const char *base, const char *relative, cha
 { return snprintf(path, size, "%s/%s", base, relative) < (int)size ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 esp_err_t solar_os_storage_resolve_path_at(const char *cwd, const char *arg, char *path, size_t size)
 {
-    char raw[512];
+    char raw[2U * SOLAR_OS_STORAGE_LONG_PATH_MAX];
     int n = arg[0] == '/' ? snprintf(raw, sizeof(raw), "%s", arg) :
         snprintf(raw, sizeof(raw), "%s/%s", cwd ? cwd : root, arg);
-    if (n < 0 || n >= SOLAR_OS_STORAGE_PATH_MAX) return ESP_ERR_INVALID_SIZE;
-    char *parts[80], *save, *part; size_t count = 0;
+    if (n < 0 || (size_t)n >= sizeof(raw)) return ESP_ERR_INVALID_SIZE;
+    char *parts[SOLAR_OS_STORAGE_LONG_PATH_MAX], *save, *part; size_t count = 0;
     for (part = strtok_r(raw, "/", &save); part; part = strtok_r(NULL, "/", &save)) {
         if (!strcmp(part, ".")) continue;
         if (!strcmp(part, "..")) { if (count) count--; }

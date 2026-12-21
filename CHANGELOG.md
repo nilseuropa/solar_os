@@ -2,6 +2,20 @@
 
 ## 4.x
 
+- **4.19.8** — 2026-12-18 — Added Synth harmony and arpeggiator, improved
+  preset selection, and enabled rotary navigation on Solar Synth and
+  SolarTerm LTE. Added Waveshare ESP32-S3-CAM V1.1 support, software JPEG
+  encoding for raw-only DVP sensors, and RGB565 capture on supported cameras.
+  Added CH32V003 GPIO expansion and support for codec amplifiers wired to
+  expander pins. Improved ILI9488 color updates and SSD1677 pulse refresh.
+  The ThinkNode M9 keypad gains app shortcuts and editing commands. Notes
+  accepts UTF-8 input and rejects files it cannot load in full. Writer keeps
+  cursor restoration and text clipping on UTF-8 character boundaries.
+  LiveScript supports touch input and lets apps opt into suspend and resume.
+  Package management stays available offline after a firmware update.
+  Playground removes superseded runtime copies after an app update. Fixed
+  crashes in some Playground C terminal apps and restored native terminal
+  access in port shells.
 - **4.19.7** — 2026-12-15 — Added Uxn for ESP32-S3 devices with PSRAM.
   Run Varvara 79K ROMs with keyboard and pointer input in `uxn`, open `.rom`
   files from Files, or run console ROMs with `uxncli`. Added Solar Synth board

@@ -22,13 +22,13 @@ class WebInteractionTest(unittest.TestCase):
             start = source.rfind("typedef struct {", 0, end)
             types += source[start:end] + "\n"
         functions = production_functions(source, (
-            "web_toolbar_layout", "web_request_active", "web_address_window_start",
+            "web_toolbar_layout", "web_request_active", "web_input_window_start", "web_address_window_start",
             "web_text_metrics", "web_wrap_cols_for_gfx", "web_url_supported",
-            "web_is_printable", "web_set_status", "web_line_height_at",
+            "web_set_status", "web_line_height_at",
             "web_header_height", "web_footer_height", "web_visible_line_height",
             "web_body_height", "web_visible_line_count", "web_max_scroll",
             "web_clamp_scroll", "web_item_for_line", "web_draw_text_clipped",
-            "web_draw_nav_button", "web_draw_toolbar", "web_finish_edit",
+            "web_draw_nav_button", "web_draw_toolbar", "web_begin_edit", "web_finish_edit", "web_handle_edit_key",
             "web_focus_address", "web_history_push", "web_current_history_entry",
             "web_history_push_current", "web_stop_worker_for_navigation",
             "web_stop_loading", "web_start_load", "web_drain_events",
@@ -43,12 +43,15 @@ class WebInteractionTest(unittest.TestCase):
             binary = directory / "web-interaction"
             subprocess.run([
                 "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-D_GNU_SOURCE",
                 "-I", str(directory), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
-                "-I", str(ROOT / "include"),
+                "-I", str(ROOT / "include"), "-I", str(ROOT / "src/shell"),
                 str(ROOT / "tests/host/web_interaction_test.c"),
                 str(ROOT / "src/services/solar_os_text_search.c"),
+                str(ROOT / "src/services/solar_os_tui_widgets.c"),
+                str(ROOT / "src/services/solar_os_utf8.c"),
                 "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)

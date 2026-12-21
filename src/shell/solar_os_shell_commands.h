@@ -39,6 +39,7 @@ void solar_os_shell_cmd_board(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_clear(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_cd(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_ls(solar_os_context_t *ctx, int argc, char **argv);
+void solar_os_shell_cmd_tree(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_cat(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_daq(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_date(solar_os_context_t *ctx, int argc, char **argv);
@@ -153,16 +154,6 @@ void solar_os_shell_cmd_network(solar_os_context_t *ctx, int argc, char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_EXPANSION_NEOPIXEL
 void solar_os_shell_cmd_neopixel(solar_os_context_t *ctx, int argc, char **argv);
-#endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
-void solar_os_shell_cmd_meshcore(solar_os_context_t *ctx,
-                                 int argc,
-                                 char **argv);
-#endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-void solar_os_shell_cmd_reticulum(solar_os_context_t *ctx,
-                                  int argc,
-                                  char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_NET
 void solar_os_shell_cmd_netscan(solar_os_context_t *ctx, int argc, char **argv);

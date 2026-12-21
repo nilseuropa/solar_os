@@ -77,7 +77,9 @@ SOLAR_OS_NATIVE_DECLARE_GET(net, "net", solar_os_native_net_api_v1_t, 1U)
     M(close_all) \
     M(status) \
     M(websocket_opcode_name) \
-    M(tls_connect)
+    M(tls_connect) \
+    M(tcp_begin) \
+    M(tcp_poll)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
@@ -416,7 +418,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(messages, "messages", solar_os_native_messages_api_v
     M(groups_begin_sync) \
     M(join_update) \
     M(outbox_peek) \
-    M(outbox_update)
+    M(outbox_update) \
+    M(discover)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
@@ -686,6 +689,14 @@ SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
 
+SOLAR_OS_NATIVE_DECLARE_GET(meshcore_host, "meshcore.host", solar_os_native_meshcore_host_api_v1_t, 1U)
+#define SOLAR_OS_NATIVE_CLIENT_METHOD(method) SOLAR_OS_NATIVE_DECLARE_HAS(meshcore_host, solar_os_native_meshcore_host_api_v1_t, 1U, method)
+#define SOLAR_OS_NATIVE_CLIENT_METHODS(M) \
+    M(get_port)
+SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
+#undef SOLAR_OS_NATIVE_CLIENT_METHODS
+#undef SOLAR_OS_NATIVE_CLIENT_METHOD
+
 SOLAR_OS_NATIVE_DECLARE_GET(gateway, "messages.gateway", solar_os_native_gateway_api_v1_t, 1U)
 #define SOLAR_OS_NATIVE_CLIENT_METHOD(method) SOLAR_OS_NATIVE_DECLARE_HAS(gateway, solar_os_native_gateway_api_v1_t, 1U, method)
 #define SOLAR_OS_NATIVE_CLIENT_METHODS(M) \
@@ -792,7 +803,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(message_provider, "messages.provider", solar_os_nati
     M(profile_read) \
     M(profile_write) \
     M(retain_instance) \
-    M(release_instance)
+    M(release_instance) \
+    M(register_library_class)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

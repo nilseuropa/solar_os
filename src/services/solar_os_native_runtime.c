@@ -1,3 +1,4 @@
+#include "solar_os_shell_io.h"
 #include "solar_os_native_runtime.h"
 #include <stdatomic.h>
 #include <stdio.h>
@@ -49,11 +50,14 @@ typedef struct native_resident_slot {
     bool deactivating;
     bool registered;
     size_t callback_refs;
+    size_t registration_refs;
     solar_os_module_type_t type;
     char id[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
+    char job_name[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
     char summary[SOLAR_OS_NATIVE_SUMMARY_MAX];
     void *image;
     solar_os_native_job_descriptor_v1_t job_descriptor;
+    void (*job_detail)(solar_os_native_job_write_fn write, void *user);
     solar_os_native_driver_descriptor_v1_t driver_descriptor;
     solar_os_native_library_descriptor_v1_t library_descriptor;
     solar_os_native_library_api_header_v1_t library_api_header;
@@ -84,6 +88,7 @@ typedef struct native_library_lease {
     struct native_library_lease *next;
     native_resident_slot_t *slot;
     uint32_t id;
+    bool registration;
 } native_library_lease_t;
 static native_library_lease_t *native_library_leases;
 static uint32_t native_library_next_lease;
@@ -180,7 +185,8 @@ static int native_library_link_lease(native_library_lease_t *lease,
     lease->next = native_library_leases;
     native_library_leases = lease;
     native_library_lease_count++;
-    slot->callback_refs++;
+    if (lease->registration) slot->registration_refs++;
+    else slot->callback_refs++;
     *token = lease->id;
     return SOLAR_OS_NATIVE_OK;
 }
@@ -212,7 +218,7 @@ static int native_library_acquire_loaded(const char *id, uint32_t abi_version,
     return result;
 }
 
-static bool native_library_id_valid(const char *id)
+static bool native_module_id_valid(const char *id)
 {
     if (!native_descriptor_text_valid(id, SOLAR_OS_MODULE_PACKAGE_ID_MAX) ||
         !strcmp(id, ".") || !strcmp(id, "..")) return false;
@@ -228,7 +234,7 @@ int solar_os_native_library_acquire(const char *id, uint32_t abi_version,
 {
     if (token) *token = 0U;
     if (api) *api = NULL;
-    if (!native_library_id_valid(id) ||
+    if (!native_module_id_valid(id) ||
         !abi_version || minimum_struct_size < sizeof(solar_os_native_library_api_header_v1_t) ||
         !token || !api) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     native_library_lease_t *lease = solar_os_memory_calloc(1, sizeof(*lease),
@@ -274,24 +280,35 @@ int solar_os_native_library_acquire(const char *id, uint32_t abi_version,
     return result;
 }
 
-int solar_os_native_library_retain(uint32_t token, uint32_t *retained)
+static int native_library_retain(uint32_t token, uint32_t *retained, bool registration)
 {
     if (retained) *retained = 0U;
     if (!token || !retained) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     native_library_lease_t *lease = solar_os_memory_calloc(1, sizeof(*lease),
         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "native.library.lease");
     if (!lease) return SOLAR_OS_NATIVE_ERROR_NO_MEMORY;
+    lease->registration = registration;
     int result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
     portENTER_CRITICAL(&native_resident_lock);
     for (native_library_lease_t *source = native_library_leases; source; source = source->next) {
         if (source->id != token) continue;
-        result = source->slot->deactivating ? SOLAR_OS_NATIVE_ERROR_INVALID_STATE :
+        result = source->slot->deactivating || source->registration ? SOLAR_OS_NATIVE_ERROR_INVALID_STATE :
             native_library_link_lease(lease, source->slot, retained);
         break;
     }
     portEXIT_CRITICAL(&native_resident_lock);
     if (result != SOLAR_OS_NATIVE_OK) solar_os_memory_free(lease);
     return result;
+}
+
+int solar_os_native_library_retain(uint32_t token, uint32_t *retained)
+{
+    return native_library_retain(token, retained, false);
+}
+
+int solar_os_native_library_retain_registration(uint32_t token, uint32_t *retained)
+{
+    return native_library_retain(token, retained, true);
 }
 
 int solar_os_native_library_release(uint32_t token)
@@ -304,7 +321,8 @@ int solar_os_native_library_release(uint32_t token)
     if (*link) {
         lease = *link;
         *link = lease->next;
-        lease->slot->callback_refs--;
+        if (lease->registration) lease->slot->registration_refs--;
+        else lease->slot->callback_refs--;
         native_library_lease_count--;
     }
     portEXIT_CRITICAL(&native_resident_lock);
@@ -362,7 +380,18 @@ int solar_os_native_register_job(
         descriptor->start == NULL || descriptor->stop == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    const char *name = descriptor->id;
+    if (descriptor->struct_size >= sizeof(solar_os_native_named_job_descriptor_v1_t)) {
+        const solar_os_native_named_job_descriptor_v1_t *named = (const void *)descriptor;
+        if (!native_module_id_valid(named->name)) return ESP_ERR_INVALID_ARG;
+        name = named->name;
+    }
     slot->job_descriptor = *descriptor;
+    if (descriptor->struct_size >= sizeof(solar_os_native_detailed_job_descriptor_v1_t)) {
+        const solar_os_native_detailed_job_descriptor_v1_t *detailed = (const void *)descriptor;
+        slot->job_detail = detailed->detail;
+    }
+    snprintf(slot->job_name, sizeof(slot->job_name), "%s", name);
     snprintf(slot->summary, sizeof(slot->summary), "%s", descriptor->summary);
     slot->registered = true;
     return ESP_OK;
@@ -471,7 +500,7 @@ static esp_err_t native_job_start_callback(void *user,
     }
     const int result = slot->job_descriptor.start(argc, argv);
     native_slot_release(slot);
-    return (esp_err_t)result;
+    return result < 0 ? solar_os_native_callback_result(result) : (esp_err_t)result;
 }
 
 static void native_job_stop_callback(void *user, solar_os_context_t *ctx)
@@ -483,6 +512,21 @@ static void native_job_stop_callback(void *user, solar_os_context_t *ctx)
     }
     slot->job_descriptor.stop();
     native_slot_release(slot);
+}
+
+static int native_job_detail_write(const char *text, size_t size, void *user)
+{
+    return solar_os_native_result(solar_os_shell_io_write_len(user, text, size));
+}
+
+static void native_job_detail_callback(void *user, solar_os_context_t *ctx)
+{
+    native_resident_slot_t *slot = user;
+    solar_os_shell_io_t *io = solar_os_context_shell_io(ctx);
+    if (io && native_slot_acquire(slot)) {
+        slot->job_detail(native_job_detail_write, io);
+        native_slot_release(slot);
+    }
 }
 
 static bool native_job_event_callback(void *user,
@@ -669,7 +713,7 @@ static esp_err_t native_register_resident(native_resident_slot_t *slot)
     if (slot->type == SOLAR_OS_MODULE_TYPE_LIBRARY) return ESP_OK;
     if (slot->type == SOLAR_OS_MODULE_TYPE_JOB) {
         slot->job = (solar_os_job_t) {
-            .name = slot->id,
+            .name = slot->job_name,
             .summary = slot->summary,
             .kind = SOLAR_OS_JOB_KIND_BACKGROUND,
             .tick_interval_ms = slot->job_descriptor.tick_interval_ms,
@@ -677,10 +721,11 @@ static esp_err_t native_register_resident(native_resident_slot_t *slot)
             .callback_user = slot,
             .start_with_user = native_job_start_callback,
             .stop_with_user = native_job_stop_callback,
+            .detail_with_user = slot->job_detail ? native_job_detail_callback : NULL,
             .event_with_user = slot->job_descriptor.tick != NULL ?
                 native_job_event_callback : NULL,
         };
-        return solar_os_jobs_register_dynamic(slot->id,
+        return solar_os_jobs_register_dynamic(slot->job.name,
                                               slot->summary,
                                               &slot->job);
     }
@@ -714,7 +759,7 @@ static esp_err_t native_unregister_resident(native_resident_slot_t *slot)
             ESP_OK : ESP_ERR_INVALID_STATE;
     }
     if (slot->type == SOLAR_OS_MODULE_TYPE_JOB) {
-        return solar_os_jobs_unregister_dynamic(slot->id, &slot->job);
+        return solar_os_jobs_unregister_dynamic(slot->job.name, &slot->job);
     }
     if (slot->type == SOLAR_OS_MODULE_TYPE_DRIVER) {
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
@@ -849,6 +894,11 @@ static esp_err_t native_module_deactivate_locked(solar_os_module_type_t type,
     slot->deactivating = true;
     portEXIT_CRITICAL(&native_resident_lock);
     esp_err_t err = native_unregister_resident(slot);
+    if (type == SOLAR_OS_MODULE_TYPE_LIBRARY && err == ESP_OK) {
+        portENTER_CRITICAL(&native_resident_lock);
+        if (slot->registration_refs) err = ESP_ERR_INVALID_STATE;
+        portEXIT_CRITICAL(&native_resident_lock);
+    }
     if (err != ESP_OK) {
         portENTER_CRITICAL(&native_resident_lock);
         slot->deactivating = false;

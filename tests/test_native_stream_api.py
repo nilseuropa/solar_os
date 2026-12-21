@@ -35,3 +35,11 @@ class NativeStreamApiTest(unittest.TestCase):
                 'solar_os_native_handles.c', 'solar_os_native_stream.c', 'solar_os_native_stream_provider.c',
                 'solar_os_native_port_provider.c'], binary, ('-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',))
             subprocess.run([str(binary)], check=True, timeout=20)
+
+    def test_port_flush_callback_and_timeout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = Path(tmp) / 'port-flush'
+            self.compile('native_port_stream_test.c', ['solar_os_stream.c', 'solar_os_port.c',
+                'solar_os_native_handles.c', 'solar_os_native_stream.c', 'solar_os_native_stream_provider.c',
+                'solar_os_native_port_provider.c'], binary, ('-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',))
+            subprocess.run([str(binary), 'flush'], check=True, timeout=20)

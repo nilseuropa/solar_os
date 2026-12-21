@@ -45,6 +45,12 @@ class ModuleCatalogTest(unittest.TestCase):
 
             cases = [(document(count), 0, count) for count in (0, 1, 17, 256)]
             cases += [(document(1, 64), 0, 1), (document(257), 0x104, 0), (document(1, 65), 0x104, 0)]
+            wrong_target = document(1)
+            wrong_target['host']['target'] = 'another-target'
+            cases.append((wrong_target, 0x106, 0))
+            wrong_abi = document(1)
+            wrong_abi['host']['native_abi'] = 2
+            cases.append((wrong_abi, 0x106, 0))
             malformed = document(17)
             malformed['modules'][-1]['artifact']['sha256'] = 'invalid'
             cases.append((malformed, 0x108, 0))
@@ -55,4 +61,13 @@ class ModuleCatalogTest(unittest.TestCase):
                 with self.subTest(case=number, count=count):
                     path = stage / 'catalog.json'
                     path.write_text(json.dumps(body))
-                    subprocess.run([str(binary), str(path), str(expected), str(count)], check=True, timeout=20)
+                    subprocess.run([str(binary), str(path), str(expected), str(count), '1'], check=True, timeout=20)
+
+            previous_release = document(1)
+            previous_release['host']['version'] = 'previous'
+            path.write_text(json.dumps(previous_release))
+            subprocess.run([str(binary), str(path), '0', '1', '0'], check=True, timeout=20)
+            subprocess.run([str(binary), str(path), str(0x106), '0', '1'], check=True, timeout=20)
+            previous_release['host']['native_abi'] = 2
+            path.write_text(json.dumps(previous_release))
+            subprocess.run([str(binary), str(path), str(0x106), '0', '0'], check=True, timeout=20)

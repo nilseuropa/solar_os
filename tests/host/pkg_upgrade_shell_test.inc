@@ -21,7 +21,7 @@ static solar_os_module_catalog_t catalog;
 static solar_os_module_upgrade_plan_t plan;
 static char output[8192], input[64];
 static size_t input_at, input_count;
-static bool disconnected, saved_failure;
+static bool disconnected, idle_port_times_out, saved_failure;
 static unsigned fetches, plans, checks, applies, frees, prompts, worker_calls;
 static esp_err_t fetch_error, plan_error, check_error, apply_error;
 static int selected_action;
@@ -52,7 +52,13 @@ static bool solar_os_port_handle_valid(const int *port) { (void)port; return !di
 static size_t read_input(uint8_t *bytes, size_t capacity)
 { size_t n = input_count - input_at; if (n > capacity) n = capacity; memcpy(bytes, input + input_at, n); input_at += n; return n; }
 static esp_err_t solar_os_port_read(const int *port, uint8_t *bytes, size_t n, unsigned timeout, size_t *count)
-{ (void)port; (void)timeout; if (disconnected) return ESP_FAIL; *count = read_input(bytes, n); return ESP_OK; }
+{
+    (void)port;
+    (void)timeout;
+    if (disconnected) return ESP_FAIL;
+    *count = read_input(bytes, n);
+    return !*count && idle_port_times_out ? ESP_ERR_TIMEOUT : ESP_OK;
+}
 static size_t solar_os_input_read_chars(char *bytes, size_t n) { return read_input((uint8_t *)bytes, n); }
 static void vTaskDelay(unsigned ticks) { (void)ticks; assert(!"confirmation unexpectedly waited for input"); }
 static void solar_os_shell_diag_esp(solar_os_shell_io_t *term, const char *name, esp_err_t err, const char *detail, const char *unused)
@@ -127,7 +133,8 @@ static void reset(const char *keys)
     input_at = 0; input_count = strlen(keys); memcpy(input, keys, input_count);
     fetches = plans = checks = applies = frees = prompts = worker_calls = 0;
     unloads = 0; loaded_type = SOLAR_OS_MODULE_TYPE_INVALID;
-    disconnected = saved_failure = false; fetch_error = plan_error = check_error = apply_error = ESP_OK;
+    disconnected = idle_port_times_out = saved_failure = false;
+    fetch_error = plan_error = check_error = apply_error = ESP_OK;
     memset(&catalog, 0, sizeof(catalog)); memset(&plan, 0, sizeof(plan));
     catalog.packages = packages; plan.entries = entries;
     memset(packages, 0, sizeof(packages)); memset(entries, 0, sizeof(entries));
@@ -175,6 +182,11 @@ int main(void)
         assert(pkg_install_cancelled(&state) && pkg_install_cancelled(&state));
         reset("Y"); assert(run(PKG_NETWORK_UPGRADE, false) == ESP_OK && applies == 1);
     }
+    reset(""); io.kind = SOLAR_OS_SHELL_IO_KIND_PORT; idle_port_times_out = true;
+    pkg_install_shell_state_t idle = {.term = &io};
+    assert(!pkg_install_cancelled(&idle));
+    disconnected = true;
+    assert(pkg_install_cancelled(&idle));
     reset(""); io.kind = SOLAR_OS_SHELL_IO_KIND_PORT; disconnected = true;
     assert(run(PKG_NETWORK_UPGRADE, false) == ESP_OK && !applies && frees == 1);
     solar_os_shell_session_t session = {0};

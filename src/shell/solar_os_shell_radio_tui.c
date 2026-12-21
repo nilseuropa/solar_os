@@ -64,6 +64,7 @@ typedef struct {
     char edit_text[RADIO_TUI_EDIT_MAX];
     char original_text[RADIO_TUI_EDIT_MAX];
     bool editing;
+    solar_os_tui_input_state_t edit_input;
     uint32_t last_refresh_ms;
 } radio_tui_state_t;
 
@@ -546,12 +547,11 @@ static void radio_tui_render(void)
                                      "enter edits, arrows cycle, esc exits");
     }
 
+    solar_os_tui_set_cursor_visible(tui, false);
     if (edit_cursor_visible && value_width > 0) {
-        const size_t len = strlen(radio_tui.edit_text);
-        const size_t cursor_col = value_col + (len < value_width ? len : value_width - 1U);
-        solar_os_tui_move(tui, edit_cursor_row, cursor_col);
+        (void)solar_os_tui_draw_input(tui, edit_cursor_row, value_col, value_width, "",
+            radio_tui.edit_text, &radio_tui.edit_input, SOLAR_OS_TUI_ATTR_INVERSE | SOLAR_OS_TUI_ATTR_UNDERLINE);
     }
-    solar_os_tui_set_cursor_visible(tui, edit_cursor_visible);
     solar_os_tui_refresh(tui);
 }
 
@@ -680,6 +680,7 @@ static void radio_tui_begin_edit(void)
                             sizeof(radio_tui.edit_text));
     strlcpy(radio_tui.original_text, radio_tui.edit_text, sizeof(radio_tui.original_text));
     radio_tui.editing = true;
+    radio_tui.edit_input = (solar_os_tui_input_state_t){.cursor = strlen(radio_tui.edit_text)};
     radio_tui_set_status("");
     radio_tui_render();
 }
@@ -848,30 +849,16 @@ static void radio_tui_cycle_selected(int direction)
     radio_tui_render();
 }
 
-static void radio_tui_handle_edit_key(uint8_t key)
+static void radio_tui_handle_edit_key(uint8_t key, const solar_os_event_t *event)
 {
-    const size_t len = strlen(radio_tui.edit_text);
-
     if (key == SOLAR_OS_KEY_ESCAPE) {
         radio_tui_cancel_edit();
-        return;
-    }
-    if (key == '\r' || key == '\n') {
+    } else if (key == '\r' || key == '\n') {
         radio_tui_finish_edit();
-        return;
-    }
-    if (key == '\b' || key == 0x7fU || key == SOLAR_OS_KEY_DELETE) {
-        if (len > 0) {
-            radio_tui.edit_text[len - 1U] = '\0';
-            radio_tui_set_status("");
-            radio_tui_render();
-        }
-        return;
-    }
-    if (isprint((unsigned char)key) && len + 1U < sizeof(radio_tui.edit_text)) {
-        radio_tui.edit_text[len] = (char)key;
-        radio_tui.edit_text[len + 1U] = '\0';
-        radio_tui_set_status("");
+    } else {
+        const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+            radio_tui.edit_text, sizeof(radio_tui.edit_text), &radio_tui.edit_input, event);
+        if (action == SOLAR_OS_TUI_INPUT_CHANGED) radio_tui_set_status("");
         radio_tui_render();
     }
 }
@@ -933,13 +920,11 @@ static bool radio_tui_event(solar_os_context_t *ctx, const solar_os_event_t *eve
         return true;
     }
 
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !(radio_tui.editing))) return false;
     if (radio_tui.editing) {
-        radio_tui_handle_edit_key(key);
+        radio_tui_handle_edit_key(key, event);
         return true;
     }
 
@@ -999,6 +984,7 @@ static const solar_os_app_t radio_tui_app = {
     .name = "radio",
     .summary = "Packet radio control",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
+    .flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = radio_tui_start,
     .stop = radio_tui_stop,
     .event = radio_tui_event,

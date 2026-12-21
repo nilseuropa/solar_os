@@ -141,3 +141,5 @@ tests/host/lxmf_sync_test
 tests/host/uxn_core_test
 tests/host/uxn_workspace_test
 tests/host/uxn_adapter_test
+
+usb_hal_isr.lf

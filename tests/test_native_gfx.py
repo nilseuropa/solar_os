@@ -18,7 +18,7 @@ class NativeGfxTest(unittest.TestCase):
         sources += sorted((ROOT / 'fonts/build/u8g2').glob('u8g2_font_solar_os_default_*_tf.c'))
         sources += [ROOT / 'src/services' / name for name in
             ('solar_os_display_geometry.c', 'solar_os_gfx_icons.c', 'solar_os_native_gfx.c',
-             'solar_os_gfx_widgets.c', 'solar_os_native_ui.c', 'solar_os_tui_widgets.c',
+             'solar_os_gfx_widgets.c', 'solar_os_native_ui.c', 'solar_os_tui_widgets.c', 'solar_os_utf8.c',
              'solar_os_native_media_widgets.c', 'solar_os_media_widgets.c')]
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
