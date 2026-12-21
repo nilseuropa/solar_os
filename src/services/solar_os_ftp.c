@@ -2,7 +2,6 @@
 
 #include <ctype.h>
 #include <errno.h>
-#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -13,7 +12,6 @@
 #include <sys/time.h>
 #include <unistd.h>
 
-#include "esp_random.h"
 #include "lwip/inet.h"
 #include "lwip/netdb.h"
 #include "lwip/sockets.h"
@@ -21,8 +19,8 @@
 #include "solar_os_net.h"
 #include "solar_os_storage.h"
 
-#define FTP_COMMAND_MAX 384U
-#define FTP_LINE_MAX 512U
+#define FTP_LINE_OVERHEAD 512U
+#define FTP_LONG_LINE_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + FTP_LINE_OVERHEAD)
 #define FTP_IO_CHUNK 2048U
 
 struct solar_os_ftp_session {
@@ -38,41 +36,6 @@ static bool ftp_cancelled(const solar_os_ftp_session_t *session)
 {
     return session != NULL && session->should_cancel != NULL &&
         session->should_cancel(session->cancel_user);
-}
-
-static esp_err_t ftp_staging_paths(const char *path,
-                                   char *staged_path,
-                                   size_t staged_len,
-                                   char *backup_path,
-                                   size_t backup_len)
-{
-    for (size_t attempt = 0; attempt < 32U; attempt++) {
-        const uint32_t token = esp_random();
-        char staged_suffix[32];
-        char backup_suffix[32];
-        snprintf(staged_suffix, sizeof(staged_suffix), ".ftp-part-%08" PRIx32, token);
-        snprintf(backup_suffix, sizeof(backup_suffix), ".ftp-bak-%08" PRIx32, token);
-        esp_err_t err = solar_os_storage_sibling_path(path,
-                                                       staged_suffix,
-                                                       staged_path,
-                                                       staged_len);
-        if (err == ESP_OK) {
-            err = solar_os_storage_sibling_path(path,
-                                                 backup_suffix,
-                                                 backup_path,
-                                                 backup_len);
-        }
-        if (err != ESP_OK) {
-            return err;
-        }
-        struct stat info;
-        const bool staged_absent = stat(staged_path, &info) != 0 && errno == ENOENT;
-        const bool backup_absent = stat(backup_path, &info) != 0 && errno == ENOENT;
-        if (staged_absent && backup_absent) {
-            return ESP_OK;
-        }
-    }
-    return ESP_ERR_NOT_FOUND;
 }
 
 static bool ftp_safe_argument(const char *text)
@@ -134,7 +97,7 @@ static esp_err_t ftp_read_line(solar_os_ftp_session_t *session,
         return ESP_ERR_INVALID_ARG;
     }
     size_t used = 0;
-    while (used + 1U < line_len) {
+    for (size_t read = 0; read < FTP_LONG_LINE_MAX; read++) {
         if (ftp_cancelled(session)) {
             return ESP_ERR_INVALID_STATE;
         }
@@ -148,7 +111,7 @@ static esp_err_t ftp_read_line(solar_os_ftp_session_t *session,
                 line[used] = '\0';
                 return ESP_OK;
             }
-            line[used++] = ch;
+            if (used + 1U < line_len) line[used++] = ch;
             continue;
         }
         if (received < 0 && errno == EINTR) {
@@ -164,12 +127,12 @@ static esp_err_t ftp_read_line(solar_os_ftp_session_t *session,
 
 static esp_err_t ftp_read_reply(solar_os_ftp_session_t *session, int *code_out)
 {
-    char line[FTP_LINE_MAX];
+    char line[SOLAR_OS_FTP_REPLY_MAX] = {0};
     esp_err_t err = ftp_read_line(session, session->control_fd, line, sizeof(line));
     if (err != ESP_OK) {
         return err;
     }
-    if (!isdigit((unsigned char)line[0]) || !isdigit((unsigned char)line[1]) ||
+    if (strlen(line) < 3U || !isdigit((unsigned char)line[0]) || !isdigit((unsigned char)line[1]) ||
         !isdigit((unsigned char)line[2])) {
         return ESP_ERR_INVALID_RESPONSE;
     }
@@ -182,7 +145,7 @@ static esp_err_t ftp_read_reply(solar_os_ftp_session_t *session, int *code_out)
                 return err;
             }
             strlcpy(session->reply, line, sizeof(session->reply));
-            if (line[0] == (char)('0' + code / 100) &&
+            if (strlen(line) >= 4U && line[0] == (char)('0' + code / 100) &&
                 line[1] == (char)('0' + (code / 10) % 10) &&
                 line[2] == (char)('0' + code % 10) && line[3] == ' ') {
                 break;
@@ -200,13 +163,22 @@ static esp_err_t ftp_command(solar_os_ftp_session_t *session,
                              const char *format,
                              ...)
 {
-    char command[FTP_COMMAND_MAX];
+    char short_command[128];
     va_list args;
     va_start(args, format);
-    const int written = vsnprintf(command, sizeof(command) - 2U, format, args);
+    const int written = vsnprintf(short_command, sizeof(short_command) - 1U, format, args);
     va_end(args);
-    if (written < 0 || (size_t)written >= sizeof(command) - 2U) {
+    if (written < 0 || (size_t)written >= SOLAR_OS_STORAGE_LONG_PATH_MAX + 8U) {
         return ESP_ERR_INVALID_SIZE;
+    }
+    char *command = short_command;
+    if ((size_t)written + 2U > sizeof(short_command)) {
+        command = solar_os_memory_alloc((size_t)written + 2U,
+                                         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "ftp.command");
+        if (command == NULL) return ESP_ERR_NO_MEM;
+        va_start(args, format);
+        (void)vsnprintf(command, (size_t)written + 1U, format, args);
+        va_end(args);
     }
     command[written] = '\r';
     command[written + 1] = '\n';
@@ -214,6 +186,7 @@ static esp_err_t ftp_command(solar_os_ftp_session_t *session,
                                        session->control_fd,
                                        command,
                                        (size_t)written + 2U);
+    if (command != short_command) solar_os_memory_free(command);
     return err == ESP_OK ? ftp_read_reply(session, code_out) : err;
 }
 
@@ -500,7 +473,7 @@ typedef struct {
     solar_os_ftp_entry_fn_t callback;
     void *user;
     bool mlsd;
-    char pending[FTP_LINE_MAX];
+    char *pending;
     size_t pending_len;
     size_t emitted;
 } ftp_list_parser_t;
@@ -535,16 +508,16 @@ static bool ftp_emit_mlsd(ftp_list_parser_t *parser, char *line)
     if (*name == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
         return true;
     }
-    solar_os_ftp_entry_t entry = {0};
-    if (strchr(name, '/') || strchr(name, '\\') ||
-        strlcpy(entry.name, name, sizeof(entry.name)) >= sizeof(entry.name)) return false;
+    if (!ftp_safe_argument(name) || strchr(name, '/') || strchr(name, '\\') ||
+        strlen(name) >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return false;
+    solar_os_ftp_entry_t entry = {.name = name};
     char *save = NULL;
     for (char *fact = strtok_r(line, ";", &save); fact != NULL;
          fact = strtok_r(NULL, ";", &save)) {
         if (strncasecmp(fact, "type=", 5) == 0) {
-            entry.is_directory = strcasecmp(fact + 5, "dir") == 0 ||
-                strcasecmp(fact + 5, "cdir") == 0 ||
-                strcasecmp(fact + 5, "pdir") == 0;
+            if (strcasecmp(fact + 5, "cdir") == 0 ||
+                strcasecmp(fact + 5, "pdir") == 0) return true;
+            entry.is_directory = strcasecmp(fact + 5, "dir") == 0;
         } else if (strncasecmp(fact, "size=", 5) == 0) {
             (void)ftp_parse_uint64(fact + 5, &entry.size);
         }
@@ -579,15 +552,14 @@ static bool ftp_emit_list(ftp_list_parser_t *parser, char *line)
             *p++ = '\0';
         }
     }
-    while (*p == ' ') {
-        p++;
-    }
     if (count < 8U || *p == '\0') {
         return true;
     }
     (void)ftp_parse_uint64(fields[4], &entry.size);
-    if (strchr(p, '/') || strchr(p, '\\') ||
-        strlcpy(entry.name, p, sizeof(entry.name)) >= sizeof(entry.name)) return false;
+    if (strcmp(p, ".") == 0 || strcmp(p, "..") == 0) return true;
+    if (!ftp_safe_argument(p) || strchr(p, '/') || strchr(p, '\\') ||
+        strlen(p) >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return false;
+    entry.name = p;
     const bool accepted = parser->callback == NULL ||
         parser->callback(&entry, parser->user);
     if (accepted) {
@@ -610,7 +582,7 @@ static bool ftp_list_feed(ftp_list_parser_t *parser, const uint8_t *data, size_t
             if (!keep) {
                 return false;
             }
-        } else if (data[i] != '\0' && parser->pending_len + 1U < sizeof(parser->pending)) {
+        } else if (data[i] != '\0' && parser->pending_len + 1U < FTP_LONG_LINE_MAX) {
             parser->pending[parser->pending_len++] = (char)data[i];
         } else {
             return false;
@@ -667,17 +639,18 @@ esp_err_t solar_os_ftp_list(solar_os_ftp_session_t *session,
         .user = entry_user,
         .mlsd = true,
     };
+    parser.pending = solar_os_memory_alloc(FTP_LONG_LINE_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "ftp.list-line");
+    if (parser.pending == NULL) return ESP_ERR_NO_MEM;
+
     esp_err_t err = ftp_list_once(session, "MLSD", path, &parser);
-    if (err == ESP_OK) {
-        return ESP_OK;
+    if (err != ESP_OK && parser.emitted == 0 && err != ESP_ERR_INVALID_SIZE) {
+        parser.pending_len = 0;
+        parser.mlsd = false;
+        err = ftp_list_once(session, "LIST", path, &parser);
     }
-    if (parser.emitted > 0 || err == ESP_ERR_INVALID_SIZE) {
-        return err;
-    }
-    memset(&parser.pending, 0, sizeof(parser.pending));
-    parser.pending_len = 0;
-    parser.mlsd = false;
-    return ftp_list_once(session, "LIST", path, &parser);
+    solar_os_memory_free(parser.pending);
+    return err;
 }
 
 esp_err_t solar_os_ftp_download(solar_os_ftp_session_t *session,
@@ -693,20 +666,11 @@ esp_err_t solar_os_ftp_download(solar_os_ftp_session_t *session,
     if (stat(local_path, &active_info) == 0 && !S_ISREG(active_info.st_mode)) {
         return ESP_ERR_INVALID_STATE;
     }
-    char staged_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char backup_path[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t err = ftp_staging_paths(local_path,
-                                      staged_path,
-                                      sizeof(staged_path),
-                                      backup_path,
-                                      sizeof(backup_path));
-    if (err != ESP_OK) {
-        return err;
-    }
-    FILE *file = fopen(staged_path, "wb");
-    if (file == NULL) {
-        return ESP_FAIL;
-    }
+    char *staged_path = NULL;
+    char *backup_path = NULL;
+    FILE *file = NULL;
+    esp_err_t err = solar_os_storage_stage_file(local_path, &staged_path, &backup_path, &file);
+    if (err != ESP_OK) return err;
     int data_fd = -1;
     err = ftp_begin_data_command(session, &data_fd, "RETR", remote_path);
     uint8_t *buffer = solar_os_memory_alloc(FTP_IO_CHUNK,
@@ -745,12 +709,15 @@ esp_err_t solar_os_ftp_download(solar_os_ftp_session_t *session,
         err = ESP_FAIL;
     }
     err = ftp_finish_data(session, &data_fd, err);
+    if (err == ESP_OK) err = solar_os_storage_check_destination(local_path);
     if (err == ESP_OK) {
         err = solar_os_storage_replace_file(staged_path, local_path, backup_path);
     }
     if (err != ESP_OK) {
         (void)solar_os_storage_remove(staged_path);
     }
+    solar_os_memory_free(staged_path);
+    solar_os_memory_free(backup_path);
     return err;
 }
 

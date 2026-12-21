@@ -5,8 +5,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#define SOLAR_OS_REMOTE_FILE_NAME_MAX 96
-#define SOLAR_OS_STORAGE_PATH_MAX 128
 #define FTP_APP_PANEL_MIN_WIDTH 18U
 enum { FTP_APP_INPUT_NONE, FTP_APP_INPUT_MKDIR };
 static struct {

@@ -31,7 +31,7 @@ typedef struct {
     bool remote;
     char username[SOLAR_OS_SSH_USERNAME_MAX];
     char host[SOLAR_OS_SSH_HOST_MAX];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
 } sftpsync_target_t;
 
 typedef struct {
@@ -41,8 +41,8 @@ typedef struct {
     sftpsync_app_mode_t mode;
     char host[SOLAR_OS_SSH_HOST_MAX];
     char username[SOLAR_OS_SSH_USERNAME_MAX];
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char remote_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char password[SOLAR_OS_SSH_PASSWORD_MAX];
     uint16_t port;
     bool recursive;

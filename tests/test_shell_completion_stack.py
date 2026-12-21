@@ -51,7 +51,7 @@ class ShellCompletionStackTest(unittest.TestCase):
             subprocess.run(['cc','-std=c11','-Os','-g','-Wall','-Wextra','-Werror',
                 '-Wno-format-truncation',  # Completion clamps output to the shell line capacity.
                 '-fsanitize=address,undefined','-fno-omit-frame-pointer',
-                '-I'+str(ROOT/'src/shell'),str(file),str(ROOT/'src/shell/solar_os_shell_completion.c'),
+                '-I'+str(ROOT/'src/shell'),'-I'+str(ROOT/'src/services'),'-I'+str(ROOT/'include'),str(file),str(ROOT/'src/shell/solar_os_shell_completion.c'),
                 '-o',str(binary)],check=True)
             subprocess.run([str(binary)],check=True)
 

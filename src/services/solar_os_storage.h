@@ -7,10 +7,9 @@
 #include <stdio.h>
 
 #include "esp_err.h"
+#include "solar_os_path_limits.h"
 
 #define SOLAR_OS_STORAGE_PATH_MAX 160
-#define SOLAR_OS_STORAGE_FILENAME_UTF8_MAX 766U
-#define SOLAR_OS_STORAGE_LONG_PATH_MAX 1024U
 #define SOLAR_OS_STORAGE_BLOCK_NAME_MAX 12
 #define SOLAR_OS_STORAGE_FS_NAME_MAX 8
 #define SOLAR_OS_STORAGE_TYPE_NAME_MAX 12
@@ -158,6 +157,14 @@ esp_err_t solar_os_storage_exists(const char *path, bool *exists);
 /* Like readdir, but copies the whole filename into caller-owned storage.
  * Returns 1 for an entry, 0 at end of directory, or -1 with errno set. */
 int solar_os_storage_read_dir(DIR *dir, char *name, size_t capacity, unsigned char *type);
+/* Join a directory and an already parsed name without reinterpreting either.
+ * The output may be the directory buffer itself. */
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name);
+typedef esp_err_t (*solar_os_storage_directory_visitor_fn)(const char *name,
+    const solar_os_storage_metadata_t *metadata, void *user);
+/* The visitor borrows the complete name and metadata for the duration of the call. */
+esp_err_t solar_os_storage_scan_directory(const char *path, size_t cursor, size_t limit,
+    solar_os_storage_directory_visitor_fn visitor, void *user, size_t *next_cursor, bool *has_more);
 esp_err_t solar_os_storage_scandir(const char *path,
                                    size_t cursor,
                                    size_t limit,
@@ -175,8 +182,14 @@ esp_err_t solar_os_storage_sibling_path(const char *path,
                                         const char *suffix,
                                         char *out,
                                         size_t out_len);
-// Replaces active_path with an already-written and synced staged file. The
-// previous active file is restored if the staged rename fails.
+/* Reject destinations whose FAT spelling would resolve to a different name. */
+esp_err_t solar_os_storage_check_destination(const char *path);
+/* Allocate a sibling path from a complete replacement basename. */
+esp_err_t solar_os_storage_alloc_sibling(const char *path, const char *name, char **out);
+/* Open a new staging file exclusively. Caller owns the file and both paths. */
+esp_err_t solar_os_storage_stage_file(const char *path, char **staged, char **backup, FILE **file);
+
+/* Publish a synced staging file and restore the active file if the rename fails. */
 esp_err_t solar_os_storage_replace_file(const char *staged_path,
                                         const char *active_path,
                                         const char *backup_path);

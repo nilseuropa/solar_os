@@ -85,9 +85,15 @@ void solar_os_sftp_disconnect(solar_os_sftp_session_t *state) { assert(state); f
 const char *solar_os_sftp_last_error(const solar_os_sftp_session_t *state) { return state ? "last error" : "not connected"; }
 esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *state, const char *path, solar_os_sftp_entry_fn_t visitor, void *user)
 {
-    assert(state && !strcmp(path, "/remote"));
-    solar_os_sftp_entry_t entry = {.size = UINT64_C(5000000000), .is_directory = true}; strcpy(entry.name, "entry");
-    (void)visitor(&entry, user); return ESP_OK;
+    assert(state && (!strcmp(path, "/remote") || !strcmp(path, "/long")));
+    char long_name[200];
+    memset(long_name, 'a', sizeof(long_name) - 1U);
+    long_name[sizeof(long_name) - 1U] = '\0';
+    const solar_os_sftp_entry_t entry = {
+        .name = !strcmp(path, "/long") ? long_name : "entry",
+        .size = UINT64_C(5000000000), .is_directory = true,
+    };
+    return visitor(&entry, user) ? ESP_OK : ESP_ERR_NO_MEM;
 }
 esp_err_t solar_os_sftp_download(solar_os_sftp_session_t *state, const char *remote, const char *local, solar_os_sftp_progress_fn_t progress, void *user)
 {
@@ -227,6 +233,8 @@ int main(void)
     assert(!sftp->cancel(sftp_context, false)); assert(!sftp->connect(sftp_context, &options, 42));
     assert(sftp->connect(sftp_context, &options, 42) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
     assert(!sftp->list(sftp_context, "/remote", visit, &visits) && visits == 1);
+    assert(sftp->list(sftp_context, "/long", visit, &visits) == SOLAR_OS_NATIVE_ERROR_INVALID_SIZE);
+    assert(visits == 1);
     assert(!sftp->download(sftp_context, "/remote", "/local", progress, &progress_calls) && progress_calls == 1);
     test_ftp();
     assert(!sftp->cancel(sftp_context, true));

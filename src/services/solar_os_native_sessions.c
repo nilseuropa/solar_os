@@ -166,13 +166,17 @@ static int session_open_display_app(const solar_os_native_display_app_request_v1
     if (argc < app->min_argc || (app->max_argc && argc > app->max_argc))
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
 
+    const size_t name_size = strlen(app->name) + 1U;
+    size_t bytes = name_size;
     for (size_t i = 1; i < argc; ++i) {
         const char *arg = request->arguments[i - 1];
         if (!arg) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-        if (strlen(arg) >= SOLAR_OS_APP_ARG_LEN) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+        const size_t length = strlen(arg) + 1U;
+        if (length > SOLAR_OS_APP_ARGS_CAPACITY - bytes) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+        bytes += length;
     }
     solar_os_context_t *ctx = solar_os_application_context();
-    char directory[SOLAR_OS_APP_ARG_LEN] = {0};
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
     if (!request->cwd) {
         const esp_err_t error = ctx ? solar_os_shell_resolve_path(ctx, NULL, directory, sizeof(directory)) :
             solar_os_storage_resolve_path_at(NULL, NULL, directory, sizeof(directory));
@@ -194,17 +198,17 @@ static int session_open_display_app(const solar_os_native_display_app_request_v1
     }
     /* Input strings can refer to the launching application's argument buffer.
      * The scheduler replaces that buffer while it starts the requested app. */
-    const size_t name_size = strlen(app->name) + 1;
-    if (name_size > SOLAR_OS_APP_ARG_LEN) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
-    char (*storage)[SOLAR_OS_APP_ARG_LEN] = solar_os_memory_alloc(argc * SOLAR_OS_APP_ARG_LEN,
-        SOLAR_OS_MEMORY_TRANSIENT, "session.launch.args");
+    char *storage = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_TRANSIENT, "session.launch.args");
     if (!storage) return SOLAR_OS_NATIVE_ERROR_NO_MEMORY;
-    char *argv[SOLAR_OS_APP_ARG_MAX] = {storage[0]};
-    memcpy(storage[0], app->name, name_size);
+    char *argv[SOLAR_OS_APP_ARG_MAX] = {storage};
+    memcpy(storage, app->name, name_size);
+    char *cursor = storage + name_size;
     for (size_t i = 1; i < argc; ++i) {
-        argv[i] = storage[i];
         const char *arg = request->arguments[i - 1];
-        memcpy(argv[i], arg, strlen(arg) + 1);
+        const size_t length = strlen(arg) + 1U;
+        argv[i] = cursor;
+        memcpy(cursor, arg, length);
+        cursor += length;
     }
     uint8_t id = 0;
     const esp_err_t error = solar_os_sessions_create_display_app_at(app->app, request->display,

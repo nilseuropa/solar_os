@@ -16,8 +16,8 @@
 #include "solar_os_storage.h"
 #include "solar_os_work.h"
 
-#define HTTPD_JOB_ROOT_MAX SOLAR_OS_STORAGE_PATH_MAX
-#define HTTPD_JOB_PATH_MAX 256
+#define HTTPD_JOB_ROOT_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
+#define HTTPD_JOB_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define HTTPD_JOB_CHUNK_SIZE 1024
 #define HTTPD_JOB_ROUTE_OWNER "job:httpd"
 
@@ -87,6 +87,7 @@ static bool uri_to_relative_path(const char *uri, char *out, size_t out_len)
     while (*src != '\0' && *src != '?' && *src != '#') {
         char ch = *src++;
         if (ch == '%') {
+            if (src[0] == '\0' || src[1] == '\0') return false;
             const int hi = hex_value(src[0]);
             const int lo = hex_value(src[1]);
             if (hi < 0 || lo < 0) {
@@ -96,7 +97,7 @@ static bool uri_to_relative_path(const char *uri, char *out, size_t out_len)
             src += 2;
         }
 
-        if (ch == '\0' || ch == '\\') {
+        if ((unsigned char)ch < ' ' || ch == '\\') {
             return false;
         }
         if (out_pos + 1 >= out_len) {
@@ -301,23 +302,23 @@ static esp_err_t send_file(httpd_req_t *req, const char *path)
 
 static esp_err_t redirect_to_slash(httpd_req_t *req)
 {
-    char location[CONFIG_HTTPD_MAX_URI_LEN + 2];
     const char *query = strchr(req->uri, '?');
     const size_t path_len = query != NULL ? (size_t)(query - req->uri) : strlen(req->uri);
-    if (path_len + 2 > sizeof(location)) {
-        return httpd_resp_send_err(req, HTTPD_414_URI_TOO_LONG, "URI too long");
-    }
-
+    char *location = solar_os_memory_alloc(path_len + 2U,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "httpd.redirect");
+    if (location == NULL) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory");
     memcpy(location, req->uri, path_len);
     location[path_len] = '/';
-    location[path_len + 1] = '\0';
-
+    location[path_len + 1U] = '\0';
     (void)httpd_resp_set_status(req, "301 Moved Permanently");
     (void)httpd_resp_set_hdr(req, "Location", location);
-    return httpd_resp_sendstr(req, "redirect");
+    const esp_err_t err = httpd_resp_sendstr(req, "redirect");
+    solar_os_memory_free(location);
+    return err;
 }
 
-static esp_err_t send_directory_listing(httpd_req_t *req, const char *relative, const char *path)
+static esp_err_t send_directory_listing(httpd_req_t *req, const char *relative, const char *path,
+                                         char *child_path, char *name)
 {
     DIR *dir = opendir(path);
     if (dir == NULL) {
@@ -343,20 +344,21 @@ static esp_err_t send_directory_listing(httpd_req_t *req, const char *relative, 
         ret = httpd_resp_sendstr_chunk(req, "<a href=\"../\">../</a>");
     }
 
-    struct dirent *entry = NULL;
-    while (ret == ESP_OK && (entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+    int status = 0;
+    while (ret == ESP_OK &&
+           (status = solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
             continue;
         }
 
-        char child_path[HTTPD_JOB_PATH_MAX];
-        const bool path_ok = join_path(path, entry->d_name, child_path, sizeof(child_path));
         struct stat st;
-        const bool is_dir = path_ok && stat(child_path, &st) == 0 && S_ISDIR(st.st_mode);
+        if (!solar_os_storage_join_child(child_path, HTTPD_JOB_PATH_MAX, path, name) ||
+            stat(child_path, &st) != 0) continue;
+        const bool is_dir = S_ISDIR(st.st_mode);
 
         ret = httpd_resp_sendstr_chunk(req, "<a href=\"");
         if (ret == ESP_OK) {
-            ret = send_url_escaped(req, entry->d_name);
+            ret = send_url_escaped(req, name);
         }
         if (ret == ESP_OK && is_dir) {
             ret = httpd_resp_sendstr_chunk(req, "/");
@@ -365,7 +367,7 @@ static esp_err_t send_directory_listing(httpd_req_t *req, const char *relative, 
             ret = httpd_resp_sendstr_chunk(req, "\">");
         }
         if (ret == ESP_OK) {
-            ret = send_html_escaped(req, entry->d_name);
+            ret = send_html_escaped(req, name);
         }
         if (ret == ESP_OK && is_dir) {
             ret = httpd_resp_sendstr_chunk(req, "/");
@@ -375,6 +377,7 @@ static esp_err_t send_directory_listing(httpd_req_t *req, const char *relative, 
         }
     }
 
+    if (status < 0 && ret == ESP_OK) ret = ESP_FAIL;
     closedir(dir);
 
     if (ret == ESP_OK) {
@@ -386,18 +389,17 @@ static esp_err_t send_directory_listing(httpd_req_t *req, const char *relative, 
     return ret;
 }
 
-static esp_err_t httpd_get_handler(httpd_req_t *req, void *user)
+static esp_err_t httpd_get_path(httpd_req_t *req, char *scratch)
 {
-    (void)user;
-    httpd_job.request_count++;
-
-    char relative[CONFIG_HTTPD_MAX_URI_LEN + 1];
-    if (!uri_to_relative_path(req->uri, relative, sizeof(relative))) {
+    char *relative = scratch;
+    char *path = relative + HTTPD_JOB_PATH_MAX;
+    char *child = path + HTTPD_JOB_PATH_MAX;
+    char *name = child + HTTPD_JOB_PATH_MAX;
+    if (!uri_to_relative_path(req->uri, relative, HTTPD_JOB_PATH_MAX)) {
         return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "invalid path");
     }
 
-    char path[HTTPD_JOB_PATH_MAX];
-    if (!join_path(httpd_job.root, relative, path, sizeof(path))) {
+    if (!join_path(httpd_job.root, relative, path, HTTPD_JOB_PATH_MAX)) {
         return httpd_resp_send_err(req, HTTPD_414_URI_TOO_LONG, "path too long");
     }
 
@@ -413,16 +415,15 @@ static esp_err_t httpd_get_handler(httpd_req_t *req, void *user)
             return redirect_to_slash(req);
         }
 
-        char index_path[HTTPD_JOB_PATH_MAX];
-        if (join_path(path, "index.html", index_path, sizeof(index_path)) &&
-            stat(index_path, &st) == 0 &&
+        if (solar_os_storage_join_child(child, HTTPD_JOB_PATH_MAX, path, "index.html") &&
+            stat(child, &st) == 0 &&
             S_ISREG(st.st_mode)) {
             httpd_job.file_count++;
-            return send_file(req, index_path);
+            return send_file(req, child);
         }
 
         httpd_job.listing_count++;
-        return send_directory_listing(req, relative, path);
+        return send_directory_listing(req, relative, path, child, name);
     }
 
     if (!S_ISREG(st.st_mode)) {
@@ -431,6 +432,18 @@ static esp_err_t httpd_get_handler(httpd_req_t *req, void *user)
 
     httpd_job.file_count++;
     return send_file(req, path);
+}
+
+static esp_err_t httpd_get_handler(httpd_req_t *req, void *user)
+{
+    (void)user;
+    httpd_job.request_count++;
+    char *scratch = solar_os_memory_alloc(3U * HTTPD_JOB_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "httpd.path");
+    if (scratch == NULL) return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "out of memory");
+    const esp_err_t err = httpd_get_path(req, scratch);
+    solar_os_memory_free(scratch);
+    return err;
 }
 
 static esp_err_t httpd_job_start(solar_os_context_t *ctx, int argc, char **argv)

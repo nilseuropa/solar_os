@@ -30,14 +30,16 @@ bool solar_os_shell_completion_needs_trailing_space(const char *match)
     return match[strlen(match) - 1U] != '=';
 }
 
-bool solar_os_shell_completion_parse(const char *input,
+static bool completion_parse(const char *input,
                                      size_t input_len,
                                      char *tokens,
                                      size_t token_size,
                                      size_t token_capacity,
                                      size_t *starts,
                                      size_t *count,
-                                     bool *trailing_space)
+                                     bool *trailing_space,
+                                     char **packed,
+                                     size_t packed_capacity)
 {
     if (input == NULL || tokens == NULL || token_size == 0U ||
         token_capacity == 0U || starts == NULL || count == NULL ||
@@ -46,6 +48,7 @@ bool solar_os_shell_completion_parse(const char *input,
     }
 
     size_t pos = 0U;
+    size_t used = 0U;
     *count = 0U;
     *trailing_space = false;
 
@@ -63,7 +66,9 @@ bool solar_os_shell_completion_parse(const char *input,
         }
 
         starts[*count] = pos;
-        char *token = tokens + (*count * token_size);
+        char *token = tokens + (packed != NULL ? used : *count * token_size);
+        const size_t available = packed != NULL ? packed_capacity - used : token_size;
+        if (available == 0U) return false;
         size_t token_len = 0U;
         char quote = '\0';
         while (pos < input_len) {
@@ -86,16 +91,36 @@ bool solar_os_shell_completion_parse(const char *input,
             } else {
                 pos++;
             }
-            if (token_len + 1U >= token_size) {
+            if (token_len + 1U >= available) {
                 return false;
             }
             token[token_len++] = ch;
         }
         token[token_len] = '\0';
+        if (packed != NULL) {
+            packed[*count] = token;
+            used += token_len + 1U;
+        }
         (*count)++;
     }
 
     return true;
+}
+
+bool solar_os_shell_completion_parse(const char *input, size_t input_len, char *tokens,
+    size_t token_size, size_t token_capacity, size_t *starts, size_t *count, bool *trailing_space)
+{
+    return completion_parse(input, input_len, tokens, token_size, token_capacity,
+                            starts, count, trailing_space, NULL, 0U);
+}
+
+bool solar_os_shell_completion_parse_packed(const char *input, size_t input_len,
+    char *storage, size_t storage_size, char **tokens, size_t token_capacity,
+    size_t *starts, size_t *count, bool *trailing_space)
+{
+    if (tokens == NULL) return false;
+    return completion_parse(input, input_len, storage, storage_size, token_capacity,
+                            starts, count, trailing_space, tokens, storage_size);
 }
 
 bool solar_os_shell_completion_encode_token(const char *token,

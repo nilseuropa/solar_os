@@ -17,6 +17,7 @@
 #include "freertos/task.h"
 #include "miniz.h"
 #include "solar_os_memory.h"
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_storage.h"
 
 #define ZIP_LOCAL_FILE_HEADER_SIGNATURE 0x04034b50UL
@@ -26,6 +27,7 @@
 #define ZIP_METHOD_STORE 0U
 #define ZIP_METHOD_DEFLATE 8U
 #define ZIP_GP_FLAG_ENCRYPTED 0x0001U
+#define ZIP_GP_FLAG_UTF8 0x0800U
 
 #define ZIP_LOCAL_HEADER_LEN 30U
 #define ZIP_CENTRAL_HEADER_LEN 46U
@@ -33,8 +35,8 @@
 #define ZIP_EOCD_SEARCH_MAX (UINT16_MAX + ZIP_EOCD_LEN)
 #define ZIP_IO_BUFFER_SIZE 4096U
 #define ZIP_INFLATE_DICT_SIZE TINFL_LZ_DICT_SIZE
-#define ZIP_NAME_MAX SOLAR_OS_STORAGE_PATH_MAX
-#define ZIP_STAGE_PATH_MAX (SOLAR_OS_STORAGE_PATH_MAX + 32U)
+#define ZIP_NAME_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 1U)
+#define ZIP_STAGE_PATH_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 32U)
 
 static atomic_flag zip_writing = ATOMIC_FLAG_INIT;
 static uint32_t zip_stage_sequence;
@@ -51,7 +53,7 @@ static void zip_yield(void)
 }
 
 typedef struct {
-    char name[ZIP_NAME_MAX];
+    const char *name;
     uint32_t crc32;
     uint32_t compressed_size;
     uint32_t uncompressed_size;
@@ -173,19 +175,6 @@ static bool zip_join_path(char *out, size_t out_len, const char *dir, const char
     return written >= 0 && (size_t)written < out_len;
 }
 
-static bool zip_join_archive_name(char *out, size_t out_len, const char *dir, const char *name)
-{
-    if (out == NULL || out_len == 0 || dir == NULL || name == NULL) {
-        return false;
-    }
-
-    const size_t dir_len = strlen(dir);
-    const int written = (dir_len > 0 && dir[dir_len - 1] == '/') ?
-        snprintf(out, out_len, "%s%s", dir, name) :
-        snprintf(out, out_len, "%s/%s", dir, name);
-    return written >= 0 && (size_t)written < out_len;
-}
-
 static bool zip_name_is_safe(const char *name)
 {
     if (name == NULL || name[0] == '\0' || name[0] == '/' || name[0] == '\\') {
@@ -223,7 +212,7 @@ static esp_err_t zip_mkdir_p(const char *path)
         return ESP_ERR_INVALID_ARG;
     }
 
-    char work[SOLAR_OS_STORAGE_PATH_MAX];
+    char work[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char mount[SOLAR_OS_STORAGE_MOUNT_POINT_MAX];
     if (strlcpy(work, path, sizeof(work)) >= sizeof(work) ||
         solar_os_storage_path_mount_point(work, mount, sizeof(mount)) != ESP_OK) {
@@ -259,7 +248,7 @@ static esp_err_t zip_mkdir_p(const char *path)
 
 static esp_err_t zip_mkdir_parent(const char *path)
 {
-    char parent[SOLAR_OS_STORAGE_PATH_MAX];
+    char parent[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (path == NULL || strlcpy(parent, path, sizeof(parent)) >= sizeof(parent)) {
         errno = ENAMETOOLONG;
         return ESP_ERR_INVALID_SIZE;
@@ -298,9 +287,8 @@ static esp_err_t zip_stage_open(const char *path, zip_stage_t *stage, FILE **fil
             if (errno == EEXIST) continue;
             return ESP_FAIL;
         }
-        const char *backup_name = !strcasecmp(slash + 1, ".previous") ? ".backup" : ".previous";
-        if (!zip_join_path(stage->output, sizeof(stage->output), stage->directory, slash + 1) ||
-            !zip_join_path(stage->backup, sizeof(stage->backup), stage->directory, backup_name)) {
+        if (!zip_join_path(stage->output, sizeof(stage->output), stage->directory, "new") ||
+            !zip_join_path(stage->backup, sizeof(stage->backup), stage->directory, "previous")) {
             (void)rmdir(stage->directory);
             return ESP_ERR_INVALID_SIZE;
         }
@@ -323,6 +311,7 @@ static esp_err_t zip_stage_finish(FILE *file, const zip_stage_t *stage,
         output_errno = errno;
         status = ESP_FAIL;
     }
+    if (status == ESP_OK) status = solar_os_storage_check_destination(path);
     if (status == ESP_OK) {
         status = solar_os_storage_replace_file(stage->output, path, stage->backup);
         output_errno = errno;
@@ -402,8 +391,25 @@ static esp_err_t zip_writer_add_meta(zip_writer_t *writer, const zip_entry_meta_
         writer->entry_capacity = new_capacity;
     }
 
-    writer->entries[writer->entry_count++] = *meta;
+    const size_t bytes = strlen(meta->name) + 1U;
+    char *name = zip_malloc(bytes);
+    if (name == NULL) return ESP_ERR_NO_MEM;
+    memcpy(name, meta->name, bytes);
+    zip_entry_meta_t *entry = &writer->entries[writer->entry_count++];
+    *entry = *meta;
+    entry->name = name;
     return ESP_OK;
+}
+
+static uint16_t zip_filename_flags(const char *name, size_t length)
+{
+    for (size_t offset = 0; offset < length;) {
+        uint32_t codepoint;
+        const size_t bytes = solar_os_ui_utf8_decode_checked(name + offset, length - offset, &codepoint);
+        if (bytes == 0) return 0U;
+        offset += bytes;
+    }
+    return ZIP_GP_FLAG_UTF8;
 }
 
 static bool zip_write_local_header(FILE *file,
@@ -420,7 +426,7 @@ static bool zip_write_local_header(FILE *file,
 
     return zip_write_u32(file, ZIP_LOCAL_FILE_HEADER_SIGNATURE) &&
            zip_write_u16(file, method == ZIP_METHOD_DEFLATE ? 20 : 10) &&
-           zip_write_u16(file, 0) &&
+           zip_write_u16(file, zip_filename_flags(name, name_len)) &&
            zip_write_u16(file, method) &&
            zip_write_u16(file, 0) &&
            zip_write_u16(file, 0) &&
@@ -572,11 +578,11 @@ static esp_err_t zip_add_directory_entry(zip_writer_t *writer, const char *archi
     }
 
     zip_entry_meta_t meta = {
+        .name = dir_name,
         .method = ZIP_METHOD_STORE,
         .directory = true,
     };
-    if (strlcpy(meta.name, dir_name, sizeof(meta.name)) >= sizeof(meta.name) ||
-        !zip_tell_u32(writer->file, &meta.local_offset) ||
+    if (!zip_tell_u32(writer->file, &meta.local_offset) ||
         !zip_write_local_header(writer->file, meta.name, meta.method, 0, 0, 0)) {
         return ESP_FAIL;
     }
@@ -598,13 +604,13 @@ static esp_err_t zip_add_file_entry(zip_writer_t *writer,
     }
 
     zip_entry_meta_t meta = {
+        .name = archive_name,
         .method = writer->options != NULL && writer->options->store_only ?
             ZIP_METHOD_STORE :
             ZIP_METHOD_DEFLATE,
         .directory = false,
     };
-    if (strlcpy(meta.name, archive_name, sizeof(meta.name)) >= sizeof(meta.name) ||
-        !zip_tell_u32(writer->file, &meta.local_offset) ||
+    if (!zip_tell_u32(writer->file, &meta.local_offset) ||
         !zip_write_local_header(writer->file, meta.name, meta.method, 0, 0, 0)) {
         fclose(source);
         return ESP_FAIL;
@@ -649,60 +655,89 @@ static esp_err_t zip_add_file_entry(zip_writer_t *writer,
     return ret;
 }
 
-static esp_err_t zip_add_path(zip_writer_t *writer,
-                              const char *source_path,
-                              const char *archive_name)
+typedef struct zip_walk_frame {
+    struct zip_walk_frame *parent;
+    DIR *dir;
+    size_t source_length;
+    size_t archive_length;
+} zip_walk_frame_t;
+
+static esp_err_t zip_add_path(zip_writer_t *writer, const char *source_path, const char *archive_name)
 {
-    if (!strcmp(source_path, writer->archive_path) ||
-        !strcmp(source_path, writer->stage_directory)) return ESP_OK;
-    if (!zip_name_is_safe(archive_name)) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    char *source = zip_malloc(SOLAR_OS_STORAGE_LONG_PATH_MAX + ZIP_NAME_MAX +
+                              SOLAR_OS_STORAGE_FILENAME_UTF8_MAX);
+    if (source == NULL) return ESP_ERR_NO_MEM;
+    char *archive = source + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    char *name = archive + ZIP_NAME_MAX;
+    strcpy(source, source_path);
+    strcpy(archive, archive_name);
 
-    struct stat st;
-    if (stat(source_path, &st) != 0) {
-        return ESP_FAIL;
-    }
-
-    if (!S_ISDIR(st.st_mode)) {
-        return zip_add_file_entry(writer, source_path, archive_name);
-    }
-
-    esp_err_t ret = zip_add_directory_entry(writer, archive_name);
-    if (ret != ESP_OK) {
-        return ret;
-    }
-
-    DIR *dir = opendir(source_path);
-    if (dir == NULL) {
-        return ESP_FAIL;
-    }
-
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
+    zip_walk_frame_t *top = NULL;
+    esp_err_t err = ESP_OK;
+    bool visit = true;
+    do {
+        if (visit && strcmp(source, writer->archive_path) != 0 &&
+            strcmp(source, writer->stage_directory) != 0) {
+            struct stat st;
+            if (!zip_name_is_safe(archive)) {
+                err = ESP_ERR_INVALID_ARG;
+            } else if (stat(source, &st) != 0) {
+                err = ESP_FAIL;
+            } else if (!S_ISDIR(st.st_mode)) {
+                err = zip_add_file_entry(writer, source, archive);
+            } else {
+                err = zip_add_directory_entry(writer, archive);
+                if (err == ESP_OK) {
+                    zip_walk_frame_t *frame = zip_malloc(sizeof(*frame));
+                    if (frame == NULL) {
+                        err = ESP_ERR_NO_MEM;
+                    } else {
+                        DIR *dir = opendir(source);
+                        if (dir == NULL) {
+                            solar_os_memory_free(frame);
+                            err = ESP_FAIL;
+                        } else {
+                            *frame = (zip_walk_frame_t){top, dir, strlen(source), strlen(archive)};
+                            top = frame;
+                        }
+                    }
+                }
+            }
         }
-
-        char child_path[SOLAR_OS_STORAGE_PATH_MAX];
-        char child_name[ZIP_NAME_MAX];
-        if (!zip_join_path(child_path, sizeof(child_path), source_path, entry->d_name) ||
-            !zip_join_archive_name(child_name, sizeof(child_name), archive_name, entry->d_name)) {
-            ret = ESP_ERR_INVALID_SIZE;
-            break;
-        }
-
-        ret = zip_add_path(writer, child_path, child_name);
-        if (ret != ESP_OK) {
-            break;
+        visit = false;
+        if (err == ESP_OK && top != NULL) {
+            source[top->source_length] = '\0';
+            archive[top->archive_length] = '\0';
+            const int status = solar_os_storage_read_dir(top->dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL);
+            if (status == 0) {
+                closedir(top->dir);
+                zip_walk_frame_t *previous = top->parent;
+                solar_os_memory_free(top);
+                top = previous;
+            } else if (status < 0) {
+                err = errno == ENAMETOOLONG ? ESP_ERR_INVALID_SIZE : ESP_FAIL;
+            } else if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
+                if (!solar_os_storage_join_child(source, SOLAR_OS_STORAGE_LONG_PATH_MAX, source, name) ||
+                    !solar_os_storage_join_child(archive, ZIP_NAME_MAX - 1U, archive, name)) {
+                    err = ESP_ERR_INVALID_SIZE;
+                } else {
+                    visit = true;
+                }
+            }
         }
         zip_yield();
-    }
+    } while (err == ESP_OK && (top != NULL || visit));
 
     const int saved_errno = errno;
-    closedir(dir);
+    while (top != NULL) {
+        closedir(top->dir);
+        zip_walk_frame_t *previous = top->parent;
+        solar_os_memory_free(top);
+        top = previous;
+    }
+    solar_os_memory_free(source);
     errno = saved_errno;
-    return ret;
+    return err;
 }
 
 static bool zip_write_central_entry(FILE *file, const zip_entry_meta_t *entry)
@@ -716,7 +751,7 @@ static bool zip_write_central_entry(FILE *file, const zip_entry_meta_t *entry)
     return zip_write_u32(file, ZIP_CENTRAL_DIRECTORY_SIGNATURE) &&
            zip_write_u16(file, 20) &&
            zip_write_u16(file, entry->method == ZIP_METHOD_DEFLATE ? 20 : 10) &&
-           zip_write_u16(file, 0) &&
+           zip_write_u16(file, zip_filename_flags(entry->name, name_len)) &&
            zip_write_u16(file, entry->method) &&
            zip_write_u16(file, 0) &&
            zip_write_u16(file, 0) &&
@@ -1262,10 +1297,13 @@ static esp_err_t zip_extract_entry(zip_reader_t *reader,
                                    uint8_t *input,
                                    uint8_t *dict)
 {
-    char out_path[SOLAR_OS_STORAGE_PATH_MAX];
-    if (!zip_join_path(out_path, sizeof(out_path), dest_dir, entry->name)) {
+    char out_path[SOLAR_OS_STORAGE_LONG_PATH_MAX + 1U];
+    if (!solar_os_storage_join_child(out_path, sizeof(out_path), dest_dir, entry->name)) {
         return ESP_ERR_INVALID_SIZE;
     }
+    size_t length = strlen(out_path);
+    if (entry->directory && length > 0 && out_path[length - 1U] == '/') out_path[--length] = '\0';
+    if (length >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
 
     if (!strcmp(out_path, reader->archive_path)) return ESP_ERR_INVALID_ARG;
     if (entry->directory) {
@@ -1329,7 +1367,7 @@ static esp_err_t zip_create(const char *archive_path,
         return ESP_ERR_INVALID_ARG;
     }
 
-    char archive[SOLAR_OS_STORAGE_PATH_MAX];
+    char archive[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const esp_err_t normalized = solar_os_storage_normalize_path(archive_path, archive, sizeof(archive));
     if (normalized != ESP_OK) return normalized;
 
@@ -1356,7 +1394,7 @@ static esp_err_t zip_create(const char *archive_path,
             break;
         }
 
-        char source[SOLAR_OS_STORAGE_PATH_MAX];
+        char source[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         ret = solar_os_storage_normalize_path(source_paths[i], source, sizeof(source));
         if (ret != ESP_OK) break;
         const char *base = zip_path_basename(source);
@@ -1372,6 +1410,7 @@ static esp_err_t zip_create(const char *archive_path,
     }
 
     if (writer.file) ret = zip_stage_finish(writer.file, &stage, archive, ret);
+    for (size_t i = 0; i < writer.entry_count; i++) solar_os_memory_free((void *)writer.entries[i].name);
     solar_os_memory_free(writer.entries);
     solar_os_memory_free(writer.in_buffer);
     solar_os_memory_free(writer.out_buffer);
@@ -1439,7 +1478,7 @@ static esp_err_t zip_extract(const char *archive_path,
         return ESP_ERR_INVALID_ARG;
     }
 
-    char archive[SOLAR_OS_STORAGE_PATH_MAX], destination[SOLAR_OS_STORAGE_PATH_MAX];
+    char archive[SOLAR_OS_STORAGE_LONG_PATH_MAX], destination[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t ret = solar_os_storage_normalize_path(archive_path, archive, sizeof(archive));
     if (ret == ESP_OK) ret = solar_os_storage_normalize_path(dest_dir, destination, sizeof(destination));
     if (ret != ESP_OK) return ret;

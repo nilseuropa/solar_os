@@ -6,11 +6,13 @@
 
 #include "esp_err.h"
 #include "solar_os_input.h"
+#include "services/solar_os_path_limits.h"
 #include "solar_os_application_types_v1.h"
 #include "solar_os_native_application_events_abi.h"
 #include "solar_os_native_application_lifecycle_abi.h"
 
-#define SOLAR_OS_APP_ARG_MAX 8
+#define SOLAR_OS_APP_ARG_MAX 12
+#define SOLAR_OS_APP_ARGS_CAPACITY (2U * SOLAR_OS_STORAGE_LONG_PATH_MAX + 512U)
 #define SOLAR_OS_APP_ARG_LEN 160
 #define SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX 160
 
@@ -67,12 +69,12 @@ typedef struct solar_os_context {
     int argc;
     union {
         char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-        char packed_argv[SOLAR_OS_APP_ARG_MAX * SOLAR_OS_APP_ARG_LEN];
+        char packed_argv[SOLAR_OS_APP_ARGS_CAPACITY];
     };
     uint16_t argv_offsets[SOLAR_OS_APP_ARG_MAX];
     bool argv_packed;
     /* Optional launch metadata. Apps copy it at start, like argc/argv. */
-    char launch_cwd[SOLAR_OS_APP_ARG_LEN];
+    char launch_cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     /* Descriptor of the app whose lifecycle callback owns this context. */
     const solar_os_app_t *app;
 } solar_os_context_t;

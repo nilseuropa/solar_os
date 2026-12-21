@@ -47,7 +47,7 @@ typedef struct {
     bool running;
     sheet_input_mode_t input_mode;
     solar_os_tui_t tui;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char display_name[SOLAR_OS_STORAGE_PATH_MAX];
     char headers[SHEET_MAX_COLS][SHEET_CELL_MAX];
     size_t col_count;

@@ -1,10 +1,20 @@
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #include "solar_os_file_search.h"
 
 static const char *names[] = {"..", "alpha", "ALPINE", "myalpha", "beta", "a.txt"};
 #define COUNT (sizeof(names) / sizeof(names[0]))
+
+void *solar_os_memory_realloc(void *ptr, size_t size, solar_os_memory_class_t kind, const char *tag)
+{
+    (void)kind;
+    (void)tag;
+    return realloc(ptr, size);
+}
+
+void solar_os_memory_free(void *ptr) { free(ptr); }
 
 static bool segment(void *user, size_t index, const char **text, size_t *length)
 {
@@ -14,7 +24,7 @@ static bool segment(void *user, size_t index, const char **text, size_t *length)
     return true;
 }
 
-static void type(solar_os_text_search_state_t *search, size_t *cursor, const char *text)
+static void type(solar_os_file_search_state_t *search, size_t *cursor, const char *text)
 {
     while (*text != '\0') {
         assert(solar_os_file_search_key(search, (uint8_t)*text++, COUNT,
@@ -42,7 +52,7 @@ int main(void)
     assert(solar_os_file_search_matches("{a,b}|c", "{a,b}|"));
     assert(solar_os_file_search_matches("", "**"));
 
-    solar_os_text_search_state_t search[2] = {0};
+    solar_os_file_search_state_t search[2] = {0};
     size_t cursor = 0;
     solar_os_file_search_begin(&search[0], COUNT, segment, NULL, &cursor);
     assert(search[0].input_active && search[0].input_len == 0);
@@ -97,16 +107,18 @@ int main(void)
     assert(!strcmp(search[1].query, "beta"));
     assert(!strcmp(search[0].query, "a?*")); /* Histories belong to each pane. */
 
-    memset(&search[0], 0, sizeof(search[0]));
+    solar_os_file_search_release(&search[0]);
     cursor = 0;
     solar_os_file_search_begin(&search[0], 0, segment, NULL, &cursor);
     assert(!search[0].input_active);
     solar_os_file_search_begin(&search[0], COUNT, segment, NULL, &cursor);
-    for (size_t i = 0; i < SOLAR_OS_TEXT_SEARCH_QUERY_MAX + 10U; i++) {
+    for (size_t i = 0; i < SOLAR_OS_STORAGE_LONG_PATH_MAX + 10U; i++) {
         type(&search[0], &cursor, "*");
     }
-    assert(search[0].input_len == SOLAR_OS_TEXT_SEARCH_QUERY_MAX - 1U);
+    assert(search[0].input_len == SOLAR_OS_STORAGE_LONG_PATH_MAX - 1U);
     assert(search[0].input[search[0].input_len] == '\0');
+    solar_os_file_search_release(&search[0]);
+    solar_os_file_search_release(&search[1]);
     puts("file quick search tests: ok");
     return 0;
 }

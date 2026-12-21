@@ -3,14 +3,18 @@
 
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
 #include <stdint.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include "esp_log.h"
+#include "esp_random.h"
 #include "ff.h"
 #include "flash_storage.h"
 #include "solar_os_board_caps.h"
@@ -41,6 +45,7 @@
 #endif
 
 #define SOLAR_OS_STORAGE_COPY_BUFFER_SIZE 512
+#define SOLAR_OS_STORAGE_FAT_NAME_UNITS_MAX 255U
 #define SOLAR_OS_STORAGE_DEFAULT_MOUNT_POINT "/sdcard"
 
 static const char *TAG = "storage";
@@ -1085,15 +1090,28 @@ esp_err_t solar_os_storage_resolve_path_at(const char *cwd,
     }
 
     char scratch[SOLAR_OS_STORAGE_PATH_MAX];
-    const size_t needed = strlen(base) + strlen(separator) + strlen(arg) + 1U;
+    const size_t base_len = strlen(base);
+    const size_t arg_len = strnlen(arg, 2U * SOLAR_OS_STORAGE_LONG_PATH_MAX);
+    const size_t needed = base_len + strlen(separator) + arg_len + 1U;
+    if (needed > 2U * SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+
+    /* Allow a temporary spelling longer than the result, for example when
+     * moving up from a directory already at the path limit. */
+    const bool copy_normalized = needed > path_len;
     char *raw = scratch;
-    if (needed > sizeof(scratch)) {
-        if (needed > path_len) return ESP_ERR_INVALID_SIZE;
-        raw = solar_os_memory_alloc(needed, SOLAR_OS_MEMORY_TRANSIENT, "storage.path");
-        if (!raw) return ESP_ERR_NO_MEM;
+    if (copy_normalized || needed > sizeof(scratch)) {
+        raw = solar_os_memory_alloc(needed + (copy_normalized ? needed : 0U),
+            SOLAR_OS_MEMORY_TRANSIENT, "storage.path");
+        if (raw == NULL) return ESP_ERR_NO_MEM;
     }
     snprintf(raw, needed, "%s%s%s", base, separator, arg);
-    const esp_err_t result = solar_os_storage_normalize_path(raw, path, path_len);
+    char *normalized = copy_normalized ? raw + needed : path;
+    esp_err_t result = solar_os_storage_normalize_path(raw, normalized, copy_normalized ? needed : path_len);
+    if (result == ESP_OK && copy_normalized) {
+        const size_t bytes = strlen(normalized) + 1U;
+        if (bytes > path_len) result = ESP_ERR_INVALID_SIZE;
+        else memcpy(path, normalized, bytes);
+    }
     if (raw != scratch) solar_os_memory_free(raw);
     return result;
 }
@@ -1101,6 +1119,18 @@ esp_err_t solar_os_storage_resolve_path_at(const char *cwd,
 esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len)
 {
     return solar_os_storage_resolve_path_at(NULL, arg, path, path_len);
+}
+
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name)
+{
+    const size_t length = strlen(directory);
+    const size_t separator = length != 0 && directory[length - 1U] != '/';
+    const size_t bytes = strlen(name) + 1U;
+    if (length >= capacity || bytes > capacity - length - separator) return false;
+    if (out != directory) memcpy(out, directory, length);
+    if (separator) out[length] = '/';
+    memcpy(out + length + separator, name, bytes);
+    return true;
 }
 
 bool solar_os_storage_fat_legacy_path(const char *path, char *legacy, size_t capacity)
@@ -1216,6 +1246,86 @@ esp_err_t solar_os_storage_exists(const char *path, bool *exists)
     return storage_errno_to_esp(errno);
 }
 
+esp_err_t solar_os_storage_scan_directory(const char *path, size_t cursor, size_t limit,
+    solar_os_storage_directory_visitor_fn visitor, void *user, size_t *next_cursor, bool *has_more)
+{
+    if (path == NULL || path[0] == '\0' || visitor == NULL || next_cursor == NULL || has_more == NULL ||
+        limit == 0U || limit > SOLAR_OS_STORAGE_SCANDIR_MAX_LIMIT || cursor > SIZE_MAX - limit) {
+        errno = EINVAL;
+        return ESP_ERR_INVALID_ARG;
+    }
+    *next_cursor = cursor;
+    *has_more = false;
+    char *child = solar_os_memory_alloc(SOLAR_OS_STORAGE_LONG_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.scan");
+    if (child == NULL) return ESP_ERR_NO_MEM;
+    char *name = child + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    DIR *directory = opendir(path);
+    if (directory == NULL) {
+        const int error = errno;
+        solar_os_memory_free(child);
+        errno = error;
+        return storage_errno_to_esp(error);
+    }
+
+    size_t index = 0;
+    int status;
+    esp_err_t result = ESP_OK;
+    while ((status = solar_os_storage_read_dir(directory, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || index++ < cursor) continue;
+        if (*next_cursor - cursor == limit) {
+            *has_more = true;
+            break;
+        }
+        if (!solar_os_storage_join_child(child, SOLAR_OS_STORAGE_LONG_PATH_MAX, path, name)) {
+            errno = ENAMETOOLONG;
+            result = ESP_ERR_INVALID_SIZE;
+            break;
+        }
+
+        struct stat info;
+        if (stat(child, &info) != 0) {
+            result = storage_errno_to_esp(errno);
+            break;
+        }
+        solar_os_storage_metadata_t metadata;
+        storage_metadata_from_stat(&info, &metadata);
+        result = visitor(name, &metadata, user);
+        if (result != ESP_OK) break;
+        (*next_cursor)++;
+    }
+    if (status < 0 && result == ESP_OK) result = storage_errno_to_esp(errno);
+    int read_errno = errno;
+    if (closedir(directory) != 0 && result == ESP_OK) {
+        read_errno = errno;
+        result = storage_errno_to_esp(errno);
+    }
+    solar_os_memory_free(child);
+    errno = read_errno;
+    return result;
+}
+
+typedef struct {
+    solar_os_storage_entry_t *entries;
+    size_t count;
+} storage_legacy_scan_t;
+
+static esp_err_t storage_legacy_scan_entry(const char *name, const solar_os_storage_metadata_t *metadata,
+                                           void *user)
+{
+    storage_legacy_scan_t *scan = user;
+    solar_os_storage_entry_t *entry = &scan->entries[scan->count];
+    const size_t bytes = strlen(name) + 1U;
+    if (bytes > sizeof(entry->name)) {
+        errno = ENAMETOOLONG;
+        return ESP_ERR_INVALID_SIZE;
+    }
+    memcpy(entry->name, name, bytes);
+    entry->metadata = *metadata;
+    scan->count++;
+    return ESP_OK;
+}
+
 esp_err_t solar_os_storage_scandir(const char *path,
                                    size_t cursor,
                                    size_t limit,
@@ -1224,75 +1334,14 @@ esp_err_t solar_os_storage_scandir(const char *path,
                                    size_t *next_cursor,
                                    bool *has_more)
 {
-    if (path == NULL || path[0] == '\0' || entries == NULL || entry_count == NULL ||
-        next_cursor == NULL || has_more == NULL || limit == 0U ||
-        limit > SOLAR_OS_STORAGE_SCANDIR_MAX_LIMIT) {
+    if (!entries || !entry_count) {
         errno = EINVAL;
         return ESP_ERR_INVALID_ARG;
     }
-
-    *entry_count = 0U;
-    *next_cursor = cursor;
-    *has_more = false;
-
-    DIR *directory = opendir(path);
-    if (directory == NULL) {
-        return storage_errno_to_esp(errno);
-    }
-
-    size_t visible_index = 0U;
-    esp_err_t result = ESP_OK;
-    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
-    while (solar_os_storage_read_dir(directory, name, sizeof(name), NULL) > 0) {
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) {
-            continue;
-        }
-        if (visible_index++ < cursor) {
-            continue;
-        }
-        if (*entry_count >= limit) {
-            *has_more = true;
-            break;
-        }
-
-        solar_os_storage_entry_t *output = &entries[*entry_count];
-        if (strlcpy(output->name, name, sizeof(output->name)) >=
-            sizeof(output->name)) {
-            errno = ENAMETOOLONG;
-            result = ESP_ERR_INVALID_SIZE;
-            break;
-        }
-
-        char child_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
-        const int written = strcmp(path, "/") == 0 ?
-            snprintf(child_path, sizeof(child_path), "/%s", name) :
-            snprintf(child_path, sizeof(child_path), "%s/%s", path, name);
-        if (written < 0 || (size_t)written >= sizeof(child_path)) {
-            errno = ENAMETOOLONG;
-            result = ESP_ERR_INVALID_SIZE;
-            break;
-        }
-
-        struct stat info;
-        if (stat(child_path, &info) != 0) {
-            result = storage_errno_to_esp(errno);
-            break;
-        }
-        storage_metadata_from_stat(&info, &output->metadata);
-        (*entry_count)++;
-        *next_cursor = cursor + *entry_count;
-        errno = 0;
-    }
-
-    if (result == ESP_OK && !*has_more && errno != 0) {
-        result = storage_errno_to_esp(errno);
-    }
-    const int read_errno = errno;
-    if (closedir(directory) != 0 && result == ESP_OK) {
-        result = storage_errno_to_esp(errno);
-    } else {
-        errno = read_errno;
-    }
+    storage_legacy_scan_t scan = {.entries = entries};
+    esp_err_t result = solar_os_storage_scan_directory(path, cursor, limit, storage_legacy_scan_entry, &scan,
+                                                        next_cursor, has_more);
+    *entry_count = scan.count;
     return result;
 }
 
@@ -1435,6 +1484,146 @@ esp_err_t solar_os_storage_sibling_path(const char *path,
     const int written = snprintf(out, out_len, "%s%s", path, suffix);
     return written >= 0 && (size_t)written < out_len ?
         ESP_OK : ESP_ERR_INVALID_SIZE;
+}
+
+esp_err_t solar_os_storage_check_destination(const char *path)
+{
+    if (path == NULL || path[0] == '\0') return ESP_ERR_INVALID_ARG;
+    if (strlen(path) >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+
+    solar_os_storage_mount_info_t mount;
+    size_t mount_length = 0;
+    bool fat = false;
+    for (size_t i = 0; solar_os_storage_get_mount(i, &mount); i++) {
+        const size_t length = strlen(mount.mount_point);
+        if (length > mount_length && path_is_on_mount(path, mount.mount_point)) {
+            mount_length = length;
+            fat = mount.type != SOLAR_OS_STORAGE_MOUNT_RAMFS &&
+                mount.type != SOLAR_OS_STORAGE_MOUNT_HOST;
+        }
+    }
+    if (!fat) return ESP_OK;
+
+    /* FatFs terminates paths at control bytes and strips trailing dots and spaces.
+     * Reject those spellings before stat or rename can address another file. */
+    const char *leaf = NULL;
+    const char *segment = path + mount_length;
+    for (;;) {
+        while (*segment == '/') segment++;
+        if (*segment == '\0') break;
+        leaf = segment;
+        const size_t length = strcspn(segment, "/");
+        if (segment[length - 1U] == ' ' || segment[length - 1U] == '.') return ESP_ERR_INVALID_ARG;
+        size_t units = 0;
+        for (size_t offset = 0; offset < length;) {
+            uint32_t codepoint;
+            const size_t count = solar_os_ui_utf8_decode_checked(segment + offset, length - offset, &codepoint);
+            if (count == 0 || codepoint < ' ' ||
+                (codepoint < 0x80U && strchr("*:<>|\"?\\\x7f", (int)codepoint))) {
+                return ESP_ERR_INVALID_ARG;
+            }
+            units += codepoint > UINT16_MAX ? 2U : 1U;
+            offset += count;
+        }
+        if (units > SOLAR_OS_STORAGE_FAT_NAME_UNITS_MAX) return ESP_ERR_INVALID_SIZE;
+        segment += length;
+    }
+    if (leaf == NULL || strchr(leaf, '/') != NULL) return ESP_ERR_INVALID_ARG;
+
+    struct stat info;
+    if (stat(path, &info) != 0) return errno == ENOENT ? ESP_OK : storage_errno_to_esp(errno);
+
+    /* A successful stat can be an 8.3 alias or a case-insensitive match. */
+    const size_t parent_length = (size_t)(leaf - path);
+    char *scratch = solar_os_memory_alloc(parent_length + 1U + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.transfer-target");
+    if (scratch == NULL) return ESP_ERR_NO_MEM;
+    memcpy(scratch, path, parent_length);
+    scratch[parent_length] = '\0';
+    DIR *directory = opendir(scratch);
+    esp_err_t err = ESP_FAIL;
+    if (directory != NULL) {
+        char *name = scratch + parent_length + 1U;
+        int status;
+        err = ESP_ERR_INVALID_STATE;
+        while ((status = solar_os_storage_read_dir(directory, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+            if (strcmp(leaf, name) == 0) {
+                err = ESP_OK;
+                break;
+            }
+        }
+        if (status < 0) err = storage_errno_to_esp(errno);
+        closedir(directory);
+    }
+    solar_os_memory_free(scratch);
+    return err;
+}
+
+esp_err_t solar_os_storage_alloc_sibling(const char *path, const char *name, char **out)
+{
+    if (out == NULL || path == NULL || name == NULL || name[0] == '\0') return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    const size_t path_bytes = strlen(path) + 1U;
+    const size_t name_bytes = strlen(name) + 1U;
+    if (path_bytes > SOLAR_OS_STORAGE_LONG_PATH_MAX ||
+        name_bytes > SOLAR_OS_STORAGE_FILENAME_UTF8_MAX) return ESP_ERR_INVALID_SIZE;
+    const char *slash = strrchr(path, '/');
+    const size_t prefix = slash != NULL ? (size_t)(slash - path) + 1U : 0U;
+    /* Staging basenames are independent of the target's remaining path budget. */
+
+    char *sibling = solar_os_memory_alloc(prefix + name_bytes,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.transfer-sibling");
+    if (sibling == NULL) return ESP_ERR_NO_MEM;
+    memcpy(sibling, path, prefix);
+    memcpy(sibling + prefix, name, name_bytes);
+    *out = sibling;
+    return ESP_OK;
+}
+
+esp_err_t solar_os_storage_stage_file(const char *path, char **staged, char **backup, FILE **file)
+{
+    if (staged == NULL || backup == NULL || file == NULL) return ESP_ERR_INVALID_ARG;
+    *staged = NULL;
+    *backup = NULL;
+    *file = NULL;
+    const esp_err_t validation = solar_os_storage_check_destination(path);
+    if (validation != ESP_OK) return validation;
+    for (size_t attempt = 0; attempt < 32U; attempt++) {
+        const uint32_t token = esp_random();
+        char name[16];
+        snprintf(name, sizeof(name), ".p%08" PRIx32, token);
+        esp_err_t err = solar_os_storage_alloc_sibling(path, name, staged);
+        if (err != ESP_OK) return err;
+        snprintf(name, sizeof(name), ".b%08" PRIx32, token);
+        err = solar_os_storage_alloc_sibling(path, name, backup);
+        if (err != ESP_OK) {
+            solar_os_memory_free(*staged);
+            *staged = NULL;
+            return err;
+        }
+
+        /* Check the backup and avoid even a case-insensitive alias of the target. */
+        struct stat info;
+        if (strcasecmp(path, *staged) != 0 && strcasecmp(path, *backup) != 0 &&
+            stat(*backup, &info) != 0 && errno == ENOENT) {
+            const int fd = open(*staged, O_WRONLY | O_CREAT | O_EXCL, 0666);
+            if (fd >= 0) {
+                *file = fdopen(fd, "wb");
+                if (*file != NULL) return ESP_OK;
+                close(fd);
+                (void)unlink(*staged);
+                err = ESP_FAIL;
+            } else if (errno != EEXIST) {
+                err = ESP_FAIL;
+            }
+        }
+        solar_os_memory_free(*staged);
+        solar_os_memory_free(*backup);
+        *staged = NULL;
+        *backup = NULL;
+        if (err != ESP_OK) return err;
+    }
+    return ESP_ERR_INVALID_STATE;
 }
 
 esp_err_t solar_os_storage_replace_file(const char *staged_path,

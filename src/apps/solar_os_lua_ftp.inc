@@ -60,11 +60,13 @@ static int solua_ftp_list(lua_State *L)
 
 static int solua_ftp_download(lua_State *L)
 {
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    solua_resolve_path(L, 3, local_path, sizeof(local_path));
+    const char *remote_path = luaL_checkstring(L, 2);
+    lua_settop(L, 6);
+    char *local_path = lua_newuserdatauv(L, SOLAR_OS_STORAGE_LONG_PATH_MAX, 0);
+    solua_resolve_path(L, 3, local_path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
     solar_os_ftp_session_t *session = solua_ftp_connect_args(L, 4);
     const esp_err_t err = solar_os_ftp_download(session,
-                                                luaL_checkstring(L, 2),
+                                                remote_path,
                                                 local_path,
                                                 NULL,
                                                 NULL);
@@ -74,12 +76,14 @@ static int solua_ftp_download(lua_State *L)
 
 static int solua_ftp_upload(lua_State *L)
 {
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    solua_resolve_path(L, 2, local_path, sizeof(local_path));
+    const char *remote_path = luaL_checkstring(L, 3);
+    lua_settop(L, 6);
+    char *local_path = lua_newuserdatauv(L, SOLAR_OS_STORAGE_LONG_PATH_MAX, 0);
+    solua_resolve_path(L, 2, local_path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
     solar_os_ftp_session_t *session = solua_ftp_connect_args(L, 4);
     const esp_err_t err = solar_os_ftp_upload(session,
                                               local_path,
-                                              luaL_checkstring(L, 3),
+                                              remote_path,
                                               NULL,
                                               NULL);
     solar_os_ftp_disconnect(session);

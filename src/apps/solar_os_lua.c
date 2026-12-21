@@ -317,9 +317,9 @@ typedef struct {
     bool repl_exit_requested;
     int exit_code;
     uint32_t device_input_dropped;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
     int argc;
-    char argv[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
+    const char *argv[SOLAR_OS_APP_ARG_MAX];
+    char *arg_storage;
     char repl_input[SOLUA_REPL_INPUT_MAX];
     solar_os_gfx_t *claimed_gfx;
     char gfx_target[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
@@ -407,13 +407,16 @@ static bool solua_runtime_claim(solua_runtime_owner_t owner)
 
 static void solua_runtime_release(solua_runtime_owner_t owner)
 {
+    char *arg_storage = NULL;
     portENTER_CRITICAL(&solua_runtime_lock);
     if (solua_runtime_owner == owner) {
+        if (solua_runtime_state != NULL) arg_storage = solua.arg_storage;
         solua_runtime_owner = SOLUA_RUNTIME_OWNER_NONE;
         solua_runtime_state = NULL;
         solua_tick_interval_ms = 0;
     }
     portEXIT_CRITICAL(&solua_runtime_lock);
+    solar_os_memory_free(arg_storage);
 }
 
 static bool solua_runtime_is_owned_by(solua_runtime_owner_t owner)
@@ -886,10 +889,10 @@ static void solua_push_storage_metadata(lua_State *L,
     solua_set_int(L, -1, "mode", (lua_Integer)metadata->mode);
 }
 
-static void solua_push_storage_entry(lua_State *L, const solar_os_storage_entry_t *entry)
+static void solua_push_storage_entry(lua_State *L, const char *name, const solar_os_storage_metadata_t *metadata)
 {
-    solua_push_storage_metadata(L, &entry->metadata);
-    solua_set_str(L, -1, "name", entry->name);
+    solua_push_storage_metadata(L, metadata);
+    solua_set_str(L, -1, "name", name);
 }
 
 static void solua_push_storage_block(lua_State *L, const solar_os_storage_block_t *block)
@@ -5203,7 +5206,7 @@ static int solua_audio_loopback(lua_State *L)
 
 static int solua_audio_wav_info(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -5214,7 +5217,7 @@ static int solua_audio_wav_info(lua_State *L)
 
 static int solua_audio_record_wav(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -5235,7 +5238,7 @@ static int solua_audio_record_wav(lua_State *L)
 
 static int solua_audio_play_wav(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     solar_os_audio_wav_info_t info;
@@ -6496,7 +6499,7 @@ static int solua_input_keymap_info(lua_State *L)
 
 static int solua_input_load_keymap(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const char *name = luaL_checkstring(L, 1);
     solua_resolve_path(L, 2, path, sizeof(path));
     (void)solua_check_esp(L, solar_os_input_keymap_load(name, path));
@@ -7280,7 +7283,7 @@ static int solua_image_open(lua_State *L)
         return luaL_error(L, "too many open images");
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     solar_os_raster_image_t *image = NULL;
     (void)solua_check_esp(L, solar_os_raster_image_open(path, &image));
@@ -7936,7 +7939,7 @@ static void solua_set_args(lua_State *L)
 static bool solua_run_script(lua_State *L)
 {
     solua_set_args(L);
-    int status = luaL_loadfilex(L, solua.path, "t");
+    int status = luaL_loadfilex(L, solua.argv[0], "t");
     if (status != LUA_OK) {
         solua_report_error(lua_tostring(L, -1));
         lua_pop(L, 1);
@@ -7976,16 +7979,10 @@ esp_err_t solar_os_lua_run(const solar_os_script_run_request_t *request,
     memset(&solua, 0, sizeof(solua));
     solua.ctx = request->context;
     solua.argc = request->argc;
-    for (int i = 0; i < request->argc; i++) {
-        if (request->argv[i] == NULL ||
-            strlcpy(solua.argv[i],
-                    request->argv[i],
-                    sizeof(solua.argv[i])) >= sizeof(solua.argv[i])) {
-            solar_os_script_run_error(&control,
-                                      ESP_ERR_INVALID_ARG,
-                                      "Lua argument is too long");
-            goto cleanup;
-        }
+    err = solar_os_script_copy_args(request->argc, request->argv, solua.argv, &solua.arg_storage);
+    if (err != ESP_OK) {
+        solar_os_script_run_error(&control, err, "Lua could not copy arguments");
+        goto cleanup;
     }
 
     size_t source_len = request->input_len;
@@ -8319,7 +8316,7 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
 
     solua.mode = repl_mode ? SOLUA_MODE_REPL : SOLUA_MODE_SCRIPT;
     solua.argc = repl_mode ? 1 : argc - 1;
-    strlcpy(solua.argv[0], repl_mode ? "lua" : solar_os_context_argv(ctx, 1), sizeof(solua.argv[0]));
+    solua.argv[0] = "lua";
 
     if (repl_mode) {
         solar_os_shell_io_clear(io);
@@ -8337,9 +8334,10 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
             return ESP_OK;
         }
 
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         esp_err_t path_err = solar_os_storage_resolve_path(script_arg,
-                                                           solua.path,
-                                                           sizeof(solua.path));
+                                                           path,
+                                                           sizeof(path));
         if (path_err != ESP_OK) {
             solar_os_shell_io_printf(io, "lua: invalid path: %s\n", esp_err_to_name(path_err));
             solar_os_shell_io_flush(io);
@@ -8352,7 +8350,7 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
             solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
             return ESP_OK;
         }
-        if (!solua_path_has_suffix(solua.path, ".lua")) {
+        if (!solua_path_has_suffix(path, ".lua")) {
             solar_os_shell_io_writeln(io, "lua: expected .lua file");
             solar_os_shell_io_flush(io);
             solua_return_to_shell(ctx, 2, "lua: expected .lua file");
@@ -8361,22 +8359,25 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
         }
 
         struct stat st;
-        if (stat(solua.path, &st) != 0 || !S_ISREG(st.st_mode)) {
-            solar_os_shell_io_printf(io, "lua: not found: %s\n", solua.path);
+        if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+            solar_os_shell_io_printf(io, "lua: not found: %s\n", path);
             solar_os_shell_io_flush(io);
-            char message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
-            snprintf(message, sizeof(message), "lua: not found: %s", solua.path);
-            solua_return_to_shell(ctx, 1, message);
+            solua_return_to_shell(ctx, 1, "lua: script not found");
             solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
             return ESP_OK;
         }
 
-        for (int i = 1; i < argc; i++) {
-            strlcpy(solua.argv[i - 1],
-                    solar_os_context_argv(ctx, i),
-                    sizeof(solua.argv[i - 1]));
+        const char *args[SOLAR_OS_APP_ARG_MAX] = {path};
+        for (int i = 2; i < argc; i++) args[i - 1] = solar_os_context_argv(ctx, i);
+        const esp_err_t args_err = solar_os_script_copy_args(
+            solua.argc, args, solua.argv, &solua.arg_storage);
+        if (args_err != ESP_OK) {
+            solar_os_shell_io_printf(io, "lua: could not copy arguments: %s\n", esp_err_to_name(args_err));
+            solar_os_shell_io_flush(io);
+            solua_return_to_shell(ctx, 1, "lua: could not copy arguments");
+            solua_runtime_release(SOLUA_RUNTIME_OWNER_APP);
+            return ESP_OK;
         }
-        strlcpy(solua.argv[0], solua.path, sizeof(solua.argv[0]));
     }
 
     solua.events = solar_os_queue_create(SOLUA_EVENT_QUEUE_LEN,

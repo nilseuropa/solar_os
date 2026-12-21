@@ -1,9 +1,36 @@
 #include "solar_os_script_runner.h"
 #include "solar_os_script_lifecycle.h"
+#include "solar_os_memory.h"
 
 #include <string.h>
 
 #include "freertos/task.h"
+
+esp_err_t solar_os_script_copy_args(int argc, const char *const *source,
+                                    const char **argv, char **storage)
+{
+    size_t lengths[SOLAR_OS_APP_ARG_MAX];
+    size_t total = 0;
+    for (int i = 0; i < argc; i++) {
+        if (source[i] == NULL) return ESP_ERR_INVALID_ARG;
+        const size_t remaining = SOLAR_OS_APP_ARGS_CAPACITY - total;
+        const size_t length = strnlen(source[i], remaining);
+        if (length == remaining) return ESP_ERR_INVALID_SIZE;
+        lengths[i] = length + 1U;
+        total += lengths[i];
+    }
+    if (total == 0) return ESP_OK;
+
+    char *copy = solar_os_memory_alloc(total, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "script.arguments");
+    if (copy == NULL) return ESP_ERR_NO_MEM;
+    *storage = copy;
+    for (int i = 0; i < argc; i++) {
+        memcpy(copy, source[i], lengths[i]);
+        argv[i] = copy;
+        copy += lengths[i];
+    }
+    return ESP_OK;
+}
 
 esp_err_t solar_os_script_run_begin(const solar_os_script_run_request_t *request,
                                     solar_os_script_run_result_t *result,

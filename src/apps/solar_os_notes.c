@@ -75,8 +75,8 @@ typedef struct {
 typedef struct {
     bool running;
     solar_os_tui_t tui;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    char display_name[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char title[NOTES_LINE_MAX];
     char message[NOTES_MESSAGE_MAX];
     notes_category_t *categories;
     notes_item_t *items;
@@ -611,13 +611,7 @@ static void notes_render(solar_os_context_t *ctx)
     solar_os_tui_clear(&notes.tui);
     solar_os_tui_set_cursor_visible(&notes.tui, false);
 
-    char title[NOTES_LINE_MAX];
-    snprintf(title,
-             sizeof(title),
-             "notes %s%s",
-             notes.display_name[0] ? notes.display_name : notes.path,
-             "");
-    solar_os_tui_draw_title(&notes.tui, title, NULL);
+    solar_os_tui_draw_title(&notes.tui, notes.title[0] ? notes.title : "notes", NULL);
 
     if (rows <= 1U) {
         solar_os_tui_refresh(&notes.tui);
@@ -1409,7 +1403,13 @@ static esp_err_t notes_start(solar_os_context_t *ctx)
     if (argc != 2) {
         (void)notes_ensure_default_dir();
     }
-    strlcpy(notes.display_name, arg, sizeof(notes.display_name));
+    const char prefix[] = "notes ";
+    const size_t prefix_bytes = sizeof(prefix) - 1U;
+    size_t title_bytes = strnlen(arg, sizeof(notes.title) - sizeof(prefix));
+    while (title_bytes > 0 && ((unsigned char)arg[title_bytes] & 0xc0U) == 0x80U) title_bytes--;
+    memcpy(notes.title, prefix, prefix_bytes);
+    memcpy(notes.title + prefix_bytes, arg, title_bytes);
+    notes.title[prefix_bytes + title_bytes] = '\0';
 
     const esp_err_t path_err = solar_os_storage_resolve_path(arg, notes.path, sizeof(notes.path));
     if (path_err != ESP_OK) {

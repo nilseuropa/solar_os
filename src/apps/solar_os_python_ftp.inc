@@ -63,15 +63,17 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_ftp_list_obj, 1, 5, solaros_ftp_list
 
 static mp_obj_t solaros_ftp_download(size_t n_args, const mp_obj_t *args)
 {
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    python_resolve_path_obj(args[2], local_path, sizeof(local_path));
+    const char *remote_path = mp_obj_str_get_str(args[1]);
+    char *local_path = m_new(char, SOLAR_OS_STORAGE_LONG_PATH_MAX);
+    python_resolve_path_obj(args[2], local_path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
     solar_os_ftp_session_t *session = python_ftp_connect_args(n_args, args, 3U);
     const esp_err_t err = solar_os_ftp_download(session,
-                                                mp_obj_str_get_str(args[1]),
+                                                remote_path,
                                                 local_path,
                                                 NULL,
                                                 NULL);
     solar_os_ftp_disconnect(session);
+    m_del(char, local_path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
     python_check_esp(err);
     return mp_const_none;
 }
@@ -82,15 +84,17 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_ftp_download_obj,
 
 static mp_obj_t solaros_ftp_upload(size_t n_args, const mp_obj_t *args)
 {
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    python_resolve_path_obj(args[1], local_path, sizeof(local_path));
+    const char *remote_path = mp_obj_str_get_str(args[2]);
+    char *local_path = m_new(char, SOLAR_OS_STORAGE_LONG_PATH_MAX);
+    python_resolve_path_obj(args[1], local_path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
     solar_os_ftp_session_t *session = python_ftp_connect_args(n_args, args, 3U);
     const esp_err_t err = solar_os_ftp_upload(session,
                                               local_path,
-                                              mp_obj_str_get_str(args[2]),
+                                              remote_path,
                                               NULL,
                                               NULL);
     solar_os_ftp_disconnect(session);
+    m_del(char, local_path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
     python_check_esp(err);
     return mp_const_none;
 }

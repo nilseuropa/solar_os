@@ -32,8 +32,7 @@ typedef struct {
     size_t len;
     size_t top_offset;
     const char *app_name;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    char display_name[SOLAR_OS_STORAGE_PATH_MAX];
+    const char *display_name;
     solar_os_text_search_state_t search;
     char message[LESS_MESSAGE_MAX];
 } less_state_t;
@@ -295,58 +294,44 @@ static size_t less_write_cell(solar_os_shell_io_t *io, const char *text, size_t 
     return cell.width;
 }
 
-static void less_write_inverse_line(solar_os_shell_io_t *io, const char *text)
+static void less_render_header(solar_os_shell_io_t *io)
 {
+    char detail[SOLAR_OS_TEXT_SEARCH_QUERY_MAX + LESS_MESSAGE_MAX + 32];
+    const unsigned percent =
+        less_state.len == 0 ? 100U : (unsigned)(((uint64_t)less_state.top_offset * 100ULL) /
+                                                (uint64_t)less_state.len);
+    if (less_state.search.input_active) {
+        snprintf(detail, sizeof(detail), "  Find: %s_", less_state.search.input);
+    } else if (less_state.message[0] != '\0') {
+        snprintf(detail, sizeof(detail), "  %u%%  %s", percent, less_state.message);
+    } else {
+        snprintf(detail, sizeof(detail), "  %u%%", percent);
+    }
+
+    const char *parts[] = {less_app_name(), " ", less_state.display_name, detail};
     const size_t cols = solar_os_shell_io_cols(io);
-    const size_t length = strlen(text);
     size_t written = 0;
     solar_os_shell_io_set_cursor(io, 0, 0);
     solar_os_shell_io_set_inverse(io, true);
-    for (size_t offset = 0; offset < length; ) {
-        const less_cell_t cell = less_cell(io, text, offset, length, written);
-        if (cell.width > cols - written) break;
-        written += less_write_cell(io, text, offset, cell, written, cols - written);
-        offset = cell.end;
+    bool clipped = false;
+    for (size_t i = 0; i < sizeof(parts) / sizeof(parts[0]) && !clipped && written < cols; i++) {
+        const char *text = parts[i] != NULL ? parts[i] : "";
+        const size_t length = strlen(text);
+        for (size_t offset = 0; offset < length; ) {
+            const less_cell_t cell = less_cell(io, text, offset, length, written);
+            if (cell.width > cols - written) {
+                clipped = true;
+                break;
+            }
+            written += less_write_cell(io, text, offset, cell, written, cols - written);
+            offset = cell.end;
+        }
     }
     while (written < cols) {
         solar_os_shell_io_put_char(io, ' ');
         written++;
     }
     solar_os_shell_io_set_inverse(io, false);
-}
-
-static void less_render_header(solar_os_shell_io_t *io)
-{
-    char header[SOLAR_OS_STORAGE_PATH_MAX + SOLAR_OS_TEXT_SEARCH_QUERY_MAX + LESS_MESSAGE_MAX + 32];
-    const unsigned percent =
-        less_state.len == 0 ? 100U : (unsigned)(((uint64_t)less_state.top_offset * 100ULL) /
-                                                (uint64_t)less_state.len);
-
-    if (less_state.search.input_active) {
-        snprintf(header,
-                 sizeof(header),
-                 "%s %s  Find: %s_",
-                 less_app_name(),
-                 less_state.display_name,
-                 less_state.search.input);
-    } else if (less_state.message[0] != '\0') {
-        snprintf(header,
-                 sizeof(header),
-                 "%s %s  %u%%  %s",
-                 less_app_name(),
-                 less_state.display_name,
-                 percent,
-                 less_state.message);
-    } else {
-        snprintf(header,
-                 sizeof(header),
-                 "%s %s  %u%%",
-                 less_app_name(),
-                 less_state.display_name,
-                 percent);
-    }
-
-    less_write_inverse_line(io, header);
 }
 
 static size_t less_render_text_row(solar_os_shell_io_t *io, size_t row, size_t offset, size_t cols)
@@ -534,10 +519,10 @@ static bool less_handle_search_input(solar_os_context_t *ctx, uint8_t ch,
     return true;
 }
 
-static esp_err_t less_load_file(void)
+static esp_err_t less_load_file(const char *path)
 {
     struct stat st;
-    if (stat(less_state.path, &st) != 0 || !S_ISREG(st.st_mode)) {
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
         less_set_message("not a file");
         return ESP_ERR_NOT_FOUND;
     }
@@ -555,7 +540,7 @@ static esp_err_t less_load_file(void)
         return ESP_ERR_NO_MEM;
     }
 
-    FILE *file = fopen(less_state.path, "rb");
+    FILE *file = fopen(path, "rb");
     if (file == NULL) {
         solar_os_memory_free(buffer);
         char message[sizeof(less_state.message)];
@@ -588,7 +573,7 @@ static esp_err_t less_load_manual(const char *id)
         return ESP_ERR_NOT_FOUND;
     }
     less_state.app_name = "man";
-    strlcpy(less_state.display_name, page->id, sizeof(less_state.display_name));
+    less_state.display_name = page->id;
     return solar_os_manual_load_body(page,
                                      &less_state.buffer,
                                      &less_state.len,
@@ -618,16 +603,20 @@ static esp_err_t less_start_common(solar_os_context_t *ctx, const char *app_name
         less_render(ctx);
         return ESP_OK;
     }
-    strlcpy(less_state.display_name, arg != NULL ? arg : "", sizeof(less_state.display_name));
-
-    esp_err_t err = solar_os_storage_resolve_path(arg, less_state.path, sizeof(less_state.path));
-    if (err != ESP_OK) {
-        less_set_message(err == ESP_ERR_INVALID_SIZE ? "path too long" : "invalid path");
-        solar_os_context_finish(ctx, 1, less_state.message);
+    less_state.display_name = arg;
+    char *path = solar_os_memory_alloc(SOLAR_OS_STORAGE_LONG_PATH_MAX,
+                                      SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "less.path");
+    if (path == NULL) {
+        solar_os_context_finish(ctx, 1, "out of memory");
         return ESP_OK;
     }
-
-    err = less_load_file();
+    esp_err_t err = solar_os_storage_resolve_path(arg, path, SOLAR_OS_STORAGE_LONG_PATH_MAX);
+    if (err == ESP_OK) {
+        err = less_load_file(path);
+    } else {
+        less_set_message(err == ESP_ERR_INVALID_SIZE ? "path too long" : "invalid path");
+    }
+    solar_os_memory_free(path);
     if (err != ESP_OK) {
         solar_os_context_finish(ctx, 1, less_state.message);
         return ESP_OK;

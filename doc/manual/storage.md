@@ -32,9 +32,12 @@ mounted volume. Check free space with `df` before a large copy or capture.
 
 FAT volumes use UTF-8 paths in SolarOS. Existing cards can be used as they are.
 FAT permits up to 255 UTF-16 code units per filename, which can occupy up to 765
-bytes in UTF-8. Files and Writer accept full paths of up to 1023 bytes. The shell
-command line and some application and transfer interfaces have shorter limits.
-On older firmware, names outside its code page may appear as short FAT aliases.
+bytes in UTF-8. The shell filesystem commands, file managers, file pickers,
+document apps, and storage scripting bindings share a full-path limit of 1023
+bytes. The shell command line has its own byte budget for the command, quoting,
+and all operands. Older native listing records keep their published field
+sizes. On older firmware, names outside its code page may appear as short FAT
+aliases.
 
 ## Startup script
 

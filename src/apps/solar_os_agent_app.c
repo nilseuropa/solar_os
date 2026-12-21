@@ -669,7 +669,7 @@ static void agent_app_task(void *arg)
     (void)arg;
     if (agent_app.mode == AGENT_APP_MODE_CHAT ||
         agent_app.mode == AGENT_APP_MODE_ASK) {
-        char storage_cwd[SOLAR_OS_STORAGE_PATH_MAX] = {0};
+        char storage_cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
         (void)solar_os_shell_resolve_path(agent_app.ctx,
                                           ".",
                                           storage_cwd,

@@ -65,6 +65,8 @@ esp_err_t solar_os_log_write(solar_os_log_level_t level,
     return ESP_OK;
 }
 
+#include "storage_stage_fixture.h"
+
 void *solar_os_memory_calloc(size_t count,
                              size_t size,
                              solar_os_memory_class_t memory_class,

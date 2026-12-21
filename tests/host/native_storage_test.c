@@ -1,5 +1,8 @@
 #include <assert.h>
 #include <errno.h>
+#include <fcntl.h>
+#include <inttypes.h>
+#include <strings.h>
 #include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
@@ -7,6 +10,7 @@
 #include <unistd.h>
 #include "solar_os_native_storage.h"
 #include "solar_os_disk_image.h"
+#include "solar_os_memory.h"
 
 static bool busy_path;
 static unsigned cancel_calls, cancel_at, rename_calls, fail_rename;
@@ -51,6 +55,17 @@ static int checked_rename(const char *from, const char *to)
     if (access(to, F_OK) == 0) { errno = EEXIST; return -1; }
     return rename(from, to);
 }
+typedef struct {
+    solar_os_storage_entry_t *entries;
+    size_t count;
+} storage_legacy_scan_t;
+
+uint32_t esp_random(void) { static uint32_t next; return ++next; }
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
+void solar_os_memory_free(void *ptr) { free(ptr); }
+esp_err_t solar_os_storage_check_destination(const char *path) { (void)path; return ESP_OK; }
+
 #define ESP_LOGW(...) ((void)0)
 #define rename checked_rename
 #include "storage_replace.inc"
@@ -133,8 +148,9 @@ int main(int argc, char **argv)
     busy_path = true; assert(current->replace_file(current->context, path, "new", 3) == -3); busy_path = false;
     expect(path, "original");
     put(staged, "unowned");
-    assert(current->replace_file(current->context, path, "new", 3) == -1);
-    expect(path, "original"); expect(staged, "unowned"); assert(!remove(staged));
+    assert(!current->replace_file(current->context, path, "new", 3));
+    expect(path, "new"); expect(staged, "unowned"); assert(!remove(staged));
+    put(path, "original");
     rename_calls = 0; fail_rename = 2;
     assert(current->replace_file(current->context, path, "new", 3) == -1);
     expect(path, "original"); assert(access(staged, F_OK) && access(backup, F_OK));

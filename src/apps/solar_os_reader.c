@@ -32,7 +32,7 @@
 #define READER_STATE_DIR ".reader"
 #define READER_POSITIONS_FILE "positions"
 #define READER_POSITIONS_TMP_FILE "positions.tmp"
-#define READER_POSITION_LINE_MAX (SOLAR_OS_STORAGE_PATH_MAX + 64)
+#define READER_POSITION_LINE_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 64)
 #define READER_ASSET_MAX_BYTES (1024U * 1024U)
 
 typedef struct {
@@ -67,7 +67,7 @@ typedef struct {
     char last_search[READER_SEARCH_MAX];
     size_t last_search_len;
     reader_search_match_t match;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char display_name[SOLAR_OS_STORAGE_PATH_MAX];
     char message[READER_MESSAGE_MAX];
 } reader_state_t;
@@ -178,7 +178,7 @@ static bool reader_document_is_epub(const char *document_path)
     }
     const char *pipe = strchr(document_path, '|');
     if (pipe != NULL) {
-        char archive[SOLAR_OS_STORAGE_PATH_MAX];
+        char archive[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         const size_t len = (size_t)(pipe - document_path);
         if (len == 0 || len >= sizeof(archive)) {
             return false;
@@ -224,7 +224,7 @@ static esp_err_t reader_resolve_asset_path(const char *document_path,
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    char clean_target[SOLAR_OS_STORAGE_PATH_MAX];
+    char clean_target[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t ret = reader_normalize_asset_target(target, clean_target, sizeof(clean_target));
     if (ret != ESP_OK) {
         return ret;
@@ -239,7 +239,7 @@ static esp_err_t reader_resolve_asset_path(const char *document_path,
         return solar_os_storage_resolve_path(clean_target, out, out_len);
     }
 
-    char raw[SOLAR_OS_STORAGE_PATH_MAX];
+    char raw[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const size_t dir_len = (size_t)(slash - document_path);
     if (dir_len + 1U + strlen(clean_target) + 1U > sizeof(raw)) {
         return ESP_ERR_INVALID_SIZE;
@@ -268,7 +268,7 @@ static esp_err_t reader_doc_asset_read(void *user,
         return solar_os_epub_asset_read(user, document_path, target, out_data, out_len);
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t ret = reader_resolve_asset_path(document_path, target, path, sizeof(path));
     if (ret != ESP_OK) {
         return ret;
@@ -805,7 +805,7 @@ static void reader_load_position(solar_os_context_t *ctx)
 static void reader_save_position(solar_os_context_t *ctx)
 {
     char positions_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char tmp_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char tmp_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char line[READER_POSITION_LINE_MAX];
 
     if (ctx == NULL ||

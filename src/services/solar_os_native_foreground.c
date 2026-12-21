@@ -89,7 +89,7 @@ typedef struct {
     uint8_t buttons_source;
     int argc;
     char args[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char cwd[SOLAR_OS_APP_ARG_LEN];
+    char cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solar_os_native_storage_context_t command_storage;
     char detail[160];
     esp_err_t result;

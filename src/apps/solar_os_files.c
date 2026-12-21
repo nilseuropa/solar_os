@@ -140,7 +140,7 @@ typedef struct {
     files_input_mode_t input_mode;
     char input[FILES_INPUT_MAX];
     solar_os_tui_input_state_t input_state;
-    solar_os_text_search_state_t search[2];
+    solar_os_file_search_state_t search[2];
     bool alt_prefix_pending;
     bool suppress_shortcut_text;
     char message[FILES_MESSAGE_MAX];
@@ -920,11 +920,11 @@ static void files_draw_bottom(size_t rows, size_t cols, bool compact)
         files.input_mode == FILES_INPUT_SEARCH) {
         const char *label = files.input_mode == FILES_INPUT_ZIP ? "zip: " :
             files.input_mode == FILES_INPUT_SEARCH ? "search: " : "mkdir: ";
-        solar_os_text_search_state_t *search = &files.search[files.active];
+        solar_os_file_search_state_t *search = &files.search[files.active];
         solar_os_tui_input_state_t search_input = {.cursor = search->input_len};
         const bool searching = files.input_mode == FILES_INPUT_SEARCH;
         solar_os_tui_draw_input(&files.tui, msg_row, 0, cols, label,
-            searching ? search->input : files.input,
+            searching ? solar_os_file_search_input(search) : files.input,
             searching ? &search_input : &files.input_state, SOLAR_OS_TUI_ATTR_NORMAL);
     } else if (files.input_mode == FILES_INPUT_DELETE_CONFIRM) {
         const char *message = files.message;
@@ -1055,9 +1055,9 @@ static void files_render(solar_os_context_t *ctx)
     const size_t pane_row = 1;
     if (files.launcher_mode) {
         if (files.input_mode == FILES_INPUT_SEARCH) {
-            const solar_os_text_search_state_t *search = &files.search[files.active];
+            const solar_os_file_search_state_t *search = &files.search[files.active];
             solar_os_tui_input_state_t search_input = {.cursor = search->input_len};
-            solar_os_tui_draw_input(&files.tui, 0, 0, cols, "search: ", search->input,
+            solar_os_tui_draw_input(&files.tui, 0, 0, cols, "search: ", solar_os_file_search_input(search),
                                     &search_input, SOLAR_OS_TUI_ATTR_NORMAL);
         }
         files_draw_pane(&files.panes[0], 0, pane_row, 0, rows - pane_row, cols);
@@ -2158,7 +2158,7 @@ static bool files_input_event(solar_os_context_t *ctx, uint8_t ch)
 
     if (files.input_mode == FILES_INPUT_SEARCH) {
         files_pane_t *pane = files_active_pane();
-        solar_os_text_search_state_t *search = &files.search[files.active];
+        solar_os_file_search_state_t *search = &files.search[files.active];
         const bool handled = solar_os_file_search_key(search, ch, pane->count,
                                                       files_search_segment,
                                                       pane, &pane->cursor);
@@ -2266,6 +2266,8 @@ static void files_stop(solar_os_context_t *ctx)
     solar_os_tui_end(&files.tui);
     files_pane_clear(&files.panes[0]);
     files_pane_clear(&files.panes[1]);
+    solar_os_file_search_release(&files.search[0]);
+    solar_os_file_search_release(&files.search[1]);
     memset(&files, 0, sizeof(files));
 }
 
@@ -2510,6 +2512,8 @@ static void files_state_release_cleanup(void)
     solar_os_tui_end(&files.tui);
     files_pane_clear(&files.panes[0]);
     files_pane_clear(&files.panes[1]);
+    solar_os_file_search_release(&files.search[0]);
+    solar_os_file_search_release(&files.search[1]);
 }
 
 const solar_os_app_t solar_os_files_app = {

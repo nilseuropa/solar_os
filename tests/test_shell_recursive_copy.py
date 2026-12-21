@@ -117,6 +117,7 @@ int main(int argc, char **argv)
                 "-idirafter", str(ROOT / "include"),
                 str(source), str(ROOT / "src/shell/solar_os_shell_fs.c"),
                 str(ROOT / "src/services/solar_os_storage.c"),
+                str(ROOT / "src/services/solar_os_storage_dir.c"),
                 str(ROOT / "src/services/solar_os_utf8.c"),
                 "-Wl,--gc-sections,--wrap=solar_os_storage_path_mount_point",
                 "-o", str(binary),
@@ -146,6 +147,16 @@ int main(int argc, char **argv)
             self.assertEqual((fixture / "backup/tree/keep").read_text(), "keep")
             self.assertIn("inside it", shell("cp", "-r", "tree", "tree/nested/new"))
             self.assertIn("inside it", shell("cp", "-r", "tree", "."))
+            deep = fixture / ("café" * 36) / ("東京" * 28) / "nested"
+            deep.mkdir(parents=True)
+            filename = "界" * 72 + ".bin"
+            (deep / filename).write_bytes(payload)
+            other = fixture / "copies" / ("über" * 42)
+            other.parent.mkdir()
+            self.assertEqual(shell("cp", "-r", str(deep), str(other)), "")
+            self.assertEqual((other / filename).read_bytes(), payload)
+            self.assertIn("inside it", shell("cp", "-r", str(deep), str(deep / "child")))
+
             (fixture / "tree_alias").symlink_to(tree, target_is_directory=True)
             self.assertIn("inside it", shell("cp", "-r", "tree", "tree_alias/nested/new"))
             self.assertFalse((tree / "nested/new").exists())

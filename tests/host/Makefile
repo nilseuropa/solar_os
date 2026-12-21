@@ -934,16 +934,17 @@ native_document_api_test: native_document_api_test.c doc_test_support.c \
 
 native_storage_browser_test: native_storage_browser_test.c doc_test_support.c \
         $(ROOT)/src/services/solar_os_native_ui.c $(ROOT)/src/services/solar_os_storage_browser.c \
+        $(ROOT)/src/services/solar_os_storage_dir.c \
         $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/include/solar_os_native_storage_browser_abi.h
 	$(CC) $(CFLAGS) -DSOLAR_OS_PACKAGE_SERVICE_STORAGE_BROWSER=1 -D_GNU_SOURCE \
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) -o $@
 
-writer_files_test: writer_files_test.c $(WRITER_DIR)/solar_os_writer_files.c $(WRITER_DIR)/solar_os_writer_files.h esp_err.h
+writer_files_test: writer_files_test.c $(WRITER_DIR)/solar_os_writer_files.c $(WRITER_DIR)/solar_os_writer_files.h storage_stage_fixture.h esp_err.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		writer_files_test.c $(WRITER_DIR)/solar_os_writer_files.c -o $@
 
 file_search_test: file_search_test.c $(WRITER_DIR)/solar_os_file_search.h $(ROOT)/src/services/solar_os_text_search.c $(ROOT)/src/services/solar_os_utf8.c
-	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(WRITER_DIR) \
 		file_search_test.c $(ROOT)/src/services/solar_os_text_search.c $(ROOT)/src/services/solar_os_utf8.c -o $@
 
 files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_files.c $(ROOT)/src/services/solar_os_storage_dir.c

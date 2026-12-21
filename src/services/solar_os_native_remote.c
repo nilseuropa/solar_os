@@ -334,13 +334,21 @@ static int files_last_error(solar_os_native_handle_t id, char *text, size_t capa
     if (!result) memcpy(text, error, size);
     solar_os_native_handle_release(id); return result;
 }
-typedef struct { solar_os_native_remote_file_entry_fn visitor; void *user; } native_file_visitor_t;
+typedef struct {
+    solar_os_native_remote_file_entry_fn visitor;
+    void *user;
+    bool name_too_long;
+} native_file_visitor_t;
 static bool files_entry(const solar_os_remote_file_entry_t *in, void *user)
 {
     native_file_visitor_t *bridge = user;
     solar_os_native_remote_file_entry_v1_t out = {.size = in->size, .is_directory = in->is_directory};
-    _Static_assert(sizeof(out.name) == sizeof(in->name), "remote file name capacity");
-    memcpy(out.name, in->name, sizeof(out.name));
+    const size_t bytes = strlen(in->name) + 1U;
+    if (bytes > sizeof(out.name)) {
+        bridge->name_too_long = true;
+        return false;
+    }
+    memcpy(out.name, in->name, bytes);
     return bridge->visitor(&out, bridge->user);
 }
 static int files_list(solar_os_native_handle_t id, const char *path,
@@ -349,11 +357,12 @@ static int files_list(solar_os_native_handle_t id, const char *path,
     if (!visitor) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     native_remote_files_t *state = solar_os_native_handle_acquire(id, SOLAR_OS_NATIVE_HANDLE_REMOTE_FILES);
     if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
-    native_file_visitor_t bridge = {visitor, user};
+    native_file_visitor_t bridge = {.visitor = visitor, .user = user};
     int result = state->session.connection ?
         files_result(state, solar_os_remote_files_list(&state->session, path, files_entry, &bridge)) :
         SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
-    solar_os_native_handle_release(id); return result;
+    solar_os_native_handle_release(id);
+    return bridge.name_too_long ? SOLAR_OS_NATIVE_ERROR_INVALID_SIZE : result;
 }
 static int files_transfer(solar_os_native_handle_t id, const char *first, const char *second,
     solar_os_native_transfer_progress_fn progress, void *user, bool upload)

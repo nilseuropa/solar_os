@@ -5,6 +5,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "solar_os_disk_image.h"
+#include "solar_os_memory.h"
 
 static atomic_bool write_busy;
 static int storage_result(esp_err_t code)
@@ -86,17 +87,11 @@ static int replace_file(void *opaque, const char *path, const void *buffer, size
     if (stop_requested(opaque)) return SOLAR_OS_NATIVE_ERROR_TIMEOUT;
     if (solar_os_disk_image_path_busy(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
     if (atomic_exchange(&write_busy, true)) return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
-    char staged[SOLAR_OS_STORAGE_LONG_PATH_MAX], backup[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char *staged = NULL;
+    char *backup = NULL;
     FILE *file = NULL;
-    bool owned = false;
-    int code = storage_result(solar_os_storage_sibling_path(path, ".native.tmp", staged, sizeof(staged)));
-    if (!code) code = storage_result(solar_os_storage_sibling_path(path, ".native.bak", backup, sizeof(backup)));
+    int code = storage_result(solar_os_storage_stage_file(path, &staged, &backup, &file));
     if (code) goto done;
-    int fd = open(staged, O_WRONLY | O_CREAT | O_EXCL, 0666);
-    if (fd < 0) { code = SOLAR_OS_NATIVE_ERROR_FAILED; goto done; }
-    owned = true;
-    file = fdopen(fd, "wb");
-    if (!file) { close(fd); code = SOLAR_OS_NATIVE_ERROR_FAILED; goto done; }
     const unsigned char *data = buffer;
     for (size_t offset = 0; offset < bytes && !code;) {
         if (stop_requested(opaque)) { code = SOLAR_OS_NATIVE_ERROR_TIMEOUT; break; }
@@ -109,10 +104,13 @@ static int replace_file(void *opaque, const char *path, const void *buffer, size
     if (fclose(file) && !code) code = SOLAR_OS_NATIVE_ERROR_FAILED;
     file = NULL;
     if (!code && stop_requested(opaque)) code = SOLAR_OS_NATIVE_ERROR_TIMEOUT;
+    if (!code) code = storage_result(solar_os_storage_check_destination(path));
     if (!code) code = storage_result(solar_os_storage_replace_file(staged, path, backup));
 done:
     if (file) fclose(file);
-    if (owned && code) (void)solar_os_storage_remove(staged);
+    if (staged != NULL && code) (void)solar_os_storage_remove(staged);
+    solar_os_memory_free(staged);
+    solar_os_memory_free(backup);
     atomic_store(&write_busy, false);
     return code;
 }

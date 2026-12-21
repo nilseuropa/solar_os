@@ -729,19 +729,10 @@ static esp_err_t app_registry_request_native_launch(
         return ESP_ERR_INVALID_ARG;
     }
 
-    char storage[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
-    if (strlcpy(storage[0], entry->name, sizeof(storage[0])) >= sizeof(storage[0])) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    argv[0] = storage[0];
+    char *argv[SOLAR_OS_APP_ARG_MAX] = {(char *)entry->name};
     for (size_t i = 0U; i < arg_count; i++) {
-        if (args == NULL || args[i] == NULL ||
-            strlcpy(storage[i + 1U], args[i], sizeof(storage[i + 1U])) >=
-                sizeof(storage[i + 1U])) {
-            return ESP_ERR_INVALID_SIZE;
-        }
-        argv[i + 1U] = storage[i + 1U];
+        if (args == NULL || args[i] == NULL) return ESP_ERR_INVALID_ARG;
+        argv[i + 1U] = (char *)args[i];
     }
     return solar_os_context_request_launch_ex(ctx, entry->app, (int)argc, argv,
                                               SOLAR_OS_LAUNCH_CHILD_RETURN);

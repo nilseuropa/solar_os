@@ -23,12 +23,16 @@ HARNESS = r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include "solar_os_file_search.h"
 #include "solar_os_file_shortcuts.h"
 #include "solar_os_tui_widgets.h"
+void *solar_os_memory_realloc(void *ptr, size_t size, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return realloc(ptr, size); }
+void solar_os_memory_free(void *ptr) { free(ptr); }
 enum {FILES_INPUT_NONE, FILES_INPUT_SEARCH, FILES_INPUT_MKDIR, FILES_INPUT_ZIP, FILES_INPUT_CONNECT};
-typedef struct {char name[32];} files_entry_t;
+typedef struct {char name[128];} files_entry_t;
 typedef struct {files_entry_t *entries; size_t count, cursor;} files_pane_t;
 static struct {
     solar_os_tui_t tui;
@@ -38,7 +42,7 @@ static struct {
     size_t active;
     bool alt_prefix_pending, suppress_shortcut_text, busy;
     files_pane_t panes[2];
-    solar_os_text_search_state_t search[2];
+    solar_os_file_search_state_t search[2];
     struct {bool running, cancel_requested;} worker;
     struct {bool cancelling;} transaction;
 } files;
@@ -89,7 +93,7 @@ int main(void)
     key('s', SOLAR_OS_INPUT_MOD_RIGHT_ALT, SOLAR_OS_INPUT_KEY_PRESS);
     text("s"); /* Right Alt can generate layout text even for the shortcut. */
     assert(files.input_mode == FILES_INPUT_SEARCH && files.panes[0].cursor == 0);
-    assert(files.search[0].input[0] == 0);
+    assert(solar_os_file_search_input(&files.search[0])[0] == 0);
     key('s', SOLAR_OS_INPUT_MOD_RIGHT_ALT, SOLAR_OS_INPUT_KEY_RELEASE);
     key('s', 0, SOLAR_OS_INPUT_KEY_PRESS);
     text("s");
@@ -130,6 +134,22 @@ int main(void)
     files.input_mode = FILES_INPUT_MKDIR;
     key('s', SOLAR_OS_INPUT_MOD_LEFT_ALT, SOLAR_OS_INPUT_KEY_PRESS);
     assert(files.input_mode == FILES_INPUT_MKDIR); /* Don't replace another prompt. */
+    char first[128], second[128];
+    memset(first, 'x', sizeof(first) - 2U);
+    memcpy(second, first, sizeof(first) - 2U);
+    strcpy(first + sizeof(first) - 2U, "a");
+    strcpy(second + sizeof(second) - 2U, "b");
+    solar_os_file_search_state_t search = {0};
+    strcpy(files.panes[0].entries[1].name, first);
+    strcpy(files.panes[0].entries[2].name, second);
+    size_t cursor = 1U;
+    solar_os_file_search_begin(&search, 6U, files_search_segment, &files.panes[0], &cursor);
+    solar_os_file_search_text(&search, second, strlen(second), 6U, files_search_segment,
+                               &files.panes[0], &cursor);
+    assert(cursor == 2U && !strcmp(solar_os_file_search_input(&search), second));
+    solar_os_file_search_release(&search);
+    solar_os_file_search_release(&files.search[0]);
+    solar_os_file_search_release(&files.search[1]);
     return 0;
 }
 '''

@@ -22,7 +22,7 @@
 #include "solar_os_zip.h"
 #include "solar_os_utf8.h"
 
-#define SHELL_PATH_MAX SOLAR_OS_STORAGE_PATH_MAX
+#define SHELL_PATH_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define SHELL_CAT_MAX_BYTES 4096
 #define SHELL_ZIP_SOURCE_MAX 64
 #define SHELL_ZIP_TASK_STACK 24576
@@ -37,8 +37,12 @@ typedef struct {
 
 typedef struct {
     char dir_path[SHELL_PATH_MAX];
-    char base_arg[SHELL_PATH_MAX];
-    char name_pattern[SHELL_PATH_MAX];
+    char dir_arg[SHELL_PATH_MAX];
+    char name[SOLAR_OS_STORAGE_FILENAME_UTF8_MAX];
+    char full_path[SHELL_PATH_MAX];
+    char display_path[SHELL_PATH_MAX];
+    size_t base_len;
+    const char *name_pattern;
 } shell_wildcard_path_t;
 
 typedef bool (*shell_wildcard_match_callback_t)(solar_os_context_t *ctx,
@@ -63,22 +67,6 @@ static const char *shell_path_basename(const char *path)
     return slash != NULL ? slash + 1 : path;
 }
 
-static bool join_path_checked(char *out, size_t out_len, const char *dir, const char *name)
-{
-    const size_t dir_len = strlen(dir);
-    int written = 0;
-
-    if (strcmp(dir, "/") == 0) {
-        written = snprintf(out, out_len, "/%s", name);
-    } else if (dir_len > 0 && dir[dir_len - 1] == '/') {
-        written = snprintf(out, out_len, "%s%s", dir, name);
-    } else {
-        written = snprintf(out, out_len, "%s/%s", dir, name);
-    }
-
-    return written >= 0 && (size_t)written < out_len;
-}
-
 static bool shell_path_is_dir(const char *path)
 {
     DIR *dir = opendir(path);
@@ -94,50 +82,20 @@ static bool shell_prepare_wildcard_path(solar_os_context_t *ctx,
                                         const char *arg,
                                         shell_wildcard_path_t *wildcard)
 {
-    char dir_arg[SHELL_PATH_MAX];
-    const char *name_pattern = arg;
-    const char *dir_to_resolve = NULL;
     const char *slash = strrchr(arg, '/');
-
-    if (slash != NULL) {
-        const size_t dir_len = (size_t)(slash - arg);
-        const size_t base_len = dir_len + 1;
-        if (base_len >= sizeof(wildcard->base_arg) ||
-            strlen(slash + 1) >= sizeof(wildcard->name_pattern)) {
-            return false;
-        }
-
-        memcpy(wildcard->base_arg, arg, base_len);
-        wildcard->base_arg[base_len] = '\0';
-        name_pattern = slash + 1;
-
-        if (dir_len == 0) {
-            strlcpy(dir_arg, "/", sizeof(dir_arg));
-        } else {
-            if (dir_len >= sizeof(dir_arg)) {
-                return false;
-            }
-            memcpy(dir_arg, arg, dir_len);
-            dir_arg[dir_len] = '\0';
-        }
-
-        if (shell_arg_has_wildcards(dir_arg)) {
-            return false;
-        }
-        dir_to_resolve = dir_arg;
-    } else {
-        wildcard->base_arg[0] = '\0';
+    const char *dir_to_resolve = NULL;
+    wildcard->base_len = slash == NULL ? 0U : (size_t)(slash - arg) + 1U;
+    wildcard->name_pattern = arg + wildcard->base_len;
+    if (wildcard->base_len != 0) {
+        if (wildcard->base_len >= sizeof(wildcard->dir_arg)) return false;
+        memcpy(wildcard->dir_arg, arg, wildcard->base_len);
+        wildcard->dir_arg[wildcard->base_len] = '\0';
+        if (shell_arg_has_wildcards(wildcard->dir_arg)) return false;
+        dir_to_resolve = wildcard->dir_arg;
     }
-
-    if (!shell_arg_has_wildcards(name_pattern)) {
-        return false;
-    }
-
-    strlcpy(wildcard->name_pattern, name_pattern, sizeof(wildcard->name_pattern));
-    return solar_os_shell_resolve_path(ctx,
-                                       dir_to_resolve,
-                                       wildcard->dir_path,
-                                       sizeof(wildcard->dir_path)) == ESP_OK;
+    return shell_arg_has_wildcards(wildcard->name_pattern) &&
+        solar_os_shell_resolve_path(ctx, dir_to_resolve, wildcard->dir_path,
+                                    sizeof(wildcard->dir_path)) == ESP_OK;
 }
 
 static size_t shell_for_each_wildcard_match(solar_os_context_t *ctx,
@@ -147,71 +105,55 @@ static size_t shell_for_each_wildcard_match(solar_os_context_t *ctx,
                                             void *user,
                                             bool *had_error)
 {
-    shell_wildcard_path_t wildcard;
     solar_os_shell_io_t *term = terminal(ctx);
-    size_t match_count = 0;
-
-    if (had_error != NULL) {
-        *had_error = false;
-    }
-
-    if (!shell_prepare_wildcard_path(ctx, arg, &wildcard)) {
-        solar_os_shell_io_printf(term,
-                                 "%s: wildcards are only supported in the filename: %s\n",
-                                 command,
-                                 arg);
-        if (had_error != NULL) {
-            *had_error = true;
-        }
+    if (had_error != NULL) *had_error = true;
+    shell_wildcard_path_t *work = solar_os_memory_alloc(sizeof(*work),
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.glob");
+    if (work == NULL) {
+        solar_os_shell_io_printf(term, "%s: no memory for paths\n", command);
         return 0;
     }
-
-    DIR *dir = opendir(wildcard.dir_path);
+    if (!shell_prepare_wildcard_path(ctx, arg, work)) {
+        solar_os_shell_io_printf(term, "%s: invalid wildcard path: %s\n", command, arg);
+        solar_os_memory_free(work);
+        return 0;
+    }
+    DIR *dir = opendir(work->dir_path);
     if (dir == NULL) {
-        solar_os_shell_io_printf(term,
-                                 "%s: cannot open %s: %s\n",
-                                 command,
-                                 wildcard.dir_path,
-                                 strerror(errno));
-        if (had_error != NULL) {
-            *had_error = true;
-        }
+        solar_os_shell_io_printf(term, "%s: cannot open %s: %s\n",
+                                 command, work->dir_path, strerror(errno));
+        solar_os_memory_free(work);
         return 0;
     }
 
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        if (!solar_os_utf8_glob_match(wildcard.name_pattern, entry->d_name)) {
-            continue;
-        }
-
-        match_count++;
-
+    bool failed = false;
+    size_t matches = 0;
+    int status;
+    while ((status = solar_os_storage_read_dir(dir, work->name, sizeof(work->name), NULL)) > 0) {
+        if (strcmp(work->name, ".") == 0 || strcmp(work->name, "..") == 0 ||
+            !solar_os_utf8_glob_match(work->name_pattern, work->name)) continue;
+        matches++;
         if (callback != NULL) {
-            char full_path[SHELL_PATH_MAX];
-            char display_path[SHELL_PATH_MAX];
-            const int displayed = snprintf(display_path, sizeof(display_path),
-                                           "%s%s", wildcard.base_arg, entry->d_name);
-            if (displayed < 0 || (size_t)displayed >= sizeof(display_path) ||
-                !join_path_checked(full_path, sizeof(full_path), wildcard.dir_path, entry->d_name)) {
-                solar_os_shell_io_printf(term, "%s: path too long below %s\n",
-                    command, wildcard.dir_path);
-                if (had_error != NULL) {
-                    *had_error = true;
-                }
+            const int displayed = snprintf(work->display_path, sizeof(work->display_path),
+                                            "%.*s%s", (int)work->base_len, arg, work->name);
+            if (displayed < 0 || (size_t)displayed >= sizeof(work->display_path) ||
+                !solar_os_storage_join_child(work->full_path, sizeof(work->full_path),
+                                             work->dir_path, work->name)) {
+                failed = true;
+                solar_os_shell_io_printf(term, "%s: path too long below %s\n", command, work->dir_path);
                 continue;
             }
-            if (!callback(ctx, full_path, display_path, entry->d_name, user)) {
-                break;
-            }
+            if (!callback(ctx, work->full_path, work->display_path, work->name, user)) break;
         }
     }
-
+    if (status < 0) {
+        failed = true;
+        solar_os_shell_io_printf(term, "%s: cannot read %s: %s\n", command, work->dir_path, strerror(errno));
+    }
+    if (had_error != NULL) *had_error = failed;
     closedir(dir);
-    return match_count;
+    solar_os_memory_free(work);
+    return matches;
 }
 
 static void shell_report_no_wildcard_matches(solar_os_shell_io_t *term,
@@ -350,7 +292,7 @@ static void shell_list_directory(solar_os_shell_io_t *term,
     while ((status = solar_os_storage_read_dir(dir, name, sizeof(name), NULL)) > 0) {
         char child_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         if ((options == NULL || !options->show_all) && shell_ls_hidden_name(name)) continue;
-        if (!join_path_checked(child_path, sizeof(child_path), path, name)) {
+        if (!solar_os_storage_join_child(child_path, sizeof(child_path), path, name)) {
             solar_os_shell_io_table_printf(term, "%8s %s\n", "?", name);
             continue;
         }
@@ -662,40 +604,81 @@ static bool shell_remove_recursive(solar_os_shell_io_t *term,
         return false;
     }
 
-    DIR *dir = opendir(path);
-    if (dir == NULL) {
-        return shell_remove_file(term, path, display_path, options);
+    typedef struct remove_frame {
+        struct remove_frame *parent;
+        DIR *dir;
+        size_t path_len;
+        size_t display_len;
+    } remove_frame_t;
+    char *scratch = solar_os_memory_alloc(2U * SHELL_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.rm");
+    if (scratch == NULL) {
+        solar_os_shell_io_printf(term, "rm: no memory for paths\n");
+        return false;
     }
 
+    char *current = scratch;
+    char *display = current + SHELL_PATH_MAX;
+    char *name = display + SHELL_PATH_MAX;
+    memcpy(current, path, strlen(path) + 1U);
+    memcpy(display, display_path, strlen(display_path) + 1U);
+
+    remove_frame_t *top = NULL;
     bool ok = true;
-    struct dirent *entry;
-    while ((entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-
-        char child_path[SHELL_PATH_MAX];
-        char child_display[SHELL_PATH_MAX];
-        if (!join_path_checked(child_path, sizeof(child_path), path, entry->d_name) ||
-            !join_path_checked(child_display, sizeof(child_display), display_path, entry->d_name)) {
-            solar_os_shell_io_printf(term, "rm: path too long below %s\n", display_path);
-            ok = false;
-            continue;
-        }
-
-        if (shell_path_is_dir(child_path)) {
-            if (!shell_remove_recursive(term, child_path, child_display, options)) {
+    bool visit = true;
+    do {
+        if (visit) {
+            if (shell_path_is_protected_root(current)) {
+                solar_os_shell_io_printf(term, "rm: refusing to remove root: %s\n", display);
                 ok = false;
+                visit = false;
+                continue;
             }
-        } else if (!shell_remove_file(term, child_path, child_display, options)) {
-            ok = false;
+            DIR *dir = opendir(current);
+            if (dir == NULL) {
+                if (!shell_remove_file(term, current, display, options)) ok = false;
+            } else {
+                remove_frame_t *frame = solar_os_memory_alloc(sizeof(*frame),
+                    SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.rm.frame");
+                if (frame == NULL) {
+                    closedir(dir);
+                    solar_os_shell_io_printf(term, "rm: no memory for %s\n", display);
+                    ok = false;
+                } else {
+                    *frame = (remove_frame_t){top, dir, strlen(current), strlen(display)};
+                    top = frame;
+                }
+            }
         }
-    }
-
-    closedir(dir);
-    if (!shell_remove_empty_directory(term, path, display_path)) {
-        ok = false;
-    }
+        visit = false;
+        if (top != NULL) {
+            current[top->path_len] = '\0';
+            display[top->display_len] = '\0';
+            const int status = solar_os_storage_read_dir(top->dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL);
+            if (status <= 0) {
+                if (status < 0) {
+                    solar_os_shell_io_printf(term, "rm: cannot read %s: %s\n", display, strerror(errno));
+                    ok = false;
+                }
+                closedir(top->dir);
+                if (status == 0 && !shell_remove_empty_directory(term, current, display)) ok = false;
+                remove_frame_t *previous = top->parent;
+                solar_os_memory_free(top);
+                top = previous;
+            } else if (strcmp(name, ".") != 0 && strcmp(name, "..") != 0) {
+                if (solar_os_storage_join_child(current, SHELL_PATH_MAX, current, name) &&
+                    solar_os_storage_join_child(display, SHELL_PATH_MAX, display, name)) {
+                    visit = true;
+                } else {
+                    current[top->path_len] = '\0';
+                    display[top->display_len] = '\0';
+                    solar_os_shell_io_printf(term, "rm: path too long below %s\n", display);
+                    ok = false;
+                }
+            }
+        }
+    } while (top != NULL || visit);
+    solar_os_memory_free(scratch);
     return ok;
 }
 
@@ -862,77 +845,70 @@ static bool shell_copy_enter_dir(shell_copy_dir_t *frame, const char *source, co
     return true;
 }
 
-static bool shell_copy_append_name(char *path, size_t parent_len, const char *name)
-{
-    const size_t remaining = SHELL_PATH_MAX - parent_len;
-    const int written = snprintf(path + parent_len, remaining, "%s%s",
-                                 parent_len == 1U ? "" : "/", name);
-    return written >= 0 && (size_t)written < remaining;
-}
-
 static esp_err_t shell_copy_directory(shell_copy_move_action_t *action,
                                       const char *source, const char *dest)
 {
-    char source_path[SHELL_PATH_MAX];
-    char dest_path[SHELL_PATH_MAX];
-    strlcpy(source_path, source, sizeof(source_path));
-    strlcpy(dest_path, dest, sizeof(dest_path));
-
-    /* Each path component consumes at least two bytes after the first slash.
-     * Keep directory handles off the shell stack for deeply nested trees. */
-    const size_t capacity = SHELL_PATH_MAX / 2U + 1U;
-    shell_copy_dir_t *frames = solar_os_memory_calloc(capacity, sizeof(*frames),
-        SOLAR_OS_MEMORY_TRANSIENT, "shell.cp");
-    if (frames == NULL) {
+    typedef struct copy_frame {
+        struct copy_frame *parent;
+        shell_copy_dir_t dir;
+    } copy_frame_t;
+    char *source_path = solar_os_memory_alloc(2U * SHELL_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.cp.paths");
+    if (source_path == NULL) {
         errno = ENOMEM;
         return ESP_ERR_NO_MEM;
     }
+    char *dest_path = source_path + SHELL_PATH_MAX;
+    char *name = dest_path + SHELL_PATH_MAX;
+    memcpy(source_path, source, strlen(source) + 1U);
+    memcpy(dest_path, dest, strlen(dest) + 1U);
 
-    size_t depth = 0;
+    copy_frame_t *top = NULL;
     int error = 0;
-    if (shell_copy_cancelled(action)) {
-        error = ECANCELED;
-    } else if (shell_copy_enter_dir(&frames[0], source_path, dest_path)) {
-        depth = 1;
-    } else {
-        error = errno != 0 ? errno : EIO;
-    }
-
-    while (depth > 0 && error == 0) {
+    bool enter = true;
+    while (error == 0 && (enter || top != NULL)) {
         if (shell_copy_cancelled(action)) {
             error = ECANCELED;
             break;
         }
-
-        const shell_copy_dir_t *frame = &frames[depth - 1U];
-        errno = 0;
-        const struct dirent *entry = readdir(frame->dir);
-        if (entry == NULL) {
-            error = errno;
-            if (closedir(frame->dir) != 0 && error == 0) {
-                error = errno != 0 ? errno : EIO;
+        if (enter) {
+            copy_frame_t *frame = solar_os_memory_alloc(sizeof(*frame),
+                SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.cp.frame");
+            if (frame == NULL) {
+                error = ENOMEM;
+                break;
             }
-            depth--;
+            if (!shell_copy_enter_dir(&frame->dir, source_path, dest_path)) {
+                error = errno != 0 ? errno : EIO;
+                solar_os_memory_free(frame);
+                break;
+            }
+            frame->parent = top;
+            top = frame;
+            enter = false;
+        }
+        source_path[top->dir.source_len] = '\0';
+        dest_path[top->dir.dest_len] = '\0';
+        const int status = solar_os_storage_read_dir(top->dir.dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL);
+        if (status <= 0) {
+            if (status < 0) error = errno != 0 ? errno : EIO;
+            if (closedir(top->dir.dir) != 0 && error == 0) error = errno != 0 ? errno : EIO;
+            copy_frame_t *previous = top->parent;
+            solar_os_memory_free(top);
+            top = previous;
             continue;
         }
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-        if (!shell_copy_append_name(source_path, frame->source_len, entry->d_name) ||
-            !shell_copy_append_name(dest_path, frame->dest_len, entry->d_name)) {
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (!solar_os_storage_join_child(source_path, SHELL_PATH_MAX, source_path, name) ||
+            !solar_os_storage_join_child(dest_path, SHELL_PATH_MAX, dest_path, name)) {
             error = ENAMETOOLONG;
             break;
         }
-
         struct stat st;
         if (stat(source_path, &st) != 0) {
             error = errno != 0 ? errno : EIO;
         } else if (S_ISDIR(st.st_mode)) {
-            if (!shell_copy_enter_dir(&frames[depth], source_path, dest_path)) {
-                error = errno != 0 ? errno : EIO;
-            } else {
-                depth++;
-            }
+            enter = true;
         } else if (!S_ISREG(st.st_mode)) {
             error = ENOTSUP;
         } else if (solar_os_storage_copy_file_progress_cancel(source_path, dest_path,
@@ -940,11 +916,13 @@ static esp_err_t shell_copy_directory(shell_copy_move_action_t *action,
             error = errno != 0 ? errno : EIO;
         }
     }
-
-    while (depth > 0) {
-        closedir(frames[--depth].dir);
+    while (top != NULL) {
+        closedir(top->dir.dir);
+        copy_frame_t *previous = top->parent;
+        solar_os_memory_free(top);
+        top = previous;
     }
-    solar_os_memory_free(frames);
+    solar_os_memory_free(source_path);
     if (error != 0) {
         errno = error;
         return ESP_FAIL;
@@ -956,48 +934,53 @@ static bool shell_copy_names_may_alias(const char *source, const char *source_na
                                       size_t source_len, const char *target,
                                       const char *target_name, size_t target_len)
 {
-    char source_prefix[SHELL_PATH_MAX];
-    char target_prefix[SHELL_PATH_MAX];
     const size_t source_end = (size_t)(source_name - source) + source_len;
     const size_t target_end = (size_t)(target_name - target) + target_len;
-    memcpy(target_prefix, target, target_end);
-    target_prefix[target_end] = '\0';
+    const size_t scratch_bytes = (source_end > target_end ? source_end : target_end) + 1U;
+    char *prefix = solar_os_memory_alloc(scratch_bytes + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.cp.alias");
+    if (prefix == NULL) return true;
+    memcpy(prefix, target, target_end);
+    prefix[target_end] = '\0';
     struct stat target_info;
-    if (stat(target_prefix, &target_info) != 0) {
+    if (stat(prefix, &target_info) != 0) {
+        solar_os_memory_free(prefix);
         return false;
     }
 
-    memcpy(source_prefix, source, source_end);
-    source_prefix[source_end] = '\0';
+    memcpy(prefix, source, source_end);
+    prefix[source_end] = '\0';
     struct stat source_info;
-    if (stat(source_prefix, &source_info) == 0 && source_info.st_ino != 0 &&
-        target_info.st_ino != 0) {
+    if (stat(prefix, &source_info) == 0 && source_info.st_ino != 0 && target_info.st_ino != 0) {
+        solar_os_memory_free(prefix);
         return source_info.st_dev == target_info.st_dev && source_info.st_ino == target_info.st_ino;
     }
 
-    /* FAT can resolve a long name and an 8.3 alias to the same entry.
-     * Without inode numbers, require two distinct names in the listing. */
+    /* FAT can resolve a long name and an 8.3 alias to the same entry. */
     const size_t parent_len = (size_t)(source_name - source);
-    source_prefix[parent_len > 1U ? parent_len - 1U : 1U] = '\0';
-    DIR *dir = opendir(source_prefix);
+    prefix[parent_len > 1U ? parent_len - 1U : 1U] = '\0';
+    DIR *dir = opendir(prefix);
     if (dir == NULL) {
+        solar_os_memory_free(prefix);
         return true;
     }
     const bool same_casefold = source_len == target_len &&
         strncasecmp(source_name, target_name, source_len) == 0;
     bool found_source = false;
     bool found_target = false;
-    const struct dirent *entry;
-    while (!(found_source && found_target) && (entry = readdir(dir)) != NULL) {
-        const size_t len = strlen(entry->d_name);
-        const int cmp_source = same_casefold ? strncmp(entry->d_name, source_name, source_len) :
-            strncasecmp(entry->d_name, source_name, source_len);
-        const int cmp_target = same_casefold ? strncmp(entry->d_name, target_name, target_len) :
-            strncasecmp(entry->d_name, target_name, target_len);
+    char *name = prefix + scratch_bytes;
+    while (!(found_source && found_target) &&
+           solar_os_storage_read_dir(dir, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL) > 0) {
+        const size_t len = strlen(name);
+        const int cmp_source = same_casefold ? strncmp(name, source_name, source_len) :
+            strncasecmp(name, source_name, source_len);
+        const int cmp_target = same_casefold ? strncmp(name, target_name, target_len) :
+            strncasecmp(name, target_name, target_len);
         found_source |= len == source_len && cmp_source == 0;
         found_target |= len == target_len && cmp_target == 0;
     }
     closedir(dir);
+    solar_os_memory_free(prefix);
     return !(found_source && found_target);
 }
 
@@ -1046,7 +1029,7 @@ static void shell_copy_or_move_path(shell_copy_move_action_t *action,
     if (action->dest_is_dir) {
         const char *target_name = name != NULL && name[0] != '\0' ? name : shell_path_basename(source_path);
         if (target_name[0] != '\0') {
-            if (!join_path_checked(final_dest, sizeof(final_dest), action->dest_path, target_name)) {
+            if (!solar_os_storage_join_child(final_dest, sizeof(final_dest), action->dest_path, target_name)) {
                 solar_os_shell_io_printf(action->term, "%s: destination path too long: %s\n",
                     action->command, action->dest_path);
                 return;
@@ -1205,7 +1188,6 @@ void solar_os_shell_cmd_cp(solar_os_context_t *ctx, int argc, char **argv)
 typedef struct {
     solar_os_shell_io_t *term;
     const char **sources;
-    char (*paths)[SHELL_PATH_MAX];
     size_t count;
     size_t capacity;
     bool had_error;
@@ -1225,17 +1207,21 @@ static bool shell_zip_add_source(shell_zip_source_list_t *list,
         return false;
     }
 
-    if (strlcpy(list->paths[list->count], path, SHELL_PATH_MAX) >= SHELL_PATH_MAX) {
-        solar_os_shell_io_printf(list->term,
-                                 "%s: path too long: %s\n",
-                                 command,
+    const size_t bytes = strlen(path) + 1U;
+    if (bytes > SHELL_PATH_MAX) {
+        solar_os_shell_io_printf(list->term, "%s: path too long: %s\n", command,
                                  display_path != NULL ? display_path : path);
         list->had_error = true;
         return false;
     }
-
-    list->sources[list->count] = list->paths[list->count];
-    list->count++;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.zip.path");
+    if (copy == NULL) {
+        solar_os_shell_io_printf(list->term, "%s: no memory for source path\n", command);
+        list->had_error = true;
+        return false;
+    }
+    memcpy(copy, path, bytes);
+    list->sources[list->count++] = copy;
     return true;
 }
 
@@ -1406,17 +1392,7 @@ static bool shell_zip_alloc_sources(shell_zip_source_list_t *list, solar_os_shel
                                            sizeof(*list->sources),
                                            SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
                                            "shell.zip.src");
-    list->paths = solar_os_memory_calloc(list->capacity,
-                                         sizeof(*list->paths),
-                                         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
-                                         "shell.zip.path");
-
-    if (list->sources == NULL || list->paths == NULL) {
-        solar_os_memory_free(list->sources);
-        solar_os_memory_free(list->paths);
-        memset(list, 0, sizeof(*list));
-        return false;
-    }
+    if (list->sources == NULL) return false;
     return true;
 }
 
@@ -1426,8 +1402,8 @@ static void shell_zip_free_sources(shell_zip_source_list_t *list)
         return;
     }
 
+    for (size_t i = 0; i < list->count; i++) solar_os_memory_free((void *)list->sources[i]);
     solar_os_memory_free(list->sources);
-    solar_os_memory_free(list->paths);
     memset(list, 0, sizeof(*list));
 }
 

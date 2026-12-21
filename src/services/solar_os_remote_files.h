@@ -6,7 +6,6 @@
 
 #include "esp_err.h"
 
-#define SOLAR_OS_REMOTE_FILE_NAME_MAX 96U
 #define SOLAR_OS_REMOTE_FILE_ERROR_MAX 192U
 #define SOLAR_OS_REMOTE_FILE_TIMEOUT_MS 10000U
 
@@ -16,7 +15,8 @@ typedef enum {
 } solar_os_remote_file_protocol_t;
 
 typedef struct {
-    char name[SOLAR_OS_REMOTE_FILE_NAME_MAX];
+    /* Borrowed, NUL-terminated name, valid only during the callback. */
+    const char *name;
     uint64_t size;
     bool is_directory;
 } solar_os_remote_file_entry_t;

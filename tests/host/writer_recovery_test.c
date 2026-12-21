@@ -1,3 +1,5 @@
+#include <inttypes.h>
+#include <strings.h>
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -37,7 +39,7 @@ int writer_test_rename(const char *src, const char *dst)
         return -1;
     }
     if (fail_publish != NULL && strcmp(dst, fail_publish) == 0 &&
-        strstr(src, ".tmp") != NULL) {
+        strncmp(strrchr(src, '/') + 1U, ".p", 2U) == 0) {
         fail_publish = NULL;
         errno = EIO;
         return -1;
@@ -49,6 +51,10 @@ static size_t writer_scroll_anchor(void) { return writer.cursor; }
 void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
 { (void)kind; (void)tag; return malloc(bytes); }
 void solar_os_memory_free(void *ptr) { free(ptr); }
+uint32_t esp_random(void) { static uint32_t next; return ++next; }
+esp_err_t solar_os_storage_check_destination(const char *path) { (void)path; return ESP_OK; }
+#include "writer_stage.inc"
+
 #include "writer_recovery.inc"
 
 static void expect_file(const char *path, const char *expected)

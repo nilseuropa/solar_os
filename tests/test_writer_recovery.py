@@ -16,6 +16,10 @@ class WriterRecoveryTest(unittest.TestCase):
                  "writer_write_recovery")
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "writer_recovery.inc").write_text(production_functions(source, names))
+            storage = (ROOT / "src/services/solar_os_storage.c").read_text()
+            Path(tmp, "writer_stage.inc").write_text(production_functions(storage, (
+                "solar_os_storage_alloc_sibling", "solar_os_storage_stage_file",
+            )))
             binary = Path(tmp, "writer-recovery")
             subprocess.run([
                 "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",

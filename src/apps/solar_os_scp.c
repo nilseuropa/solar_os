@@ -35,7 +35,7 @@ typedef struct {
     bool remote;
     char username[SOLAR_OS_SSH_USERNAME_MAX];
     char host[SOLAR_OS_SSH_HOST_MAX];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
 } scp_target_t;
 
 typedef struct {
@@ -45,8 +45,8 @@ typedef struct {
     scp_app_mode_t mode;
     char host[SOLAR_OS_SSH_HOST_MAX];
     char username[SOLAR_OS_SSH_USERNAME_MAX];
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char remote_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char password[SCP_PASSWORD_PROMPT_MAX];
     uint16_t port;
     int last_percent;
@@ -214,7 +214,7 @@ static bool scp_prepare_local_download_path(solar_os_context_t *ctx,
 
     if (stat(local_path, &st) == 0 && S_ISDIR(st.st_mode)) {
         const char *name = scp_remote_basename(remote_path);
-        char dir[SOLAR_OS_STORAGE_PATH_MAX];
+        char dir[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         strlcpy(dir, local_path, sizeof(dir));
         return scp_append_path(local_path, local_path_len, dir, name);
     }

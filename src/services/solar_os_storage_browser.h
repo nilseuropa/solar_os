@@ -25,9 +25,17 @@ const char *solar_os_storage_browser_path(
     const solar_os_storage_browser_t *browser);
 size_t solar_os_storage_browser_count(const solar_os_storage_browser_t *browser);
 size_t solar_os_storage_browser_cursor(const solar_os_storage_browser_t *browser);
-bool solar_os_storage_browser_entry(const solar_os_storage_browser_t *browser,
-                                    size_t index,
-                                    solar_os_storage_browser_entry_t *entry);
+typedef struct {
+    const char *name;
+    uint64_t size;
+    bool is_directory;
+    bool is_parent;
+} solar_os_storage_browser_item_t;
+
+/* The name is owned by the browser until its next scan or destruction. */
+bool solar_os_storage_browser_item(const solar_os_storage_browser_t *browser,
+                                   size_t index,
+                                   solar_os_storage_browser_item_t *item);
 /* Adapter for the shared media list renderer. */
 bool solar_os_storage_browser_media_entry(size_t index, solar_os_m3u_entry_t *entry, void *browser);
 void solar_os_storage_browser_move(solar_os_storage_browser_t *browser,

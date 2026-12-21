@@ -10,13 +10,13 @@
 #define SOLAR_OS_PACKAGE_APP_FTP 1
 #define SOLAR_OS_PACKAGE_APP_SFTP 1
 #define SOLAR_OS_NET_HOST_MAX 128U
-#define FTP_APP_INPUT_MAX 80U
+#define FTP_APP_PATH_MAX 1024U
 #define FTP_APP_MESSAGE_MAX 128U
 
 typedef int solar_os_tui_t;
 typedef int ftp_app_pane_t;
 typedef int ftp_app_input_t;
-typedef int solar_os_text_search_state_t;
+typedef int solar_os_file_search_state_t;
 typedef struct { char password[64]; } ftp_app_connection_form_t;
 typedef void *QueueHandle_t;
 typedef void *TaskHandle_t;
@@ -58,7 +58,7 @@ int main(void)
     ftp_app_state_t ftp_state = {0}, sftp_state = {0};
     ftp_app_state = &ftp_state;
     sftp_app_state = &sftp_state;
-    char local[SOLAR_OS_STORAGE_PATH_MAX], remote[SOLAR_OS_STORAGE_PATH_MAX];
+    char local[FTP_APP_PATH_MAX], remote[FTP_APP_PATH_MAX];
     bool connect;
 
     const char *const ftp_arguments[] = {

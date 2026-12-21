@@ -261,7 +261,7 @@ static bool rtsp_playlist_entry(size_t index, solar_os_m3u_entry_t *entry, void 
 {
     (void)user;
     if (index >= rtsp.playlist.count) return false;
-    *entry = rtsp.playlist.entries[index];
+    solar_os_m3u_display_item(&rtsp.playlist.entries[index], entry);
     if (!entry->title[0]) {
         char redacted[SOLAR_OS_RTSP_URL_MAX];
         if (solar_os_rtsp_url_redact(entry->path, redacted, sizeof(redacted)) == ESP_OK)
