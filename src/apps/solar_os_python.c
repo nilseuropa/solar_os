@@ -339,9 +339,7 @@ typedef struct {
 #if SOLAR_OS_PACKAGE_SERVICE_IMAGE
     solar_os_raster_image_t *images[PYTHON_RASTER_IMAGE_MAX];
 #endif
-    int argc;
-    const char *argv[SOLAR_OS_APP_ARG_MAX];
-    char *arg_storage;
+    solar_os_arguments_t arguments;
 } python_app_state_t;
 
 static const char *TAG = "solar_os_python";
@@ -424,7 +422,7 @@ static void python_runtime_release(python_runtime_owner_t owner)
     char *arg_storage = NULL;
     portENTER_CRITICAL(&python_runtime_lock);
     if (python_runtime_owner == owner) {
-        if (python_runtime_state != NULL) arg_storage = python_app.arg_storage;
+        if (python_runtime_state != NULL) arg_storage = python_app.arguments.heap;
         python_runtime_owner = PYTHON_RUNTIME_OWNER_NONE;
         python_runtime_state = NULL;
         python_tick_interval_ms = 0;
@@ -6450,8 +6448,7 @@ static mp_obj_t solaros_jobs_start(size_t n_args, const mp_obj_t *args)
 
     const char *name = mp_obj_str_get_str(args[0]);
     int argc = 0;
-    char arg_storage[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char *argv[SOLAR_OS_APP_ARG_MAX];
+    const char *values[SOLAR_OS_APP_ARG_MAX];
 
     if (n_args >= 2 && args[1] != mp_const_none) {
         size_t item_count = 0;
@@ -6461,17 +6458,18 @@ static mp_obj_t solaros_jobs_start(size_t n_args, const mp_obj_t *args)
             mp_raise_ValueError(MP_ERROR_TEXT("too many job arguments"));
         }
         argc = (int)item_count;
-        for (size_t i = 0; i < item_count; i++) {
-            const char *arg = mp_obj_str_get_str(items[i]);
-            if (strlen(arg) >= SOLAR_OS_APP_ARG_LEN) {
-                mp_raise_ValueError(MP_ERROR_TEXT("job argument too long"));
-            }
-            strlcpy(arg_storage[i], arg, sizeof(arg_storage[i]));
-            argv[i] = arg_storage[i];
-        }
+        for (size_t i = 0; i < item_count; i++) values[i] = mp_obj_str_get_str(items[i]);
     }
 
-    python_check_esp(solar_os_jobs_start(python_app.ctx, name, argc, argv));
+    solar_os_arguments_t arguments = {0};
+    esp_err_t err = solar_os_script_copy_args(argc, values, &arguments);
+    if (err == ESP_OK) {
+        char *argv[SOLAR_OS_APP_ARG_MAX];
+        for (int i = 0; i < argc; i++) argv[i] = (char *)solar_os_arguments_get(&arguments, i);
+        err = solar_os_jobs_start(python_app.ctx, name, argc, argv);
+    }
+    solar_os_arguments_clear(&arguments);
+    python_check_esp(err);
     return mp_const_none;
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_jobs_start_obj, 1, 2, solaros_jobs_start);
@@ -8422,8 +8420,8 @@ static void python_register_solaros_module(void)
 }
 static void python_setup_argv(void)
 {
-    for (int i = 0; i < python_app.argc; i++) {
-        const char *arg = python_app.argv[i];
+    for (int i = 0; i < python_app.arguments.argc; i++) {
+        const char *arg = solar_os_arguments_get(&python_app.arguments, i);
         mp_obj_list_append(mp_sys_argv, mp_obj_new_str(arg, strlen(arg)));
     }
 }
@@ -8586,8 +8584,7 @@ esp_err_t solar_os_python_run(const solar_os_script_run_request_t *request,
     python_runtime_state = runner_state;
     memset(&python_app, 0, sizeof(python_app));
     python_app.ctx = request->context;
-    python_app.argc = request->argc;
-    err = solar_os_script_copy_args(request->argc, request->argv, python_app.argv, &python_app.arg_storage);
+    err = solar_os_script_copy_args(request->argc, request->argv, &python_app.arguments);
     if (err != ESP_OK) {
         solar_os_script_run_error(&control, err, "Python could not copy arguments");
         goto cleanup;
@@ -8803,9 +8800,9 @@ static bool python_run_script(void)
     uint8_t *script = NULL;
     size_t script_len = 0;
     bool success = false;
-    const bool is_mpy = python_path_has_suffix(python_app.argv[0], ".mpy");
+    const bool is_mpy = python_path_has_suffix(solar_os_arguments_get(&python_app.arguments, 0), ".mpy");
 
-    esp_err_t err = python_load_file(python_app.argv[0], &script, &script_len, !is_mpy);
+    esp_err_t err = python_load_file(solar_os_arguments_get(&python_app.arguments, 0), &script, &script_len, !is_mpy);
     if (err != ESP_OK) {
         char message[PYTHON_EVENT_DATA_MAX];
         snprintf(message, sizeof(message), "load failed: %s", esp_err_to_name(err));
@@ -8815,7 +8812,7 @@ static bool python_run_script(void)
 
     nlr_buf_t nlr;
     if (nlr_push(&nlr) == 0) {
-        python_exec_file_data((const char *)script, script_len, python_app.argv[0], is_mpy);
+        python_exec_file_data((const char *)script, script_len, solar_os_arguments_get(&python_app.arguments, 0), is_mpy);
         nlr_pop();
         success = !python_app.stop_requested;
     } else {
@@ -8856,7 +8853,7 @@ static void python_task(void *arg)
     python_app.vm_active = true;
     python_register_solaros_module();
     python_setup_import_path(python_app.mode == PYTHON_MODE_SCRIPT
-                                 ? python_app.argv[0]
+                                 ? solar_os_arguments_get(&python_app.arguments, 0)
                                  : NULL);
     python_setup_argv();
     python_setup_interactive_helpers();
@@ -9056,10 +9053,9 @@ static esp_err_t python_start(solar_os_context_t *ctx)
     }
 
     python_app.mode = repl_mode ? PYTHON_MODE_REPL : PYTHON_MODE_SCRIPT;
-    python_app.argc = repl_mode ? 1 : argc - 1;
-    python_app.argv[0] = "python";
-
     if (repl_mode) {
+        const char *const args[] = {"python"};
+        (void)solar_os_script_copy_args(1, args, &python_app.arguments);
         solar_os_shell_io_clear(io);
         solar_os_shell_io_write_bold(io, "MicroPython on SolarOS");
         solar_os_shell_io_newline(io);
@@ -9119,7 +9115,7 @@ static esp_err_t python_start(solar_os_context_t *ctx)
     const char *args[SOLAR_OS_APP_ARG_MAX] = {path};
     for (int i = 2; i < argc; i++) args[i - 1] = solar_os_context_argv(ctx, i);
     const esp_err_t args_err = solar_os_script_copy_args(
-        python_app.argc, args, python_app.argv, &python_app.arg_storage);
+        argc - 1, args, &python_app.arguments);
     if (args_err != ESP_OK) {
         solar_os_shell_io_printf(io, "python: could not copy arguments: %s\n", esp_err_to_name(args_err));
         solar_os_shell_io_flush(io);

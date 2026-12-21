@@ -514,7 +514,7 @@ static esp_err_t launcher_make_requested_app_child(solar_os_context_t *ctx)
         return ESP_OK;
     }
     const solar_os_app_t *requested_app = ctx->requested_app;
-    const int argc = ctx->argc;
+    const int argc = solar_os_context_argc(ctx);
     char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
     for (int i = 0; i < argc; i++) {
         argv[i] = (char *)solar_os_context_argv(ctx, i);

@@ -40,13 +40,14 @@ static bool client_paused;
 static bool save_failed;
 static size_t saved_count;
 static solar_os_m3u_entry_t saved_entries[SOLAR_OS_MEDIA_PLAYLIST_CAPACITY];
+static solar_os_m3u_item_t saved_items[SOLAR_OS_MEDIA_PLAYLIST_CAPACITY];
 static solar_os_rtsp_client_options_t last_options;
 static bool track_port_dialog, port_cursor_visible;
 static char port_dialog_output[1024];
 
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
-int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->argc; }
-const char *solar_os_context_argv(const solar_os_context_t *ctx, int i) { return ctx->argv[i]; }
+int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->launch_arguments.argc; }
+const char *solar_os_context_argv(const solar_os_context_t *ctx, int i) { return solar_os_arguments_get(&ctx->launch_arguments, i); }
 void solar_os_context_set_graphics_active(solar_os_context_t *ctx, bool active) { ctx->graphics_active = active; }
 void solar_os_context_set_app_class(solar_os_context_t *ctx, solar_os_app_class_t cls) { ctx->app_class = cls; }
 size_t strlcpy(char *out, const char *in, size_t size)
@@ -163,18 +164,32 @@ esp_err_t solar_os_shell_io_set_cursor_visible(solar_os_shell_io_t *io, bool vis
 #define SOLAR_OS_SHELL_IO_KIND_PORT 1
 static int solar_os_shell_io_kind(solar_os_shell_io_t *io) { (void)io; return SOLAR_OS_SHELL_IO_KIND_PORT; }
 bool solar_os_m3u_path(const char *path) { return path && strstr(path, ".m3u") != NULL; }
+void solar_os_m3u_display_item(const solar_os_m3u_item_t *item, solar_os_m3u_entry_t *entry)
+{
+    strlcpy(entry->path, item->path, sizeof(entry->path));
+    strlcpy(entry->title, item->title, sizeof(entry->title));
+    entry->duration = item->duration;
+}
+static void saved_item_update(size_t index)
+{
+    const solar_os_m3u_entry_t *entry = &saved_entries[index];
+    saved_items[index].path = entry->path;
+    strlcpy(saved_items[index].title, entry->title, sizeof(saved_items[index].title));
+    saved_items[index].duration = entry->duration;
+}
 esp_err_t solar_os_media_playlist_open(solar_os_media_playlist_t *list, solar_os_media_playlist_kind_t kind,
     const char *argument, size_t *selected)
 {
     assert(!argument && kind == SOLAR_OS_MEDIA_PLAYLIST_RTSP);
-    *list = (solar_os_media_playlist_t){.entries = saved_entries, .count = saved_count, .kind = kind};
+    *list = (solar_os_media_playlist_t){.entries = saved_items, .count = saved_count, .kind = kind};
     *selected = 0; return ESP_OK;
 }
 esp_err_t solar_os_media_playlist_set(solar_os_media_playlist_t *list, size_t index, const solar_os_m3u_entry_t *entry)
 {
     if (save_failed) return ESP_FAIL;
     assert(index <= list->count && index < SOLAR_OS_MEDIA_PLAYLIST_CAPACITY);
-    list->entries[index] = *entry;
+    saved_entries[index] = *entry;
+    saved_item_update(index);
     if (index == list->count) list->count++;
     saved_count = list->count; return ESP_OK;
 }
@@ -182,7 +197,8 @@ esp_err_t solar_os_media_playlist_remove(solar_os_media_playlist_t *list, size_t
 {
     if (save_failed) return ESP_FAIL;
     assert(index < list->count);
-    memmove(list->entries + index, list->entries + index + 1, (--list->count - index) * sizeof(*list->entries));
+    memmove(saved_entries + index, saved_entries + index + 1, (--list->count - index) * sizeof(*saved_entries));
+    for (size_t i = index; i < list->count; i++) saved_item_update(i);
     saved_count = list->count; return ESP_OK;
 }
 const char *esp_err_to_name(esp_err_t err) { (void)err; return "test error"; }
@@ -334,7 +350,7 @@ static void playlist_and_pause_test(void)
     solar_os_gfx_t gfx = {.width = 480, .height = 320};
     solar_os_context_t ctx = {.gfx = &gfx};
     reset();
-    solar_os_m3u_entry_t entries[2] = {
+    solar_os_m3u_item_t entries[2] = {
         {.path = "rtsp://camera-one/media", .title = "One", .duration = -1},
         {.path = "rtsp://camera-two/media", .title = "Two", .duration = -1},
     };
@@ -377,7 +393,7 @@ static void type_text(solar_os_context_t *ctx, const char *text)
 static void empty_launch_and_edit_test(bool graphical)
 {
     solar_os_gfx_t gfx = {.width = 480, .height = 320};
-    solar_os_context_t ctx = {.argc = 1, .gfx = graphical ? &gfx : NULL};
+    solar_os_context_t ctx = {.launch_arguments.argc = 1, .gfx = graphical ? &gfx : NULL};
     reset(); rtsp.client = NULL; saved_count = 0;
     mock_media_preferences[SOLAR_OS_MEDIA_RTSP].volume = 64;
     assert(start(&ctx) == ESP_OK && !finishes && !creations);

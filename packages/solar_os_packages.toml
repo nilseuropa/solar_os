@@ -1078,6 +1078,7 @@ depends = ["service_schedule", "service_streams"]
 sources = [
   "main.c",
   "solar_os.c",
+  "solar_os_arguments.c",
   "solar_os_jobs.c",
   "solar_os_queue.c",
   "solar_os_scheduler.c",

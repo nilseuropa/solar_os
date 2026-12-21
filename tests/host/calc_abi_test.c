@@ -10,6 +10,8 @@
 #include "freertos/FreeRTOS.h"
 
 static unsigned lookups;
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
 static bool missing_service;
 static char output[32768];
 static size_t output_length;
@@ -86,8 +88,8 @@ size_t strlcat(char *dst, const char *src, size_t size)
 static void prepare(solar_os_context_t *ctx, solar_os_gfx_t *gfx, solar_os_shell_io_t *io,
                     int argc, const char *const argv[])
 {
-    *ctx = (solar_os_context_t){.gfx = gfx, .shell_io = io, .argc = argc};
-    for (int i=0; i<argc; ++i) strlcpy(ctx->argv[i], argv[i], sizeof(ctx->argv[i]));
+    *ctx = (solar_os_context_t){.gfx = gfx, .shell_io = io};
+    assert(solar_os_arguments_set(&ctx->launch_arguments, argc, argv, NULL, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED) == ESP_OK);
     lookups = 0; output_length = 0; output[0] = 0;
 }
 static void character(solar_os_context_t *ctx, char ch)

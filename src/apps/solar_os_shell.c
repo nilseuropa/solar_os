@@ -10032,6 +10032,7 @@ esp_err_t solar_os_shell_run_background_script(const char *path)
         (void)solar_os_shell_run_script(&ctx, path, path, false);
         session->watch_executing = false;
     }
+    solar_os_context_clear_arguments(&ctx);
     solar_os_shell_session_destroy(session);
     return err;
 }
@@ -10060,6 +10061,7 @@ esp_err_t solar_os_shell_run_background_command(const char *command)
         (void)shell_execute_line(&ctx, command, false);
         session->watch_executing = false;
     }
+    solar_os_context_clear_arguments(&ctx);
     solar_os_shell_session_destroy(session);
     return err;
 }
@@ -11337,6 +11339,7 @@ static void shell_python_run(solar_os_shell_work_t *work, void *state)
         .output_user = python->stream_output ? work : NULL,
     };
     (void)solar_os_python_run(&request, &python->result);
+    solar_os_context_clear_arguments(&headless);
 }
 
 static void shell_python_finish(solar_os_shell_io_t *io, const void *state, int *exit_code)

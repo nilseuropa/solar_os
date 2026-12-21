@@ -365,7 +365,7 @@ TARGETS += shutdown_test
 shutdown_test: shutdown_test.c $(ROOT)/src/services/solar_os_shutdown.c
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services $< -o $@
 
-jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
+jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
 		$(ROOT)/src/services/solar_os_native_jobs.c $(ROOT)/src/solar_os_jobs.h \
 		$(ROOT)/include/solar_os_native_jobs_abi.h $(ROOT)/src/services/generated/native_jobs_dispatch.inc
 	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=0 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
@@ -1568,12 +1568,11 @@ terminal_geometry_test: terminal_geometry_test.c $(ROOT)/src/services/solar_os_t
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src -I$(ROOT)/src/services terminal_geometry_test.c \
 		$(ROOT)/src/services/solar_os_terminal_geometry.c -o $@
 
-app_exit_result_test: app_exit_result_test.c $(ROOT)/src/solar_os.c $(ROOT)/src/solar_os.h $(ROOT)/src/shell/solar_os_shell_io.c $(ROOT)/src/shell/solar_os_shell_io.h
+app_exit_result_test: app_exit_result_test.c $(ROOT)/src/solar_os.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os.h $(ROOT)/src/shell/solar_os_shell_io.c $(ROOT)/src/shell/solar_os_shell_io.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections \
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		-I$(ROOT)/src/shell \
-		-I$(ROOT)/components/u8g2/src/clib app_exit_result_test.c \
-		$(ROOT)/src/solar_os.c $(ROOT)/src/shell/solar_os_shell_io.c \
+		-I$(ROOT)/components/u8g2/src/clib $(filter %.c,$^) \
 		-Wl,--gc-sections -o $@
 
 terminal_preferences_sticky_test: override CFLAGS += -DSOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE=2

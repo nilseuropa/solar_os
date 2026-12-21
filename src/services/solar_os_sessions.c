@@ -3888,13 +3888,8 @@ static esp_err_t session_create_display_app_internal(
         return ESP_ERR_INVALID_STATE;
     }
 
-    const esp_err_t args_err = solar_os_context_set_arguments(session_state.ctx, argc, argv);
-    if (args_err != ESP_OK) {
-        return args_err;
-    }
-    if (strlcpy(session_state.ctx->launch_cwd, cwd ? cwd : "",
-                sizeof(session_state.ctx->launch_cwd)) >= sizeof(session_state.ctx->launch_cwd))
-        return ESP_ERR_INVALID_SIZE;
+    const esp_err_t args_err = solar_os_context_set_arguments(session_state.ctx, argc, argv, cwd);
+    if (args_err != ESP_OK) return args_err;
 
     char previous_focus[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
     const bool had_input_focus =

@@ -34,8 +34,7 @@ typedef struct {
     void *output_user;
 } solar_os_script_run_request_t;
 
-esp_err_t solar_os_script_copy_args(int argc, const char *const *source,
-                                    const char **argv, char **storage);
+esp_err_t solar_os_script_copy_args(int argc, const char *const *source, solar_os_arguments_t *arguments);
 
 typedef struct {
     esp_err_t status;

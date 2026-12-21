@@ -97,7 +97,7 @@ int main(void)
 {
     solar_os_context_t ctx;
     solar_os_context_init(&ctx, NULL, NULL);
-    assert(!ctx.launch_cwd[0]);
+    assert(!solar_os_context_launch_cwd(&ctx)[0]);
     assert(solar_os_context_app_class(&ctx) ==
            SOLAR_OS_APP_CLASS_UNSPECIFIED);
 
@@ -141,13 +141,13 @@ int main(void)
 
     static const solar_os_app_t app = {.name = "test", .app_class = SOLAR_OS_APP_CLASS_COMMAND};
     char *args[] = {"test"};
-    strcpy(ctx.launch_cwd, "/flash");
+    assert(solar_os_context_set_arguments(&ctx, 1, args, "/flash") == ESP_OK);
     assert(solar_os_context_request_launch(&ctx, &app, 1, args) == ESP_OK);
-    assert(!ctx.launch_cwd[0]);
+    assert(!solar_os_context_launch_cwd(&ctx)[0]);
     ctx.shell_session = (solar_os_shell_session_t *)(uintptr_t)1;
     char *relative_args[] = {"amiga", "kick13.rom", "workbench.adf"};
     assert(solar_os_context_request_launch(&ctx, &app, 3, relative_args) == ESP_OK);
-    assert(strcmp(ctx.launch_cwd, "/sdcard/amiga") == 0);
+    assert(strcmp(solar_os_context_launch_cwd(&ctx), "/sdcard/amiga") == 0);
     assert(strcmp(solar_os_context_argv(&ctx, 1), "kick13.rom") == 0 && strcmp(solar_os_context_argv(&ctx, 2), "workbench.adf") == 0);
     char long_arg[900];
     memset(long_arg, 'x', sizeof(long_arg) - 1U);
@@ -155,9 +155,25 @@ int main(void)
     char *long_args[] = {"writer", long_arg};
     assert(solar_os_context_request_launch(&ctx, &app, 2, long_args) == ESP_OK);
     assert(strcmp(solar_os_context_argv(&ctx, 1), long_arg) == 0);
-    char *excess[] = {"writer", long_arg, long_arg};
-    assert(solar_os_context_request_launch(&ctx, &app, 3, excess) == ESP_ERR_INVALID_SIZE);
+    char *excess[] = {"writer", long_arg, long_arg, long_arg};
+    assert(solar_os_context_request_launch(&ctx, &app, 4, excess) == ESP_ERR_INVALID_SIZE);
     assert(strcmp(solar_os_context_argv(&ctx, 1), long_arg) == 0);
+    char *borrowed[] = {(char *)solar_os_context_argv(&ctx, 1)};
+    assert(solar_os_context_set_arguments(&ctx, 1, borrowed, solar_os_context_launch_cwd(&ctx)) == ESP_OK);
+    assert(ctx.launch_arguments.heap && !strcmp(solar_os_context_argv(&ctx, 0), long_arg));
+    solar_os_arguments_t worker = {0};
+    const char *worker_args[] = {long_arg};
+    assert(solar_os_arguments_set(&worker, 1, worker_args, "/worker", SOLAR_OS_MEMORY_EXTERNAL_PREFERRED) == ESP_OK);
+    solar_os_application_scope_t scope;
+    solar_os_application_scope_enter_with_arguments(&scope, &app, &ctx, &worker);
+    assert(solar_os_context_set_arguments(&ctx, 1, args, "/shell") == ESP_OK);
+    assert(!ctx.launch_arguments.heap);
+    assert(!strcmp(solar_os_context_argv(&ctx, 0), long_arg));
+    assert(!strcmp(solar_os_context_launch_cwd(&ctx), "/worker"));
+    solar_os_application_scope_leave(&scope);
+    assert(!strcmp(solar_os_context_argv(&ctx, 0), "test"));
+    solar_os_arguments_clear(&worker);
+    solar_os_context_clear_arguments(&ctx);
     puts("app exit result tests passed");
     return 0;
 }

@@ -1143,6 +1143,7 @@ static esp_err_t port_shell_release(port_shell_state_t *state, bool retry_once)
                       (unsigned)state->id, state->port_name, esp_err_to_name(error));
     }
 
+    solar_os_context_clear_arguments(&state->ctx);
     portENTER_CRITICAL(&port_shells_lock);
     if (error == ESP_OK) {
         const uint32_t generation = state->generation;

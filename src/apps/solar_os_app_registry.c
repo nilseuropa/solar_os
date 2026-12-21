@@ -756,9 +756,9 @@ static const solar_os_app_t playground_livescript_app = {
 static esp_err_t app_registry_start_playground_command(solar_os_context_t *ctx)
 {
     char *argv[SOLAR_OS_APP_ARG_MAX] = {0};
-    for (int i = 1; i < ctx->argc; ++i) argv[i - 1] = (char *)solar_os_context_argv(ctx, i);
+    for (int i = 1; i < solar_os_context_argc(ctx); ++i) argv[i - 1] = (char *)solar_os_context_argv(ctx, i);
     const esp_err_t err = solar_os_shell_run_playground_elf(ctx, solar_os_context_argv(ctx, 1),
-        ctx->argc - 1, argv);
+        solar_os_context_argc(ctx) - 1, argv);
     solar_os_context_finish(ctx, err == ESP_OK ? 0 : 1,
                             err == ESP_OK ? NULL : "Playground could not run the application");
     return ESP_OK;

@@ -24,8 +24,8 @@ struct solar_os_storage_browser { size_t cursor; };
 static struct solar_os_storage_browser browser;
 static mpeg_player_t decoder;
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
-int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->argc; }
-const char *solar_os_context_argv(const solar_os_context_t *ctx, int i) { return ctx->argv[i]; }
+int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->launch_arguments.argc; }
+const char *solar_os_context_argv(const solar_os_context_t *ctx, int i) { return solar_os_arguments_get(&ctx->launch_arguments, i); }
 void solar_os_context_set_graphics_active(solar_os_context_t *ctx, bool active) { ctx->graphics_active = active; }
 void solar_os_context_finish(solar_os_context_t *ctx, int code, const char *message)
 { (void)ctx; (void)code; (void)message; finishes++; }
@@ -142,7 +142,7 @@ esp_err_t solar_os_storage_browser_activate(solar_os_storage_browser_t *b, char 
 static void empty_launch_and_add_test(void)
 {
     vplay_state_t state = {0}; vplay_state_storage = &state;
-    solar_os_context_t ctx = {.argc = 1, .gfx = (solar_os_gfx_t *)1};
+    solar_os_context_t ctx = {.launch_arguments.argc = 1, .gfx = (solar_os_gfx_t *)1};
     starts = destroys = finishes = 0; decoder_live = false; saved_count = 0;
     mock_media_preferences[SOLAR_OS_MEDIA_VPLAY].volume = 73;
     assert(vplay_start(&ctx) == ESP_OK);

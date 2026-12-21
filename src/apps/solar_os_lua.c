@@ -317,9 +317,7 @@ typedef struct {
     bool repl_exit_requested;
     int exit_code;
     uint32_t device_input_dropped;
-    int argc;
-    const char *argv[SOLAR_OS_APP_ARG_MAX];
-    char *arg_storage;
+    solar_os_arguments_t arguments;
     char repl_input[SOLUA_REPL_INPUT_MAX];
     solar_os_gfx_t *claimed_gfx;
     char gfx_target[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
@@ -410,7 +408,7 @@ static void solua_runtime_release(solua_runtime_owner_t owner)
     char *arg_storage = NULL;
     portENTER_CRITICAL(&solua_runtime_lock);
     if (solua_runtime_owner == owner) {
-        if (solua_runtime_state != NULL) arg_storage = solua.arg_storage;
+        if (solua_runtime_state != NULL) arg_storage = solua.arguments.heap;
         solua_runtime_owner = SOLUA_RUNTIME_OWNER_NONE;
         solua_runtime_state = NULL;
         solua_tick_interval_ms = 0;
@@ -6016,30 +6014,31 @@ static int solua_jobs_start(lua_State *L)
 
     const char *name = luaL_checkstring(L, 1);
     int argc = 0;
-    char arg_storage[SOLAR_OS_APP_ARG_MAX][SOLAR_OS_APP_ARG_LEN];
-    char *argv[SOLAR_OS_APP_ARG_MAX];
+    const char *args[SOLAR_OS_APP_ARG_MAX];
 
     if (!lua_isnoneornil(L, 2)) {
         luaL_checktype(L, 2, LUA_TTABLE);
         const size_t count = lua_rawlen(L, 2);
-        if (count > SOLAR_OS_APP_ARG_MAX) {
-            return luaL_error(L, "too many job arguments");
-        }
+        if (count > SOLAR_OS_APP_ARG_MAX) return luaL_error(L, "too many job arguments");
         argc = (int)count;
+        luaL_checkstack(L, argc, NULL);
+        /* Keep the strings rooted through argument packing, including numbers
+         * that luaL_checkstring converts to strings on the stack. */
         for (size_t i = 0; i < count; i++) {
             lua_rawgeti(L, 2, (lua_Integer)i + 1);
-            const char *arg = luaL_checkstring(L, -1);
-            if (strlen(arg) >= SOLAR_OS_APP_ARG_LEN) {
-                lua_pop(L, 1);
-                return luaL_error(L, "job argument too long");
-            }
-            strlcpy(arg_storage[i], arg, sizeof(arg_storage[i]));
-            argv[i] = arg_storage[i];
-            lua_pop(L, 1);
+            args[i] = luaL_checkstring(L, -1);
         }
     }
 
-    return solua_check_esp(L, solar_os_jobs_start(solua.ctx, name, argc, argv));
+    solar_os_arguments_t arguments = {0};
+    esp_err_t err = solar_os_script_copy_args(argc, args, &arguments);
+    if (err == ESP_OK) {
+        char *argv[SOLAR_OS_APP_ARG_MAX];
+        for (int i = 0; i < argc; i++) argv[i] = (char *)solar_os_arguments_get(&arguments, i);
+        err = solar_os_jobs_start(solua.ctx, name, argc, argv);
+    }
+    solar_os_arguments_clear(&arguments);
+    return solua_check_esp(L, err);
 }
 
 static int solua_jobs_stop(lua_State *L)
@@ -7928,9 +7927,9 @@ static int solua_load_repl_line(lua_State *L, const char *line)
 static void solua_set_args(lua_State *L)
 {
     lua_newtable(L);
-    for (int i = 0; i < solua.argc; i++) {
+    for (int i = 0; i < solua.arguments.argc; i++) {
         lua_pushinteger(L, i);
-        lua_pushstring(L, solua.argv[i]);
+        lua_pushstring(L, solar_os_arguments_get(&solua.arguments, i));
         lua_settable(L, -3);
     }
     lua_setglobal(L, "arg");
@@ -7939,7 +7938,7 @@ static void solua_set_args(lua_State *L)
 static bool solua_run_script(lua_State *L)
 {
     solua_set_args(L);
-    int status = luaL_loadfilex(L, solua.argv[0], "t");
+    int status = luaL_loadfilex(L, solar_os_arguments_get(&solua.arguments, 0), "t");
     if (status != LUA_OK) {
         solua_report_error(lua_tostring(L, -1));
         lua_pop(L, 1);
@@ -7978,8 +7977,7 @@ esp_err_t solar_os_lua_run(const solar_os_script_run_request_t *request,
     solua_runtime_state = runner_state;
     memset(&solua, 0, sizeof(solua));
     solua.ctx = request->context;
-    solua.argc = request->argc;
-    err = solar_os_script_copy_args(request->argc, request->argv, solua.argv, &solua.arg_storage);
+    err = solar_os_script_copy_args(request->argc, request->argv, &solua.arguments);
     if (err != ESP_OK) {
         solar_os_script_run_error(&control, err, "Lua could not copy arguments");
         goto cleanup;
@@ -8315,10 +8313,9 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
     }
 
     solua.mode = repl_mode ? SOLUA_MODE_REPL : SOLUA_MODE_SCRIPT;
-    solua.argc = repl_mode ? 1 : argc - 1;
-    solua.argv[0] = "lua";
-
     if (repl_mode) {
+        const char *const args[] = {"lua"};
+        (void)solar_os_script_copy_args(1, args, &solua.arguments);
         solar_os_shell_io_clear(io);
         solar_os_shell_io_write_bold(io, LUA_RELEASE " on SolarOS");
         solar_os_shell_io_newline(io);
@@ -8370,7 +8367,7 @@ static esp_err_t solua_start(solar_os_context_t *ctx)
         const char *args[SOLAR_OS_APP_ARG_MAX] = {path};
         for (int i = 2; i < argc; i++) args[i - 1] = solar_os_context_argv(ctx, i);
         const esp_err_t args_err = solar_os_script_copy_args(
-            solua.argc, args, solua.argv, &solua.arg_storage);
+            argc - 1, args, &solua.arguments);
         if (args_err != ESP_OK) {
             solar_os_shell_io_printf(io, "lua: could not copy arguments: %s\n", esp_err_to_name(args_err));
             solar_os_shell_io_flush(io);

@@ -6,6 +6,8 @@ import tempfile
 import tomllib
 import unittest
 
+from test_foreground_presenter import production_functions
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "src/apps/solar_os_rtsp_app.c").read_text()
 CLIENT = (ROOT / "src/services/solar_os_rtsp_client.c").read_text()
@@ -29,7 +31,10 @@ class RtspAppTest(unittest.TestCase):
         helpers += start.group()
         widgets = (ROOT / "src/services/solar_os_media_widgets.c").read_text()
         helpers = (
-            widgets[widgets.index("static solar_os_gfx_font_t media_font"):
+            production_functions((ROOT / "src/services/solar_os_tui_widgets.h").read_text(),
+                                 ("solar_os_tui_event_key",))
+            + "\n"
+            + widgets[widgets.index("static solar_os_gfx_font_t media_font"):
                     widgets.index("static void media_transport_triangle")]
             + widgets[widgets.index("void solar_os_media_player_layout"):
                     widgets.index("void solar_os_cassette_widget_reset")]
