@@ -488,16 +488,6 @@ static esp_err_t files_pane_load_virtual_root(files_pane_t *pane)
     return ESP_OK;
 }
 
-static bool files_path_inside(const char *parent, const char *child)
-{
-    if (parent == NULL || child == NULL) {
-        return false;
-    }
-    const size_t parent_len = files_trimmed_path_len(parent);
-    return strncmp(parent, child, parent_len) == 0 &&
-        (child[parent_len] == '/' || child[parent_len] == '\0');
-}
-
 typedef struct {
     char normalized[FILES_PATH_MAX];
     char child[FILES_PATH_MAX];
@@ -1770,9 +1760,7 @@ static bool files_worker_validate_destinations(files_transaction_kind_t kind,
                                   "move: source and destination are the same");
             return false;
         }
-        struct stat st;
-        if (stat(source, &st) == 0 && S_ISDIR(st.st_mode) &&
-            files_path_inside(source, destination)) {
+        if (solar_os_storage_path_overlaps(source, destination)) {
             files_set_message(kind == FILES_TRANSACTION_COPY ?
                                   "copy: destination is inside source" :
                                   "move: destination is inside source");
@@ -2027,7 +2015,7 @@ static bool files_zip_archive_safe(const files_source_list_t *sources, const cha
         }
 
         struct stat st;
-        if (stat(source, &st) == 0 && S_ISDIR(st.st_mode) && files_path_inside(source, archive)) {
+        if (stat(source, &st) == 0 && S_ISDIR(st.st_mode) && solar_os_storage_path_overlaps(source, archive)) {
             files_set_message("zip: archive is inside source");
             return false;
         }

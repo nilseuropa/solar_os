@@ -160,6 +160,8 @@ int solar_os_storage_read_dir(DIR *dir, char *name, size_t capacity, unsigned ch
 /* Join a directory and an already parsed name without reinterpreting either.
  * The output may be the directory buffer itself. */
 bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name);
+/* Compare resolved paths. True if target may name source or a child of source. */
+bool solar_os_storage_path_overlaps(const char *source, const char *target);
 typedef esp_err_t (*solar_os_storage_directory_visitor_fn)(const char *name,
     const solar_os_storage_metadata_t *metadata, void *user);
 /* The visitor borrows the complete name and metadata for the duration of the call. */
@@ -219,6 +221,7 @@ esp_err_t solar_os_storage_write_file(const char *path,
                                       const void *data,
                                       size_t data_len,
                                       bool append);
+esp_err_t solar_os_storage_write_file_staged(const char *path, const void *data, size_t data_len);
 typedef void (*solar_os_storage_copy_progress_fn)(uint64_t bytes_done,
                                                   uint64_t bytes_total,
                                                   void *user);

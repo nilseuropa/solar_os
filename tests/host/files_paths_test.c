@@ -20,6 +20,12 @@ bool solar_os_storage_get_mount(size_t i, solar_os_storage_mount_info_t *mount)
 { (void)i; (void)mount; return false; }
 esp_err_t solar_os_storage_path_mount_point(const char *path, char *out, size_t size)
 { (void)path; return strlcpy(out, root, size) < size ? ESP_OK : ESP_ERR_INVALID_SIZE; }
+bool solar_os_storage_path_overlaps(const char *source, const char *target)
+{
+    const size_t length = strlen(source);
+    return strncmp(source, target, length) == 0 &&
+        (target[length] == '\0' || target[length] == '/');
+}
 esp_err_t solar_os_storage_normalize_path(const char *path, char *out, size_t size)
 { return strlcpy(out, path, size) < size ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 

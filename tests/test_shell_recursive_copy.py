@@ -14,6 +14,7 @@ class ShellRecursiveCopyTest(unittest.TestCase):
             source = fixture / "fixture.c"
             source.write_text(r'''
 #include <assert.h>
+#include <errno.h>
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,6 +25,10 @@ class ShellRecursiveCopyTest(unittest.TestCase):
 #include "solar_os_shell_common.h"
 #include "solar_os_memory.h"
 #include "solar_os_storage.h"
+#include "solar_os_board_storage.h"
+#include "solar_os_disk_image.h"
+#include "solar_os_ramfs.h"
+#include "flash_storage.h"
 
 static solar_os_shell_io_t io;
 
@@ -44,9 +49,37 @@ void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t kind, const cha
 { (void)kind; (void)tag; return malloc(size); }
 void solar_os_memory_free(void *memory) { free(memory); }
 bool solar_os_disk_image_path_busy(const char *path) { (void)path; return false; }
+uint32_t esp_random(void) { return 42U; }
 
-esp_err_t __wrap_solar_os_storage_path_mount_point(const char *path, char *mount, size_t len)
-{ (void)path; strlcpy(mount, "/", len); return ESP_OK; }
+static void copy_progress(uint64_t done, uint64_t total, void *user)
+{
+    assert(done <= total);
+    *(uint64_t *)user = done;
+}
+
+static bool copy_cancel(void *user) { return *(uint64_t *)user != 0U; }
+
+bool solar_os_board_storage_available(void) { return false; }
+bool solar_os_board_storage_is_mounted(void) { return false; }
+const char *solar_os_board_storage_mount_point(void) { return "/sdcard"; }
+size_t solar_os_board_storage_block_count(void) { return 0; }
+bool solar_os_board_storage_get_block(size_t i, solar_os_board_storage_block_t *block)
+{ (void)i; (void)block; return false; }
+size_t solar_os_disk_image_mount_count(void) { return 0; }
+bool solar_os_disk_image_get_block(size_t i, solar_os_storage_block_t *block)
+{ (void)i; (void)block; return false; }
+bool solar_os_disk_image_get_mount(size_t i, solar_os_storage_mount_info_t *mount)
+{ (void)i; (void)mount; return false; }
+bool flash_storage_is_mounted(void) { return false; }
+bool flash_storage_is_unrecognized(void) { return false; }
+uint8_t flash_storage_logical_volume(void) { return 0; }
+const char *flash_storage_mount_point(void) { return "/flash"; }
+uint64_t flash_storage_size_bytes(void) { return 0; }
+size_t solar_os_ramfs_mount_count(void) { return 0; }
+bool solar_os_ramfs_get_info(size_t i, solar_os_ramfs_info_t *info)
+{ (void)i; (void)info; return false; }
+esp_err_t solar_os_ramfs_path_mount_point(const char *path, char *mount, size_t len)
+{ (void)path; (void)mount; (void)len; return ESP_ERR_NOT_FOUND; }
 
 solar_os_shell_io_t *solar_os_shell_context_io(solar_os_context_t *ctx)
 { (void)ctx; return &io; }
@@ -97,7 +130,13 @@ int main(int argc, char **argv)
 {
     solar_os_context_t ctx = {0};
     assert(argc >= 2);
-    if (strcmp(argv[1], "mv") == 0) {
+    if (strcmp(argv[1], "cancel-overwrite") == 0) {
+        uint64_t done = 0;
+        assert(argc == 4);
+        assert(solar_os_storage_copy_file_progress_cancel(argv[2], argv[3],
+            copy_progress, copy_cancel, &done) == ESP_ERR_INVALID_STATE);
+        assert(errno == ECANCELED && done > 0U);
+    } else if (strcmp(argv[1], "mv") == 0) {
         solar_os_shell_cmd_mv(&ctx, argc - 1, argv + 1);
     } else {
         solar_os_shell_cmd_cp(&ctx, argc - 1, argv + 1);
@@ -119,7 +158,7 @@ int main(int argc, char **argv)
                 str(ROOT / "src/services/solar_os_storage.c"),
                 str(ROOT / "src/services/solar_os_storage_dir.c"),
                 str(ROOT / "src/services/solar_os_utf8.c"),
-                "-Wl,--gc-sections,--wrap=solar_os_storage_path_mount_point",
+                "-Wl,--gc-sections",
                 "-o", str(binary),
             ], check=True)
 
@@ -132,6 +171,11 @@ int main(int argc, char **argv)
             payload = bytes(range(256)) * 9
             (tree / "nested" / "data.bin").write_bytes(payload)
             (tree / ".hidden").write_text("hidden")
+            original = fixture / "original.bin"
+            original.write_bytes(b"keep this destination")
+            self.assertEqual(shell("cancel-overwrite", tree / "nested/data.bin", original), "")
+            self.assertEqual(original.read_bytes(), b"keep this destination")
+            self.assertEqual(sorted(p.name for p in fixture.glob(".*")), [])
             self.assertIn("use cp -r", shell("cp", "tree", "copy"))
             self.assertFalse((fixture / "copy").exists())
             self.assertEqual(shell("cp", "-r", "tree", "copy"), "")

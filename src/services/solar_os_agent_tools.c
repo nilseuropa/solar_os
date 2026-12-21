@@ -1408,39 +1408,22 @@ static esp_err_t agent_tool_storage_write(const char *arguments,
         return err;
     }
 
-    struct stat status;
-    if (stat(path, &status) == 0 && S_ISDIR(status.st_mode)) {
-        solar_os_memory_free(content);
-        return ESP_ERR_INVALID_ARG;
-    }
-
-    FILE *file = fopen(path, "wb");
-    if (file == NULL) {
-        solar_os_memory_free(content);
-        return ESP_FAIL;
-    }
     const size_t content_len = strlen(content);
-    const size_t written = fwrite(content, 1U, content_len, file);
-    const int flush_result = fflush(file);
-    const int close_result = fclose(file);
-    const bool write_ok =
-        written == content_len && flush_result == 0 && close_result == 0;
-    if (!write_ok) {
-        solar_os_memory_free(content);
-        return ESP_FAIL;
-    }
-
-    char *escaped_path = err == ESP_OK ? agent_tool_alloc_escaped_path(path) : NULL;
-    if (err == ESP_OK && escaped_path == NULL) err = ESP_ERR_NO_MEM;
+    char *escaped_path = agent_tool_alloc_escaped_path(path);
+    if (escaped_path == NULL) err = ESP_ERR_NO_MEM;
     if (err == ESP_OK) {
         const int result_written = snprintf(
             result,
             result_len,
             "{\"ok\":true,\"path\":\"%s\",\"bytes_written\":%u}",
             escaped_path,
-            (unsigned)written);
+            (unsigned)content_len);
         err = result_written >= 0 && (size_t)result_written < result_len ?
             ESP_OK : ESP_ERR_INVALID_SIZE;
+    }
+    if (err == ESP_OK) {
+        err = solar_os_storage_write_file_staged(path, content, content_len);
+        if (err != ESP_OK) result[0] = '\0';
     }
     memset(content, 0, AGENT_TOOL_STORAGE_CONTENT_MAX + 1U);
     solar_os_memory_free(content);
