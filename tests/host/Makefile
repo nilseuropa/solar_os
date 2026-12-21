@@ -272,9 +272,9 @@ io_layout_test io_layout_can_test: io_layout_test.c $(ROOT)/src/apps/solar_os_io
 		-I$(ROOT)/src -I$(ROOT)/src/apps -I$(ROOT)/src/shell -I$(ROOT)/src/services \
 		-I$(ROOT)/components/u8g2/src/clib io_layout_test.c \
 		$(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c \
-		$(ROOT)/src/shell/solar_os_shell_expansion_command.c -Wl,--gc-sections -o $@
+		$(ROOT)/src/shell/solar_os_shell_expansion_command.c $(SECTION_GC_FLAGS) -o $@
 		$(ROOT)/src/services/solar_os_tui_widgets.c \
-		$(ROOT)/src/shell/solar_os_shell_expansion_command.c -Wl,--gc-sections -o $@
+		$(ROOT)/src/shell/solar_os_shell_expansion_command.c $(SECTION_GC_FLAGS) -o $@
 		$(ROOT)/src/services/solar_os_tui_widgets.c \
 		$(ROOT)/src/shell/solar_os_shell_expansion_command.c $(SECTION_GC_FLAGS) -o $@
 
@@ -963,7 +963,7 @@ files_paths_test: files_paths_test.c doc_test_support.c $(WRITER_DIR)/solar_os_f
         $(ROOT)/src/services/solar_os_storage_dir.c $(ROOT)/src/services/solar_os_storage_walk.c
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
 		-Ihid_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(WRITER_DIR) \
-		$(filter-out $(WRITER_DIR)/solar_os_files.c,$(filter %.c,$^)) -Wl,--gc-sections -o $@
+		$(filter-out $(WRITER_DIR)/solar_os_files.c,$(filter %.c,$^)) $(SECTION_GC_FLAGS) -o $@
 
 file_shortcuts_test: file_shortcuts_test.c $(WRITER_DIR)/solar_os_file_shortcuts.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/services -I$(WRITER_DIR) \
@@ -1077,10 +1077,10 @@ storage_mounts_test storage_usb_mounts_test: storage_mounts_test.c $(ROOT)/src/s
 		$(if $(filter storage_usb_mounts_test,$@),-DSOLAR_OS_PACKAGE_SERVICE_USB_STORAGE=1,) \
 		-I. -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c $(ROOT)/src/services/solar_os_storage_dir.c \
-		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
+		$(SECTION_GC_FLAGS),--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
 		-I. -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c \
-		-Wl,--gc-sections,--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
+		$(SECTION_GC_FLAGS),--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
 		-I. -I$(ROOT)/src/services -I$(ROOT)/src/board -I$(ROOT)/src/drivers \
 		storage_mounts_test.c $(ROOT)/src/services/solar_os_storage.c \
 		$(SECTION_GC_FLAGS),--wrap=fwrite,--wrap=fsync,--wrap=fclose,--wrap=rename,--wrap=mkdir -o $@
@@ -1590,10 +1590,10 @@ app_exit_result_test: app_exit_result_test.c $(ROOT)/src/solar_os.c $(ROOT)/src/
 		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		-I$(ROOT)/src/shell \
 		-I$(ROOT)/components/u8g2/src/clib $(filter %.c,$^) \
-		-Wl,--gc-sections -o $@
+		$(SECTION_GC_FLAGS) -o $@
 		-I$(ROOT)/components/u8g2/src/clib app_exit_result_test.c \
 		$(ROOT)/src/solar_os.c $(ROOT)/src/shell/solar_os_shell_io.c \
-		-Wl,--gc-sections -o $@
+		$(SECTION_GC_FLAGS) -o $@
 		-I$(ROOT)/components/u8g2/src/clib app_exit_result_test.c \
 		$(ROOT)/src/solar_os.c $(ROOT)/src/shell/solar_os_shell_io.c \
 		$(SECTION_GC_FLAGS) -o $@
@@ -1614,17 +1614,17 @@ expansion_tui_test: expansion_tui_test.c $(ROOT)/src/shell/solar_os_shell_expans
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -ffunction-sections -fdata-sections \
 		-Iexpansion_stubs -I. -I$(MANUAL_GENERATED_DIR) -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell -I$(ROOT)/src/apps \
 		-I$(ROOT)/components/u8g2/src/clib \
-		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c -Wl,--gc-sections -o $@
-		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c -Wl,--gc-sections -o $@
+		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c $(SECTION_GC_FLAGS) -o $@
+		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(SECTION_GC_FLAGS) -o $@
 		expansion_tui_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(SECTION_GC_FLAGS) -o $@
 
 tui_widgets_test: tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c $(ROOT)/src/services/solar_os_tui_widgets.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -ffunction-sections -fdata-sections -I. \
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/shell \
 		tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c $(ROOT)/src/services/solar_os_utf8.c \
-		-Wl,--gc-sections -o $@
+		$(SECTION_GC_FLAGS) -o $@
 		tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c \
-		-Wl,--gc-sections -o $@
+		$(SECTION_GC_FLAGS) -o $@
 		tui_widgets_test.c $(ROOT)/src/services/solar_os_tui_widgets.c \
 		$(SECTION_GC_FLAGS) -o $@
 
