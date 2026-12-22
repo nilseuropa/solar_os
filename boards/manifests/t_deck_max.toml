@@ -66,6 +66,10 @@ SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "0"
 SOLAR_OS_BOARD_KEY_PULL_UP = "1"
 SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
 SOLAR_OS_BOARD_KEY_SHORT_INPUT_KEY = "SOLAR_OS_KEY_APP_EXIT"
+# Volvelle interaction plan: Alt+HJKL are the arrow keys. Every other action
+# stays reachable through the ROM manifest's Alt+<letter> verbs (HIG §5.3),
+# so apps avoid binding h/j/k/l there.
+SOLAR_OS_BOARD_INPUT_CHORDS = '''{{.modifiers = SOLAR_OS_INPUT_MOD_LEFT_ALT, .input_key = 0x68, .output_key = SOLAR_OS_KEY_LEFT}, {.modifiers = SOLAR_OS_INPUT_MOD_LEFT_ALT, .input_key = 0x6a, .output_key = SOLAR_OS_KEY_DOWN}, {.modifiers = SOLAR_OS_INPUT_MOD_LEFT_ALT, .input_key = 0x6b, .output_key = SOLAR_OS_KEY_UP}, {.modifiers = SOLAR_OS_INPUT_MOD_LEFT_ALT, .input_key = 0x6c, .output_key = SOLAR_OS_KEY_RIGHT}}'''
 SOLAR_OS_BOARD_I2S_PORT = "I2S_NUM_0"
 SOLAR_OS_BOARD_PIN_I2S_MCLK = "GPIO_NUM_38"
 SOLAR_OS_BOARD_PIN_I2S_BCLK = "GPIO_NUM_39"

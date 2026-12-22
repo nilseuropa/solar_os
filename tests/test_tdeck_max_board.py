@@ -217,6 +217,17 @@ int main(void) {
 '''
         run_c(source)
 
+    def test_alt_hjkl_chords_supply_arrow_navigation(self):
+        defines = self.board["defines"]
+        chords = defines["SOLAR_OS_BOARD_INPUT_CHORDS"]
+        for letter, key in (("0x68", "SOLAR_OS_KEY_LEFT"), ("0x6a", "SOLAR_OS_KEY_DOWN"),
+                            ("0x6b", "SOLAR_OS_KEY_UP"), ("0x6c", "SOLAR_OS_KEY_RIGHT")):
+            self.assertIn(f".input_key = {letter}", chords)
+            self.assertIn(f".output_key = {key}", chords)
+        # The 320x240 canvas has no dedicated nav keys; Volvelle reserves
+        # Alt+<letter> menu verbs for everything except h/j/k/l.
+        self.assertIn("SOLAR_OS_INPUT_MOD_LEFT_ALT", chords)
+
     def test_uc8253_driver_uses_the_vendor_command_sequence(self):
         source = (ROOT / "src/drivers/epd_uc8253.c").read_text()
         # Panel setting, power on, data planes, refresh, power off, deep sleep
