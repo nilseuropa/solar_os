@@ -409,6 +409,8 @@ esp_err_t solar_os_module_upgrade_apply(solar_os_module_upgrade_plan_t *plan,
             module_set_detail(detail, detail_len, "upgrade cancelled"); err = ESP_ERR_TIMEOUT; goto done;
         }
         const solar_os_module_package_t *package = &plan->catalog->packages[plan->entries[i].package_index];
+        /* Mark each artifact's start before its first download callback. */
+        if (options && options->progress) options->progress(0, package->artifact_size, options->user);
         err = module_install_one_ex(package, options, NULL, detail, detail_len, true,
             module_bundle_owner_id(plan->catalog, plan->entries[i].package_index));
         if (err != ESP_OK) goto done;

@@ -57,7 +57,7 @@ class PackageUpgradeTest(unittest.TestCase):
             'solar_os_shell_io_poll_input',
         ))
         functions = poll_input + '\n' + production_functions(source, (
-            'pkg_read_input', 'pkg_install_cancelled', 'pkg_install_progress',
+            'pkg_read_input', 'pkg_install_cancelled', 'pkg_install_progress', 'pkg_upgrade_progress',
             'pkg_print_upgrade_plan', 'pkg_confirm_upgrade', 'pkg_update_or_upgrade',
             'pkg_source', 'solar_os_shell_cmd_pkg',
         ))

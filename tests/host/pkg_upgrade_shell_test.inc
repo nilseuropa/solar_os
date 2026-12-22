@@ -15,12 +15,12 @@ typedef struct { int kind; int port; } solar_os_shell_io_t;
 typedef struct { int code; } solar_os_shell_session_t;
 typedef struct { solar_os_shell_session_t *shell_session; bool exit_requested; } solar_os_context_t;
 static solar_os_shell_io_t io;
-static solar_os_module_package_t packages[1];
-static solar_os_module_upgrade_entry_t entries[1];
+static solar_os_module_package_t packages[2];
+static solar_os_module_upgrade_entry_t entries[2];
 static solar_os_module_catalog_t catalog;
 static solar_os_module_upgrade_plan_t plan;
 static char output[8192], input[64];
-static size_t input_at, input_count;
+static size_t input_at, input_count, flushed_length;
 static bool disconnected, idle_port_times_out, saved_failure;
 static unsigned fetches, plans, checks, applies, frees, prompts, worker_calls;
 static esp_err_t fetch_error, plan_error, check_error, apply_error;
@@ -40,17 +40,28 @@ static esp_err_t emit(solar_os_shell_io_t *term, const char *format, ...)
     if (strstr(format, "Apply these changes?")) ++prompts;
     return ESP_OK;
 }
-static void solar_os_shell_io_flush(solar_os_shell_io_t *term) { (void)term; }
+static esp_err_t solar_os_shell_io_flush(solar_os_shell_io_t *term)
+{ (void)term; flushed_length = strlen(output); return ESP_OK; }
 static esp_err_t solar_os_shell_io_writeln(solar_os_shell_io_t *term, const char *text) { return emit(term, "%s\n", text); }
 static esp_err_t solar_os_shell_io_write(solar_os_shell_io_t *term, const char *text)
 { if (strstr(text, "Apply these changes?")) ++prompts; return emit(term, "%s", text); }
+static esp_err_t solar_os_shell_io_put_char(solar_os_shell_io_t *term, char ch) { return emit(term, "%c", ch); }
+static esp_err_t solar_os_shell_io_newline(solar_os_shell_io_t *term) { return solar_os_shell_io_put_char(term, '\n'); }
+static size_t solar_os_shell_io_cols(solar_os_shell_io_t *term) { (void)term; return 20; }
 #define solar_os_shell_io_printf emit
 #define solar_os_shell_io_table_printf emit
 static const char *solar_os_shell_io_app_exit_key(solar_os_shell_io_t *term) { (void)term; return "Ctrl+]"; }
 static int solar_os_shell_io_kind(const solar_os_shell_io_t *term) { return term->kind; }
 static bool solar_os_port_handle_valid(const int *port) { (void)port; return !disconnected; }
 static size_t read_input(uint8_t *bytes, size_t capacity)
-{ size_t n = input_count - input_at; if (n > capacity) n = capacity; memcpy(bytes, input + input_at, n); input_at += n; return n; }
+{
+    if (prompts && !applies) assert(flushed_length == strlen(output));
+    size_t n = input_count - input_at;
+    if (n > capacity) n = capacity;
+    memcpy(bytes, input + input_at, n);
+    input_at += n;
+    return n;
+}
 static esp_err_t solar_os_port_read(const int *port, uint8_t *bytes, size_t n, unsigned timeout, size_t *count)
 {
     (void)port;
@@ -103,7 +114,23 @@ esp_err_t solar_os_module_upgrade_check(const solar_os_module_upgrade_plan_t *p,
 { (void)p; (void)options; ++checks; snprintf(detail, n, "test preflight"); return check_error; }
 esp_err_t solar_os_module_upgrade_apply(solar_os_module_upgrade_plan_t *p,
     const solar_os_module_install_options_t *options, size_t *completed, char *detail, size_t n)
-{ ++applies; assert(options->should_cancel && options->progress); *completed = apply_error ? 0 : p->count; snprintf(detail, n, "test apply"); return apply_error; }
+{
+    ++applies;
+    assert(flushed_length == strlen(output));
+    assert(strstr(output, prompts ? "[y/N] y\n" : "upgrade confirmed by -y\n"));
+    assert(options->should_cancel && options->progress);
+    esp_err_t err = solar_os_module_upgrade_check(p, options, detail, n);
+    if (err != ESP_OK) return err;
+    for (size_t i = 0; i < p->count; i++) {
+        uint32_t size = p->catalog->packages[p->entries[i].package_index].artifact_size;
+        options->progress(0, size, options->user);
+        options->progress(size / 2, size, options->user);
+        if (apply_error) return apply_error;
+        options->progress(size, size, options->user);
+    }
+    *completed = p->count;
+    return ESP_OK;
+}
 void solar_os_module_upgrade_plan_free(solar_os_module_upgrade_plan_t *p) { assert(p == &plan); ++frees; }
 const char *solar_os_module_type_name(solar_os_module_type_t type) { return type == SOLAR_OS_MODULE_TYPE_APP ? "app" : "library"; }
 static solar_os_shell_io_t *terminal(solar_os_context_t *ctx) { (void)ctx; return &io; }
@@ -130,7 +157,7 @@ static void solar_os_shell_diag_subcommand(solar_os_shell_io_t *term, const char
 static void reset(const char *keys)
 {
     memset(output, 0, sizeof(output)); memset(input, 0, sizeof(input));
-    input_at = 0; input_count = strlen(keys); memcpy(input, keys, input_count);
+    input_at = flushed_length = 0; input_count = strlen(keys); memcpy(input, keys, input_count);
     fetches = plans = checks = applies = frees = prompts = worker_calls = 0;
     unloads = 0; loaded_type = SOLAR_OS_MODULE_TYPE_INVALID;
     disconnected = idle_port_times_out = saved_failure = false;
@@ -140,6 +167,7 @@ static void reset(const char *keys)
     memset(packages, 0, sizeof(packages)); memset(entries, 0, sizeof(entries));
     catalog.count = 1; catalog.packages[0].type = SOLAR_OS_MODULE_TYPE_LIBRARY;
     strcpy(catalog.packages[0].id, "jet"); strcpy(catalog.packages[0].version, "1.12.0");
+    catalog.packages[0].artifact_size = 100;
     plan.catalog = &catalog; plan.count = 1; plan.download_bytes = 100;
     plan.entries[0].installed = true; strcpy(plan.entries[0].previous_version, "1.11.0");
 }
@@ -155,16 +183,30 @@ int main(void)
     assert(run(PKG_NETWORK_UPDATE, false) == ESP_OK && strstr(output, "unknown -> 1.12.0 (available for upgrade)"));
     reset("y"); assert(run(PKG_NETWORK_UPGRADE, false) == ESP_OK);
     assert(!fetches && checks == 1 && applies == 1 && prompts == 1 && frees == 1);
+    assert(strstr(output, "[1/1] Upgrading jet 1.12.0\n[------------]   0%\r[######------]  50%\r[############] 100%\n"));
+    reset("y");
+    plan.count = catalog.count = 2;
+    plan.download_bytes = 200;
+    packages[1] = packages[0]; strcpy(packages[1].id, "dependency");
+    entries[1].package_index = 1;
+    assert(run(PKG_NETWORK_UPGRADE, false) == ESP_OK);
+    const char *prompt = strstr(output, "Apply these changes?");
+    const char *first = strstr(output, "[1/2] Upgrading jet 1.12.0");
+    const char *second = strstr(output, "[2/2] Installing dependency 1.12.0");
+    assert(prompt && first && second && prompt < first && first < second);
+    assert(strstr(output, "100%\n[2/2] Installing dependency"));
     const char *no[] = {"\n", "n", "\r", "\x1b", "\x03", "\x1d"};
     for (size_t i = 0; i < sizeof(no) / sizeof(no[0]); ++i) {
         reset(no[i]); assert(run(PKG_NETWORK_UPGRADE, false) == ESP_OK);
-        assert(!applies && prompts == 1 && frees == 1 && strstr(output, "cancelled"));
+        assert(!applies && !checks && prompts == 1 && frees == 1 && strstr(output, "cancelled"));
     }
     reset(""); assert(run(PKG_NETWORK_UPGRADE, true) == ESP_OK && applies == 1 && !prompts);
     reset(""); check_error = ESP_ERR_INVALID_STATE;
-    assert(run(PKG_NETWORK_UPGRADE, true) == check_error && !applies && !prompts && frees == 1);
+    assert(run(PKG_NETWORK_UPGRADE, true) == check_error && applies == 1 && !prompts && frees == 1);
+    assert(!strstr(output, "[1/1]"));
     reset(""); apply_error = ESP_FAIL;
     assert(run(PKG_NETWORK_UPGRADE, true) == ESP_FAIL && applies == 1 && frees == 1);
+    assert(strstr(output, "50%\npkg: 0 module(s) upgraded") && !strstr(output, "100%"));
     reset(""); fetch_error = ESP_ERR_INVALID_CRC;
     assert(run(PKG_NETWORK_UPDATE, false) == fetch_error && !plans && !applies);
     reset(""); saved_failure = true;
