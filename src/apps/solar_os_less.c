@@ -694,7 +694,7 @@ static void less_plumb_poll(void)
 static void less_edit_current(solar_os_context_t *ctx)
 {
     (void)ctx;
-    if (less_state.path[0] == '\0') {
+    if (less_state.display_name[0] == '\0') {
         less_set_message("not a file");
         return;
     }
@@ -714,9 +714,9 @@ static void less_edit_current(solar_os_context_t *ctx)
     solar_os_plumb_nonce_new(plumb, less_plumb_nonce);
     const int written = snprintf(message, sizeof(message),
         "to: edit\npath: %s\nline: %u\nfocus: yes\nid: %s\n",
-        less_state.path, (unsigned)less_current_line(), less_plumb_nonce);
+        less_state.display_name, (unsigned)less_current_line(), less_plumb_nonce);
     if (written <= 0 || (size_t)written >= sizeof(message) ||
-        solar_os_plumb_post(plumb->io, "less", message,
+        solar_os_plumb_post(plumb, "less", message,
             (size_t)written) != SOLAR_OS_PLUMB_OK) {
         less_set_message("plumb rejected");
         return;
@@ -736,7 +736,7 @@ static void less_plumb_poll(void)
 static void less_edit_current(solar_os_context_t *ctx)
 {
     (void)ctx;
-    if (less_state.path[0] == '\0') {
+    if (less_state.display_name[0] == '\0') {
         less_set_message("not a file");
         return;
     }
@@ -754,7 +754,7 @@ static void less_edit_current(solar_os_context_t *ctx)
     char request[SOLAR_OS_STORAGE_PATH_MAX + 96];
     const int written = snprintf(request, sizeof(request),
         "to: edit\npath: %s\nline: %u\nfocus: yes\n",
-        less_state.path, (unsigned)less_current_line());
+        less_state.display_name, (unsigned)less_current_line());
     if (written <= 0 || (size_t)written >= sizeof(request) ||
         solar_os_storage_write_file(staged, request, (size_t)written,
             false) != ESP_OK ||

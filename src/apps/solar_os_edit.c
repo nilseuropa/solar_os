@@ -1392,7 +1392,8 @@ static void edit_apply_position(size_t value, size_t column, bool line_col)
         size_t skipped = 1;
         while (editor.cursor < editor.len &&
             editor.buffer[editor.cursor] != '\n' && skipped < column) {
-            editor.cursor = editor_next(editor.cursor);
+            editor.cursor = solar_os_utf8_grapheme_next(editor.buffer,
+                editor.len, editor.cursor);
             skipped++;
         }
         return;

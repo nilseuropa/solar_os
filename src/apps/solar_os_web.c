@@ -625,7 +625,7 @@ static void web_view_source(void)
         return;
     }
     bool available = false;
-    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &available) !=
+    if (plumb->io->exists(plumb->io->user, plumb->root, &available) !=
             SOLAR_OS_PLUMB_OK ||
         !available) {
         web_set_status("[ NO PLUMB ]");
@@ -648,7 +648,7 @@ static void web_view_source(void)
     const int written = snprintf(message, sizeof(message),
         "to: edit\npath: %s\nfocus: yes\nid: %s\n", path, web_plumb_nonce);
     if (written <= 0 || (size_t)written >= sizeof(message) ||
-        solar_os_plumb_post(plumb->io, "web", message,
+        solar_os_plumb_post(plumb, "web", message,
             (size_t)written) != SOLAR_OS_PLUMB_OK) {
         web_set_status("plumb rejected");
         return;
