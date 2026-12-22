@@ -1097,53 +1097,9 @@ solar_os_plumb_position_kind_t solar_os_plumb_parse_position(const char *arg,
 
 #define PLUMB_POLL_LIMIT 20
 
-static uint32_t plumb_hash(const char *data, size_t length)
-{
-    uint32_t hash = 2166136261u;
-    for (size_t i = 0; i < length; i++) {
-        hash ^= (unsigned char)data[i];
-        hash *= 16777619u;
-    }
-    return hash;
-}
 
-static const char *plumb_parse_reason(solar_os_plumb_parse_status_t status)
-{
-    switch (status) {
-    case SOLAR_OS_PLUMB_PARSE_OK:
-        return "ok";
-    case SOLAR_OS_PLUMB_PARSE_EMPTY:
-        return "empty";
-    case SOLAR_OS_PLUMB_PARSE_UTF8:
-        return "utf8";
-    case SOLAR_OS_PLUMB_PARSE_TOO_LONG:
-        return "size";
-    case SOLAR_OS_PLUMB_PARSE_TOO_MANY_HEADERS:
-        return "headers";
-    case SOLAR_OS_PLUMB_PARSE_KEY_LONG:
-    case SOLAR_OS_PLUMB_PARSE_KEY_CHAR:
-    case SOLAR_OS_PLUMB_PARSE_KEY_GRAMMAR:
-    case SOLAR_OS_PLUMB_PARSE_NO_COLON:
-        return "key";
-    case SOLAR_OS_PLUMB_PARSE_VALUE_LONG:
-    case SOLAR_OS_PLUMB_PARSE_VALUE_CHAR:
-        return "value";
-    case SOLAR_OS_PLUMB_PARSE_DUPLICATE:
-        return "duplicate";
-    case SOLAR_OS_PLUMB_PARSE_ID:
-        return "id";
-    case SOLAR_OS_PLUMB_PARSE_NUMBER:
-        return "number";
-    case SOLAR_OS_PLUMB_PARSE_FOCUS:
-        return "focus";
-    case SOLAR_OS_PLUMB_PARSE_POSITION:
-        return "position";
-    case SOLAR_OS_PLUMB_PARSE_BODY_NUL:
-        return "nul";
-    default:
-        return "parse";
-    }
-}
+
+
 
 /* Echo the id nonce as the final whitespace-free token. */
 static bool plumb_focus_wanted(const solar_os_plumb_message_t *message)
@@ -1157,7 +1113,7 @@ static bool plumb_focus_wanted(const solar_os_plumb_message_t *message)
 /* Handoff (the router "arranges" the target side)                     */
 
 static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
-    const solar_os_plumb_message_t *message, const char *sender,
+    const solar_os_plumb_message_t *message,
     const solar_os_plumb_target_t *target)
 {
     const bool focus = plumb_focus_wanted(message);
@@ -1277,10 +1233,9 @@ static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
 /* Deliver a resolved request to an installed ROM slug: argv-only delivery
  * whose workspace is the ROM's directory (its plumb working root). */
 static solar_os_plumb_verdict_t plumb_deliver_rom(solar_os_plumb_t *plumb,
-    const solar_os_plumb_message_t *message, const char *sender,
-    const char *slug, const char *rom_path, const char *workspace)
+    const solar_os_plumb_message_t *message, const char *slug,
+    const char *rom_path, const char *workspace)
 {
-    (void)sender;
     if (plumb->sessions == NULL) {
         return SOLAR_OS_PLUMB_DROPPED_FAILED;
     }
@@ -1508,7 +1463,7 @@ int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
                 sizeof(rom_path), rom_workspace,
                 sizeof(rom_workspace)) == SOLAR_OS_PLUMB_OK) {
             const solar_os_plumb_verdict_t verdict =
-                plumb_deliver_rom(plumb, &message, "dispatch", target_name,
+                plumb_deliver_rom(plumb, &message, target_name,
                     rom_path, rom_workspace);
             result->verdict = verdict;
             return verdict == SOLAR_OS_PLUMB_DELIVERED
@@ -1518,7 +1473,7 @@ int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
     }
 
     const solar_os_plumb_verdict_t verdict =
-        plumb_deliver(plumb, &message, "dispatch", target);
+        plumb_deliver(plumb, &message, target);
     result->verdict = verdict;
     return verdict == SOLAR_OS_PLUMB_DELIVERED || verdict == SOLAR_OS_PLUMB_SUPERSEDED
         ? SOLAR_OS_PLUMB_OK : SOLAR_OS_PLUMB_ERR_FAILED;
