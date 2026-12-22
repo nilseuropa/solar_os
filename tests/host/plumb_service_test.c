@@ -28,6 +28,17 @@ static void test_fs_reset(void)
     test_file_count = 0;
 }
 
+/* The real filesystem rejects paths that are not valid C strings; the fake
+ * must too, so callers that pass truncated/garbage paths (e.g. a missing
+ * NUL terminator) fail like they would on the device. */
+static bool test_fs_path_valid(const char *path)
+{
+    if (path == NULL || path[0] != '/') {
+        return false;
+    }
+    return strlen(path) < 256;
+}
+
 static test_fs_file_t *test_fs_find(const char *path)
 {
     for (size_t i = 0; i < test_file_count; i++) {
@@ -76,6 +87,7 @@ static void test_fs_remove(const char *path)
 
 static int test_fs_exists(void *user, const char *path, bool *exists)
 {
+    if (!test_fs_path_valid(path)) return SOLAR_OS_PLUMB_ERR_IO;
     (void)user;
     *exists = test_fs_has(path);
     if (!*exists) {
@@ -126,6 +138,7 @@ static int test_fs_list(void *user, const char *dir, size_t cursor,
 static int test_fs_read(void *user, const char *path, char *out,
     size_t capacity, size_t *length)
 {
+    if (!test_fs_path_valid(path)) return SOLAR_OS_PLUMB_ERR_IO;
     (void)user;
     const test_fs_file_t *file = test_fs_find(path);
     if (file == NULL) {
@@ -143,6 +156,7 @@ static int test_fs_read(void *user, const char *path, char *out,
 static int test_fs_write(void *user, const char *path, const char *data,
     size_t length)
 {
+    if (!test_fs_path_valid(path)) return SOLAR_OS_PLUMB_ERR_IO;
     (void)user;
     test_fs_file_t *file = test_fs_find(path);
     if (file == NULL) {
@@ -161,6 +175,9 @@ static int test_fs_write(void *user, const char *path, const char *data,
 
 static int test_fs_rename(void *user, const char *from, const char *to)
 {
+    if (!test_fs_path_valid(from) || !test_fs_path_valid(to)) {
+        return SOLAR_OS_PLUMB_ERR_IO;
+    }
     (void)user;
     test_fs_file_t *file = test_fs_find(from);
     if (file == NULL) {
@@ -181,6 +198,7 @@ static int test_fs_rename(void *user, const char *from, const char *to)
 
 static int test_fs_remove_fn(void *user, const char *path)
 {
+    if (!test_fs_path_valid(path)) return SOLAR_OS_PLUMB_ERR_IO;
     (void)user;
     if (!test_fs_has(path)) {
         return SOLAR_OS_PLUMB_ERR_NOT_FOUND;
@@ -191,6 +209,7 @@ static int test_fs_remove_fn(void *user, const char *path)
 
 static int test_fs_mkdir(void *user, const char *path)
 {
+    if (!test_fs_path_valid(path)) return SOLAR_OS_PLUMB_ERR_IO;
     (void)user;
     (void)path; /* directories are implicit */
     return SOLAR_OS_PLUMB_OK;
@@ -1001,6 +1020,48 @@ static void test_post_staged_rename(void)
     assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop" "/web.msg"));
 }
 
+
+static void test_full_chain_end_to_end(void)
+{
+    /* The regression test for the NUL-terminator claim bug: the whole
+     * producer → signal → dispatch → stage chain must complete without a
+     * verdictless run, on a filesystem that validates path strings. */
+    solar_os_plumb_t plumb;
+    test_setup(&plumb);
+
+    char nonce[9];
+    solar_os_plumb_nonce_new(&plumb, nonce);
+
+    char message[128];
+    snprintf(message, sizeof(message),
+        "to: edit\npath: /.web/source.html\nfocus: yes\nid: %s\n", nonce);
+    const int post = solar_os_plumb_post(&plumb, "web", message,
+        strlen(message));
+    assert(post == SOLAR_OS_PLUMB_OK);
+    /* The wake is signalled: exactly one message staged, none claimed. */
+    assert(test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/web.msg"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/web.claim"));
+
+    solar_os_plumb_tick(&plumb);
+
+    /* The claim must not linger: either renamed away (delivered or a
+     * logged drop) or removed. A claim left behind with a garbage name
+     * would have been rejected by the path-validating fs above. */
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/web.msg"));
+
+    /* The verdict must be correlatable by the producing app. */
+    char verdict[32];
+    char target[32];
+    assert(solar_os_plumb_check_outcome(&plumb, "web", nonce, verdict,
+        sizeof(verdict), target, sizeof(target)));
+    assert(strcmp(verdict, "delivered") == 0);
+    assert(strcmp(target, "edit") == 0);
+
+    /* The editor's open request is staged for consumption at boot. */
+    assert(test_fs_has("/sdcard/.apps/edit/open"));
+    assert(!test_fs_has(SOLAR_OS_PLUMB_ROOT_DEFAULT "/drop/web.msg"));
+}
+
 static void test_nonce_and_outcome_correlation(void)
 {
     solar_os_plumb_t plumb;
@@ -1095,6 +1156,7 @@ int main(void)
     test_shell_command_duplicate_rejected();
     test_post_staged_rename();
     test_nonce_and_outcome_correlation();
+    test_full_chain_end_to_end();
     test_custom_root();
     test_rom_target_delivery();
     printf("plumb service tests passed\n");
