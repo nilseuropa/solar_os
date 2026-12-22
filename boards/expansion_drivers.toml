@@ -5147,3 +5147,82 @@ hint = "ms"
 role = "timeout-ms"
 min = 100
 max = 60000
+
+[drivers.uc8253]
+summary = "UC8253 320x240 e-paper (GDEQ031T10)"
+package = "expansion_uc8253"
+targets = ["esp32s3"]
+capabilities = ["gfx", "expansion_spi", "expansion_gpio"]
+board_capabilities = ["display", "gfx"]
+board_driver = "display_uc8253"
+board_defines = { SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"UC8253"' }
+early = true
+default_name = "display0"
+
+[[drivers.uc8253.display_profiles]]
+name = "gdeq031t10"
+label = "GDEQ031T10 3.1-inch e-paper"
+width = 240
+height = 320
+rotation = 3
+default = true
+
+[[drivers.uc8253.bindings]]
+key = "spi"
+kind = "spi_bus"
+hint = "bus"
+required = true
+
+[[drivers.uc8253.bindings]]
+key = "cs"
+kind = "spi_cs"
+hint = "gpio"
+required = true
+
+[[drivers.uc8253.bindings]]
+key = "dc"
+kind = "gpio"
+hint = "gpio"
+role = "dc"
+required = true
+
+[[drivers.uc8253.bindings]]
+key = "reset"
+kind = "gpio"
+hint = "gpio"
+role = "reset"
+required = true
+
+[[drivers.uc8253.bindings]]
+key = "busy"
+kind = "gpio"
+hint = "gpio"
+role = "busy"
+required = true
+
+[[drivers.uc8253.bindings]]
+key = "power"
+kind = "gpio"
+hint = "gpio"
+role = "power"
+
+[[drivers.uc8253.bindings]]
+key = "panel"
+kind = "parameter"
+hint = "1"
+required = true
+allowed = [1]
+
+[[drivers.uc8253.bindings]]
+key = "clock"
+kind = "parameter"
+hint = "khz"
+min = 100
+max = 10000
+
+[[drivers.uc8253.bindings]]
+key = "rotation"
+kind = "parameter"
+hint = "0..3"
+min = 0
+max = 3

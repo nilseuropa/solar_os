@@ -4200,6 +4200,25 @@ sources = [
 requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
 capabilities = ["gfx", "expansion_gpio"]
 
+[groups.uc8253]
+label = "UC8253 e-paper expansion"
+description = "GDEQ031T10 320x240 monochrome panels"
+members = ["expansion_uc8253"]
+
+[packages.expansion_uc8253]
+label = "expansion.uc8253"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_uc8253_expansion_driver"]
+depends = ["service_expansion", "service_spi", "service_epd"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/epd_uc8253.c",
+  "services/solar_os_uc8253.c",
+  "services/solar_os_uc8253_driver.c",
+]
+requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
+capabilities = ["gfx", "expansion_gpio"]
+
 [groups.x4pro]
 label = "Xteink X4 Pro display"
 description = "Cached display-controller identification and frontlight brightness"
