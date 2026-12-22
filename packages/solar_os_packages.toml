@@ -1082,6 +1082,24 @@ sources = [
 requires = ["esp_driver_gpio"]
 capabilities = ["expansion_i2c"]
 
+[groups.sy6970]
+label = "SY6970 battery charger"
+category = "Expansion hardware"
+members = ["sy6970"]
+
+[packages.sy6970]
+label = "expansion.sy6970"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_sy6970_expansion_driver"]
+depends = ["service_charger", "service_expansion", "service_i2c"]
+sources = [
+  "drivers/sy6970.c",
+  "services/solar_os_sy6970.c",
+  "services/solar_os_sy6970_driver.c",
+]
+requires = ["esp_driver_i2c"]
+capabilities = ["expansion_i2c"]
+
 [groups.sx1262]
 label = "SX1262 LoRa radio"
 category = "Expansion hardware"
