@@ -605,8 +605,18 @@ static void web_view_source(void)
     if (solar_os_storage_default_path(".web", dir, sizeof(dir)) != ESP_OK ||
         solar_os_storage_makedirs(dir, true) != ESP_OK ||
         solar_os_storage_join_path(dir, "source.html", path,
-            sizeof(path)) != ESP_OK ||
-        solar_os_web_write_chunks(path, web.html, web.html_len) != ESP_OK) {
+            sizeof(path)) != ESP_OK) {
+        web_set_status(solar_os_web_save_reason(errno));
+        return;
+    }
+    if (web.html_len > 65536U) {
+        web_set_status("source too large (64 KiB max)");
+        return;
+    }
+    /* One bounded fs write: repeated FAT metadata updates between chunks
+     * trip a flash-layer deadlock on the IDF 6.1 emulator. */
+    if (plumb->io->write(plumb->io->user, path, web.html, web.html_len) !=
+            SOLAR_OS_PLUMB_OK) {
         web_set_status(solar_os_web_save_reason(errno));
         return;
     }
