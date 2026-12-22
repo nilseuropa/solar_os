@@ -1,5 +1,16 @@
 # SolarOS Changelog
 
+## [Unreleased]
+
+- Added LilyGO T-Deck Max board support: a 320x240 UC8253 e-paper driver
+  (`uc8253` panel adapter with auto, partial, and full
+  refresh modes), a T-Deck Max 4x10 TCA8418 keyboard profile with the
+  vendor scan order and a symbol layer, XL9555 power-rail preloads for the
+  LoRa, GNSS, keyboard, and touch lines, plus BQ27220, SD over SPI, SX1262
+  LoRa, MIA-M10Q GNSS, ES8311 duplex audio, DRV2605 haptics, frontlight, and
+  keyboard backlight wiring. The A7682E 4G modem, BHI260AP IMU, and CST328
+  touch controller are wired in the manifest but await their drivers.
+
 ## 4.x
 
 - **4.19.8** — 2026-12-18 — Added Synth harmony and arpeggiator, improved
