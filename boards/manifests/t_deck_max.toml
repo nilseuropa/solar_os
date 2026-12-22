@@ -39,6 +39,7 @@ psram_bytes = 8388608
 includes = ["solar_os_buttons.h", "solar_os_keys.h"]
 
 [defines]
+SOLAR_OS_BOARD_POWEROFF_PROVIDER = '"charger0"'
 # The 3.1-inch GDEQ031T10 e-paper mounts landscape: the controller RAM is
 # 240 sources by 320 gates, rotated into a 320x240 canvas. If the rendered
 # image appears mirrored or upside down on hardware, swap this with U8G2_R1.
@@ -173,6 +174,13 @@ bindings = { spi = "spi0", cs = 48 }
 driver = "bq27220"
 name = "battery0"
 bindings = { i2c = "i2c0", addr = 0x55 }
+
+[[devices]]
+# SY6970 charger: newer T-Deck Max revisions ship this instead of the
+# BQ25896. 0.5C fast charge for the 1400 mAh cell, 4.208 V regulation.
+driver = "sy6970"
+name = "charger0"
+bindings = { i2c = "i2c0", addr = 0x6a, charge_current = 704, charge_voltage = 4208 }
 
 [[devices]]
 driver = "es8311-duplex"

@@ -34,6 +34,12 @@ class TdeckMaxBoardTest(unittest.TestCase):
         self.assertEqual(devices["gnss0"]["driver"], "ublox-mia-m10q")
         self.assertEqual(devices["storage0"]["driver"], "sdspi")
         self.assertEqual(devices["backlight0"]["driver"], "pwm-backlight")
+        self.assertEqual(devices["charger0"]["driver"], "sy6970")
+        self.assertEqual(devices["charger0"]["bindings"],
+                         {"i2c": "i2c0", "addr": 0x6a,
+                          "charge_current": 704, "charge_voltage": 4208})
+        self.assertEqual(self.board["defines"]["SOLAR_OS_BOARD_POWEROFF_PROVIDER"],
+                         '"charger0"')
         self.assertIn("display_uc8253", self.board["build"]
                       ["drivers"])
         self.assertIn("pointer_cst328", self.board["build"]["drivers"])
@@ -41,7 +47,7 @@ class TdeckMaxBoardTest(unittest.TestCase):
         for package in ("expansion_uc8253", "expansion_tdeck_max_keyboard", "xl9555",
                         "bq27220", "sx1262", "ublox_mia_m10q",
                         "expansion_sdspi", "expansion_pwm_backlight",
-                        "driver_cst328", "bhi260ap"):
+                        "driver_cst328", "bhi260ap", "sy6970"):
             self.assertIn(package, packages)
 
     def test_display_geometry_is_landscape_after_rotation(self):
