@@ -5226,3 +5226,42 @@ kind = "parameter"
 hint = "0..3"
 min = 0
 max = 3
+
+[drivers.t-deck-max-keyboard]
+keyboard = true
+summary = "LilyGO T-Deck Max 4x10 keyboard"
+package = "expansion_tdeck_max_keyboard"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+default_name = "keyboard0"
+
+[[drivers.t-deck-max-keyboard.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.t-deck-max-keyboard.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x34"
+required = true
+allowed = [0x34]
+
+[[drivers.t-deck-max-keyboard.bindings]]
+key = "reset"
+kind = "gpio"
+hint = "gpio"
+role = "reset"
+
+[[drivers.t-deck-max-keyboard.bindings]]
+key = "irq"
+kind = "gpio"
+hint = "gpio"
+role = "irq"
+
+[[drivers.t-deck-max-keyboard.bindings]]
+key = "backlight"
+kind = "pwm"
+hint = "gpio"
+role = "backlight"
