@@ -194,6 +194,11 @@ label = "Servo"
 category = "Hardware interfaces"
 members = ["service_servo"]
 
+[groups.pwm_servo]
+label = "Native PWM servo expansion"
+category = "Expansion hardware"
+members = ["expansion_pwm_servo"]
+
 [groups.board_buttons]
 label = "Board buttons"
 category = "Hardware interfaces"
@@ -734,6 +739,11 @@ members = ["pca9685"]
 label = "DRV8830 DC motor driver"
 category = "Expansion hardware"
 members = ["drv8830"]
+
+[groups.gc9112]
+label = "GC9112 DC motor driver"
+category = "Expansion hardware"
+members = ["gc9112"]
 
 [groups.sy6974]
 label = "SY6974B battery charger"
@@ -2529,6 +2539,15 @@ sources = [
 requires = ["esp_driver_i2c", "esp_driver_gpio"]
 capabilities = ["expansion_i2c"]
 
+[packages.gc9112]
+label = "expansion.gc9112"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_gc9112_expansion_driver"]
+depends = ["service_expansion", "service_motor"]
+sources = ["drivers/gc9112.c", "services/solar_os_gc9112.c"]
+requires = ["esp_driver_gpio", "esp_driver_mcpwm"]
+capabilities = ["expansion_gpio"]
+
 [packages.sy6974]
 label = "expansion.sy6974"
 targets = ["esp32", "esp32s3"]
@@ -3450,6 +3469,14 @@ depends = ["service_pwm", "service_streams"]
 sources = [
   "services/solar_os_servo.c",
 ]
+
+[packages.expansion_pwm_servo]
+label = "expansion.pwm-servo"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_pwm_servo_expansion_driver"]
+depends = ["service_expansion", "service_servo", "driver_pwm_native"]
+sources = ["services/solar_os_pwm_servo_driver.c"]
+capabilities = ["expansion_pwm"]
 
 [packages.service_buttons]
 label = "service.buttons"

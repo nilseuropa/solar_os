@@ -138,7 +138,7 @@ class FlavorPackagesTest(unittest.TestCase):
             # expose a device-only connector without host VBUS.
             eligible = target == "esp32s3" and path.stem not in {
                 "seeed_reterminal_sticky", "thinknode_m9", "seeed_reterminal_e1003",
-                "seeed_reterminal_e1001", "waveshare_esp32_s3_cam",
+                "seeed_reterminal_e1001", "waveshare_esp32_s3_cam", "seeed_xiao_robot",
             }
             with self.subTest(board=path.stem):
                 selected = generate_flavor_config.apply_target_pruning(

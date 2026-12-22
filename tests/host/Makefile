@@ -417,7 +417,7 @@ pwm_servo_test: $(ROOT)/src/services/solar_os_pwm_native.c pwm_servo_test.c $(RO
 pwm_servo_test: $(wildcard pwm_stubs/*.h pwm_stubs/driver/*.h pwm_stubs/soc/*.h)
 pwm_servo_test: pwm_stubs/freertos/semphr.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -DESP_ERR_NOT_ALLOWED=0x10b \
-		-DSOLAR_OS_BOARD_HAS_PWM=1 -include compat.h \
+		-DSOLAR_OS_BOARD_HAS_PWM=1 -DSOLAR_OS_BOARD_PIN_DEDICATED_PWM=8 -include compat.h \
 		-Ipwm_stubs -I. -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
 		pwm_servo_test.c $(ROOT)/src/drivers/pwm_port.c $(ROOT)/src/services/solar_os_pwm.c \
 		$(ROOT)/src/services/solar_os_pwm_native.c \

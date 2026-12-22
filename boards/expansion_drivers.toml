@@ -1272,6 +1272,25 @@ role = "max_mv"
 min = 482
 max = 5060
 
+[drivers.gc9112]
+summary = "GC9112 dual-input PWM brushed DC motor driver"
+package = "gc9112"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_gpio"]
+default_name = "motor0"
+
+[[drivers.gc9112.bindings]]
+key = "in1"
+kind = "gpio"
+hint = "gpio"
+required = true
+
+[[drivers.gc9112.bindings]]
+key = "in2"
+kind = "gpio"
+hint = "gpio"
+required = true
+
 [drivers.sy6974]
 summary = "Silergy SY6974B battery charger"
 package = "sy6974"
@@ -3393,6 +3412,50 @@ hint = "1..256"
 required = true
 min = 1
 max = 256
+
+[drivers.pwm-servo]
+summary = "Hobby servo on a native PWM signal"
+package = "expansion_pwm_servo"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_pwm"]
+default_name = "servo1"
+
+[[drivers.pwm-servo.bindings]]
+key = "signal"
+kind = "pwm"
+hint = "gpio"
+required = true
+
+[[drivers.pwm-servo.bindings]]
+key = "min_us"
+kind = "parameter"
+hint = "1000"
+min = 1
+max = 999999
+
+[[drivers.pwm-servo.bindings]]
+key = "max_us"
+kind = "parameter"
+hint = "2000"
+min = 1
+max = 999999
+
+[[drivers.pwm-servo.bindings]]
+key = "min_deg"
+kind = "parameter"
+hint = "-90"
+
+[[drivers.pwm-servo.bindings]]
+key = "max_deg"
+kind = "parameter"
+hint = "90"
+
+[[drivers.pwm-servo.bindings]]
+key = "hz"
+kind = "parameter"
+hint = "50"
+min = 1
+max = 1000
 
 [drivers.pwm-backlight]
 summary = "Active-high PWM backlight"

@@ -1,7 +1,7 @@
 +++
 id = "motor"
 title = "Motor control"
-aliases = ["drv8830"]
+aliases = ["drv8830", "gc9112"]
 section = "hardware"
 summary = "Control named motors with normalized drive commands"
 keywords = "motor normalized drive python lua provider drv8830 voltage coast brake fault int i2c"
@@ -11,7 +11,7 @@ packages_any = ["service_motor"]
 
 The motor service exposes named motor endpoints through the shell, Python,
 Lua, and C. Drivers register endpoints with this service, so applications use
-the same API across controllers. The current hardware backend is DRV8830.
+the same API across controllers. Available backends include DRV8830 and GC9112.
 
 The `drv8830` group selects the common motor service and controller.
 `full` includes it where supported.
@@ -175,6 +175,19 @@ and expansion resource claims for retry.
 
 Electrical behavior and register diagnostics follow the
 [TI DRV8830 datasheet](https://www.ti.com/lit/ds/symlink/drv8830.pdf).
+
+## GC9112 backend
+
+Attach one endpoint per bridge with `expansion attach gc9112 motor0 in1=4 in2=5`.
+Use two distinct native output GPIOs and share ground with the motor supply.
+The `gc9112` group includes the motor service and is enabled in `full` on
+supported boards.
+
+GC9112 runs the selected direction input at 20 kHz using MCPWM. SolarOS
+quantizes commands to 0.1% duty, drives both inputs low to coast, and drives
+both inputs high to brake. It starts and detaches coasting. Status reports
+the commanded duty and mode. The chip has no fault output or software fault
+register, so `motor clear` is unavailable.
 
 ## C providers and consumers
 

@@ -88,6 +88,8 @@ workers, engines and drivers:
 | `pwm` | Use native PWM outputs where supported. | [GPIO and PWM](gpio.analog.md) |
 | `pca9685` | Add 16 PWM outputs over expansion I2C. | [PCA9685](servo.md#pca9685-expansion-controller) |
 | `drv8830` | Control brushed DC motors over named I2C buses. | [Motor control](motor.md) |
+| `gc9112` | Control a brushed DC motor through a two-input PWM H-bridge. | [Motor control](motor.md) |
+| `pwm_servo` | Attach a hobby servo on a native PWM signal. | [Servo outputs](servo.md) |
 | `pcnt_encoder` | Attach native A/B encoders with explicit x1/x2/x4 counting. | [Encoder counts](encoder.md) |
 | `ds3231` | Add a battery-backed I2C clock and hardware alarm. | [DS3231](expansion.md#ds3231-real-time-clock) |
 

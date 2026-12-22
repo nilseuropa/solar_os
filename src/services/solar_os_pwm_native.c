@@ -15,6 +15,14 @@
 #include "solar_os_gpio.h"
 
 #if SOLAR_OS_BOARD_HAS_PWM
+static bool pwm_pin_allowed(int pin)
+{
+#ifdef SOLAR_OS_BOARD_PIN_DEDICATED_PWM
+    if (pin == SOLAR_OS_BOARD_PIN_DEDICATED_PWM) return true;
+#endif
+    return solar_os_gpio_is_runtime_allowed(pin);
+}
+
 static void pwm_resource_owner(int pin, char *owner, size_t owner_size)
 {
     snprintf(owner, owner_size, "pwm:%d", pin);
@@ -38,7 +46,7 @@ static size_t native_pin_count(void)
     size_t count = 0;
     for (size_t i = 0; i < solar_os_gpio_pin_count(); i++) {
         solar_os_gpio_pin_info_t gpio_info;
-        if (solar_os_gpio_get_pin_info(i, &gpio_info) && gpio_info.runtime_allowed) {
+        if (solar_os_gpio_get_pin_info(i, &gpio_info) && pwm_pin_allowed(gpio_info.pin)) {
             count++;
         }
     }
@@ -60,7 +68,7 @@ static bool native_get_pin_info(size_t index, solar_os_pwm_pin_info_t *info)
     size_t current = 0;
     for (size_t i = 0; i < solar_os_gpio_pin_count(); i++) {
         solar_os_gpio_pin_info_t gpio_info;
-        if (!solar_os_gpio_get_pin_info(i, &gpio_info) || !gpio_info.runtime_allowed) {
+        if (!solar_os_gpio_get_pin_info(i, &gpio_info) || !pwm_pin_allowed(gpio_info.pin)) {
             continue;
         }
         if (current++ != index) {
@@ -72,7 +80,7 @@ static bool native_get_pin_info(size_t index, solar_os_pwm_pin_info_t *info)
         *info = (solar_os_pwm_pin_info_t) {
             .pin = gpio_info.pin,
             .output = (uint16_t)gpio_info.pin,
-            .frequency_group = 0U,
+            .frequency_group = status.frequency_group,
             .runtime_allowed = true,
             .active = status.active,
             .channel = status.active ? (int)status.channel : -1,
@@ -126,7 +134,7 @@ static esp_err_t pwm_set(int pin, uint32_t freq_hz, uint32_t value, bool pulse)
     (void)pulse;
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    if (!solar_os_gpio_is_runtime_allowed(pin)) {
+    if (!pwm_pin_allowed(pin)) {
         return ESP_ERR_NOT_ALLOWED;
     }
     if (freq_hz < SOLAR_OS_PWM_FREQ_MIN_HZ ||
@@ -225,7 +233,7 @@ static esp_err_t native_stop(int pin)
     (void)pin;
     return ESP_ERR_NOT_SUPPORTED;
 #else
-    if (!solar_os_gpio_is_runtime_allowed(pin)) {
+    if (!pwm_pin_allowed(pin)) {
         return ESP_ERR_NOT_ALLOWED;
     }
     char owner[SOLAR_OS_RESOURCE_OWNER_MAX];
