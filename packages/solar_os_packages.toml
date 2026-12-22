@@ -1047,6 +1047,23 @@ label = "Generic TCA8418 keyboard"
 category = "Expansion hardware"
 members = ["tca8418"]
 
+[groups.tdeck_max_keyboard]
+label = "LilyGO T-Deck Max keyboard"
+category = "Expansion hardware"
+members = ["expansion_tdeck_max_keyboard"]
+
+[packages.expansion_tdeck_max_keyboard]
+label = "expansion.tdeck-max-keyboard"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_tdeck_max_keyboard_expansion_driver"]
+depends = ["service_tca8418", "driver_pwm_port"]
+sources = [
+  "services/solar_os_tdeck_max_keyboard.c",
+  "services/solar_os_tdeck_max_keyboard_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["expansion_i2c"]
+
 [groups.sx1262]
 label = "SX1262 LoRa radio"
 category = "Expansion hardware"

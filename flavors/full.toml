@@ -186,6 +186,7 @@ shtc3 = true
 battery_adc = true
 tca8418 = true
 lilygo_pager_keyboard = true
+tdeck_max_keyboard = true
 xl9555 = true
 pca9535 = true
 mcp23017 = true
