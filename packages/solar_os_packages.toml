@@ -990,6 +990,24 @@ label = "GT911 touch controller"
 category = "Expansion hardware"
 members = ["driver_gt911"]
 
+[groups.cst328]
+label = "CST328 touch controller"
+category = "Expansion hardware"
+members = ["driver_cst328"]
+
+[packages.driver_cst328]
+label = "driver.cst328"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_cst328_expansion_driver"]
+depends = ["service_expansion"]
+sources = [
+  "drivers/cst328.c",
+  "services/solar_os_cst328.c",
+  "services/solar_os_cst328_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["i2c", "gpio"]
+
 [groups.mgc3130]
 label = "MGC3130 3D gesture sensor"
 category = "Expansion hardware"

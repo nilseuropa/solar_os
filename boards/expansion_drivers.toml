@@ -5265,3 +5265,54 @@ key = "backlight"
 kind = "pwm"
 hint = "gpio"
 role = "backlight"
+
+[drivers.cst328]
+summary = "CST226-family capacitive touch (CST328)"
+package = "driver_cst328"
+targets = ["esp32s3"]
+capabilities = ["expansion_i2c", "expansion_gpio", "gfx"]
+board_capabilities = ["pointer"]
+board_driver = "pointer_cst328"
+default_name = "touch0"
+
+[[drivers.cst328.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.cst328.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x1a"
+required = true
+allowed = [0x1a]
+
+[[drivers.cst328.bindings]]
+key = "reset"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+role = "reset"
+required = true
+
+[[drivers.cst328.bindings]]
+key = "power"
+kind = "gpio_line"
+hint = "gpio|controller:line"
+role = "power"
+
+[[drivers.cst328.bindings]]
+key = "irq"
+kind = "gpio"
+hint = "gpio"
+role = "irq"
+required = true
+
+[[drivers.cst328.bindings]]
+key = "rotation"
+kind = "parameter"
+hint = "0..3"
+role = "rotation"
+required = true
+min = 0
+max = 3
