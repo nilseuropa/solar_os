@@ -3,6 +3,14 @@
 
 #include "solar_os_plumb.h"
 
+#if defined(__has_include)
+#if __has_include("esp_log.h")
+#include "esp_log.h"
+#define PLUMB_HAS_ESP_LOG 1
+#endif
+#endif
+
+
 #include <stdio.h>
 #include <string.h>
 
@@ -1269,8 +1277,16 @@ static void plumb_log(solar_os_plumb_t *plumb, solar_os_plumb_verdict_t verdict,
     char path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
     if (plumb_under_root(plumb, SOLAR_OS_PLUMB_LOG_FILE,
             sizeof(SOLAR_OS_PLUMB_LOG_FILE) - 1, path, sizeof(path))) {
-        (void)plumb->io->write(plumb->io->user, path, plumb->log,
+        const int werr = plumb->io->write(plumb->io->user, path, plumb->log,
             plumb->log_len);
+        if (werr != SOLAR_OS_PLUMB_OK) {
+#if defined(__has_include)
+#if __has_include("esp_log.h")
+            ESP_LOGE("plumb_log", "log write failed err=%d len=%zu", werr,
+                plumb->log_len);
+#endif
+#endif
+        }
     }
 }
 
@@ -1715,6 +1731,7 @@ void solar_os_plumb_tick(solar_os_plumb_t *plumb)
     if (plumb == NULL || plumb->io == NULL) {
         return;
     }
+
     /* The consumer owns the layout: recreate any missing piece at
      * startup. Storage failures leave `available` false for this tick. */
     bool exists = false;
@@ -1837,7 +1854,7 @@ static bool plumb_drain_one(solar_os_plumb_t *plumb, const char *drop_dir,
     char claim_path[SOLAR_OS_PLUMB_ROOT_MAX + 48];
     snprintf(msg_path, sizeof(msg_path), "%s/%s", drop_dir, name);
     snprintf(claim_path, sizeof(claim_path), "%s/%s", drop_dir, name);
-    memcpy(claim_path + strlen(claim_path) - 4, ".claim", 6);
+    memcpy(claim_path + strlen(claim_path) - 4, ".claim", 7); /* include NUL */
 
     /* Claim by renaming before reading: the rename is the commit point,
      * and a replacement renamed in afterwards survives. */
@@ -2140,17 +2157,39 @@ bool solar_os_plumb_check_outcome(const solar_os_plumb_t *plumb,
         target_size == 0) {
         return false;
     }
-    static char data[SOLAR_OS_PLUMB_LOG_MAX + 1];
+    char data[SOLAR_OS_PLUMB_LOG_MAX + 1];
     size_t length = 0;
     char path[SOLAR_OS_PLUMB_ROOT_MAX + 8];
-    if (!plumb_under_root(plumb, SOLAR_OS_PLUMB_LOG_FILE,
-            sizeof(SOLAR_OS_PLUMB_LOG_FILE) - 1, path, sizeof(path)) ||
-        plumb->io->read(plumb->io->user, path, data,
-            sizeof(data), &length) != SOLAR_OS_PLUMB_OK) {
-        return false;
+    if (plumb_under_root(plumb, SOLAR_OS_PLUMB_LOG_FILE,
+            sizeof(SOLAR_OS_PLUMB_LOG_FILE) - 1, path, sizeof(path))) {
+        if (plumb->io->read(plumb->io->user, path, data,
+                sizeof(data), &length) != SOLAR_OS_PLUMB_OK) {
+            length = 0;
+        }
+        if (length > SOLAR_OS_PLUMB_LOG_MAX) {
+            length = SOLAR_OS_PLUMB_LOG_MAX;
+        }
     }
-    if (length > SOLAR_OS_PLUMB_LOG_MAX) {
-        length = SOLAR_OS_PLUMB_LOG_MAX;
+    /* The file is authoritative, but the RAM log may hold verdicts the file
+     * write dropped (storage failures are silent). Merge any RAM tail the
+     * file lacks so producers still correlate. */
+    const char *ram = solar_os_plumb_log_buffer(plumb);
+    if (ram != NULL && length > 0) {
+        size_t ram_length = strlen(ram);
+        if (ram_length > SOLAR_OS_PLUMB_LOG_MAX) {
+            ram_length = SOLAR_OS_PLUMB_LOG_MAX;
+        }
+        size_t keep = ram_length < length ? ram_length : length;
+        if (strncmp(ram + ram_length - keep, data + length - keep, keep) != 0) {
+            const size_t space = sizeof(data) - 1 - length;
+            const size_t extra = ram_length < space ? ram_length : space;
+            memcpy(data + length, ram, extra);
+            length += extra;
+            data[length] = '\0';
+        }
+    }
+    if (length == 0) {
+        return false;
     }
     bool found = false;
     /* Lines are appended in order, so the last match is the newest. */

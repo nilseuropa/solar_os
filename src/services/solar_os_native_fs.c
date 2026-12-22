@@ -116,7 +116,7 @@ static int fs_rename(const char *from,const char *to)
 {
     solar_os_disk_image_registry_lock();
     int result=FS_CALL(solar_os_storage_rename(from,to));
-    solar_os_disk_image_registry_unlock();return result;
+    solar_os_disk_image_registry_unlock();    return result;
 }
 static int fs_read(const char *path,void *bytes,size_t capacity,size_t *size)
 {
