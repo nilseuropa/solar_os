@@ -36,8 +36,9 @@ or a VT100 terminal. Run `messages` without arguments to open the TUI. Existing
 `messages` subcommands remain available for shell and scripting use.
 
 Press `Tab` to switch between **Instances**, **Connections**, and **Messages**.
-Use the arrow keys to select a row, `Enter` to open it, `a` for actions, and `?`
-for help. `f` selects an instance or **All instances**. The selected instance
+Use the arrow keys to select a row and `Enter` to open it. Open **Actions** with
+`a` and press the letter beside an action or highlight it and press `Enter`.
+`?` opens help. `f` selects an instance or **All instances**. The selected instance
 is shared between tabs. `Esc` returns to the previous view; `q` closes the TUI.
 
 Instance names, settings and worker commands accept UTF-8 from the keyboard
@@ -71,9 +72,12 @@ limits count bytes, and a character must fit in full to be inserted.
   pending outbox. `Enter` opens conversation history or a message's full text.
   `Page Up` loads older records and `Page Down` loads newer records. `c` opens
   Chat for the selected conversation; closing Chat returns to this browser.
-  `r` marks the selected conversation read. `d` deletes one selected local message
-  after confirmation. A pending send must first be cancelled with `x` before its
-  history can be deleted. Local deletion does not retract a remote message.
+  `r` marks the selected conversation read. In Conversations, highlight a row
+  and press `d`, then `y`, to delete the conversation and its local history.
+  In a message list or detail view, `d` deletes the selected local message after
+  confirmation. Cancel pending sends with `x` in Outbox before deleting their
+  conversation. A provider can recreate the conversation when it receives
+  messages or synchronizes remote history.
 
 Message browsing uses the persistent Messaging archive. The universal Inbox
 also contains notifications from other applications; see `inbox` for those.
@@ -1150,7 +1154,8 @@ files --launcher /apps
 File associations come from the app registry, including installed external
 foreground apps. Associations include images to `view`,
 WAV/MP3 to `player`, MPEG-1 `.mpg`/`.mpeg` files to `vplay`, CSV to `sheet`,
-Python and Lua scripts to their runtimes,
+`.html` and `.htm` files to `web` on display shells, Python and Lua scripts
+to their runtimes,
 documents to `reader` (or `writer` when Reader is unavailable), and `.gb` ROMs
 to the installed [Game Boy module](app.gameboy.md). NIB disk images open with
 the installed [Apple II Plus module](app.apple2.md), and `.rom` files open with
@@ -2492,12 +2497,19 @@ shown as live video.
 On short displays, Web keeps navigation and the address on one line to
 leave room for the page. Press `Ctrl+L` to edit the URL and Enter to open it.
 
+Open HTML on mounted storage with an absolute `file:///` URL in the address
+bar, or select an `.html` or `.htm` file in Files. Local pages open offline,
+and relative links and images resolve from the page's directory. Use `%20`
+for spaces in a file URL.
+
 Usage:
 
 ```text
 web
 web http://host/
 web https://host/path
+web file:///docs/index.html
+web /docs/index.html
 web http://camera-host/camera.mjpeg
 ```
 

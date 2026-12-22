@@ -1036,9 +1036,7 @@ esp_err_t solar_os_messaging_conversation_remove(
     const char *provider_key)
 {
     if (!messaging_provider_valid(provider) ||
-        !messaging_text_valid(provider_key,
-                              SOLAR_OS_MESSAGING_PROVIDER_KEY_MAX,
-                              false)) {
+        !messaging_text_valid(provider_key, SOLAR_OS_MESSAGING_PROVIDER_KEY_MAX, false)) {
         return ESP_ERR_INVALID_ARG;
     }
     esp_err_t error = solar_os_messaging_init();
@@ -1051,12 +1049,23 @@ esp_err_t solar_os_messaging_conversation_remove(
     messaging_history_lock();
     int index = messaging_conversation_index_locked(provider, provider_key);
     if (index < 0) { messaging_history_unlock(); return ESP_ERR_NOT_FOUND; }
-    solar_os_conversation_id_t id = messaging.conversations[index].id;
-    size_t removed = 0;
-    error = messaging_history_inbox_links_locked(id, inbox_ids, inbox_keys, &linked);
-    if (error == ESP_OK) error = messaging_history_clear_locked(provider, id, &removed);
+    const solar_os_conversation_id_t id = messaging.conversations[index].id;
+    if (!messaging.persistent || messaging_history_has_pending_locked(provider, id)) {
+        messaging_history_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    if (messaging_history_has_records_locked(provider, id)) {
+        char key[SOLAR_OS_MESSAGING_PROVIDER_KEY_MAX];
+        strlcpy(key, messaging.conversations[index].provider_key, sizeof(key));
+        error = messaging_history_inbox_links_locked(provider, key, inbox_ids, inbox_keys, &linked);
+        if (error == ESP_OK) {
+            error = messaging_history_compact_locked(provider, key);
+            esp_err_t rebuild = messaging_history_rebuild_locked();
+            if (error == ESP_OK) error = rebuild;
+        }
+    }
     if (error != ESP_OK) { messaging_history_unlock(); return error; }
-    id = messaging.conversations[index].id;
     memmove(&messaging.conversations[index],
             &messaging.conversations[index + 1],
             (messaging.conversation_count - (size_t)index - 1U) *
@@ -1777,7 +1786,7 @@ esp_err_t solar_os_messaging_clear(solar_os_messaging_provider_id_t provider, si
     if (error != ESP_OK) return error;
     messaging_history_lock();
     size_t count = 0;
-    error = messaging_history_clear_locked(provider, 0, &count);
+    error = messaging_history_clear_locked(provider, &count);
     if (count) {
         messaging_note_generation_locked();
         messaging_publish_event_locked(SOLAR_OS_MESSAGING_EVENT_MESSAGES_CLEARED,

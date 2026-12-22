@@ -238,11 +238,13 @@ signed catalog entry whose requirements the running firmware meets. A different
 or missing entry leaves installed compatibility unverified. An exact match to
 an incompatible entry is reported as incompatible.
 
-`pkg upgrade` uses the saved catalog, shows the changes and download size, and
-asks `Apply these changes? [y/N]`. Enter cancels. Use `pkg upgrade ID` to select
-one installed module and its required dependencies. Add `-y` to accept the shown
-plan without a prompt, including in shell scripts. Run `pkg update` to obtain
-the catalog for the running firmware before upgrading modules.
+`pkg upgrade` uses the saved catalog. It lists the modules, version changes,
+and total download size before asking `Apply these changes? [y/N]`. Press Enter
+to cancel. After confirmation, the command names each module and shows its
+download progress in a bar. Use `pkg upgrade ID` to select one installed module
+and its required dependencies. Add `-y` to accept the shown plan without a
+prompt, including in shell scripts. Run `pkg update` to obtain the catalog for
+the running firmware before upgrading modules.
 
 Versions and exact library dependencies are saved beside installed ELF files.
 Older installations and manually changed files may show `unknown` as their

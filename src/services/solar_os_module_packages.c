@@ -894,7 +894,7 @@ static bool module_download_cancelled(void *user)
 static void module_download_progress(size_t received, size_t total, void *user)
 {
     const solar_os_module_install_options_t *options = user;
-    if (options != NULL && options->progress != NULL)
+    if (received > 0 && options != NULL && options->progress != NULL)
         options->progress(received, total, options->user);
 }
 

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "esp_err.h"
 #include "freertos/FreeRTOS.h"
@@ -24,6 +25,7 @@
 #include "solar_os_mjpeg.h"
 #include "solar_os_queue.h"
 #include "solar_os_stb_image.h"
+#include "solar_os_storage.h"
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui_widgets.h"
@@ -50,9 +52,12 @@
 #define WEB_HISTORY_COUNT 8
 #define WEB_TAG_MAX 256
 #define WEB_TASK_STACK 24576
+#define WEB_FILE_TASK_STACK 8192
 #define WEB_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
 #if !CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
 SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(WEB_TASK_STACK);
+#else
+SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(WEB_FILE_TASK_STACK);
 #endif
 #define WEB_EVENT_QUEUE_LEN 8
 #define WEB_TIMEOUT_MS 12000
@@ -493,10 +498,23 @@ static void web_discard_pending_mjpeg_frame(void)
     }
 }
 
+static const char *web_file_url_path(const char *url)
+{
+    if (url == NULL || strncasecmp(url, "file://", 7) != 0) {
+        return NULL;
+    }
+    const char *path = url + 7;
+    if (strncasecmp(path, "localhost/", 10) == 0) {
+        path += 9;
+    }
+    return path[0] == '/' ? path : NULL;
+}
+
 static bool web_url_supported(const char *url)
 {
     return url != NULL &&
-        (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0);
+        (strncmp(url, "http://", 7) == 0 || strncmp(url, "https://", 8) == 0 ||
+         web_file_url_path(url) != NULL);
 }
 
 static void web_init_line(web_line_t *line, web_line_style_t style)
@@ -1617,21 +1635,24 @@ static bool web_base_parts(const char *base,
         return false;
     }
     const char *host = scheme + 3;
-    const char *path = strchr(host, '/');
-    const size_t host_len = path != NULL ? (size_t)(path - base) : strlen(base);
+    const char *path = host + strcspn(host, "/?#");
+    const size_t host_len = (size_t)(path - base);
     if (host_len + 1U > scheme_host_len) {
         return false;
     }
     memcpy(scheme_host, base, host_len);
     scheme_host[host_len] = '\0';
 
-    if (path == NULL) {
+    if (*path != '/') {
         strlcpy(dir, "/", dir_len);
         return true;
     }
 
-    const char *last = strrchr(path, '/');
-    const size_t path_len = last != NULL ? (size_t)(last - path + 1) : 1U;
+    const char *end = path + strcspn(path, "?#");
+    while (end[-1] != '/') {
+        end--;
+    }
+    const size_t path_len = (size_t)(end - path);
     if (path_len + 1U > dir_len) {
         return false;
     }
@@ -1714,6 +1735,10 @@ static bool web_resolve_url(const char *base, const char *href, char *out, size_
         return false;
     }
     if (web_url_supported(ref)) {
+        /* Network pages and redirects cannot load files from local storage. */
+        if (web_file_url_path(ref) != NULL && web_file_url_path(base) == NULL) {
+            return false;
+        }
         return strlcpy(out, ref, out_len) < out_len;
     }
     if (web_url_has_scheme(ref)) {
@@ -1738,9 +1763,10 @@ static bool web_resolve_url(const char *base, const char *href, char *out, size_
         memcpy(out, base, scheme_len);
         out[scheme_len] = ':';
         strlcpy(out + scheme_len + 1U, ref, out_len - scheme_len - 1U);
-        return true;
+        return web_url_supported(out);
     }
 
+    int written;
     if (ref[0] == '?') {
         char base_page[WEB_URL_MAX];
         if (!web_copy_url_no_fragment(base, base_page, sizeof(base_page))) {
@@ -1750,9 +1776,9 @@ static bool web_resolve_url(const char *base, const char *href, char *out, size_
         if (query != NULL) {
             *query = '\0';
         }
-        snprintf(out, out_len, "%s%s", base_page, ref);
+        written = snprintf(out, out_len, "%s%s", base_page, ref);
     } else if (ref[0] == '/') {
-        snprintf(out, out_len, "%s%s", scheme_host, ref);
+        written = snprintf(out, out_len, "%s%s", scheme_host, ref);
     } else {
         const char *rel = ref;
         while (strncmp(rel, "./", 2) == 0) {
@@ -1765,14 +1791,136 @@ static bool web_resolve_url(const char *base, const char *href, char *out, size_
                 rel += 2;
             }
         }
-        snprintf(out, out_len, "%s%s%s", scheme_host, dir, rel);
+        written = snprintf(out, out_len, "%s%s%s", scheme_host, dir, rel);
     }
-    return out[0] != '\0';
+    return written > 0 && (size_t)written < out_len;
 }
 
 static const char *web_current_base_url(void)
 {
     return web.base_url[0] != '\0' ? web.base_url : web.url;
+}
+
+static esp_err_t web_resolve_file_path(const char *url, char *path, size_t path_len)
+{
+    const char *source = web_file_url_path(url);
+    if (source == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+
+    char decoded[WEB_URL_MAX];
+    const char *end = source + strcspn(source, "?#");
+    size_t len = 0;
+    while (source < end) {
+        unsigned char ch = *source++;
+        if (ch == '%') {
+            if (end - source < 2 || !isxdigit((unsigned char)source[0]) ||
+                !isxdigit((unsigned char)source[1])) {
+                return ESP_ERR_INVALID_ARG;
+            }
+            const char hex[] = {source[0], source[1], '\0'};
+            ch = (unsigned char)strtoul(hex, NULL, 16);
+            source += 2;
+        }
+        if (ch < 32U || ch == 127U || ch == '\\') {
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (len + 1U >= sizeof(decoded)) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+        decoded[len++] = (char)ch;
+    }
+    decoded[len] = '\0';
+    return solar_os_storage_resolve_path(decoded, path, path_len);
+}
+
+static esp_err_t web_read_file(const char *url, uint8_t *data, size_t capacity,
+                               size_t *len, bool *truncated)
+{
+    *len = 0;
+    *truncated = false;
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    const esp_err_t err = web_resolve_file_path(url, path, sizeof(path));
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    struct stat st;
+    if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    FILE *file = fopen(path, "rb");
+    if (file == NULL) {
+        return ESP_FAIL;
+    }
+
+    while (*len < capacity && !web.stop_requested) {
+        const size_t remaining = capacity - *len;
+        const size_t chunk = remaining < 4096U ? remaining : 4096U;
+        const size_t read = fread(data + *len, 1, chunk, file);
+        *len += read;
+        if (read < chunk) {
+            break;
+        }
+    }
+    if (*len == capacity && !web.stop_requested) {
+        *truncated = fgetc(file) != EOF;
+    }
+    const bool failed = ferror(file) || web.stop_requested;
+    fclose(file);
+    return failed ? ESP_FAIL : ESP_OK;
+}
+
+#if CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+typedef struct {
+    const char *url;
+    uint8_t *data;
+    size_t capacity;
+    size_t *len;
+    bool *truncated;
+    SemaphoreHandle_t done;
+    esp_err_t result;
+} web_file_read_t;
+
+static void web_file_task(void *arg)
+{
+    web_file_read_t *read = arg;
+    read->result = web_read_file(read->url, read->data, read->capacity,
+                                 read->len, read->truncated);
+    xSemaphoreGive(read->done);
+    solar_os_task_delete_internal(NULL);
+}
+#endif
+
+static esp_err_t web_fetch_file(const char *url, uint8_t *data, size_t capacity,
+                                size_t *len, bool *truncated)
+{
+#if CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM
+    /* A flash-backed mount can disable the cache during VFS calls. */
+    SemaphoreHandle_t done = xSemaphoreCreateBinary();
+    if (done == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    web_file_read_t read = {
+        .url = url,
+        .data = data,
+        .capacity = capacity,
+        .len = len,
+        .truncated = truncated,
+        .done = done,
+    };
+    esp_err_t err = ESP_ERR_NO_MEM;
+    if (solar_os_task_create_pinned_internal(web_file_task, "web-file",
+        WEB_FILE_TASK_STACK, &read, WEB_TASK_PRIORITY, NULL, tskNO_AFFINITY,
+        SOLAR_OS_TASK_ROLE_FOREGROUND) == pdPASS) {
+        xSemaphoreTake(done, portMAX_DELAY);
+        err = read.result;
+    }
+    vSemaphoreDelete(done);
+    return err;
+#else
+    return web_read_file(url, data, capacity, len, truncated);
+#endif
 }
 
 typedef struct {
@@ -1854,6 +2002,21 @@ static esp_err_t web_fetch_bytes(const char *url,
     uint8_t *data = web_malloc(max_len, "web.fetch");
     if (data == NULL) {
         return ESP_ERR_NO_MEM;
+    }
+
+    if (web_file_url_path(current_url) != NULL) {
+        bool truncated = false;
+        esp_err_t err = web_fetch_file(current_url, data, max_len, out_len, &truncated);
+        if (out_truncated != NULL) {
+            *out_truncated = truncated;
+        }
+        if (err != ESP_OK || truncated) {
+            solar_os_memory_free(data);
+            *out_len = 0;
+            return err != ESP_OK ? err : ESP_ERR_INVALID_SIZE;
+        }
+        *out_data = data;
+        return ESP_OK;
     }
 
     web_fetch_buffer_t buffer = {
@@ -2278,6 +2441,9 @@ static void web_load_images(void)
         if (!web_resolve_url(web_current_base_url(), image->src, resolved, sizeof(resolved))) {
             continue;
         }
+        if (web_file_url_path(resolved) == NULL && !solar_os_network_path_get_preferred(NULL)) {
+            continue;
+        }
         if (web_url_is_unsupported_image(resolved)) {
             SOLAR_OS_LOGD(TAG, "skip unsupported image src=%s", resolved);
             continue;
@@ -2382,7 +2548,7 @@ static esp_err_t web_load_direct_image_document(uint32_t *out_bytes,
                       (unsigned)WEB_IMAGE_MAX_BYTES,
                       web.url);
         solar_os_memory_free(data);
-        return err;
+        return err != ESP_OK ? err : ESP_ERR_INVALID_SIZE;
     }
 
     err = web_build_image_document(data, len, web.url);
@@ -2394,15 +2560,15 @@ static void web_task(void *arg)
 {
     (void)arg;
     web_http_worker_t worker = {0};
+    const bool local_file = web_file_url_path(web.url) != NULL;
 
-    web_send_message(WEB_EVENT_STATUS, "connecting");
+    web_send_message(WEB_EVENT_STATUS, local_file ? "reading file" : "connecting");
     web.html_len = 0;
     web.html_truncated = false;
     if (web.html != NULL) {
         web.html[0] = '\0';
     }
 
-    solar_os_http_request_t *request = NULL;
     if (web_url_looks_like_image(web.url)) {
         web_send_message(WEB_EVENT_STATUS, "image");
         uint32_t bytes_read = 0;
@@ -2431,58 +2597,65 @@ static void web_task(void *arg)
         goto done;
     }
 
-    if (web_url_looks_like_mjpeg(web.url)) {
-        const esp_err_t mjpeg_error = web_prepare_mjpeg_worker(&worker);
-        if (mjpeg_error != ESP_OK) {
-            web_send_message(WEB_EVENT_ERROR, esp_err_to_name(mjpeg_error));
+    esp_err_t err;
+    if (local_file) {
+        err = web_fetch_file(web.url, web.html, WEB_HTML_MAX, &web.html_len, &web.html_truncated);
+        web.html[web.html_len] = '\0';
+        web.bytes_read = (uint32_t)web.html_len;
+    } else {
+        if (web_url_looks_like_mjpeg(web.url)) {
+            const esp_err_t mjpeg_error = web_prepare_mjpeg_worker(&worker);
+            if (mjpeg_error != ESP_OK) {
+                web_send_message(WEB_EVENT_ERROR, esp_err_to_name(mjpeg_error));
+                goto done;
+            }
+        }
+
+        const solar_os_http_request_options_t options = {
+            .url = web.url,
+            .method = SOLAR_OS_HTTP_METHOD_GET,
+            .timeout_ms = WEB_TIMEOUT_MS,
+            .read_poll_ms = 250U,
+            .cancel_flag = &web.stop_requested,
+            .follow_redirects = true,
+            .max_redirects = WEB_REDIRECT_MAX,
+            .event_handler = web_http_event,
+            .receive_buffer_size = 1024,
+            .transmit_buffer_size = 512,
+            .user_agent = "SolarOS-web/0.1",
+            .user_data = &worker,
+        };
+
+        SOLAR_OS_LOGI(TAG, "GET %s", web.url);
+        solar_os_http_request_t *request = NULL;
+        err = solar_os_http_request_create(&options, &request);
+        if (err != ESP_OK) {
+            web_send_message(WEB_EVENT_ERROR, "HTTP client init failed");
             goto done;
         }
+        web_publish_request(request);
+
+        solar_os_http_response_t response = {
+            .status_code = -1,
+        };
+        err = solar_os_http_request_perform(request, &response);
+        web.status_code = response.status_code;
+        web_release_request(request);
     }
-
-    const solar_os_http_request_options_t options = {
-        .url = web.url,
-        .method = SOLAR_OS_HTTP_METHOD_GET,
-        .timeout_ms = WEB_TIMEOUT_MS,
-        .read_poll_ms = 250U,
-        .cancel_flag = &web.stop_requested,
-        .follow_redirects = true,
-        .max_redirects = WEB_REDIRECT_MAX,
-        .event_handler = web_http_event,
-        .receive_buffer_size = 1024,
-        .transmit_buffer_size = 512,
-        .user_agent = "SolarOS-web/0.1",
-        .user_data = &worker,
-    };
-
-    SOLAR_OS_LOGI(TAG, "GET %s", web.url);
-    esp_err_t err = solar_os_http_request_create(&options, &request);
-    if (err != ESP_OK) {
-        web_send_message(WEB_EVENT_ERROR, "HTTP client init failed");
-        goto done;
-    }
-    web_publish_request(request);
-
-    solar_os_http_response_t response = {
-        .status_code = -1,
-    };
-    err = solar_os_http_request_perform(request, &response);
-    web.status_code = response.status_code;
-    web_release_request(request);
-    request = NULL;
 
     if (web.stop_requested) {
         web_send_message(WEB_EVENT_ERROR, "cancelled");
     } else if (worker.mjpeg) {
         web_event_t event = {
             .type = WEB_EVENT_ERROR,
-            .status_code = response.status_code,
+            .status_code = web.status_code,
             .bytes_read = worker.bytes_read,
         };
-        if (response.status_code < 200 || response.status_code >= 300) {
+        if (web.status_code < 200 || web.status_code >= 300) {
             snprintf(event.message,
                      sizeof(event.message),
                      "HTTP %d",
-                     response.status_code);
+                     web.status_code);
         } else {
             snprintf(event.message,
                      sizeof(event.message),
@@ -2497,7 +2670,9 @@ static void web_task(void *arg)
             .bytes_read = web.bytes_read,
             .truncated = web.html_truncated,
         };
-        snprintf(event.message, sizeof(event.message), "%s", esp_err_to_name(err));
+        const char *message = local_file && err == ESP_ERR_NOT_FOUND ?
+            "file not found" : esp_err_to_name(err);
+        strlcpy(event.message, message, sizeof(event.message));
         (void)web_send_event(&event);
     } else {
         web_send_message(WEB_EVENT_STATUS, "rendering");
@@ -2531,7 +2706,6 @@ static void web_task(void *arg)
     }
 
 done:
-    web_release_request(request);
     solar_os_memory_free(worker.frame_buffer);
     SOLAR_OS_LOGD(TAG,
                   "task done stack_high_water=%u",
@@ -3476,7 +3650,14 @@ static esp_err_t web_start_load(solar_os_context_t *ctx, const char *url, bool p
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (!solar_os_network_path_get_preferred(NULL)) {
+    if (strlen(url) >= sizeof(web.url)) {
+        web_set_status("address too long");
+        web_render(ctx);
+        return ESP_ERR_INVALID_SIZE;
+    }
+
+    const bool local_file = web_file_url_path(url) != NULL;
+    if (!local_file && !solar_os_network_path_get_preferred(NULL)) {
         web_set_status("network not connected");
         web_render(ctx);
         return ESP_ERR_INVALID_STATE;
@@ -3495,8 +3676,12 @@ static esp_err_t web_start_load(solar_os_context_t *ctx, const char *url, bool p
 
     strlcpy(web.url, url, sizeof(web.url));
     strlcpy(web.base_url, web.url, sizeof(web.base_url));
-    snprintf(web.status, sizeof(web.status), "GET %.*s",
-             (int)sizeof(web.status) - 5, web.url);
+    if (local_file) {
+        web_set_status("opening local file");
+    } else {
+        snprintf(web.status, sizeof(web.status), "GET %.*s",
+                 (int)sizeof(web.status) - 5, web.url);
+    }
     web.loading = true;
     web.stopping = false;
     web.loaded = false;
@@ -3575,7 +3760,7 @@ static void web_drain_events(solar_os_context_t *ctx)
                      event.message[0] != '\0' ? event.message : "request failed");
             web.redraw = true;
             break;
-        case WEB_EVENT_DONE:
+        case WEB_EVENT_DONE: {
             web.loading = false;
             web.loaded = true;
             web.status_code = event.status_code;
@@ -3588,16 +3773,21 @@ static void web_drain_events(solar_os_context_t *ctx)
                 web_clamp_scroll(solar_os_context_gfx(ctx));
                 web.restore_pending = false;
             }
+            char source[20] = "File";
+            if (web_file_url_path(web.url) == NULL) {
+                snprintf(source, sizeof(source), "HTTP %d", event.status_code);
+            }
             snprintf(web.status,
                      sizeof(web.status),
-                     "HTTP %d, %lu bytes, %u links, %u fields%s",
-                     event.status_code,
+                     "%s, %lu bytes, %u links, %u fields%s",
+                     source,
                      (unsigned long)event.bytes_read,
                      (unsigned)web.link_count,
                      (unsigned)web.control_count,
                      event.truncated ? ", truncated" : "");
             web.redraw = true;
             break;
+        }
         default:
             break;
         }
@@ -3615,7 +3805,7 @@ static bool web_url_append_char(char *out, size_t out_len, char ch)
     return true;
 }
 
-static bool web_url_append_encoded(char *out, size_t out_len, const char *text)
+static bool web_url_append_encoded(char *out, size_t out_len, const char *text, bool is_path)
 {
     static const char hex[] = "0123456789ABCDEF";
     if (text == NULL) {
@@ -3624,11 +3814,12 @@ static bool web_url_append_encoded(char *out, size_t out_len, const char *text)
 
     for (const unsigned char *p = (const unsigned char *)text; *p != '\0'; p++) {
         const unsigned char ch = *p;
-        if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~') {
+        if (isalnum(ch) || ch == '-' || ch == '_' || ch == '.' || ch == '~' ||
+            (is_path && ch == '/')) {
             if (!web_url_append_char(out, out_len, (char)ch)) {
                 return false;
             }
-        } else if (ch == ' ') {
+        } else if (ch == ' ' && !is_path) {
             if (!web_url_append_char(out, out_len, '+')) {
                 return false;
             }
@@ -3701,9 +3892,9 @@ static bool web_submit_form(solar_os_context_t *ctx, int submit_control)
         }
 
         if (!web_url_append_char(next_url, sizeof(next_url), first ? '?' : '&') ||
-            !web_url_append_encoded(next_url, sizeof(next_url), control->name) ||
+            !web_url_append_encoded(next_url, sizeof(next_url), control->name, false) ||
             !web_url_append_char(next_url, sizeof(next_url), '=') ||
-            !web_url_append_encoded(next_url, sizeof(next_url), control->value)) {
+            !web_url_append_encoded(next_url, sizeof(next_url), control->value, false)) {
             web_set_status("form URL too long");
             return true;
         }
@@ -3793,7 +3984,7 @@ static void web_open_address(solar_os_context_t *ctx)
     }
     snprintf(url, sizeof(url), "%s%.*s", prefix, (int)len, address);
     if (!web_url_supported(url)) {
-        web_set_status("use http:// or https://");
+        web_set_status("use http://, https://, or file:///");
         return;
     }
     (void)web_start_load(ctx, url, true);
@@ -3882,7 +4073,7 @@ static bool web_parse_args(solar_os_context_t *ctx, const char **url)
         return false;
     }
     *url = solar_os_context_argv(ctx, 1);
-    return web_url_supported(*url);
+    return *url != NULL && ((*url)[0] == '/' || web_url_supported(*url));
 }
 
 static esp_err_t web_start(solar_os_context_t *ctx)
@@ -3898,8 +4089,16 @@ static esp_err_t web_start(solar_os_context_t *ctx)
 
     const char *url = NULL;
     if (!web_parse_args(ctx, &url)) {
-        solar_os_context_finish(ctx, 2, "usage: web [URL]");
+        solar_os_context_finish(ctx, 2, "usage: web [URL|/path]");
         return ESP_OK;
+    }
+    char file_url[WEB_URL_MAX] = "file://";
+    if (url != NULL && url[0] == '/') {
+        if (!web_url_append_encoded(file_url, sizeof(file_url), url, true)) {
+            solar_os_context_finish(ctx, 2, "file URL too long");
+            return ESP_OK;
+        }
+        url = file_url;
     }
 
     if (!web_allocate_buffers()) {

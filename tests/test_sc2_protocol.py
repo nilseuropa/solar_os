@@ -11,7 +11,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "protocol/sc2"
-ED = ROOT / "src/vendor/meshcore/ed25519"
+ED = ROOT / "src/vendor/ed25519"
 WG = ROOT / "components/wireguard_lwip/src"
 HOST = ROOT / "tests/host"
 VENDOR = [ED / "fe.c", ED / "ge.c", ED / "sc.c", ED / "sha512.c",

@@ -16,7 +16,7 @@ typedef struct {
     SemaphoreHandle_t mutex;
     solar_os_servo_info_t info;
     char pwm_owner[SOLAR_OS_SERVO_OWNER_MAX];
-    bool stream_registered, pwm_closed, input_revoked;
+    bool stream_registered, pwm_closed, input_revoked, expansion_owned;
     uint64_t command_time_us;
 } servo_slot_t;
 static esp_err_t servo_publish(servo_slot_t *slot);
@@ -83,19 +83,27 @@ static esp_err_t servo_take_locked(servo_slot_t *slot)
     return ESP_OK;
 }
 
-static esp_err_t servo_acquire(const char *name, const char *owner, servo_slot_t **slot)
+static esp_err_t servo_acquire_mode(const char *name, const char *owner, bool control,
+                                    servo_slot_t **slot)
 {
     if (name == NULL || (owner != NULL && owner[0] == '\0')) return ESP_ERR_INVALID_ARG;
     servo_lock();
     *slot = servo_find_locked(name);
     esp_err_t ret = *slot == NULL ? ESP_ERR_NOT_FOUND :
-        owner != NULL && strcmp((*slot)->info.owner, owner) != 0 ? ESP_ERR_INVALID_STATE : ESP_OK;
+        owner != NULL && strcmp((*slot)->info.owner, owner) != 0 &&
+        !(control && (*slot)->expansion_owned) ? ESP_ERR_INVALID_STATE : ESP_OK;
     if (ret != ESP_OK) { xSemaphoreGive(servo_mutex); return ret; }
     return servo_take_locked(*slot);
 }
 
+static esp_err_t servo_acquire(const char *name, const char *owner, servo_slot_t **slot)
+{
+    return servo_acquire_mode(name, owner, false, slot);
+}
+
 static esp_err_t servo_open_mode(const char *name, const char *owner,
-                                 const solar_os_servo_config_t *config,bool writable)
+                                 const solar_os_servo_config_t *config, bool writable,
+                                 bool expansion_owned)
 {
     if (!valid_name(name) || owner == NULL || owner[0] == '\0' ||
         strlen(owner) >= SOLAR_OS_SERVO_OWNER_MAX || config == NULL ||
@@ -121,7 +129,9 @@ static esp_err_t servo_open_mode(const char *name, const char *owner,
     slot->stream_registered=false;slot->pwm_closed=false;slot->input_revoked=false;slot->command_time_us=0;
     memcpy(slot->info.name, name, strlen(name) + 1U);
     memcpy(slot->info.owner, owner, strlen(owner) + 1U);
-    snprintf(slot->pwm_owner, sizeof(slot->pwm_owner), "servo:%s", name);
+    slot->expansion_owned = expansion_owned;
+    /* A native expansion has already claimed the GPIO under its device name. */
+    snprintf(slot->pwm_owner, sizeof(slot->pwm_owner), expansion_owned ? "%s" : "servo:%s", name);
     slot->used = true;
     slot->refs = 1U;
     xSemaphoreGive(servo_mutex);
@@ -138,9 +148,11 @@ static esp_err_t servo_open_mode(const char *name, const char *owner,
     return ret;
 }
 esp_err_t solar_os_servo_open(const char *name,const char *owner,const solar_os_servo_config_t *config)
-{ return servo_open_mode(name,owner,config,true); }
+{ return servo_open_mode(name, owner, config, true, false); }
 esp_err_t solar_os_servo_open_private(const char *name,const char *owner,const solar_os_servo_config_t *config)
-{ return servo_open_mode(name,owner,config,false); }
+{ return servo_open_mode(name, owner, config, false, false); }
+esp_err_t solar_os_servo_open_expansion(const char *name, const solar_os_servo_config_t *config)
+{ return servo_open_mode(name, SOLAR_OS_SERVO_EXPANSION_OWNER, config, true, true); }
 
 size_t solar_os_servo_count(void)
 {
@@ -206,7 +218,7 @@ esp_err_t solar_os_servo_set(const char *name, const char *owner, float angle_ra
     if (!isfinite(angle_rad)) return ESP_ERR_INVALID_ARG;
     servo_slot_t *slot = NULL;
     if (owner == NULL) return ESP_ERR_INVALID_ARG;
-    esp_err_t ret = servo_acquire(name, owner, &slot);
+    esp_err_t ret = servo_acquire_mode(name, owner, true, &slot);
     if (ret != ESP_OK) return ret;
     if (ret == ESP_OK) ret=slot->info.closing || slot->info.input_claimed?ESP_ERR_INVALID_STATE:servo_set_locked(slot,angle_rad);
     servo_release(slot);
@@ -217,7 +229,7 @@ esp_err_t solar_os_servo_pulse(const char *name, const char *owner, uint32_t pul
 {
     servo_slot_t *slot = NULL;
     if (owner == NULL) return ESP_ERR_INVALID_ARG;
-    esp_err_t ret = servo_acquire(name, owner, &slot);
+    esp_err_t ret = servo_acquire_mode(name, owner, true, &slot);
     if (ret != ESP_OK) return ret;
     if(slot->info.closing || slot->info.input_claimed) { servo_release(slot);return ESP_ERR_INVALID_STATE; }
     if (ret == ESP_OK) {
@@ -238,7 +250,7 @@ esp_err_t solar_os_servo_disable(const char *name, const char *owner)
 {
     servo_slot_t *slot = NULL;
     if (owner == NULL) return ESP_ERR_INVALID_ARG;
-    esp_err_t ret = servo_acquire(name, owner, &slot);
+    esp_err_t ret = servo_acquire_mode(name, owner, true, &slot);
     if (ret != ESP_OK) return ret;
     slot->input_revoked=true;
     if(slot->pwm_closed) { servo_release(slot);return ESP_OK; }

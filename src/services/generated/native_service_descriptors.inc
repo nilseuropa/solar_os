@@ -163,6 +163,7 @@
 {"meshcore.stream", 1U, 0U},
 {"meshcore.radio", 1U, 0U},
 {"meshcore.ble", 1U, 0U},
+{"meshcore.host", 1U, 0U},
 {"messages.gateway", 1U, 0U},
 {"messages.gateway_sync", 1U, 0U},
 {"email", 1U, 0U},

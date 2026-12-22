@@ -127,3 +127,14 @@ typedef struct {
     int (*status)(solar_os_messaging_provider_id_t provider, solar_os_meshcore_ble_status_t *status);
     const char *(*state_name)(solar_os_meshcore_ble_state_t state);
 } solar_os_native_meshcore_ble_api_v1_t;
+
+#define SOLAR_OS_NATIVE_MESHCORE_HOST_SERVICE "meshcore.host"
+#define SOLAR_OS_NATIVE_MESHCORE_HOST_ABI 1U
+struct solar_os_meshcore_port_v1;
+
+/* Adapter for the matching SolarOS SDK. The module checks the port's
+ * ABI, size, and SDK layout before using it. */
+typedef struct {
+    uint32_t abi_version, struct_size;
+    const struct solar_os_meshcore_port_v1 *(*get_port)(void);
+} solar_os_native_meshcore_host_api_v1_t;

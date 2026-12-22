@@ -126,6 +126,7 @@ struct solar_os_job {
     /* Optional detail for the most recent start failure. */
     void (*error_detail)(char *buffer, size_t buffer_len);
     /* Optional context-aware callbacks used by dynamically registered jobs. */
+    void (*detail_with_user)(void *user, solar_os_context_t *ctx);
     void *callback_user;
     esp_err_t (*start_with_user)(void *user,
                                  solar_os_context_t *ctx,

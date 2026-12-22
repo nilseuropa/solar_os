@@ -39,6 +39,7 @@ The current tree includes these board targets:
 | `freenove_esp32_wrover_v3` | `freenove_esp32_wrover_v3` | Freenove ESP32-WROVER v3.0 (FNK0060) | Classic ESP32 target with 8 MB PSRAM, CH340/UART console, one-bit SDMMC, Wi-Fi, BLE, a GPIO0 BOOT/KEY button, and a 384x288 monochrome PAL composite display on GPIO25. |
 | `ttgo_vga32_v14` | `ttgo_vga32_v14` | LilyGO TTGO VGA32 v1.4 | ESP32-PICO-D4 desktop target with 8 MB external PSRAM, build-selectable 320x200@70Hz, 320x240@60Hz, 640x400@70Hz, or 640x480@60Hz VGA output through the onboard RGB222 resistor DAC, GPIO25 mono DAC audio, a default-attached PS/2 keyboard, v1.4 microSD wiring over HSPI, USB-UART, Wi-Fi, BLE disabled by default, and two input-only expansion GPIOs. |
 | `esp32_s3_devkitc1_n16r8` | `esp32_s3_devkitc1_n16r8` | Espressif ESP32-S3-DevKitC-1-N16R8 | Headless ESP32-S3 target with CDC, UART, Wi-Fi, BLE, a GPIO0 BOOT/KEY button, expansion I2C/SPI/UART/GPIO/ADC/PWM, graphics through attachable display targets, and no primary display or onboard sensors. |
+| `seeed_xiao_robot` | `seeed_xiao_robot` | [Seeed Studio XIAO Robot Board V1.0](https://wiki.seeedstudio.com/xiao_robot_kit_getting_started/#resources) | Headless XIAO ESP32-S3 Plus with 16 MB flash, 8 MB PSRAM, USB Serial/JTAG console, two GC9112 motor outputs, two quadrature encoder inputs, four servo outputs, LSM6DS3TR-C IMU with manual heater PWM, Grove I2C/UART/RGB, Wi-Fi, and BLE. |
 | `qemu_esp32s3` | `qemu_esp32s3` | QEMU ESP32-S3 (DevKitC-1-N16R8 layout) | Headless ESP32-S3 target for Espressif's QEMU `esp32s3` machine, with a UART0 shell exposed as a host serial device, shared host-directory storage at `/host`, and audio playback through `audio0`. No display, networking, BLE, microphone, battery or SD card. Host storage and audio default on for Linux and macOS; native Windows requires WSL or an extended emulator for these features. Build and launch: [Running SolarOS in QEMU](qemu.md). |
 | `qemu_esp32s3_mono` | `qemu_esp32s3_mono` | QEMU ESP32-S3 with 300x400 monochrome display | A 1bpp `display0`, native HID keyboard, absolute touch or relative mouse input through `input0`, and host networking through `eth0`, reported as Wi-Fi. Includes host storage, audio playback, and a separate UART0 console. The desktop window defaults to 600x800 at 2x zoom. [Running SolarOS in QEMU](qemu.md). |
 | `qemu_esp32s3_mono_120x32` | `qemu_esp32s3_mono_120x32` | QEMU ESP32-S3 with 120x32 monochrome display (temporary) | A 1bpp `display0` for small-screen testing. The desktop window defaults to 480x128 at 4x zoom. [Running SolarOS in QEMU](qemu.md). |
@@ -1651,6 +1652,50 @@ installing SolarOS. If `/flash` has no FAT filesystem after installation,
 partition and creates FAT; `disk mount flash` mounts it. This does not format
 the SD card. If the factory RTC date is invalid, set `date YYYY-MM-DD` before
 `time HH:MM:SS`; `setterm timezone Europe/Berlin` selects local time.
+
+## Seeed Studio XIAO Robot Board V1.0
+
+Build with `pio run -e seeed_xiao_robot`. The primary shell uses `cdc0` over
+USB Serial/JTAG. The active-low `KEY` on GPIO38 runs SolarOS system key actions.
+By default, tap to suspend or resume and hold to start BLE keyboard pairing.
+After shutdown, use RESET or cycle power to start the board again.
+
+| Silkscreen | ESP32-S3 signal GPIOs | SolarOS default | Detachable |
+| --- | --- | --- | --- |
+| SERVO1 | 42 | `servo1` | Yes |
+| SERVO2 | 8 | `servo2` | Yes |
+| SERVO3 | 1 | `servo3` | Yes |
+| SERVO4 | 7 | `servo4` | Yes |
+| IIC1, IIC2 | SDA 5, SCL 6 | `i2c0` shared with `imu0` at `0x6a` | Fixed |
+| UART | TX 43, RX 44 | `uart0` | Yes |
+| RGB | 40 | `rgb`, one WS2812 pixel by default | Yes |
+| M1 ENC | A 4, B 41 | `m1-enc`, quadrature ×4 | Yes |
+| M2 ENC | A 13, B 9 | `m2-enc`, quadrature ×4 | Yes |
+
+IIC1 and IIC2 are wired in parallel. Attach external I2C devices to `i2c0`
+using addresses distinct from the onboard LSM6DS3TR-C. The M1 and M2 output
+pairs use the fixed GC9112 endpoints `m1` and `m2`, respectively. They start
+coasting. The encoders report raw counts. The kit's 101:1 N20 motors produce
+4,848 counts per output revolution with ×4 decoding.
+
+The servo endpoints use 50 Hz and 500–2500 µs for the kit servos. They start
+with the signal disabled. Use `servo pulse servo1 1500` to command a center
+pulse. For a different servo or a restricted mechanism,
+detach its default endpoint and attach it with the appropriate pulse limits.
+`expansion attach servo1` restores the board default after detachment.
+`expansion bus detach uart0` releases the Grove UART pins, and
+`expansion bus attach uart0` restores the bus.
+
+RGB is a buffered digital output. For a longer strip, run
+`expansion detach rgb` and attach it with its pixel count, for example
+`expansion attach neopixel rgb data=40 count=8`.
+
+The fixed active-high IMU heater on GPIO39 starts off. It has a dedicated
+PWM timer and can be driven manually while the servos are active. Use
+`pwm set 39 1000 10` for 10% duty at 1 kHz and `pwm off 39` to stop heating.
+
+Connector positions and power connections are shown in the
+[Seeed V1.0 schematic and PCB files](https://wiki.seeedstudio.com/xiao_robot_kit_getting_started/#resources).
 
 ## Seeed Studio reTerminal Sticky
 

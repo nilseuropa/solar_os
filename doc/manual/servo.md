@@ -69,6 +69,14 @@ calibrated limits.
 These operations control the signal; they do not switch the servo's power rail.
 Shell-opened servos remain reserved until explicitly closed or the OS restarts.
 
+## Native PWM expansion
+
+`expansion attach pwm-servo arm signal=4` opens a detachable servo on an
+available native PWM pin. It defaults to 50 Hz, 1000–2000 µs, and −90° to
++90°. Set `min_us`, `max_us`, `min_deg`, `max_deg`, and `hz` at attachment
+to match the servo and linkage. The `servo` commands and Python and Lua
+APIs can drive it. Use `expansion detach arm` to release it.
+
 ## Scalar stream
 
 Opening a standalone servo also publishes `servo.<name>`. Its scalar `f32`

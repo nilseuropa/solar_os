@@ -144,6 +144,7 @@ The display-shell app exit chord is `CTRL+ALT+DEL`. Port shells use `Ctrl+]`.
 | `messages` | `messages send <conversation-id> <text> [--allow-untrusted]` | Queue an outbound message; discovered direct endpoints require the explicit flag. |
 | `messages` | `messages read <conversation-id>` | Mark a conversation and its linked Inbox entries read. |
 | `messages` | `messages delete <message-id>` | Delete one retained message and its linked Inbox projection by hexadecimal ID. |
+| `messages` | `messages delete-conversation <conversation-id>` | Delete one local conversation and its history. Look up its ID with `messages conversations`. |
 | `messages` | `messages clear <instance\|instance-id\|all>` | Clear retained history and owned Inbox projections, including for removed instances. Unrelated Inbox sources remain. |
 | `messages` | `messages remove <instance\|instance-id>` | Remove a provider instance, connection credentials, pending sends, history and Inbox notifications. |
 | `messages` | `messages outbox` | List pending outbound requests in queue order. |
@@ -873,8 +874,8 @@ same job again stops the previous instance and starts it with the new arguments.
 | `rm` | `rm [-f\|-rf] <path\|pattern> [path\|pattern...]` | Remove files. `-f` allows directories; `-rf` removes directories recursively. |
 | `mv` | `mv <source\|pattern> <dest>` | Rename or move a file or matched set. |
 | `cp` | `cp [-r] [--] <source\|pattern> <dest>` | Copy a file or matched set. Use `-r` to copy directories, including nested files and empty subdirectories. |
-| `zip` | `zip [-0] <archive.zip> <path\|pattern> [path\|pattern...]` | Create a ZIP archive. `-0` stores without compression. |
-| `unzip` | `unzip [-l] <archive.zip> [dest]` | List or extract a ZIP archive. |
+| `zip` | `zip [-0] <archive.zip> <path\|pattern> [path\|pattern...]` | Create a ZIP archive and print each entry as packing begins. `-0` stores without compression. |
+| `unzip` | `unzip [-l] <archive.zip> [dest]` | Extract a ZIP archive and print each entry as extraction begins. Use `-l` to list the archive contents. |
 
 Examples:
 

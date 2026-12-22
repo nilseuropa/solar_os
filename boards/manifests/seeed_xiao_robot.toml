@@ -1,0 +1,636 @@
+schema = 1
+
+[board]
+id = "seeed_xiao_robot"
+name = "Seeed Studio XIAO Robot Board V1.0"
+vendor = "Seeed Studio"
+module = "XIAO ESP32-S3 Plus (16 MB flash / 8 MB PSRAM)"
+
+[target]
+mcu = "esp32s3"
+platformio_board = "esp32-s3-devkitc1-n16r8"
+
+[build]
+drivers = ["cdc_usb_serial_jtag", "uart_esp_idf", "i2c_esp_idf", "gpio_esp_idf", "pwm_esp_idf"]
+capabilities = [
+  "psram", "simd", "gfx", "cdc", "uart", "i2c", "wifi", "ble", "key", "gpio", "pwm",
+  "expansion_gpio", "expansion_i2c", "expansion_uart", "expansion_pwm",
+]
+required_packages = ["service_uart"]
+psram_bytes = 8388608
+
+[defines]
+SOLAR_OS_BOARD_HEADLESS_PREFER_CDC = "1"
+SOLAR_OS_BOARD_UART_PORT = "UART_NUM_0"
+SOLAR_OS_BOARD_PIN_UART_TX = "GPIO_NUM_43"
+SOLAR_OS_BOARD_PIN_UART_RX = "GPIO_NUM_44"
+SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_0"
+SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_5"
+SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_6"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_38"
+SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
+# GPIO38 supports the running system key but is outside the RTC GPIO bank.
+SOLAR_OS_BOARD_KEY_NO_RTC_WAKE = "1"
+SOLAR_OS_BOARD_PIN_DEDICATED_PWM = "GPIO_NUM_39"
+SOLAR_OS_BOARD_BOOT_OUTPUTS = '{{.pin = GPIO_NUM_39, .level = 0}}'
+
+[runtime]
+uart_ports = ["UART_NUM_1", "UART_NUM_2"]
+
+[[buses]]
+# J11 (IIC1), J12 (IIC2), and the onboard IMU share the same nets.
+name = "i2c0"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_0"
+sda = 5
+scl = 6
+speed_hz = "SOLAR_OS_BUS_I2C_DEFAULT_SPEED_HZ"
+
+[[buses]]
+name = "uart0"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_0"
+tx = 43
+rx = 44
+
+[[devices]]
+driver = "lsm6ds3tr-c"
+name = "imu0"
+bindings = { i2c = "i2c0", addr = 0x6a }
+
+[[devices]]
+driver = "gc9112"
+name = "m1"
+# M1 uses the bridge's physical IN2 for logical forward on the kit.
+bindings = { in1 = 3, in2 = 2 }
+
+[[devices]]
+driver = "gc9112"
+name = "m2"
+bindings = { in1 = 11, in2 = 12 }
+
+[[devices]]
+driver = "pcnt-encoder"
+name = "m1-enc"
+detachable = true
+bindings = { a = 4, b = 41, mode = 4 }
+
+[[devices]]
+driver = "pcnt-encoder"
+name = "m2-enc"
+detachable = true
+bindings = { a = 13, b = 9, mode = 4 }
+
+[[devices]]
+driver = "pwm-servo"
+name = "servo1"
+detachable = true
+bindings = { signal = 42, min_us = 500, max_us = 2500 }
+
+[[devices]]
+driver = "pwm-servo"
+name = "servo2"
+detachable = true
+bindings = { signal = 8, min_us = 500, max_us = 2500 }
+
+[[devices]]
+driver = "pwm-servo"
+name = "servo3"
+detachable = true
+bindings = { signal = 1, min_us = 500, max_us = 2500 }
+
+[[devices]]
+driver = "pwm-servo"
+name = "servo4"
+detachable = true
+bindings = { signal = 7, min_us = 500, max_us = 2500 }
+
+[[devices]]
+driver = "neopixel"
+name = "rgb"
+detachable = true
+bindings = { data = 40, count = 1 }
+
+[connector]
+title = "XIAO Robot Board connectors"
+view = "Schematic pin numbers, one connector per row"
+rows = 10
+columns = 6
+
+[[connectors]]
+connector = "SERVO1"
+position = 1
+row = 0
+column = 0
+gpio = 42
+kind = "gpio"
+label = "Signal"
+
+[[connectors]]
+connector = "SERVO1"
+position = 2
+row = 0
+column = 1
+kind = "nc"
+label = "NC"
+
+[[connectors]]
+connector = "SERVO1"
+position = 3
+row = 0
+column = 2
+kind = "power"
+label = "5V"
+
+[[connectors]]
+connector = "SERVO1"
+position = 4
+row = 0
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "SERVO2"
+position = 1
+row = 1
+column = 0
+gpio = 8
+kind = "gpio"
+label = "Signal"
+
+[[connectors]]
+connector = "SERVO2"
+position = 2
+row = 1
+column = 1
+kind = "nc"
+label = "NC"
+
+[[connectors]]
+connector = "SERVO2"
+position = 3
+row = 1
+column = 2
+kind = "power"
+label = "5V"
+
+[[connectors]]
+connector = "SERVO2"
+position = 4
+row = 1
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "SERVO3"
+position = 1
+row = 2
+column = 0
+gpio = 1
+kind = "gpio"
+label = "Signal"
+
+[[connectors]]
+connector = "SERVO3"
+position = 2
+row = 2
+column = 1
+kind = "nc"
+label = "NC"
+
+[[connectors]]
+connector = "SERVO3"
+position = 3
+row = 2
+column = 2
+kind = "power"
+label = "5V"
+
+[[connectors]]
+connector = "SERVO3"
+position = 4
+row = 2
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "SERVO4"
+position = 1
+row = 3
+column = 0
+gpio = 7
+kind = "gpio"
+label = "Signal"
+
+[[connectors]]
+connector = "SERVO4"
+position = 2
+row = 3
+column = 1
+kind = "nc"
+label = "NC"
+
+[[connectors]]
+connector = "SERVO4"
+position = 3
+row = 3
+column = 2
+kind = "power"
+label = "5V"
+
+[[connectors]]
+connector = "SERVO4"
+position = 4
+row = 3
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "IIC1"
+position = 1
+row = 4
+column = 0
+gpio = 6
+kind = "gpio"
+label = "SCL"
+
+[[connectors]]
+connector = "IIC1"
+position = 2
+row = 4
+column = 1
+gpio = 5
+kind = "gpio"
+label = "SDA"
+
+[[connectors]]
+connector = "IIC1"
+position = 3
+row = 4
+column = 2
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "IIC1"
+position = 4
+row = 4
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "IIC2"
+position = 1
+row = 5
+column = 0
+gpio = 6
+kind = "gpio"
+label = "SCL"
+
+[[connectors]]
+connector = "IIC2"
+position = 2
+row = 5
+column = 1
+gpio = 5
+kind = "gpio"
+label = "SDA"
+
+[[connectors]]
+connector = "IIC2"
+position = 3
+row = 5
+column = 2
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "IIC2"
+position = 4
+row = 5
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "UART"
+position = 1
+row = 6
+column = 0
+gpio = 43
+kind = "gpio"
+label = "TX"
+
+[[connectors]]
+connector = "UART"
+position = 2
+row = 6
+column = 1
+gpio = 44
+kind = "gpio"
+label = "RX"
+
+[[connectors]]
+connector = "UART"
+position = 3
+row = 6
+column = 2
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "UART"
+position = 4
+row = 6
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "RGB"
+position = 1
+row = 7
+column = 0
+gpio = 40
+kind = "gpio"
+label = "Data"
+
+[[connectors]]
+connector = "RGB"
+position = 2
+row = 7
+column = 1
+kind = "nc"
+label = "NC"
+
+[[connectors]]
+connector = "RGB"
+position = 3
+row = 7
+column = 2
+kind = "power"
+label = "5V"
+
+[[connectors]]
+connector = "RGB"
+position = 4
+row = 7
+column = 3
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "M1 ENC"
+position = 1
+row = 8
+column = 0
+kind = "control"
+label = "Motor OUT1"
+
+[[connectors]]
+connector = "M1 ENC"
+position = 2
+row = 8
+column = 1
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "M1 ENC"
+position = 3
+row = 8
+column = 2
+gpio = 4
+kind = "gpio"
+label = "Encoder A"
+
+[[connectors]]
+connector = "M1 ENC"
+position = 4
+row = 8
+column = 3
+gpio = 41
+kind = "gpio"
+label = "Encoder B"
+
+[[connectors]]
+connector = "M1 ENC"
+position = 5
+row = 8
+column = 4
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "M1 ENC"
+position = 6
+row = 8
+column = 5
+kind = "control"
+label = "Motor OUT2"
+
+[[connectors]]
+connector = "M2 ENC"
+position = 1
+row = 9
+column = 0
+kind = "control"
+label = "Motor OUT1"
+
+[[connectors]]
+connector = "M2 ENC"
+position = 2
+row = 9
+column = 1
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "M2 ENC"
+position = 3
+row = 9
+column = 2
+gpio = 13
+kind = "gpio"
+label = "Encoder A"
+
+[[connectors]]
+connector = "M2 ENC"
+position = 4
+row = 9
+column = 3
+gpio = 9
+kind = "gpio"
+label = "Encoder B"
+
+[[connectors]]
+connector = "M2 ENC"
+position = 5
+row = 9
+column = 4
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "M2 ENC"
+position = 6
+row = 9
+column = 5
+kind = "control"
+label = "Motor OUT2"
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "XIAO BOOT / strapping"
+
+[[pins]]
+gpio = 1
+policy = "releasable"
+role = "SERVO3 signal"
+expansion = true
+pwm = true
+
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "M1 GC9112 IN1"
+
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "M1 GC9112 IN2 / strapping"
+
+[[pins]]
+gpio = 4
+policy = "releasable"
+role = "M1 ENC A"
+expansion = true
+
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "IIC1 / IIC2 / IMU SDA"
+expansion = true
+
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "IIC1 / IIC2 / IMU SCL"
+expansion = true
+
+[[pins]]
+gpio = 7
+policy = "releasable"
+role = "SERVO4 signal"
+expansion = true
+pwm = true
+
+[[pins]]
+gpio = 8
+policy = "releasable"
+role = "SERVO2 signal"
+expansion = true
+pwm = true
+
+[[pins]]
+gpio = 9
+policy = "releasable"
+role = "M2 ENC B"
+expansion = true
+
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "Battery voltage divider"
+
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "M2 GC9112 IN1"
+
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "M2 GC9112 IN2"
+
+[[pins]]
+gpio = 13
+policy = "releasable"
+role = "M2 ENC A"
+expansion = true
+
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "USB D-"
+
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "USB D+"
+
+[[pins]]
+gpio = 35
+policy = "fixed"
+role = "Octal PSRAM"
+
+[[pins]]
+gpio = 36
+policy = "fixed"
+role = "Octal PSRAM"
+
+[[pins]]
+gpio = 37
+policy = "fixed"
+role = "Octal PSRAM"
+
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "KEY"
+
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "IMU heater PWM"
+
+[[pins]]
+gpio = 40
+policy = "releasable"
+role = "RGB data"
+expansion = true
+
+[[pins]]
+gpio = 41
+policy = "releasable"
+role = "M1 ENC B"
+expansion = true
+
+[[pins]]
+gpio = 42
+policy = "releasable"
+role = "SERVO1 signal"
+expansion = true
+pwm = true
+
+[[pins]]
+gpio = 43
+policy = "releasable"
+role = "UART TX"
+expansion = true
+
+[[pins]]
+gpio = 44
+policy = "releasable"
+role = "UART RX"
+expansion = true

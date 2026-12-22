@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 project(sc2 C)
 
 set(SC2_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../.." CACHE PATH "SolarOS repository root (vendor crypto, tests/host)")
-set(SC2_ED25519_DIR "${SC2_REPO_ROOT}/src/vendor/meshcore/ed25519" CACHE PATH "orlp Ed25519 sources")
+set(SC2_ED25519_DIR "${SC2_REPO_ROOT}/src/vendor/ed25519" CACHE PATH "orlp Ed25519 sources")
 set(SC2_WG_DIR "${SC2_REPO_ROOT}/components/wireguard_lwip/src" CACHE PATH "WireGuard component sources (crypto.c, crypto/refc)")
 option(SC2_USE_MBEDTLS "Use mbedTLS for SHA-256/HMAC instead of the portable code" OFF)
 set(SC2_MBEDTLS_TARGET "MbedTLS::mbedcrypto" CACHE STRING "mbedTLS target to link when SC2_USE_MBEDTLS=ON")

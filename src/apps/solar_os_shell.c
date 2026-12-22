@@ -120,7 +120,7 @@
 #include "solar_os_link.h"
 #include "solar_os_link_stream.h"
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
 #include "solar_os_meshcore_stream.h"
 #endif
 #include "solar_os_ramfs.h"
@@ -667,10 +667,6 @@ static const shell_command_t shell_builtin_commands[] = {
 #if SOLAR_OS_PACKAGE_APP_RTSP
     {"rtsp-auth", "stored RTSP client accounts", solar_os_shell_cmd_rtsp_auth},
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
-    {"meshcore", "MeshCore identity and radio messaging",
-     solar_os_shell_cmd_meshcore},
-#endif
 #if SOLAR_OS_PACKAGE_JOB_POCSAG
     {"pocsag", "POCSAG pager send and receive", solar_os_shell_cmd_pocsag},
 #endif
@@ -1079,7 +1075,7 @@ static const char * const pocsag_subcommands[] = {"status", "send"};
 static const char * const pocsag_format_values[] = {"alpha", "numeric"};
 static const char * const pocsag_polarity_values[] = {"normal", "inverted"};
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
 static const char * const meshcore_subcommands[] = {
     "status", "identity", "name", "advert", "channel", "stream",
 };
@@ -1469,6 +1465,7 @@ static const char * const messages_subcommands[] = {
     "send",
     "read",
     "delete",
+    "delete-conversation",
     "clear",
     "outbox",
     "cancel", "join", "leave", "query", "connect", "disconnect", "remove",
@@ -2383,7 +2380,7 @@ static const char * const path_job_start_espnow_link_option4[] = {
     SHELL_COMPLETION_ANY
 };
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
 static const char * const path_job_start_meshcore[] = {
     "job", "start", "meshcore"
 };
@@ -3833,7 +3830,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_job_start_espnow_link_option4,
                             espnow_link_option_values),
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
     SHELL_COMPLETION_RADIOS(path_job_start_meshcore),
     SHELL_COMPLETION_RADIO_PROFILES(path_job_start_meshcore_radio),
     SHELL_COMPLETION_STATIC(path_meshcore, meshcore_subcommands),
@@ -7216,7 +7213,7 @@ static void shell_completion_emit_link_streams(shell_completion_match_t *state)
 
 static void shell_completion_emit_meshcore_streams(shell_completion_match_t *state)
 {
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
     const size_t count = solar_os_meshcore_stream_count();
     for (size_t i = 0; i < count; i++) {
         solar_os_meshcore_stream_status_t status;
