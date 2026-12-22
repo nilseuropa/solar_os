@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- Fixed the plumb consumer's claim rename missing its NUL terminator, which
+  made every dispatch fail with an invalid target path before any verdict was
+  logged. The plumb service test now validates filesystem paths and covers the
+  full producer → signal → dispatch → stage chain end to end.
+
 - Added the Plumb dispatcher as an opt-in package: programs route open
   requests to each other by writing a small text message to
   `/.plumb/drop`, and the shell service resolves destinations through
