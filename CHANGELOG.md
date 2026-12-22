@@ -8,6 +8,15 @@
   state on stop. Included as an optional firmware group in `full` and
   `writerdeck`. Web retains Ctrl+U for address editing. See
   [Plumb](doc/design/plumb.md).
+- Added LilyGO T-Deck Max board support: the 240x320 UC8253 e-paper driver
+  mounted portrait with chained partial refreshes, a T-Deck Max 4x10 TCA8418
+  keyboard profile with the vendor scan order, a symbol layer, and the
+  platform navigation chords (Alt+H/J/K/L arrows, Alt+C escape, Alt+Q app
+  close, Alt+S save, paging, and Alt+Mic session switching), XL9555 power-rail
+  preloads on the vendor line map, plus BQ27220, SD over SPI, SX1262 LoRa,
+  MIA-M10Q GNSS, ES8311 duplex audio, DRV2605 haptics, CST66xx-family touch,
+  BHI260AP IMU, frontlight, and keyboard backlight wiring. The A7682E 4G modem
+  is wired in the manifest and awaits its driver.
 
 ## 4.x
 

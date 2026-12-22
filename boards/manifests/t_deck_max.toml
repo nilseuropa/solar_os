@@ -1,0 +1,340 @@
+schema = 1
+
+[board]
+id = "t_deck_max"
+name = "LilyGO T-Deck Max"
+vendor = "LilyGO"
+module = "ESP32-S3FN16R8 (16 MB flash, 8 MB octal PSRAM)"
+
+[target]
+mcu = "esp32s3"
+platformio_board = "t_deck_max"
+
+[build]
+drivers = [
+  "cdc_usb_serial_jtag",
+  "uart_esp_idf",
+  "display_uc8253",
+  "storage_expansion",
+  "battery_expansion",
+  "audio_es8311_duplex",
+  "i2c_esp_idf",
+  "spi_esp_idf",
+  "gpio_esp_idf",
+  "pwm_esp_idf",
+  "pointer_cst328",
+]
+capabilities = [
+  "streaming_display", "pointer",
+  "psram", "simd", "display", "gfx", "display_brightness",
+  "cdc", "usb_host", "uart", "sd", "i2c", "spi", "battery", "audio", "audio_input",
+  "wifi", "ble", "gpio", "pwm", "key",
+  "expansion_gpio", "expansion_i2c", "expansion_spi", "expansion_uart",
+  "expansion_pwm", "expansion_i2s",
+]
+required_packages = []
+psram_bytes = 8388608
+
+[header]
+includes = ["solar_os_buttons.h", "solar_os_keys.h"]
+
+[defines]
+# The 3.1-inch GDEQ031T10 e-paper mounts landscape: the controller RAM is
+# 240 sources by 320 gates, rotated into a 320x240 canvas. If the rendered
+# image appears mirrored or upside down on hardware, swap this with U8G2_R1.
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"UC8253"'
+SOLAR_OS_BOARD_DISPLAY_DRIVER_NAME = '"uc8253"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "320"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "240"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH = "240"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT = "320"
+SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R3"
+SOLAR_OS_BOARD_DISPLAY_SPI_CLOCK_HZ = "10000000"
+SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY = "1"
+SOLAR_OS_BOARD_SPI_HOST = "SPI2_HOST"
+SOLAR_OS_BOARD_SPI_NAME = '"FSPI"'
+SOLAR_OS_BOARD_PIN_SPI_SCLK = "GPIO_NUM_36"
+SOLAR_OS_BOARD_PIN_SPI_MISO = "GPIO_NUM_47"
+SOLAR_OS_BOARD_PIN_SPI_MOSI = "GPIO_NUM_33"
+SOLAR_OS_BOARD_SPI_MAX_TRANSFER_SZ = "4096"
+SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_0"
+SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_13"
+SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_14"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_0"
+SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
+SOLAR_OS_BOARD_KEY_SHORT_INPUT_KEY = "SOLAR_OS_KEY_APP_EXIT"
+SOLAR_OS_BOARD_I2S_PORT = "I2S_NUM_0"
+SOLAR_OS_BOARD_PIN_I2S_MCLK = "GPIO_NUM_38"
+SOLAR_OS_BOARD_PIN_I2S_BCLK = "GPIO_NUM_39"
+SOLAR_OS_BOARD_PIN_I2S_WS = "GPIO_NUM_18"
+SOLAR_OS_BOARD_PIN_I2S_DIN = "GPIO_NUM_40"
+SOLAR_OS_BOARD_PIN_I2S_DOUT = "GPIO_NUM_17"
+# The amplifier enable is XL9555 line 6; the audio route (A7682E or ES8311)
+# is XL9555 line 12, preloaded low so the codec drives the speaker.
+SOLAR_OS_BOARD_PIN_AUDIO_PA = "GPIO_NUM_NC"
+SOLAR_OS_BOARD_AUDIO_CODEC_OUT = '"ES8311"'
+SOLAR_OS_BOARD_AUDIO_CODEC_IN = '"ES8311"'
+# 3.1-inch 320x240 at ~129 PPI: 16 px text keeps ~40 columns / 15 rows.
+SOLAR_OS_BOARD_TERMINAL_DEFAULT_TEXT_SIZE = "SOLAR_OS_TERMINAL_TEXT_SIZE_16"
+SOLAR_OS_BOARD_UART_PORT = "UART_NUM_0"
+SOLAR_OS_BOARD_PIN_UART_TX = "GPIO_NUM_43"
+SOLAR_OS_BOARD_PIN_UART_RX = "GPIO_NUM_44"
+
+[runtime]
+uart_ports = ["UART_NUM_2"]
+
+[[buses]]
+name = "spi0"
+protocol = "spi"
+sharing = "shared"
+host = "SPI2_HOST"
+sclk = 36
+miso = 47
+mosi = 33
+cs = [34, 48, 3]
+max_transfer_size = 4096
+
+[[buses]]
+name = "i2c0"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_0"
+sda = 13
+scl = 14
+speed_hz = "SOLAR_OS_BUS_I2C_DEFAULT_SPEED_HZ"
+
+[[buses]]
+name = "uart0"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_0"
+tx = 43
+rx = 44
+baud_rate = "SOLAR_OS_BUS_UART_DEFAULT_BAUD_RATE"
+
+[[buses]]
+name = "gnss-uart"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_1"
+tx = 16
+rx = 2
+baud_rate = "38400"
+
+# gpiox0 must attach before devices that use its lines. Output latches are
+# preloaded before the lines become outputs. LORA_EN (line 1) and LORA_SEL
+# (line 4, internal antenna) start high; the 1.8 V IMU rail (line 3) and
+# TOUCH_RST (line 7) start high so the BHI260AP stays powered and the touch
+# controller leaves reset; KEY_RST (line 11) starts high so the keyboard is
+# out of reset. The 4G modem (lines 0 and 10) starts off until its driver
+# lands; the amplifier and audio route stay at ES8311 defaults.
+[[devices]]
+driver = "xl9555"
+name = "gpiox0"
+bindings = { i2c = "i2c0", addr = 0x20, output = 0x089A, direction = 0xE000 }
+
+[[devices]]
+driver = "uc8253"
+name = "display0"
+bindings = { spi = "spi0", cs = 34, dc = 35, reset = 9, busy = 37, clock = 10000, rotation = 3, panel = 1 }
+
+[[devices]]
+driver = "pwm-backlight"
+name = "backlight0"
+bindings = { pwm = 41, frequency = 5000 }
+
+[[devices]]
+driver = "t-deck-max-keyboard"
+name = "keyboard0"
+bindings = { i2c = "i2c0", addr = 0x34, irq = 15, backlight = 42 }
+
+[[devices]]
+# The touch controller reset is XL9555 line 7, preloaded high by gpiox0.
+# Rotation 3 matches the landscape-mounted panel; the sensor reports
+# coordinates in the glass orientation, which the attach-time rotation
+# parameter maps into the 240x320 controller frame. Verify on hardware.
+driver = "cst328"
+name = "touch0"
+bindings = { i2c = "i2c0", addr = 0x1a, reset = "gpiox0:7", irq = 12, rotation = 3 }
+
+[[devices]]
+driver = "bhi260ap"
+name = "imu0"
+bindings = { i2c = "i2c0", addr = 0x28, irq = 21 }
+
+[[devices]]
+driver = "sdspi"
+name = "storage0"
+bindings = { spi = "spi0", cs = 48 }
+
+[[devices]]
+driver = "bq27220"
+name = "battery0"
+bindings = { i2c = "i2c0", addr = 0x55 }
+
+[[devices]]
+driver = "es8311-duplex"
+name = "audio0"
+bindings = { i2c = "i2c0", i2s = 0, mclk = 38, bck = 39, ws = 18, din = 40, dout = 17, pa_line = "gpiox0:6" }
+
+[[devices]]
+driver = "drv2605"
+name = "haptic0"
+bindings = { i2c = "i2c0", addr = 0x5A, power = "gpiox0:5" }
+
+[[devices]]
+driver = "ublox-mia-m10q"
+name = "gnss0"
+bindings = { uart = "gnss-uart", power = "gpiox0:2" }
+
+[[devices]]
+driver = "sx1262"
+name = "radio0"
+bindings = { spi = "spi0", cs = 3, busy = 6, reset = 4, irq = 5 }
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "BOOT / app exit key"
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "GNSS PPS (unused in this port)"
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "GNSS UART RX"
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "LoRa SPI CS"
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "LoRa reset"
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "LoRa DIO1/IRQ"
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "LoRa BUSY"
+[[pins]]
+gpio = 7
+policy = "fixed"
+role = "4G modem RI (unused in this port)"
+[[pins]]
+gpio = 8
+policy = "fixed"
+role = "4G modem DTR (unused in this port)"
+[[pins]]
+gpio = 9
+policy = "fixed"
+role = "e-paper reset"
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "4G modem UART RX (unused in this port)"
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "4G modem UART TX (unused in this port)"
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "touch interrupt"
+[[pins]]
+gpio = 13
+policy = "fixed"
+role = "I2C SDA"
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "I2C SCL"
+[[pins]]
+gpio = 15
+policy = "fixed"
+role = "keyboard interrupt"
+[[pins]]
+gpio = 16
+policy = "fixed"
+role = "GNSS UART TX"
+[[pins]]
+gpio = 17
+policy = "fixed"
+role = "audio codec data out"
+[[pins]]
+gpio = 18
+policy = "fixed"
+role = "audio codec WS"
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "USB D-/CDC or host"
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "USB D+/CDC or host"
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "IMU interrupt"
+[[pins]]
+gpio = 33
+policy = "fixed"
+role = "shared SPI MOSI"
+[[pins]]
+gpio = 34
+policy = "fixed"
+role = "e-paper SPI CS"
+[[pins]]
+gpio = 35
+policy = "fixed"
+role = "e-paper D/C"
+[[pins]]
+gpio = 36
+policy = "fixed"
+role = "shared SPI SCK"
+[[pins]]
+gpio = 37
+policy = "fixed"
+role = "e-paper BUSY"
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "audio codec MCLK"
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "audio codec BCLK"
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "audio codec data in"
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "frontlight PWM"
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "keyboard backlight"
+[[pins]]
+gpio = 43
+policy = "releasable"
+role = "UART TX"
+[[pins]]
+gpio = 44
+policy = "releasable"
+role = "UART RX"
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "shared SPI MISO"
+[[pins]]
+gpio = 48
+policy = "fixed"
+role = "microSD SPI CS"
