@@ -7079,8 +7079,14 @@
     "solar_os_native_plumb_api_v1_t": {
       "table": [
         "uint32_t abi_version , struct_size",
-        "int ( * post ) ( const char * , const char * , size_t )"
+        "int ( * dispatch ) ( const solar_os_native_plumb_request_v1_t * , solar_os_native_plumb_result_v1_t * )"
       ]
+    },
+    "solar_os_native_plumb_request_v1_t": {
+      "declaration": "struct { const char * to ; const char * url ; const char * path ; const char * wdir ; const char * position ; const char * body ; size_t body_length ; bool focus ; } solar_os_native_plumb_request_v1_t"
+    },
+    "solar_os_native_plumb_result_v1_t": {
+      "declaration": "struct { char target [ 11 ] ; int verdict ; } solar_os_native_plumb_result_v1_t"
     },
     "solar_os_native_port_info_v1_t": {
       "declaration": "struct { char name [ 16 ] , label [ 32 ] , owner [ 24 ] ; uint32_t capabilities , claimed , operations ; } solar_os_native_port_info_v1_t"

@@ -580,37 +580,12 @@ static const char *solar_os_web_save_reason(int err)
 /* Ctrl+U: hand the current page source to the editor through plumb.
  * Dispatch is asynchronous; the outcome is correlated by the id nonce
  * from the routing log on subsequent ticks. */
-static char web_plumb_nonce[9];
-static int web_plumb_pending;
-
 #if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+/* Ctrl+U: hand the current page source to the editor through plumb's
+ * on-demand dispatch: the source is saved, the request dispatched, and the
+ * verdict shown in the status line — synchronously. */
 static void web_plumb_poll(void)
 {
-    if (web_plumb_pending == 0) {
-        return;
-    }
-    solar_os_plumb_t *plumb = solar_os_plumb_service();
-    char verdict[32];
-    char target[32];
-    if (plumb != NULL &&
-        solar_os_plumb_check_outcome(plumb, "web", web_plumb_nonce, verdict,
-            sizeof(verdict), target, sizeof(target))) {
-        web_plumb_pending = 0;
-        if (strcmp(verdict, "delivered") == 0) {
-            web_set_status("source opened in editor");
-        } else if (strcmp(verdict, "dropped-busy") == 0) {
-            web_set_status("editor is already open");
-        } else if (strcmp(verdict, "dropped-unresolvable") == 0) {
-            web_set_status("no editor for source");
-        } else {
-            web_set_status("plumb failed");
-        }
-        return;
-    }
-    if (++web_plumb_pending > 24) {
-        web_plumb_pending = 0;
-        web_set_status("plumb: no response");
-    }
 }
 
 static void web_view_source(void)
@@ -621,13 +596,6 @@ static void web_view_source(void)
     }
     solar_os_plumb_t *plumb = solar_os_plumb_service();
     if (plumb == NULL) {
-        web_set_status("[ NO PLUMB ]");
-        return;
-    }
-    bool available = false;
-    if (plumb->io->exists(plumb->io->user, plumb->root, &available) !=
-            SOLAR_OS_PLUMB_OK ||
-        !available) {
         web_set_status("[ NO PLUMB ]");
         return;
     }
@@ -643,18 +611,22 @@ static void web_view_source(void)
         return;
     }
 
-    char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
-    solar_os_plumb_nonce_new(plumb, web_plumb_nonce);
-    const int written = snprintf(message, sizeof(message),
-        "to: edit\npath: %s\nfocus: yes\nid: %s\n", path, web_plumb_nonce);
-    if (written <= 0 || (size_t)written >= sizeof(message) ||
-        solar_os_plumb_post(plumb, "web", message,
-            (size_t)written) != SOLAR_OS_PLUMB_OK) {
-        web_set_status("plumb rejected");
+    const solar_os_plumb_request_v1_t request = {
+        .to = "edit",
+        .path = path,
+        .focus = true,
+    };
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_dispatch(plumb, &request, &result);
+    if (status == SOLAR_OS_PLUMB_ERR_REFUSED) {
+        web_set_status("no editor for source");
         return;
     }
-    web_plumb_pending = 1;
-    web_set_status("source sent to editor");
+    if (status != SOLAR_OS_PLUMB_OK) {
+        web_set_status("plumb failed");
+        return;
+    }
+    web_set_status("source opened in editor");
 }
 
 #else

@@ -659,36 +659,10 @@ static size_t less_current_line(void)
 }
 
 #if SOLAR_OS_PACKAGE_SERVICE_PLUMB
-static char less_plumb_nonce[9];
-static int less_plumb_pending;
-
+/* v: hand the viewed file to the editor through plumb's on-demand
+ * dispatch, with the viewed line for the position handoff. */
 static void less_plumb_poll(void)
 {
-    if (less_plumb_pending == 0) {
-        return;
-    }
-    solar_os_plumb_t *plumb = solar_os_plumb_service();
-    char verdict[32];
-    char target[32];
-    if (plumb != NULL &&
-        solar_os_plumb_check_outcome(plumb, "less", less_plumb_nonce,
-            verdict, sizeof(verdict), target, sizeof(target))) {
-        less_plumb_pending = 0;
-        if (strcmp(verdict, "delivered") == 0) {
-            less_set_message("opened in editor");
-        } else if (strcmp(verdict, "dropped-busy") == 0) {
-            less_set_message("editor is already open");
-        } else if (strcmp(verdict, "dropped-unresolvable") == 0) {
-            less_set_message("no editor for file");
-        } else {
-            less_set_message("plumb failed");
-        }
-        return;
-    }
-    if (++less_plumb_pending > 24) {
-        less_plumb_pending = 0;
-        less_set_message("plumb: no response");
-    }
 }
 
 static void less_edit_current(solar_os_context_t *ctx)
@@ -703,26 +677,26 @@ static void less_edit_current(solar_os_context_t *ctx)
         less_set_message("[ NO PLUMB ]");
         return;
     }
-    bool available = false;
-    if (plumb->io->exists(plumb->io->user, SOLAR_OS_PLUMB_ROOT, &available) !=
-            SOLAR_OS_PLUMB_OK ||
-        !available) {
-        less_set_message("[ NO PLUMB ]");
+    char position[32];
+    snprintf(position, sizeof(position), "+%u",
+        (unsigned)less_current_line());
+    const solar_os_plumb_request_v1_t request = {
+        .to = "edit",
+        .path = less_state.display_name,
+        .position = position,
+        .focus = true,
+    };
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_dispatch(plumb, &request, &result);
+    if (status == SOLAR_OS_PLUMB_ERR_REFUSED) {
+        less_set_message("no editor for file");
         return;
     }
-    char message[SOLAR_OS_PLUMB_MESSAGE_MAX];
-    solar_os_plumb_nonce_new(plumb, less_plumb_nonce);
-    const int written = snprintf(message, sizeof(message),
-        "to: edit\npath: %s\nline: %u\nfocus: yes\nid: %s\n",
-        less_state.display_name, (unsigned)less_current_line(), less_plumb_nonce);
-    if (written <= 0 || (size_t)written >= sizeof(message) ||
-        solar_os_plumb_post(plumb, "less", message,
-            (size_t)written) != SOLAR_OS_PLUMB_OK) {
-        less_set_message("plumb rejected");
+    if (status != SOLAR_OS_PLUMB_OK) {
+        less_set_message("plumb failed");
         return;
     }
-    less_plumb_pending = 1;
-    less_set_message("handed to editor");
+    less_set_message("opened in editor");
 }
 
 #else

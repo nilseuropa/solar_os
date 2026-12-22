@@ -5,12 +5,29 @@
 #define SOLAR_OS_NATIVE_PLUMB_SERVICE "plumb"
 #define SOLAR_OS_NATIVE_PLUMB_ABI 1U
 
+/* One handoff request: every field is optional except one of to/url/path. */
+typedef struct {
+    const char *to;
+    const char *url;
+    const char *path;
+    const char *wdir;
+    const char *position;
+    const char *body;
+    size_t body_length;
+    bool focus;
+} solar_os_native_plumb_request_v1_t;
+
+typedef struct {
+    char target[11];
+    int verdict; /* a solar_os_plumb_verdict_t value */
+} solar_os_native_plumb_result_v1_t;
+
 typedef struct {
     uint32_t abi_version, struct_size;
-    /* Signal the dispatcher: stage a complete drop message (the /.plumb
-     * grammar, doc/design/plumb.md) from `sender` and wake the consumer.
-     * Routing, delivery, and target launches stay centralized; the
-     * dispatcher sleeps between signalled requests. Returns the native
-     * status; SOLAR_OS_NATIVE_OK means the request is queued. */
-    int (*post)(const char *sender, const char *message, size_t length);
+    /* Dispatch one handoff synchronously: resolve the destination through
+     * the routing tables, arrange the handoff (stage the target's open
+     * file or launch it), and return the verdict in `result`. Runs in the
+     * caller's context; there is no resident dispatcher. */
+    int (*dispatch)(const solar_os_native_plumb_request_v1_t *request,
+        solar_os_native_plumb_result_v1_t *result);
 } solar_os_native_plumb_api_v1_t;

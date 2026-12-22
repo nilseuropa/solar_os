@@ -23,16 +23,13 @@ extern "C" {
 
 /* The plumb root lives on the default volume, following the /.shell and
  * /.inbox dot-directory convention (doc/design/plumb.md, Storage layout);
- * "/.plumb" here is the shorthand for `<default-volume>/.plumb`. The root
- * is resolved by the device glue and passed to solar_os_plumb_init; NULL
- * falls back to the literal root for host tests. */
+ * "/.plumb" here is the shorthand for `<default-volume>/.plumb`. The
+ * device glue resolves it. */
 #define SOLAR_OS_PLUMB_ROOT_DEFAULT "/.plumb"
 #define SOLAR_OS_PLUMB_ROOT_MAX 160
 
-#define SOLAR_OS_PLUMB_DROP_DIR "drop"
 #define SOLAR_OS_PLUMB_ROUTES_FILE "routes"
 #define SOLAR_OS_PLUMB_TARGETS_FILE "targets"
-#define SOLAR_OS_PLUMB_LOG_FILE "log"
 #define SOLAR_OS_PLUMB_VERSION_FILE "version"
 
 /* Bounds summary from the design document. */
@@ -45,16 +42,12 @@ extern "C" {
 #define SOLAR_OS_PLUMB_SENDER_MAX 24
 #define SOLAR_OS_PLUMB_PATH_VALUE_MAX 255
 #define SOLAR_OS_PLUMB_OPEN_MAX 2048
-#define SOLAR_OS_PLUMB_LOG_MAX 2048
 
 #define SOLAR_OS_PLUMB_ROUTES_MAX 32
 #define SOLAR_OS_PLUMB_TARGETS_MAX 32
 #define SOLAR_OS_PLUMB_SCHEME_MAX 32
 #define SOLAR_OS_PLUMB_ROUTE_TOKEN_MAX 32
 #define SOLAR_OS_PLUMB_OPEN_DIR_MAX 160
-#define SOLAR_OS_PLUMB_DROP_NAME_MAX 40
-/* Entries per drop-directory listing pass; bounds the scandir scratch. */
-#define SOLAR_OS_PLUMB_SCAN_MAX 8
 
 /* Verdicts, in log-line order of definition. */
 typedef enum {
@@ -251,37 +244,22 @@ bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
     const char **name, size_t *name_length);
 
 /* ------------------------------------------------------------------ */
-/* Log                                                                 */
+/* On-demand dispatch                                                  */
 
-/* Append one line "ts verdict sender target detail\n" to the log buffer and
- * trim oldest lines to keep the buffer within SOLAR_OS_PLUMB_LOG_MAX. */
-void solar_os_plumb_log_append(char *log, size_t *length,
-    const char *timestamp, const char *verdict, const char *sender,
-    const char *target, const char *detail);
-
-/* ------------------------------------------------------------------ */
-/* Consumer and delivery engine                                        */
-
-/* Errors are small negative integers; 0 is success. */
+/* Native status codes shared by the dispatch surface. */
 #define SOLAR_OS_PLUMB_OK 0
 #define SOLAR_OS_PLUMB_ERR_NOT_FOUND -1
 #define SOLAR_OS_PLUMB_ERR_IO -2
 #define SOLAR_OS_PLUMB_ERR_NO_MEMORY -3
-#define SOLAR_OS_PLUMB_ERR_REFUSED -4   /* refused or unknown (unresolvable) */
-#define SOLAR_OS_PLUMB_ERR_FAILED -5    /* failed after acceptance */
-#define SOLAR_OS_PLUMB_ERR_MALFORMED -6 /* rejected before staging */
+#define SOLAR_OS_PLUMB_ERR_REFUSED -4
+#define SOLAR_OS_PLUMB_ERR_FAILED -5
+#define SOLAR_OS_PLUMB_ERR_MALFORMED -6
 
-/* Filesystem operations the consumer and the shell command need. The
- * device glue binds these to the fs service; host tests bind an in-memory
- * filesystem. */
+/* Filesystem operations the dispatcher needs. Device glue binds these to
+ * the fs service; host tests bind an in-memory filesystem. */
 typedef struct {
     void *user;
     int (*exists)(void *user, const char *path, bool *exists);
-    /* Fill up to `capacity` names starting at the `cursor`-th visible
-     * entry; `more` reports whether further entries exist. */
-    int (*list)(void *user, const char *dir, size_t cursor,
-        char names[][SOLAR_OS_PLUMB_DROP_NAME_MAX], size_t capacity,
-        size_t *count, bool *more);
     int (*read)(void *user, const char *path, char *out, size_t capacity,
         size_t *length);
     int (*write)(void *user, const char *path, const char *data,
@@ -290,9 +268,9 @@ typedef struct {
     int (*remove)(void *user, const char *path);
     int (*mkdir)(void *user, const char *path);
     /* Resolve a ROM slug against the install tree
-     * (<volume>/sys/app/<slug>/<slug>.rom, Volvelle SPEC §6.4): fill both
-     * buffers and return SOLAR_OS_PLUMB_OK when the slug is installed;
-     * the workspace is the ROM's directory, its plumb working root. */
+     * (<volume>/sys/app/<slug>/<slug>.rom): fill both buffers and return
+     * SOLAR_OS_PLUMB_OK when the slug is installed; the workspace is the
+     * ROM's directory, its plumb working root. */
     int (*rom_slug)(void *user, const char *slug, char *rom_path,
         size_t rom_capacity, char *workspace, size_t workspace_capacity);
 } solar_os_plumb_io_t;
@@ -310,104 +288,70 @@ typedef enum {
     SOLAR_OS_PLUMB_CREATE_FAILED,  /* failed after acceptance */
 } solar_os_plumb_create_result_t;
 
-/* Session operations. `target` is the plumb target name, which the device
- * glue maps to its app launch name. For ROM targets (`rom_path` non-NULL)
- * the glue launches the uxn app with the ROM image prepended to argv. */
+/* Session operations the handoff needs: query the target's session, wake
+ * it, bring it to the foreground, or create one. Device glue binds these
+ * to the sessions service; host tests bind a fake. */
 typedef struct {
     void *user;
-    solar_os_plumb_session_state_t (*state_of)(void *user,
-        const char *target);
+    solar_os_plumb_session_state_t (*state_of)(void *user, const char *target);
     int (*wake)(void *user, const char *target);
     int (*foreground)(void *user, const char *target);
     solar_os_plumb_create_result_t (*create)(void *user, const char *target,
         const char *rom_path, const char *const *argv, size_t argc);
 } solar_os_plumb_sessions_t;
 
-/* Identity of the last request staged into a target directory, used for
- * superseded log lines; cleared by restarts. */
+/* One handoff request, from a native module or an application. Every
+ * field is optional except one of to/url/path. */
+typedef struct {
+    const char *to;       /* explicit target name */
+    const char *url;      /* URL; the scheme selects the target */
+    const char *path;     /* content path; the extension selects */
+    const char *wdir;     /* working directory for a relative path */
+    const char *position; /* "+LINE:COL" or "+CURSOR" */
+    const char *body;     /* optional free-form body */
+    size_t body_length;
+    bool focus;           /* bring the target up now */
+} solar_os_plumb_request_v1_t;
+
 typedef struct {
     char target[SOLAR_OS_PLUMB_TARGET_MAX + 1];
-    char sender[SOLAR_OS_PLUMB_SENDER_MAX + 1];
-    char id[SOLAR_OS_PLUMB_ID_MAX + 1];
-} solar_os_plumb_origin_t;
+    solar_os_plumb_verdict_t verdict;
+} solar_os_plumb_result_v1_t;
 
+/* The dispatcher context: io + sessions bindings, the plumb root, and the
+ * bounded scratch the dispatch uses. All calls run in the caller's
+ * context, so there is no resident service and no idle cost between
+ * handoffs. */
 typedef struct {
     const solar_os_plumb_io_t *io;
     const solar_os_plumb_sessions_t *sessions;
-    /* Writes an ISO-8601 UTC timestamp or "-" when time is unknown. */
-    void (*now)(char *out, size_t capacity);
-    /* Nonce source for the shell command; NULL falls back to a counter. */
-    uint32_t (*entropy)(void);
-    /* The plumb root directory on the default volume. */
     char root[SOLAR_OS_PLUMB_ROOT_MAX];
-    solar_os_plumb_table_t table;
-    uint32_t routes_hash;
-    bool routes_error_logged;
-    bool targets_error_logged;
-    solar_os_plumb_origin_t last[SOLAR_OS_PLUMB_TARGETS_MAX];
-    bool swept_done;
-    bool wake;
-    char log[SOLAR_OS_PLUMB_LOG_MAX + 1];
-    size_t log_len;
-    bool log_loaded;
-    bool available;
-    /* Shared scratch owned by the consumer tick, kept out of the task
-     * stack: raw drop/table text, then the parsed message. Dispatch runs
-     * synchronously inside one tick, so nothing else observes them. */
-    char drop[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
-    solar_os_plumb_message_t message;
 } solar_os_plumb_t;
 
+/* Bind the dispatcher: io and sessions are required; root NULL falls back
+ * to the literal root (host tests). Seeds the routing tables and the
+ * version marker when missing, never overwriting operator edits. */
 void solar_os_plumb_init(solar_os_plumb_t *plumb,
     const solar_os_plumb_io_t *io, const solar_os_plumb_sessions_t *sessions,
-    void (*now)(char *out, size_t capacity), uint32_t (*entropy)(void),
     const char *root);
 
-/* One consumer drain pass: startup sweep on the first tick, table refresh,
- * then claim-parse-resolve-deliver for every pending drop file. */
-void solar_os_plumb_tick(solar_os_plumb_t *plumb);
+/* Resolve and hand off one request synchronously. Reads the routing
+ * tables (seeding them when missing), resolves the destination through
+ * `to`, the `url` scheme or the `path` extension, then either stages an
+ * open request into the target's data directory and wakes, foregrounds or
+ * creates its session, or encodes argv for a session launch. Returns the
+ * native status; the verdict and resolved target land in `result`. */
+int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
+    const solar_os_plumb_request_v1_t *request,
+    solar_os_plumb_result_v1_t *result);
 
-bool solar_os_plumb_available(const solar_os_plumb_t *plumb);
-
-/* Read access to the in-RAM routing log; NUL-terminated. */
-const char *solar_os_plumb_log_buffer(const solar_os_plumb_t *plumb);
-
-/* ------------------------------------------------------------------ */
-/* Shell plumb command                                                 */
-
-#define SOLAR_OS_PLUMB_SHELL_SENDER "shell"
-
-/* Called between log polls; on device this yields to the scheduler so the
- * consumer tick can run. Each call counts as one poll interval. */
+/* Shell command surface: parse `key:value ... [-- body]` argv into a
+ * request, dispatch it, print the verdict through `print`. */
 typedef void (*solar_os_plumb_yield_fn)(void *user);
-
-/* Output sink for the command's result lines. */
 typedef void (*solar_os_plumb_print_fn)(void *user, const char *line);
-
-/* The `plumb` command. `cwd` is the shell's working directory (NULL when
- * unknown). Returns the exit status: 0 delivered, 1 failure, 2 usage or
- * timeout. */
 int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
     char **argv, const char *cwd, solar_os_plumb_yield_fn yield,
     void *yield_user, solar_os_plumb_print_fn print, void *print_user);
-
-/* Producer side: write one complete message as <root>/drop/<sender>.msg
- * using the staged-rename protocol (write .tmp in full, rename into
- * place; a rename that races the startup sweep is retried once after
- * rewriting the .tmp). The message is validated before it is staged: a
- * rejected message never enters the drop. */
-int solar_os_plumb_post(solar_os_plumb_t *plumb, const char *sender,
-    const char *message, size_t length);
-
-/* Generate an id nonce for a producer message (9 bytes: 8 hex chars + NUL). */
-void solar_os_plumb_nonce_new(solar_os_plumb_t *plumb, char *out);
-
-/* One-shot outcome check for interactive producers: scan the log for a
- * line from `sender` whose final token is id=<nonce>. Returns true and
- * fills `verdict` and `target` ("-" when unresolvable) when found. */
-bool solar_os_plumb_check_outcome(const solar_os_plumb_t *plumb,
-    const char *sender, const char *nonce, char *verdict,
-    size_t verdict_size, char *target, size_t target_size);
 
 #ifdef __cplusplus
 }
