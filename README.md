@@ -24,8 +24,10 @@ SolarOS argues that useful, general-purpose computing can be built on modest har
 
 * The _Solar_ in the name reflects the goal of building an efficient operating environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
 
-* That commitment also extends to the project’s infrastructure: all our servers _( website, HIL pipeline, local expert systems )_ are powered by 100% renewable energy.
-
+** Frugal computing principles. **
+* Sufficiency first - Skip compute when a simpler tool or manual workflow works better.
+* Software efficiency - Write leaner code, cache aggressively, cut bloat, and schedule workloads around energy constraints (including renewables).
+* Longevity and repairability - Support devices with long-term updates and maintainable architectures so hardware stays useful past typical upgrade cycles.
 
 ## User manual
 
