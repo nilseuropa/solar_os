@@ -1322,6 +1322,7 @@ static const char plumb_default_routes[] =
 
 static const char plumb_default_targets[] =
     "# name     open-dir ('-' = argv-only)\n"
+    "edit       -\n"
     "less       -\n"
     "reader     -\n";
 
