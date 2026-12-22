@@ -5,6 +5,7 @@
 #include "driver/gpio.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "solar_os_buses.h"
@@ -23,20 +24,35 @@ static char cst328_i2c_bus[SOLAR_OS_BUS_NAME_MAX];
 static uint8_t cst328_address;
 static cst328_protocol_t cst328_protocol;
 
-/* Chip I/O: Hynitron commands use a two- or four-byte register address
- * followed by the payload or the response. */
-static esp_err_t command_read(const uint8_t *reg, size_t reg_length,
-                              uint8_t *data, size_t length)
-{
-    return solar_os_bus_i2c_transmit_receive(cst328_i2c_bus, cst328_address,
-                                             reg, reg_length, data, length);
-}
-
 static esp_err_t command_write(const uint8_t *data, size_t length)
 {
     return solar_os_bus_i2c_transmit(cst328_i2c_bus, cst328_address,
                                      data, length);
 }
+
+/* Chip I/O: Hynitron commands use a two- or four-byte register address
+ * followed by the payload or the response. The address write must finish
+ * with a stop before the read starts: with a repeated start this chip
+ * returns garbage (observed on the device, see the Phone-OS issue notes),
+ * so the read is a separate transaction after a short delay, chunked at
+ * 32 bytes per transaction. */
+static esp_err_t command_read(const uint8_t *reg, size_t reg_length,
+                              uint8_t *data, size_t length)
+{
+    esp_err_t ret = command_write(reg, reg_length);
+    if (ret != ESP_OK) return ret;
+    esp_rom_delay_us(200);
+    while (length) {
+        const size_t chunk = length < 32U ? length : 32U;
+        ret = solar_os_bus_i2c_receive(cst328_i2c_bus, cst328_address,
+                                       data, chunk);
+        if (ret != ESP_OK) return ret;
+        data += chunk;
+        length -= chunk;
+    }
+    return ESP_OK;
+}
+
 
 /* CST66xx/CST3530: records start at byte 4, hardware keys first. x spans the
  * low byte plus the top nibble of the detail byte, y the next byte plus the
@@ -153,26 +169,41 @@ static bool plausible_resolution(uint16_t x, uint16_t y)
     return x >= 16 && x <= 2048 && y >= 16 && y <= 2048;
 }
 
+/* CST66xx/CST3530: after the 0xCACA identity, the normal-mode sequence
+ * enables the sensor keys as well as fingers (confirmed on the device;
+ * nobody documents the individual commands, so the vendor sequence stands). */
+static esp_err_t normal_mode_sequence(void)
+{
+    const uint8_t leave_bootloader[4] = {0xD0, 0x00, 0x04, 0x00};
+    esp_err_t err = command_write(leave_bootloader, sizeof(leave_bootloader));
+    vTaskDelay(pdMS_TO_TICKS(1));
+    if (err == ESP_OK) err = command_write(leave_bootloader, sizeof(leave_bootloader));
+    if (err == ESP_OK) err = command_write((uint8_t[4]){0xD0, 0x00, 0x00, 0x00}, 4);
+    if (err == ESP_OK) err = command_write((uint8_t[4]){0xD0, 0x00, 0x0C, 0x00}, 4);
+    if (err == ESP_OK) err = command_write((uint8_t[4]){0xD0, 0x00, 0x01, 0x00}, 4);
+    return err;
+}
+
 /* Probe order and framing follow LilyGO's production HynTouch driver. */
 static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
 {
-    const uint8_t lp_off[4] = {0xD0, 0x00, 0x04, 0x00};
+    const uint8_t leave_bootloader[4] = {0xD0, 0x00, 0x04, 0x00};
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
-        esp_err_t err = command_write(lp_off, sizeof(lp_off));
-        if (err == ESP_OK) err = command_write(lp_off, sizeof(lp_off));
-        if (err == ESP_OK) err = command_write(info, sizeof(info));
+        esp_err_t err = command_write(leave_bootloader, sizeof(leave_bootloader));
+        vTaskDelay(pdMS_TO_TICKS(1));
+        if (err == ESP_OK) err = command_write(leave_bootloader, sizeof(leave_bootloader));
         if (err == ESP_OK) {
             uint8_t data[CST3530_INFO_BYTES] = {0};
-            err = solar_os_bus_i2c_receive(cst328_i2c_bus, cst328_address,
-                                           data, sizeof(data));
+            err = command_read(info, sizeof(info), data, sizeof(data));
             if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
                 *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
                 *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
-                return ESP_OK;
+                return normal_mode_sequence();
             }
         }
         vTaskDelay(pdMS_TO_TICKS(10));
+        (void)command_write(leave_bootloader, sizeof(leave_bootloader));
     }
     return ESP_ERR_NOT_FOUND;
 }
