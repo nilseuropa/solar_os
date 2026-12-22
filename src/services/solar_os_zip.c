@@ -582,6 +582,9 @@ static esp_err_t zip_add_directory_entry(zip_writer_t *writer, const char *archi
         .method = ZIP_METHOD_STORE,
         .directory = true,
     };
+    if (writer->options && writer->options->entry_start) {
+        writer->options->entry_start(meta.name, writer->options->user);
+    }
     if (!zip_tell_u32(writer->file, &meta.local_offset) ||
         !zip_write_local_header(writer->file, meta.name, meta.method, 0, 0, 0)) {
         return ESP_FAIL;
@@ -616,6 +619,9 @@ static esp_err_t zip_add_file_entry(zip_writer_t *writer,
         return ESP_FAIL;
     }
 
+    if (writer->options && writer->options->entry_start) {
+        writer->options->entry_start(meta.name, writer->options->user);
+    }
     esp_err_t ret = meta.method == ZIP_METHOD_STORE ?
         zip_store_file(writer,
                        source,
@@ -1306,6 +1312,9 @@ static esp_err_t zip_extract_entry(zip_reader_t *reader,
     if (length >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
 
     if (!strcmp(out_path, reader->archive_path)) return ESP_ERR_INVALID_ARG;
+    if (options && options->entry_start) {
+        options->entry_start(entry->name, options->user);
+    }
     if (entry->directory) {
         const esp_err_t ret = zip_mkdir_p(out_path);
         if (ret == ESP_OK) {

@@ -873,8 +873,8 @@ same job again stops the previous instance and starts it with the new arguments.
 | `rm` | `rm [-f\|-rf] <path\|pattern> [path\|pattern...]` | Remove files. `-f` allows directories; `-rf` removes directories recursively. |
 | `mv` | `mv <source\|pattern> <dest>` | Rename or move a file or matched set. |
 | `cp` | `cp [-r] [--] <source\|pattern> <dest>` | Copy a file or matched set. Use `-r` to copy directories, including nested files and empty subdirectories. |
-| `zip` | `zip [-0] <archive.zip> <path\|pattern> [path\|pattern...]` | Create a ZIP archive. `-0` stores without compression. |
-| `unzip` | `unzip [-l] <archive.zip> [dest]` | List or extract a ZIP archive. |
+| `zip` | `zip [-0] <archive.zip> <path\|pattern> [path\|pattern...]` | Create a ZIP archive and print each entry as packing begins. `-0` stores without compression. |
+| `unzip` | `unzip [-l] <archive.zip> [dest]` | Extract a ZIP archive and print each entry as extraction begins. Use `-l` to list the archive contents. |
 
 Examples:
 

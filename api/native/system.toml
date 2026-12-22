@@ -4448,7 +4448,7 @@ review = "164d7881cd7d2f2b386a8eb974fbf9eba288cea515a595f65290550b483895f3"
 
 [internal.solar_os_zip_free]
 reason = "Legacy archive readers release firmware-allocated buffers here. The native ZIP reader decodes directly into the caller-owned buffer."
-review = "736be2f3ff998dcd164fd02e1e94254580f24c307c54334170a6053fb6ad926f"
+review = "20fb0c82e888c4b26cb7ddea63df2649834cee8dc40cea4faeafd813af160497"
 
 [internal.solar_os_sc2_engine_lock]
 reason = "The relay worker temporarily borrows the private engine, which owns identity secrets and ratchets. The SC2 ABI carries messages and public records through the same service."
