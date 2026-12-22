@@ -1465,6 +1465,7 @@ static const char * const messages_subcommands[] = {
     "send",
     "read",
     "delete",
+    "delete-conversation",
     "clear",
     "outbox",
     "cancel", "join", "leave", "query", "connect", "disconnect", "remove",

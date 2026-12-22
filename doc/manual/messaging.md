@@ -310,6 +310,7 @@ messages list CONVERSATION_ID
 messages send CONVERSATION_ID TEXT [--allow-untrusted]
 messages read CONVERSATION_ID
 messages delete MESSAGE_ID
+messages delete-conversation CONVERSATION_ID
 messages remove INSTANCE
 messages clear INSTANCE|INSTANCE_ID|all
 messages outbox
@@ -320,6 +321,11 @@ outbox cancel MESSAGE_ID
 
 Conversations hold message history. Inbox shows incoming notifications from
 messaging and other apps. Outbox holds pending sends.
+
+Use `messages delete-conversation CONVERSATION_ID` to remove one conversation
+and its local history. Cancel any pending sends for that conversation first.
+The provider instance stays configured, and the command has no effect on
+remote copies or room membership.
 
 `messages clear` also removes the selected provider's Inbox projections,
 including stale projections whose retained ring slot has already wrapped. It
