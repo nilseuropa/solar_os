@@ -4665,7 +4665,8 @@ const char *solar_os_shell_get_cwd(solar_os_context_t *ctx)
         return NULL;
     }
     solar_os_shell_session_t *session = shell_session(ctx);
-    return session != NULL && session->cwd[0] != '\0' ? session->cwd : NULL;
+    return session != NULL && session->cwd != NULL && session->cwd[0] != '\0'
+        ? session->cwd : NULL;
 }
 
 static void shell_format_display_path(const char *path,
