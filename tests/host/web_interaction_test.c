@@ -1,13 +1,18 @@
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "solar_os.h"
 #include "solar_os_gfx.h"
 #include "solar_os_http_client.h"
 #include "solar_os_key_codes.h"
 #include "solar_os_mjpeg.h"
+#include "solar_os_storage.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui_widgets.h"
 #include "solar_os_utf8.h"
@@ -49,6 +54,12 @@ size_t strlcpy(char *out, const char *in, size_t capacity)
         out[copied] = '\0';
     }
     return len;
+}
+
+esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len)
+{
+    assert(arg[0] == '/');
+    return strlcpy(path, arg, path_len) < path_len ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
@@ -199,6 +210,59 @@ static void done(void)
     event_queued = true;
     const solar_os_event_t tick = {.type = SOLAR_OS_EVENT_TICK};
     assert(web_event(&context, &tick));
+}
+
+static void test_local_files(void)
+{
+    reset();
+    char folder[] = "/tmp/solaros-web-XXXXXX";
+    assert(mkdtemp(folder) != NULL);
+    char path[128];
+    snprintf(path, sizeof(path), "%s/Hello #100%%.HTML", folder);
+    const uint8_t html[] = "<h1>Hello</h1>";
+    FILE *file = fopen(path, "wb");
+    assert(file != NULL);
+    assert(fwrite(html, 1, sizeof(html) - 1U, file) == sizeof(html) - 1U);
+    assert(fclose(file) == 0);
+
+    char url[WEB_URL_MAX] = "file://";
+    assert(web_url_append_encoded(url, sizeof(url), path, true));
+    assert(strstr(url, "/Hello%20%23100%25.HTML") != NULL);
+
+    uplink_ready = false;
+    key(0x0c);
+    type(url);
+    key('\r');
+    assert(strcmp(web.url, url) == 0 && web.loading && created == 1);
+    done();
+    assert(web.loaded && strstr(web.status, "File,") == web.status);
+    assert(web_reload(&context) && web.loading && created == 2);
+
+    char resource[WEB_URL_MAX];
+    assert(web_resolve_url("FILE://localhost/docs/sub/page.htm?ignored=/query#x/y",
+                           "../img/p.png", resource, sizeof(resource)));
+    assert(strcmp(resource, "FILE://localhost/docs/img/p.png") == 0);
+    assert(!web_resolve_url("https://example.org/page", url, resource, sizeof(resource)));
+    assert(!web_resolve_url(url, "//remote.invalid/p.png", resource, sizeof(resource)));
+    assert(!web_resolve_url(url, "subfolder/image.png", resource, 12));
+    assert(web_resolve_url("file:///docs/index.html", "/manual/page.htm",
+                           resource, sizeof(resource)));
+    assert(strcmp(resource, "file:///manual/page.htm") == 0);
+
+    const size_t url_len = strlen(url);
+    assert(strlcpy(url + url_len, "?ignored#anchor", sizeof(url) - url_len) < sizeof(url) - url_len);
+    uint8_t data[sizeof(html) - 1U];
+    size_t read = 0;
+    bool truncated = true;
+    assert(web_read_file(url, data, sizeof(data), &read, &truncated) == ESP_OK);
+    assert(read == sizeof(data) && !truncated && memcmp(data, html, read) == 0);
+    assert(web_read_file(url, data, 3, &read, &truncated) == ESP_OK);
+    assert(read == 3 && truncated);
+    assert(web_read_file("file:///bad%00.html", data, sizeof(data), &read, &truncated) == ESP_ERR_INVALID_ARG);
+    assert(web_read_file("file:///bad%2.html", data, sizeof(data), &read, &truncated) == ESP_ERR_INVALID_ARG);
+    assert(unlink(path) == 0);
+    assert(rmdir(folder) == 0);
+    assert(web_read_file(url, data, sizeof(data), &read, &truncated) == ESP_ERR_NOT_FOUND);
 }
 
 static void test_address(void)
@@ -424,6 +488,7 @@ static void test_short_display(void)
 
 int main(void)
 {
+    test_local_files();
     test_address();
     test_utf8_editing();
     test_toolbar_and_links();

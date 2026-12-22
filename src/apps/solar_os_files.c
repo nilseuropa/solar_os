@@ -1168,11 +1168,13 @@ static bool files_app_available(const char *app_name)
     return entry != NULL && entry->app != NULL;
 }
 
-static const char *files_default_viewer(const char *path)
+static const char *files_default_viewer(solar_os_context_t *ctx, const char *path)
 {
     const solar_os_app_registry_entry_t *entry =
         solar_os_app_registry_find_opener(path);
-    if (entry != NULL) {
+    const bool port = solar_os_shell_io_kind(solar_os_context_shell_io(ctx)) ==
+        SOLAR_OS_SHELL_IO_KIND_PORT;
+    if (entry != NULL && !(port && strcmp(entry->name, "web") == 0)) {
         return entry->name;
     }
     if (files_app_available("less")) {
@@ -1214,7 +1216,7 @@ static bool files_open_file(solar_os_context_t *ctx, const char *path)
         (void)solar_os_shell_run_script(ctx, path, path, true);
         return true;
     }
-    const char *app_name = files_default_viewer(path);
+    const char *app_name = files_default_viewer(ctx, path);
     const char *option = files.launcher_mode && app_name != NULL &&
                                  strcmp(app_name, "reader") == 0
                              ? "--pager"

@@ -23,7 +23,10 @@ class WebInteractionTest(unittest.TestCase):
             types += source[start:end] + "\n"
         functions = production_functions(source, (
             "web_toolbar_layout", "web_request_active", "web_input_window_start", "web_address_window_start",
-            "web_text_metrics", "web_wrap_cols_for_gfx", "web_url_supported",
+            "web_text_metrics", "web_wrap_cols_for_gfx", "web_file_url_path", "web_url_supported",
+            "web_base_parts", "web_copy_url_no_fragment", "web_url_has_scheme", "web_url_pop_dir",
+            "web_resolve_url", "web_url_append_char", "web_url_append_encoded",
+            "web_resolve_file_path", "web_read_file",
             "web_set_status", "web_line_height_at",
             "web_header_height", "web_footer_height", "web_visible_line_height",
             "web_body_height", "web_visible_line_count", "web_max_scroll",

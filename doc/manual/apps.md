@@ -1150,7 +1150,8 @@ files --launcher /apps
 File associations come from the app registry, including installed external
 foreground apps. Associations include images to `view`,
 WAV/MP3 to `player`, MPEG-1 `.mpg`/`.mpeg` files to `vplay`, CSV to `sheet`,
-Python and Lua scripts to their runtimes,
+`.html` and `.htm` files to `web` on display shells, Python and Lua scripts
+to their runtimes,
 documents to `reader` (or `writer` when Reader is unavailable), and `.gb` ROMs
 to the installed [Game Boy module](app.gameboy.md). NIB disk images open with
 the installed [Apple II Plus module](app.apple2.md), and `.rom` files open with
@@ -2492,12 +2493,19 @@ shown as live video.
 On short displays, Web keeps navigation and the address on one line to
 leave room for the page. Press `Ctrl+L` to edit the URL and Enter to open it.
 
+Open HTML on mounted storage with an absolute `file:///` URL in the address
+bar, or select an `.html` or `.htm` file in Files. Local pages open offline,
+and relative links and images resolve from the page's directory. Use `%20`
+for spaces in a file URL.
+
 Usage:
 
 ```text
 web
 web http://host/
 web https://host/path
+web file:///docs/index.html
+web /docs/index.html
 web http://camera-host/camera.mjpeg
 ```
 
