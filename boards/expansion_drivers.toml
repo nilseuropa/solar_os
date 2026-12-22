@@ -5316,3 +5316,39 @@ role = "rotation"
 required = true
 min = 0
 max = 3
+
+[drivers.sy6970]
+summary = "Silergy SY6970 battery charger"
+package = "sy6970"
+targets = ["esp32", "esp32s3"]
+capabilities = ["expansion_i2c"]
+default_name = "charger0"
+
+[[drivers.sy6970.bindings]]
+key = "i2c"
+kind = "i2c_bus"
+hint = "bus"
+required = true
+
+[[drivers.sy6970.bindings]]
+key = "addr"
+kind = "i2c_address"
+hint = "0x6a"
+required = true
+allowed = [0x6a]
+
+[[drivers.sy6970.bindings]]
+key = "charge_current"
+kind = "parameter"
+hint = "0..5056mA/64"
+role = "charge_current"
+min = 0
+max = 5056
+
+[[drivers.sy6970.bindings]]
+key = "charge_voltage"
+kind = "parameter"
+hint = "3840..4608mV/16"
+role = "charge_voltage"
+min = 3840
+max = 4608
