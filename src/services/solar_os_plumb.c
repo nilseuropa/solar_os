@@ -1608,28 +1608,28 @@ int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
             continue;
         }
         if (kind == PLUMB_SHELL_TOKEN_HEADER) {
-            if (word_len == 6 && strncmp(word, "wdir", 4) != 0) {
-                /* fall through: only exact wdir is special */
-            }
-            if (word_len == 5 && strncmp(word, "focus", 5) == 0) {
+            if (word_len == 5 && strncmp(word, "focus", word_len) == 0) {
                 request.focus = value_len != 0 && value[0] != '-';
                 continue;
             }
-            if (word_len == 7 && strncmp(word, "wdir", 4) == 0) {
+            if (word_len == 4 && strncmp(word, "wdir", word_len) == 0) {
                 request.wdir = value;
                 continue;
             }
-            if (word_len == 8 && strncmp(word, "position", 8) == 0) {
+            if (word_len == 8 && strncmp(word, "position", word_len) == 0) {
                 snprintf(position_text, sizeof(position_text), "%.*s",
                     (int)value_len, value);
                 position = position_text;
                 continue;
             }
-            /* other headers: carry them through the message text path by
-             * rejecting here — the request form carries the grammar's
-             * app-facing keys only. */
-            print(print_user, "plumb: unsupported header");
-            return 2;
+            if (word_len == 4 && strncmp(word, "path", word_len) == 0) {
+                request.path = value;
+                continue;
+            }
+            if (word_len == 2 && strncmp(word, "to", word_len) == 0) {
+                request.to = value;
+                continue;
+            }
         }
         print(print_user, "plumb: usage: unrecognized token");
         return 2;
