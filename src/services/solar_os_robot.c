@@ -16,6 +16,7 @@ typedef struct {
     const solar_os_robot_api_v3_t *api;
     char name[SOLAR_OS_ROBOT_JOINT_NAME_MAX], owner[16];
     bool model_owned;
+    uint8_t kind;
 } entry_t;
 static EXT_RAM_BSS_ATTR entry_t entries[SOLAR_OS_ROBOT_JOINT_MAX];
 static struct { uint32_t lease, id; const solar_os_robot_api_v3_t *api; bool started; } model;
@@ -70,7 +71,7 @@ esp_err_t solar_os_robot_joint_create(const char *name, uint32_t kind, const cha
     const solar_os_robot_api_v3_t *api = table;
     if (err == ESP_OK) err = result(api->create(name, kind, &joint));
     if (err == ESP_OK) {
-        *entry = (entry_t){.lease = lease, .joint = joint, .api = api};
+        *entry = (entry_t){.lease = lease, .joint = joint, .api = api, .kind = kind};
         strlcpy(entry->name, name, sizeof(entry->name)); strlcpy(entry->owner, owner, sizeof(entry->owner));
     } else if (lease) (void)solar_os_native_library_release(lease);
     xSemaphoreGive(mutex); return err;
@@ -273,11 +274,11 @@ esp_err_t solar_os_robot_start(void)
         err=result(model.api->model_binding(model.id,i,&config));
         if(err==ESP_OK) {
             strlcpy(e->name,config.name,sizeof(e->name)); strlcpy(e->owner,"robot",sizeof(e->owner));
+            e->kind=config.kind;
             err=result(e->api->model_create_joint(model.id,i,&e->joint));
         }
     }
-    /* Everything is configured before the first enable. Existing enable keeps
-     * velocity outputs stopped until a fresh explicit command arrives. */
+    /* Configure every binding before enabling any. Outputs wait for commands. */
     for(unsigned i=0;err==ESP_OK && i<SOLAR_OS_ROBOT_JOINT_MAX;++i)
         if(entries[i].model_owned) err=result(entries[i].api->enable(entries[i].joint));
     if(err==ESP_OK)err=drive_front_start();
@@ -305,7 +306,25 @@ esp_err_t solar_os_robot_model_get_info(solar_os_robot_model_info_t *out)
 esp_err_t solar_os_robot_model_get_link(uint32_t index, char *out, size_t bytes)
 { MODEL_FRONTEND(model.api->model_link(model.id, index, out, bytes)); }
 esp_err_t solar_os_robot_model_get_joint(uint32_t index, solar_os_robot_model_joint_info_t *out)
-{ MODEL_FRONTEND(model.api->model_joint(model.id, index, out)); }
+{ return solar_os_robot_model_get_joint_state(index, out, NULL); }
+esp_err_t solar_os_robot_model_get_joint_state(uint32_t index, solar_os_robot_model_joint_info_t *out,
+    const char **position_source)
+{
+    lock();
+    esp_err_t err = model.id ? result(model.api->model_joint(model.id, index, out)) : ESP_ERR_NOT_FOUND;
+    if (err == ESP_OK && position_source) {
+        *position_source = "unknown";
+        if (out->position_known) {
+            entry_t *entry = find(out->name);
+            if (entry && entry->model_owned && entry->joint)
+                *position_source = entry->kind == SOLAR_OS_ROBOT_SERVO_POSITION ? "commanded" : "measured";
+            else
+                *position_source = out->kind == SOLAR_OS_ROBOT_MODEL_FIXED ? "fixed" : "manual";
+        }
+    }
+    xSemaphoreGive(mutex);
+    return err;
+}
 esp_err_t solar_os_robot_model_update(const char *const *names, const float *positions, uint32_t count)
 { MODEL_FRONTEND(model.api->model_set_positions(model.id, names, positions, count)); }
 esp_err_t solar_os_robot_model_transform(const char *target, const char *source, solar_os_robot_transform_t *out)

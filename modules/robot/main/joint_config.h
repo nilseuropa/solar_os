@@ -9,6 +9,26 @@ static bool solar_os_robot_config_equal(const char *a, const char *b)
     while(*a && *a==*b) { ++a; ++b; }
     return *a==*b;
 }
+static bool solar_os_robot_config_name_valid(const char *name, size_t capacity)
+{
+    if (!name || !*name) return false;
+    for (size_t i = 0; i < capacity; ++i) if (!name[i]) return true;
+    return false;
+}
+
+static bool solar_os_robot_servo_config_valid(const solar_os_native_servo_config_v1_t *c)
+{
+    return c && solar_os_robot_config_name_valid(c->provider, sizeof(c->provider)) &&
+        isfinite(c->angle_min) && isfinite(c->angle_max) && c->angle_min < c->angle_max &&
+        c->frequency_hz > 0 && c->frequency_hz <= 1000 && c->pulse_min_us > 0 &&
+        c->pulse_min_us < c->pulse_max_us && (uint64_t)c->pulse_max_us * c->frequency_hz < 1000000;
+}
+
+static float solar_os_robot_servo_shaft_angle(const solar_os_robot_joint_config_v3_t *c, float position)
+{
+    return c->motor_polarity * (position - c->position_zero) * c->gear_ratio;
+}
+
 static void solar_os_robot_config_defaults(solar_os_robot_joint_config_v3_t *c, uint32_t kind)
 {
     memset(c,0,sizeof(*c));

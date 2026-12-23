@@ -18,10 +18,11 @@ Robot joints work without URDF or a display. The same library also provides
 [URDF models, transforms and differential drive](robot-models.md). Native
 libraries require ESP32-S3, executable PSRAM and the native-module service.
 
-An expanded URDF can also declare motor/encoder velocity controllers in its
-`solar_os` block. Load the model, then use `robot start` to create and enable
-those controllers and `robot stop` to close them. They use the same calibration
-and command watchdog as manually created joints. See [model controller bindings](robot-models.md#solaros-extension).
+An expanded URDF can also declare motor/encoder velocity joints and PWM servo
+position joints in its `solar_os` block. Load the model, then use `robot start`
+to create and enable its joints and `robot stop` to close them. They use the
+same calibration and command watchdog as manually created joints. See
+[model joint bindings](robot-models.md#solaros-extension).
 
 Enabled motor joints appear under their joint names in `controller list` and
 `controller status <joint>`, with `owner=robot`. Their controller state and gains
@@ -124,11 +125,12 @@ applying the configured stop behavior. `close` disables and destroys the joint.
 
 For a positional servo, `servo` specifies its input-shaft calibration. The
 adapter converts joint position to servo-shaft angle as
-`motor_polarity * (target - position_zero) * gear_ratio`. Supply a fresh
-position command in radians before enabling. Servo enable reserves PWM without
-pulses; the first control update commands the position. Measured joint position
-is unavailable without a feedback sensor. Disabling closes PWM and stops the
-signal; it does not remove actuator power.
+`motor_polarity * (target - position_zero) * gear_ratio`. For a manually created
+servo joint, supply a fresh position command in radians before enabling.
+`robot start` reserves PWM for a model-bound servo and waits for its first
+command. The control update starts pulses and makes the commanded position
+available to the model. Joint status reports the commanded position separately
+from measured position. Disabling closes PWM and stops the signal.
 
 ## Control and lifecycle
 

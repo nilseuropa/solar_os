@@ -1,5 +1,6 @@
 #include "model.h"
 #include "joint_config.h"
+#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -279,6 +280,40 @@ static bool allowed_attributes(parser_t *p, const char *const *names, unsigned c
     return true;
 }
 
+static bool unsigned_attribute(const char *value, uint32_t max, uint32_t *out)
+{
+    if (!value || !*value) return false;
+    uint64_t number = 0;
+    for (; digit(*value); ++value) {
+        number = number * 10 + (uint32_t)(*value - '0');
+        if (number > max) return false;
+    }
+    if (*value) return false;
+    *out = (uint32_t)number;
+    return true;
+}
+
+static int binding_servo(parser_t *p, solar_os_native_servo_config_v1_t *servo)
+{
+    const char *const attrs[] = {"provider", "output", "min_us", "max_us", "min_rad", "max_rad", "frequency_hz"};
+    if (!allowed_attributes(p, attrs, sizeof(attrs) / sizeof(attrs[0])))
+        return fail(p, ARG, "Unknown servo binding attribute");
+    const char *provider = attr(p, "provider"), *freq = attr(p, "frequency_hz");
+    servo->frequency_hz = 50;
+    if (!provider || !*provider || strlen(provider) >= sizeof(servo->provider) ||
+        !unsigned_attribute(attr(p, "output"), UINT16_MAX, &servo->output) ||
+        !unsigned_attribute(attr(p, "min_us"), 1000000, &servo->pulse_min_us) ||
+        !unsigned_attribute(attr(p, "max_us"), 1000000, &servo->pulse_max_us) ||
+        !numbers(attr(p, "min_rad"), &servo->angle_min, 1) ||
+        !numbers(attr(p, "max_rad"), &servo->angle_max, 1) ||
+        (freq && !unsigned_attribute(freq, 1000, &servo->frequency_hz)))
+        return fail(p, ARG, "Invalid servo output or calibration");
+    memcpy(servo->provider, provider, strlen(provider) + 1);
+    if (!solar_os_robot_servo_config_valid(servo) || !isfinite(servo->angle_max - servo->angle_min))
+        return fail(p, ARG, "Invalid servo output or calibration");
+    return OK;
+}
+
 static int binding_parameter(parser_t *p, unsigned index, const char *key, const char *value)
 {
     static const char *const keys[] = {"ppr", "gear_ratio", "motor_polarity", "encoder_polarity",
@@ -298,6 +333,8 @@ static int binding_parameter(parser_t *p, unsigned index, const char *key, const
     return OK;
 }
 
+enum { BIND_MOTOR=1, BIND_ENCODER=2, BIND_TRANSMISSION=4, BIND_SERVO=8 };
+
 static int binding_element(parser_t *p, const char *name, unsigned index)
 {
     solar_os_robot_joint_config_v3_t *c=&p->model->bindings[index].config;
@@ -305,22 +342,30 @@ static int binding_element(parser_t *p, const char *name, unsigned index)
     const char *const encoder_attrs[]={"device","ppr","placement","polarity"};
     const char *const transmission_attrs[]={"gear_ratio"};
     const char *const param_attrs[]={"name","value"};
-    unsigned bit=eq(name,"motor")?1:eq(name,"encoder")?2:eq(name,"transmission")?4:0;
+    unsigned bit=eq(name,"motor")?BIND_MOTOR:eq(name,"encoder")?BIND_ENCODER:
+        eq(name,"transmission")?BIND_TRANSMISSION:eq(name,"servo")?BIND_SERVO:0;
     if (bit && (p->model->bindings[index].elements & bit)) return fail(p,ARG,"Duplicate binding element");
     p->model->bindings[index].elements |= bit;
     if (eq(name,"param")) {
         if (!allowed_attributes(p,param_attrs,2)) return fail(p,ARG,"Unknown param attribute");
         return binding_parameter(p,index,attr(p,"name"),attr(p,"value"));
     }
-    if (bit==1 || bit==2) {
-        if (!allowed_attributes(p,bit==1?motor_attrs:encoder_attrs,bit==1?2:4))
+    if (bit==BIND_SERVO) {
+        if (c->kind!=SOLAR_OS_ROBOT_SERVO_POSITION)
+            return fail(p, ARG, "Servo bindings require command=position");
+        return binding_servo(p, &c->servo);
+    }
+    if (bit==BIND_MOTOR || bit==BIND_ENCODER) {
+        if (c->kind!=SOLAR_OS_ROBOT_MOTOR_VELOCITY)
+            return fail(p, ARG, "Motor and encoder bindings require command=velocity");
+        if (!allowed_attributes(p,bit==BIND_MOTOR?motor_attrs:encoder_attrs,bit==BIND_MOTOR?2:4))
             return fail(p,ARG,"Unknown device binding attribute");
         const char *device=attr(p,"device");
         if (!device || !*device || strlen(device)>=sizeof(c->motor)) return fail(p,ARG,"Invalid device name");
-        memcpy(bit==1?c->motor:c->encoder,device,strlen(device)+1);
+        memcpy(bit==BIND_MOTOR?c->motor:c->encoder,device,strlen(device)+1);
         const char *polarity=attr(p,"polarity");
-        if (polarity) { int e=binding_parameter(p,index,bit==1?"motor_polarity":"encoder_polarity",polarity); if(e)return e; }
-        if (bit==2) {
+        if (polarity) { int e=binding_parameter(p,index,bit==BIND_MOTOR?"motor_polarity":"encoder_polarity",polarity); if(e)return e; }
+        if (bit==BIND_ENCODER) {
             const char *ppr=attr(p,"ppr"), *placement=attr(p,"placement");
             if(ppr) { int e=binding_parameter(p,index,"ppr",ppr); if(e)return e; }
             if(placement) {
@@ -330,7 +375,7 @@ static int binding_element(parser_t *p, const char *name, unsigned index)
         }
         return OK;
     }
-    if (bit==4) {
+    if (bit==BIND_TRANSMISSION) {
         if (!allowed_attributes(p,transmission_attrs,1)) return fail(p,ARG,"Unknown transmission attribute");
         return binding_parameter(p,index,"gear_ratio",attr(p,"gear_ratio"));
     }
@@ -373,7 +418,10 @@ static int start_element(parser_t *p, const char *name, frame_t *f)
         if (parent->context == EXTENSION && eq(name, "joint")) {
             const char *const attrs[]={"name","command"};
             if (!allowed_attributes(p,attrs,2)) return fail(p,ARG,"Unknown joint binding attribute");
-            if (!eq(attr(p,"command"),"velocity")) return fail(p,UNSUPPORTED,"URDF bindings currently require command=velocity");
+            const char *command=attr(p,"command");
+            bool servo=eq(command,"position");
+            if (!servo && !eq(command,"velocity"))
+                return fail(p,UNSUPPORTED,"URDF bindings require command=velocity or command=position");
             if (m->binding_count>=SOLAR_OS_ROBOT_JOINT_MAX) return fail(p,ARG,"Too many joint bindings");
             const char *joint_name=attr(p,"name");
             if(!joint_name || !*joint_name || strlen(joint_name)>=SOLAR_OS_ROBOT_JOINT_NAME_MAX)
@@ -381,7 +429,12 @@ static int start_element(parser_t *p, const char *name, frame_t *f)
             int e=reference(p,joint_name,1); if(e)return e;
             f->index=(int)m->binding_count++; f->context=BINDING;
             solar_os_robot_joint_config_v3_t *c=&m->bindings[f->index].config;
-            solar_os_robot_config_defaults(c,SOLAR_OS_ROBOT_MOTOR_VELOCITY);
+            solar_os_robot_config_defaults(c,servo?SOLAR_OS_ROBOT_SERVO_POSITION:SOLAR_OS_ROBOT_MOTOR_VELOCITY);
+            if (servo) {
+                /* The URDF supplies travel limits. Params may narrow them. */
+                c->position_min=-FLT_MAX;
+                c->position_max=FLT_MAX;
+            }
             memcpy(c->name,joint_name,strlen(joint_name)+1);
             return OK;
         }
@@ -518,7 +571,10 @@ static int end_element(parser_t *p)
     frame_t *f = &p->stack[p->depth-1];
     if (f->context == BINDING) {
         const solar_os_robot_joint_config_v3_t *c=&p->model->bindings[f->index].config;
-        if (!*c->motor || !*c->encoder || c->ppr<=0 || c->gear_ratio<=0 ||
+        if (c->kind == SOLAR_OS_ROBOT_SERVO_POSITION) {
+            if (!(p->model->bindings[f->index].elements & BIND_SERVO))
+                return fail(p, ARG, "Position binding requires a servo");
+        } else if (!*c->motor || !*c->encoder || c->ppr<=0 || c->gear_ratio<=0 ||
             !solar_os_robot_config_valid(c,true,true)) return fail(p,ARG,"Incomplete or invalid joint controller configuration");
     }
     if (f->context == JOINT) {
@@ -660,22 +716,45 @@ static int validate_tree(parser_t *p)
         if(!m->drive.base_frame[0]) copy_name(m->drive.base_frame,m->info.root);
         bool left=false,right=false;
         for(unsigned i=0;i<m->binding_count;++i) {
-            left|=eq(m->bindings[i].config.name,m->drive.left_joint);
-            right|=eq(m->bindings[i].config.name,m->drive.right_joint);
-            if(eq(m->bindings[i].config.name,m->drive.left_joint) &&
-               m->drive.command_timeout_ms<m->bindings[i].config.period_ms)
+            const solar_os_robot_joint_config_v3_t *config=&m->bindings[i].config;
+            if(config->kind!=SOLAR_OS_ROBOT_MOTOR_VELOCITY) continue;
+            left|=eq(config->name,m->drive.left_joint);
+            right|=eq(config->name,m->drive.right_joint);
+            if(eq(config->name,m->drive.left_joint) && m->drive.command_timeout_ms<config->period_ms)
                 return fail(p,ARG,"Drive command timeout is shorter than its update period");
         }
         if(!left || !right) return fail(p,ARG,"diff_drive wheels require velocity controller bindings");
         if(eq(m->drive.odom_frame,m->drive.base_frame)) return fail(p,ARG,"Odometry and base frames must differ");
     }
     for(unsigned i=0;i<m->binding_count;++i) {
-        const solar_os_robot_joint_config_v3_t *c=&m->bindings[i].config;
+        solar_os_robot_joint_config_v3_t *c=&m->bindings[i].config;
         int index=joint_index(m,c->name);
-        if(index>=0 && m->joints[index].info.kind==SOLAR_OS_ROBOT_MODEL_PRISMATIC)
+        if(index<0) return fail(p,ARG,"SolarOS references an unknown joint");
+        const solar_os_robot_model_joint_info_t *j=&m->joints[index].info;
+        if(c->kind==SOLAR_OS_ROBOT_SERVO_POSITION) {
+            if(j->kind!=SOLAR_OS_ROBOT_MODEL_REVOLUTE)
+                return fail(p,UNSUPPORTED,"Servo position bindings require revolute joints");
+            if(c->position_min<j->lower) c->position_min=j->lower;
+            if(c->position_max>j->upper) c->position_max=j->upper;
+            if(!solar_os_robot_config_valid(c,false,true))
+                return fail(p,ARG,"Invalid servo joint limits or configuration");
+            float first=solar_os_robot_servo_shaft_angle(c,c->position_min);
+            float last=solar_os_robot_servo_shaft_angle(c,c->position_max);
+            if(fminf(first,last)>c->servo.angle_max || fmaxf(first,last)<c->servo.angle_min)
+                return fail(p,ARG,"Joint limits and servo calibration do not overlap");
+        } else if(j->kind==SOLAR_OS_ROBOT_MODEL_PRISMATIC) {
             return fail(p,UNSUPPORTED,"Motor velocity bindings require rotary joints");
-        for(unsigned k=0;k<i;++k) if(eq(c->motor,m->bindings[k].config.motor) || eq(c->encoder,m->bindings[k].config.encoder))
-            return fail(p,ARG,"Joint bindings must use distinct motors and encoders");
+        }
+        for(unsigned k=0;k<i;++k) {
+            const solar_os_robot_joint_config_v3_t *other=&m->bindings[k].config;
+            if(c->kind!=other->kind) continue;
+            if(c->kind==SOLAR_OS_ROBOT_SERVO_POSITION) {
+                if(c->servo.output==other->servo.output && eq(c->servo.provider,other->servo.provider))
+                    return fail(p,ARG,"Joint bindings must use distinct servo outputs");
+            } else if(eq(c->motor,other->motor) || eq(c->encoder,other->encoder)) {
+                return fail(p,ARG,"Joint bindings must use distinct motors and encoders");
+            }
+        }
     }
     for (unsigned i = 0; i < p->reference_count; ++i) {
         if (p->reference_kind[i] == 3) {
@@ -825,8 +904,8 @@ int solar_os_robot_model_set_positions(solar_os_robot_model_t *m, const char *co
     return OK;
 }
 
-int solar_os_robot_model_feedback(solar_os_robot_model_t *m, const char *name,
-    float position, bool valid, bool referenced)
+int solar_os_robot_model_runtime_position(solar_os_robot_model_t *m, const char *name,
+    float position, bool valid, bool absolute)
 {
     if (!m || !name) return ARG;
     int index = joint_index(m, name);
@@ -834,7 +913,7 @@ int solar_os_robot_model_feedback(solar_os_robot_model_t *m, const char *name,
     solar_os_robot_model_joint_info_t *j = &m->joints[index].info;
     if (j->kind == SOLAR_OS_ROBOT_MODEL_FIXED) return ARG;
     j->position_known = valid && isfinite(position) &&
-        (referenced || j->kind == SOLAR_OS_ROBOT_MODEL_CONTINUOUS);
+        (absolute || j->kind == SOLAR_OS_ROBOT_MODEL_CONTINUOUS);
     if (j->position_known) j->position = position;
     return OK;
 }

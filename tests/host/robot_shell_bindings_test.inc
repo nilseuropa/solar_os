@@ -108,7 +108,7 @@ int main(void)
     assert(strstr(run("robot start"),"controllers started"));
     assert(strstr(run("robot joint list"),"model_wheel: velocity waiting"));
     assert(strstr(run("robot model transform root wheel"),"Joint 'model_wheel' has no current position"));
-    assert(strstr(run("robot model set model_wheel 0"),"Bound joints use live feedback"));
+    assert(strstr(run("robot model set model_wheel 0"),"Stop the robot before supplying manual state"));
     encoder_count+=525; time_value+=20000;
     lock(); for(unsigned i=0;i<SOLAR_OS_ROBOT_JOINT_MAX;++i) if(joints[i]) cycle(joints[i]); unlock();
     assert(strstr(run("robot model transform root wheel"),"root <- wheel:"));
@@ -116,6 +116,14 @@ int main(void)
     assert(strstr(run("robot model unload"),"Run robot stop"));
     assert(strstr(run("robot stop"),"controllers stopped"));
     assert(strstr(run("robot model transform root wheel"),"Joint 'model_wheel' has no current position"));
+    assert(!*run("robot model unload"));
+    assert(solar_os_robot_model_load_xml(model_servo_fixture,strlen(model_servo_fixture),NULL,0)==ESP_OK);
+    assert(strstr(run("robot start"),"waiting for commands"));
+    assert(strstr(run("robot joint list"),"pan: servo waiting"));
+    assert(!*run("robot joint command pan 0.25"));
+    model_tick();
+    assert(strstr(run("robot model joints"),"position=0.25 known=1 source=commanded"));
+    assert(strstr(run("robot stop"),"controllers stopped"));
     assert(!*run("robot model unload"));
     drive_binding_check=drive_shell_check;diff_drive_integration_test();
     teardown(); puts("Robot shell: joint namespace, argument routing, calibration and lifecycle passed");

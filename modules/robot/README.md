@@ -25,14 +25,14 @@ joint tree, accepts explicit position updates and computes frame transforms.
 Transform math supports RPY construction, composition, inverse, points and
 directions. Movable joints start unknown. Model-created continuous joints feed
 their measured relative encoder positions into model queries automatically;
-missing, stale, faulted or stopped feedback invalidates the position. Bounded
-joints require a referenced position. Manual state updates cannot override
-runtime-bound joints. The optional version-1 `solar_os`
-block declares motor/encoder velocity controllers; loading validates their
-configuration without creating controllers or claiming hardware. `robot start`
-creates and enables them, waiting with outputs stopped for fresh commands.
-`robot stop` releases model-owned controllers and retains the model. Stop before
-reloading or unloading; failed cleanup retains ownership for retry. The optional
+missing, stale, faulted or stopped feedback invalidates the position. Model-bound
+PWM servos report their last applied target as the joint pose while PWM is active.
+Manual state updates require the bound joint to be stopped. The optional version-1
+`solar_os` block declares motor/encoder velocity and PWM servo position joints.
+Loading validates their configuration. `robot start` creates and enables the
+joints, waiting with outputs stopped for fresh commands. `robot stop` releases
+model-owned joints and retains the model. Stop before reloading or unloading.
+Failed cleanup retains ownership for retry. The optional
 diff_drive component converts body velocity to owned wheel commands and
 integrates measured encoder odometry. Its OS frontend publishes command,
 odometry and parameter endpoints. Use `stream write` to publish one command or

@@ -67,6 +67,12 @@ int main(void) {
     assert(api->servo_set("native-arm","robot",.5f)==0 && bank.outputs[0].pulse_width_us==1818);
     assert(solar_os_servo_status("native-arm",&info)==ESP_OK && info.commanded_angle_rad==.5f);
     assert(api->servo_close("native-arm","robot")==0);
+    solar_os_servo_config_t expansion={.output={.provider="bank0",.output=0},.freq_hz=50,
+        .pulse_min_us=1000,.pulse_max_us=2000,.angle_min_rad=-1,.angle_max_rad=1};
+    assert(solar_os_servo_open_expansion("servo1",&expansion)==ESP_OK);
+    assert(strstr(run("servo close servo1"),"expansion detach servo1"));
+    assert(solar_os_servo_status("servo1",&info)==ESP_OK && !strcmp(info.owner,SOLAR_OS_SERVO_EXPANSION_OWNER));
+    assert(solar_os_servo_close("servo1",SOLAR_OS_SERVO_EXPANSION_OWNER)==ESP_OK);
     assert(solar_os_pwm_unregister("bank0")==ESP_OK);
     puts("Servo shell: calibration, commands, status, streams and pulse readback use radians");
 }

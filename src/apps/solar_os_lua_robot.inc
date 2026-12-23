@@ -126,11 +126,13 @@ static int solua_robot_model_info(lua_State *L)
     lua_newtable(L);
     for (uint32_t i = 0; i < info.joints; ++i) {
         solar_os_robot_model_joint_info_t j;
-        (void)solua_check_esp(L, solar_os_robot_model_get_joint(i, &j));
+        const char *source;
+        (void)solua_check_esp(L, solar_os_robot_model_get_joint_state(i, &j, &source));
         lua_newtable(L); int item = lua_gettop(L);
         solua_set_str(L, item, "name", j.name); solua_set_str(L, item, "parent", j.parent);
         solua_set_str(L, item, "child", j.child); solua_set_int(L, item, "kind", j.kind);
         solua_set_int(L, item, "position_known", j.position_known); solua_set_num(L, item, "position", j.position);
+        solua_set_str(L, item, "position_source", source);
         lua_rawseti(L, -2, i+1);
     }
     lua_setfield(L, d, "joints"); return 1;

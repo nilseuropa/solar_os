@@ -4957,3 +4957,7 @@ review = "f34688958266ad928be6b478b73f0950d9b40de6b1b235b9b2856c26ff9a1a6d"
 [internal.solar_os_context_launch_cwd]
 reason = "The OS exposes the current launch working directory through the existing application service."
 review = "79421d9d6464b818a7074f098aeff8732b0a05d40094182643dd444a8e6b590c"
+
+[internal.solar_os_robot_model_get_joint_state]
+reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
+review = "445b4845704dfe7831f072b63688820493bb2c12abac1a53d784f051f7c69344"
