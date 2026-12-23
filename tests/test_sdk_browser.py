@@ -48,7 +48,7 @@ class SdkBrowserTest(unittest.TestCase):
     def test_robot_headers_are_discoverable_and_self_contained(self):
         manifest=ROOT/'modules/robot/module.toml'
         module_id,version,headers=pack.load_headers(manifest,ROOT/'include')
-        self.assertEqual((module_id,version),('robot','1.0.0'))
+        self.assertEqual((module_id,version),('robot','1.2.0'))
         self.assertEqual({name for name,_,_ in headers},{'robot/'+name for name in (
             'solar_os_robot_abi.h','solar_os_robot_model.h','solar_os_robot_diff_drive.h')})
         with tempfile.TemporaryDirectory() as temporary:

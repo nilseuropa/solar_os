@@ -1294,6 +1294,7 @@
     "SOLAR_OS_ROBOT_JOINT_MAX": "8U",
     "SOLAR_OS_ROBOT_JOINT_NAME_MAX": "24U",
     "SOLAR_OS_ROBOT_LIBRARY": "\"robot\"",
+    "SOLAR_OS_ROBOT_MODEL_DEVICE_API_SIZE": "offsetof ( solar_os_robot_api_v3_t , joint_command_input )",
     "SOLAR_OS_ROBOT_MODEL_DEVICE_MAX": "16U",
     "SOLAR_OS_ROBOT_MODEL_EXTENSION_MAX": "( 32U * 1024U )",
     "SOLAR_OS_ROBOT_MODEL_JOINT_MAX": "63U",
@@ -8648,7 +8649,8 @@
         "int ( * diff_drive_disable ) ( uint32_t )",
         "int ( * diff_drive_close ) ( uint32_t )",
         "int ( * model_device ) ( uint32_t , uint32_t , solar_os_robot_model_device_t * )",
-        "int ( * model_device_frame ) ( uint32_t , const char * , char * , size_t )"
+        "int ( * model_device_frame ) ( uint32_t , const char * , char * , size_t )",
+        "int ( * joint_command_input ) ( uint32_t , bool ( * ) ( void * , float * , uint64_t * ) , void * )"
       ]
     },
     "solar_os_robot_diff_drive_command_t": {

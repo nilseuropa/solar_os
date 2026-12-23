@@ -69,8 +69,9 @@ job start osc listen=9000 peer=192.168.1.50
 
 The example maps a message with type tags `,ff` and arguments `0.02, 0.0` to
 the drive's linear and angular command streams. Start the robot to make its
-streams available. The same binding syntax works for standalone controller
-setpoints, servo commands and other scalar sinks. `arg=` defaults to zero and
+streams available. The same binding syntax works for
+`robot.joint.<name>.command`, standalone controller setpoints, servo commands
+and other scalar sinks. `arg=` defaults to zero and
 accepts 0..7. Messages accept up to eight float32, int32 or Boolean arguments.
 Values retain the target stream's native unit, without normalization or scaling.
 

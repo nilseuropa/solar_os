@@ -24,11 +24,6 @@ static bool solar_os_robot_servo_config_valid(const solar_os_native_servo_config
         c->pulse_min_us < c->pulse_max_us && (uint64_t)c->pulse_max_us * c->frequency_hz < 1000000;
 }
 
-static float solar_os_robot_servo_shaft_angle(const solar_os_robot_joint_config_v3_t *c, float position)
-{
-    return c->motor_polarity * (position - c->position_zero) * c->gear_ratio;
-}
-
 static void solar_os_robot_config_defaults(solar_os_robot_joint_config_v3_t *c, uint32_t kind)
 {
     memset(c,0,sizeof(*c));

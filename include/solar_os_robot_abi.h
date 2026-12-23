@@ -33,6 +33,20 @@ typedef struct {
     solar_os_native_servo_config_v1_t servo;
 } solar_os_robot_joint_config_v3_t;
 
+static inline float solar_os_robot_servo_shaft_angle(const solar_os_robot_joint_config_v3_t *c, float position)
+{
+    return c->motor_polarity * (position - c->position_zero) * c->gear_ratio;
+}
+
+static inline bool solar_os_robot_joint_target_valid(const solar_os_robot_joint_config_v3_t *c, float target)
+{
+    if (c->kind == SOLAR_OS_ROBOT_MOTOR_VELOCITY)
+        return target >= -c->velocity_limit && target <= c->velocity_limit;
+    if (!(target >= c->position_min && target <= c->position_max)) return false;
+    const float shaft = solar_os_robot_servo_shaft_angle(c, target);
+    return shaft >= c->servo.angle_min && shaft <= c->servo.angle_max;
+}
+
 typedef struct {
     solar_os_robot_joint_config_v3_t config;
     uint32_t state, claimed, command_valid, position_valid, velocity_valid;
@@ -100,6 +114,14 @@ typedef struct {
     /* Optional append-only device/frame associations; no hardware side effects. */
     int (*model_device)(uint32_t model, uint32_t index, solar_os_robot_model_device_t *out);
     int (*model_device_frame)(uint32_t model, const char *device, char *out, size_t bytes);
+    /* Optional stream input. The existing joint worker takes the newest
+     * pending command, with its original monotonic receive time. The callback
+     * is also polled before enable for a command staged while READY. It must
+     * be nonblocking and must not call back into the library or OS controllers.
+     * Keep context alive until joint close succeeds. */
+    int (*joint_command_input)(uint32_t joint,
+        bool (*take)(void *context, float *target, uint64_t *received_us), void *context);
 } solar_os_robot_api_v3_t;
 
 #define SOLAR_OS_ROBOT_JOINT_API_SIZE offsetof(solar_os_robot_api_v3_t, model_load)
+#define SOLAR_OS_ROBOT_MODEL_DEVICE_API_SIZE offsetof(solar_os_robot_api_v3_t, joint_command_input)

@@ -132,6 +132,26 @@ command. The control update starts pulses and makes the commanded position
 available to the model. Joint status reports the commanded position separately
 from measured position. Disabling closes PWM and stops the signal.
 
+## Joint command streams
+
+Robot library 1.2.0 and compatible firmware publish
+`robot.joint.<name>.command` as a writable `f32` stream. Manual joints get
+their stream at creation and URDF joints get theirs on `robot start`. Position
+targets are in radians and velocity targets are in radians per second. Joints
+owned by a differential drive use the drive's linear and angular command streams.
+
+```text
+stream write robot.joint.pan.command 0.25 --rate 20 --duration 2
+osc bind pan receive robot.joint.pan.command /arm/pan
+```
+
+The joint worker takes the newest target and applies the joint's limits,
+calibration, and command watchdog. Refresh the target before its configured
+timeout. An open writer, such as an OSC receive binding, has exclusive command
+access. Close the writer to use `robot joint command` again. If a writer is
+still open when `robot stop` stops the outputs, close it and run `robot stop`
+again to finish removing the streams.
+
 ## Control and lifecycle
 
 Velocity joints use the OS PI/PID controller service with calibrated encoder
