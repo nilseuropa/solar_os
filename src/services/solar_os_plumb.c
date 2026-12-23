@@ -3,13 +3,6 @@
 
 #include "solar_os_plumb.h"
 
-#if defined(__has_include)
-#if __has_include("esp_log.h")
-#include "esp_log.h"
-#define PLUMB_HAS_ESP_LOG 1
-#endif
-#endif
-
 
 #include <stdio.h>
 #include <string.h>
@@ -1302,9 +1295,6 @@ static void plumb_seed_table(solar_os_plumb_t *plumb, const char *name,
     if (!plumb_under_root(plumb, name, strlen(name), path, sizeof(path))) {
         return;
     }
-#if defined(PLUMB_HAS_ESP_LOG)
-    ESP_LOGI("plumb_dbg", "seed check %s exists...", path);
-#endif
     bool exists = false;
     if (plumb->io->exists(plumb->io->user, path, &exists) != SOLAR_OS_PLUMB_OK ||
         exists) {
@@ -1382,15 +1372,6 @@ int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
      * drop file carries, resolved in memory. */
     char *text = plumb_dispatch_text;
     size_t used = 0;
-#if defined(PLUMB_HAS_ESP_LOG)
-    ESP_LOGI("plumb_dbg", "dispatch: to=%s url=%s path=%s wdir=%s pos=%s focus=%d",
-        request->to ? request->to : "-",
-        request->url ? request->url : "-",
-        request->path ? request->path : "-",
-        request->wdir ? request->wdir : "-",
-        request->position ? request->position : "-",
-        request->focus);
-#endif
     bool focus = request->focus;
     if (request->to != NULL) {
         used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used,
@@ -1429,17 +1410,8 @@ int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
     }
 
     solar_os_plumb_message_t message;
-#if defined(PLUMB_HAS_ESP_LOG)
-    ESP_LOGI("plumb_dbg", "dispatch text: [%.*s] len=%zu", (int)used, text,
-        used);
-#endif
     const solar_os_plumb_parse_status_t parse_status =
         solar_os_plumb_parse(text, used, &message);
-#if defined(PLUMB_HAS_ESP_LOG)
-    ESP_LOGI("plumb_dbg", "dispatch parse: len=%zu status=%d ts=%d", used,
-        (int)parse_status, (int)parse_status != SOLAR_OS_PLUMB_PARSE_OK
-            ? (int)parse_status : 0);
-#endif
     if (parse_status != SOLAR_OS_PLUMB_PARSE_OK) {
         return SOLAR_OS_PLUMB_ERR_MALFORMED;
     }
