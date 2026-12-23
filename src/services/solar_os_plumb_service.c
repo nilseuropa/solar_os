@@ -14,6 +14,7 @@
 #include "solar_os_sessions.h"
 #include "solar_os_storage.h"
 #include "solar_os_time.h"
+#include "esp_log.h"
 
 /* The on-demand dispatcher binding: no resident service, no polling. The
  * singleton below only holds the io/sessions bindings and the plumb root;
@@ -194,6 +195,10 @@ static solar_os_plumb_create_result_t plumb_session_create(void *user,
     };
     solar_os_native_display_app_result_v1_t result = {0};
     const int created = plumb_sessions_api->open_display_app(&request, &result);
+    if (created != SOLAR_OS_NATIVE_OK) {
+        ESP_LOGW("plumb_dbg", "launch %s failed: err=%d busy=%s deferred=%d",
+            app_name, created, result.busy_owner, result.deferred);
+    }
     return created == SOLAR_OS_NATIVE_OK ? SOLAR_OS_PLUMB_CREATE_OK
                                          : SOLAR_OS_PLUMB_CREATE_FAILED;
 }

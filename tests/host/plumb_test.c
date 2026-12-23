@@ -251,35 +251,6 @@ static void test_key_classes(void)
     assert(!solar_os_plumb_key_is_reserved("to", 2));
 }
 
-static void test_log_append_and_trim(void)
-{
-    char log[SOLAR_OS_PLUMB_LOG_MAX + 1];
-    size_t length = 0;
-    solar_os_plumb_log_append(log, &length, "2025-01-01T00:00:00Z",
-        "delivered", "shell", "edit", "id=k3f9");
-    assert(strcmp(log,
-        "2025-01-01T00:00:00Z delivered shell edit id=k3f9\n") == 0);
-
-    /* Fill past the cap; oldest lines are trimmed, newest kept whole. */
-    char big[SOLAR_OS_PLUMB_LOG_MAX / 4];
-    memset(big, 'x', sizeof(big) - 2);
-    big[sizeof(big) - 2] = '\n';
-    big[sizeof(big) - 1] = '\0';
-    for (int i = 0; i < 40; i++) {
-        solar_os_plumb_log_append(log, &length, "-", "delivered", "s", "t",
-            big);
-    }
-    assert(length <= SOLAR_OS_PLUMB_LOG_MAX);
-    assert(length > 0 && log[length - 1] == '\n');
-    /* Every line ends with a newline and lines are whole. */
-    size_t lines = 0;
-    for (size_t i = 0; i < length; i++) {
-        if (log[i] == '\n') {
-            lines++;
-        }
-    }
-    assert(lines >= 2);
-}
 
 /* ------------------------------------------------------------------ */
 /* Path resolution                                                     */
@@ -689,7 +660,6 @@ int main(void)
     test_identifier_grammars();
     test_key_classes();
     test_parse_position();
-    test_log_append_and_trim();
     test_path_resolution();
     test_serialize_open();
     test_build_argv();

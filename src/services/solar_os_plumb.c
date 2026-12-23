@@ -1360,6 +1360,12 @@ void solar_os_plumb_init(solar_os_plumb_t *plumb,
     plumb_seed_table(plumb, "targets", plumb_default_targets);
 }
 
+/* Dispatch runs serialized in the runtime loop, so the scratch lives here
+ * instead of the caller's stack: the message text, the table text and the
+ * parsed tables together would overflow an 8-12 KiB task stack. */
+static char plumb_dispatch_text[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
+static char plumb_dispatch_tables[SOLAR_OS_PLUMB_TABLE_TEXT_MAX];
+
 int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
     const solar_os_plumb_request_v1_t *request,
     solar_os_plumb_result_v1_t *result)
@@ -1373,7 +1379,7 @@ int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
 
     /* Build the message text from the request fields: the same grammar a
      * drop file carries, resolved in memory. */
-    char text[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
+    char *text = plumb_dispatch_text;
     size_t used = 0;
     bool focus = request->focus;
     if (request->to != NULL) {
@@ -1423,7 +1429,7 @@ int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
      * the next handoff without any resident state. */
     solar_os_plumb_table_t table = {0};
     char table_path[SOLAR_OS_PLUMB_ROOT_MAX + 16];
-    char table_text[2048];
+    char *table_text = plumb_dispatch_tables;
     size_t table_len = 0;
     if (plumb_under_root(plumb, "routes", 6, table_path, sizeof(table_path)) &&
         plumb->io->read(plumb->io->user, table_path, table_text,

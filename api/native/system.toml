@@ -4974,110 +4974,23 @@ review = "f34688958266ad928be6b478b73f0950d9b40de6b1b235b9b2856c26ff9a1a6d"
 reason = "The OS exposes the current launch working directory through the existing application service."
 review = "79421d9d6464b818a7074f098aeff8732b0a05d40094182643dd444a8e6b590c"
 
-[internal.solar_os_plumb_build_argv]
-reason = "Session launch encodes workspace-relative argv deep links for targets without the open-file convention."
-review = "d371c6a3691d071edfc22e8d41b7987defa5551a252b5cc7e5c95995a7087fe3"
 
 
-[internal.solar_os_plumb_find]
-reason = "The request parser reads key values inside the core; producers use the documented request fields."
-review = "aa865d415e385d59f96226633eaf26d6e80e2389df2efd62a756567e6cfb3917"
 
 
-[internal.solar_os_plumb_find_target]
-reason = "Resolution looks targets up inside the core; applications register through the targets file."
-review = "27eea774bb6298d1b9f7e1742241fb14acd12e29f9f161fcf44947d50ec81d20"
 
 
-[internal.solar_os_plumb_init]
-reason = "The dispatcher binds the io vtables on first handoff; no external producer owns a plumb handle."
-review = "0cf8fbbe293308bbcc901eb216f4911c08145be9e3202803c491b65a0b5c854b"
 
 
-[internal.solar_os_plumb_key_is_reserved]
-reason = "Validation of the fixed reserved key set happens inside the parser."
-review = "69fbe08353f5b59c1e22006c40b8e0ff78ffcafff243e502743ed7888364fb97"
 
 
-[internal.solar_os_plumb_key_is_transport]
-reason = "The parser decides which keys survive delivery inside the core."
-review = "888e72c38a4b76ff053ba284c19ef14318adeb7ba79ed95f3870c53ede325b92"
 
 
-[internal.solar_os_plumb_nonce_valid]
-reason = "The parser validates id nonce syntax inside the core."
-review = "5773adec00fe1eb98d65d9e744ca945a25e75d5044e282d11bacae36e9b587cf"
 
 
-[internal.solar_os_plumb_parse]
-reason = "The dispatcher parses request text inside the core; producers only write the request fields."
-review = "e2aed691726bb9c9b594e21673299893d0facc76b7d280e8e659ffd0b17d3744"
 
 
-[internal.solar_os_plumb_parse_position]
-reason = "The core classifies position handoff arguments for the editor."
-review = "fe52b5ffc8984c7112b39a678963397013f13688f246e95ccb08441be311308b"
 
 
-[internal.solar_os_plumb_parse_routes]
-reason = "The dispatcher loads /.plumb/routes per handoff inside the core; operators edit the file."
-review = "4e9a985f35074d7237da11ade93da915e4413903fb363f54389f355986b2e73f"
 
 
-[internal.solar_os_plumb_parse_targets]
-reason = "The dispatcher loads /.plumb/targets per handoff inside the core; operators edit the file."
-review = "3cac1a1b7e4f2b5eef08cc55bc8f81244fb207c13491b4d175cc88c06fc5b0b1"
-
-
-[internal.solar_os_plumb_resolve]
-reason = "Dispatch resolution runs inside the core; producers observe only the verdict."
-review = "47acb3f0c10c35c9290ed768e1e4c3d8b05facfde02329a07eceff4891deadb2"
-
-
-[internal.solar_os_plumb_resolve_path]
-reason = "Path resolution and normalization run inside the core."
-review = "51d07489636a8baaf9691fe498d17118b9b2602103dd4953c7c4415792c86d53"
-
-
-[internal.solar_os_plumb_route_extension]
-reason = "The core consults its loaded routing table; operators edit /.plumb/routes."
-review = "54314bd31ea2f3c10028559d5befc5a23dea9a52ec97110adfeb4a90533b2e70"
-
-
-[internal.solar_os_plumb_route_scheme]
-reason = "The core consults its loaded routing table; operators edit /.plumb/routes."
-review = "6fb74fb609ebaf101eb6312ce7770ea3ce874458a142d8147242234d1d8135b3"
-
-
-[internal.solar_os_plumb_sender_valid]
-reason = "The parser validates sender names inside the core."
-review = "207006a4973fd46fe2db8c586eeb02919dfca3454f88e95ffe1786d24e4168c5"
-
-
-[internal.solar_os_plumb_serialize_open]
-reason = "Delivery re-serializes the open request inside the core; targets read the staged open file."
-review = "0b03c1e7bbf521146415c5821e95af94e88fecf7483df29738ce2499de329012"
-
-
-[internal.solar_os_plumb_service]
-reason = "The service singleton binds the dispatcher to the filesystem and session vtables on first handoff."
-review = "8649e5d7701e21e1205973732e57418978d0ff1d6c8a94ad10f5c77334629d8c"
-
-
-[internal.solar_os_plumb_shell_command]
-reason = "The shell command surface wraps the core; the manual-documented plumb command is the producer interface."
-review = "860855994c00736ea778db988157f040647806ed0cff75fe765c89825a5b4141"
-
-
-[internal.solar_os_plumb_target_valid]
-reason = "The parser validates target names inside the core; operators edit /.plumb/targets."
-review = "4aead92c54473e9276d3d53e486edf402f12bba9d73d5a4bdb350f795516f090"
-
-
-[internal.solar_os_plumb_verdict_name]
-reason = "The core names verdicts for the shell report; the vocabulary is documented, not an ABI operation."
-review = "5019621c6f7d7f4ceb8341c6f080c0c24346f1b45eba13af8f284273ebfc26a2"
-
-[internal.solar_os_plumb_dispatch]
-reason = "The on-demand dispatch is the core's own entry point; native modules hand off through the request surface."
-review = "a26867425044b2243fe30d0921a8538a95392a343b089ab2e333492e4391515f"

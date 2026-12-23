@@ -48,6 +48,8 @@ extern "C" {
 #define SOLAR_OS_PLUMB_SCHEME_MAX 32
 #define SOLAR_OS_PLUMB_ROUTE_TOKEN_MAX 32
 #define SOLAR_OS_PLUMB_OPEN_DIR_MAX 160
+/* Shared dispatch scratch: the routing-table text buffer. */
+#define SOLAR_OS_PLUMB_TABLE_TEXT_MAX 2048
 
 /* Verdicts, in log-line order of definition. */
 typedef enum {
