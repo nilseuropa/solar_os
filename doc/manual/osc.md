@@ -2,7 +2,7 @@
 id = "osc"
 title = "Open Sound Control"
 section = "network"
-summary = "Receive scalar stream commands, control live parameters and publish named OSC bindings over UDP"
+summary = "Discover streams and parameters, receive commands and publish named OSC bindings over UDP"
 aliases = ["open-sound-control"]
 keywords = "osc open sound control udp synth funcgen parameter stream event control binding telemetry"
 packages_any = ["service_osc", "job_osc"]
@@ -117,6 +117,49 @@ Stopping OSC releases writers without sending an extra value; the target's
 hold/stop/watchdog policy applies. Stop OSC before stopping a robot whose
 streams it holds. Failed closes retain the binding and handle for retry with
 `osc unbind` or `osc clear`.
+
+## Registry discovery
+
+The running OSC job answers standalone queries on its listening UDP port.
+Replies go to the IP address and source port of the requester, independently
+of the configured outbound target. The `peer=` filter and inbound packet
+rate limit apply to queries too. Discovery reads live registry metadata
+without opening streams, claiming writers or invoking parameter providers.
+
+| Request address | Type tags | Arguments | Reply address |
+|---|---|---|---|
+| `/solaros/query/node` | `,i` | request ID | `/solaros/reply/node` |
+| `/solaros/query/streams` | `,ii` | request ID, zero-based index | `/solaros/reply/streams` |
+| `/solaros/query/streams` | `,is` | request ID, stream ID | `/solaros/reply/streams` |
+| `/solaros/query/parameters` | `,ii` | request ID, zero-based index | `/solaros/reply/parameters` |
+| `/solaros/query/parameters` | `,is` | request ID, dotted parameter path | `/solaros/reply/parameters` |
+
+The node reply has tags `,iisii` and contains the echoed request ID,
+registry query version (currently 1), hostname, stream count and parameter
+count. All stream and parameter replies begin with three int32 values.
+These are the echoed request ID, the queried index (−1 for a named lookup)
+and the current registry count. A missing entry returns just these three
+values. Enumerate indices from zero, or query an exact ID or path. Each
+query receives one reply of at most 512 bytes, so it can be retried
+independently. Registry counts and indices reflect the live registry and
+may change between queries.
+
+Stream descriptors append the following arguments in order.
+
+| Type tags | Fields |
+|---|---|
+| `ssssssssss` | ID, provider, device, type, direction, sharing, format, unit, summary, current owner |
+| `iiff` | Active handles, scalar-range available (0 or 1), minimum, maximum |
+| `siiii` | Audio sample format, sample rate, channels, bits per sample, frames per block |
+| `siii` | Video codec, width, height, JPEG quality |
+
+Media-specific fields use empty strings or zero for other stream types.
+The minimum and maximum are zero when the scalar-range flag is zero.
+
+Parameter descriptors append six strings followed by three float32 arguments
+(`ssssssfff`). These are the path, owner, name, label, unit, curve, minimum,
+maximum and step. Use the returned dotted path to construct the parameter write
+address described above.
 
 ## Sending from the shell
 

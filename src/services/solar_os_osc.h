@@ -39,6 +39,12 @@ esp_err_t solar_os_osc_dispatch_packet(
     const uint8_t *packet,
     size_t packet_len,
     solar_os_osc_dispatch_result_t *result);
+/* Answer a standalone registry query. ESP_ERR_NOT_FOUND means this is an
+ * ordinary OSC packet. A query for an absent entry returns a header-only
+ * response. The reply may reuse the request buffer. */
+esp_err_t solar_os_osc_query_packet(const uint8_t *packet, size_t packet_len,
+                                    uint8_t *reply, size_t reply_capacity,
+                                    size_t *reply_len);
 esp_err_t solar_os_osc_encode_float(const char *address,
                                     float value,
                                     uint8_t *packet,

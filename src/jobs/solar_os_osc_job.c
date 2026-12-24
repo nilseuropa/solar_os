@@ -42,6 +42,9 @@ typedef struct {
     uint32_t inbound_unknown;
     uint32_t inbound_rejected;
     uint32_t inbound_malformed;
+    uint32_t queries;
+    uint32_t query_replies;
+    uint32_t query_errors;
     uint32_t outbound_messages;
     uint32_t outbound_failures;
     uint32_t source_failures;
@@ -247,6 +250,7 @@ static void osc_sample_bindings(uint64_t now_ms)
 static void osc_receive_packet(uint8_t *packet,
                                size_t packet_len,
                                bool truncated,
+                               const struct sockaddr_in *source,
                                const char *source_address,
                                uint64_t now_ms,
                                uint64_t *window_second,
@@ -265,6 +269,27 @@ static void osc_receive_packet(uint8_t *packet,
     if ((*window_packets)++ >= OSC_JOB_PACKET_RATE_MAX) {
         osc_job.inbound_rate_limited++;
         return;
+    }
+    if (!truncated) {
+        size_t reply_len;
+        const esp_err_t query = solar_os_osc_query_packet(packet, packet_len,
+            packet, SOLAR_OS_OSC_PACKET_MAX, &reply_len);
+        if (query != ESP_ERR_NOT_FOUND) {
+            ++osc_job.queries;
+            if (query != ESP_OK) {
+                ++osc_job.inbound_malformed;
+                ++osc_job.query_errors;
+                osc_job.last_error = query;
+            } else if (sendto(osc_job.socket_fd, packet, reply_len, 0,
+                               (const struct sockaddr *)source, sizeof(*source)) ==
+                       (ssize_t)reply_len) {
+                ++osc_job.query_replies;
+            } else {
+                ++osc_job.query_errors;
+                osc_job.last_error = ESP_FAIL;
+            }
+            return;
+        }
     }
     solar_os_osc_dispatch_result_t result = {0};
     const esp_err_t err = truncated ? ESP_ERR_INVALID_SIZE :
@@ -312,7 +337,7 @@ static void osc_job_worker(void *arg)
                     sizeof(packet) : (size_t)received;
                 osc_receive_packet(packet, packet_len,
                                    (size_t)received > sizeof(packet),
-                                   source_address, now_ms,
+                                   &source, source_address, now_ms,
                                    &window_second, &window_packets);
             } else if (received < 0 && osc_job.running) {
                 osc_job.last_error = ESP_FAIL;
@@ -447,6 +472,9 @@ void solar_os_osc_job_print_status(solar_os_context_t *ctx)
         (unsigned)osc_job.outbound_failures,
         (unsigned)osc_job.source_failures,
         (unsigned)solar_os_osc_binding_count());
+    solar_os_shell_io_printf(io, "  discovery: queries=%u replies=%u errors=%u\n",
+        (unsigned)osc_job.queries, (unsigned)osc_job.query_replies,
+        (unsigned)osc_job.query_errors);
     const size_t count = solar_os_osc_binding_count();
     for (size_t i = 0; i < count; i++) {
         solar_os_osc_binding_info_t binding;
@@ -476,7 +504,7 @@ void solar_os_osc_job_print_status(solar_os_context_t *ctx)
 
 const solar_os_job_t solar_os_osc_job = {
     .name = "osc",
-    .summary = "OSC parameter control and outbound bindings",
+    .summary = "OSC control, stream bindings and registry queries",
     .kind = SOLAR_OS_JOB_KIND_BACKGROUND,
     .start = osc_job_start,
     .stop = osc_job_stop,

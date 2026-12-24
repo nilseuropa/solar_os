@@ -10,6 +10,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class OscReceiveTest(unittest.TestCase):
+    def test_registry_queries_reply_to_requester(self):
+        source = (ROOT / "src/jobs/solar_os_osc_job.c").read_text()
+        receive = production_functions(source, ("osc_receive_packet",))
+        fixture = (ROOT / "tests/host/osc_query_udp_test.inc").read_text().replace("/* RECEIVE */", receive)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            (path / "test.c").write_text(fixture)
+            subprocess.run([
+                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1",
+                "-include", str(ROOT / "tests/host/compat.h"),
+                "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"),
+                "-I" + str(ROOT / "src"), "-I" + str(ROOT / "include"), str(path / "test.c"),
+                str(ROOT / "src/services/solar_os_osc.c"),
+                str(ROOT / "src/services/solar_os_native_network.c"),
+                str(ROOT / "src/services/solar_os_parameters.c"),
+                str(ROOT / "src/services/solar_os_stream.c"), "-lm", "-o", str(path / "test"),
+            ], check=True)
+            subprocess.run([str(path / "test")], check=True)
+
     def test_shell_with_real_streams_and_service(self):
         source = (ROOT / "src/shell/solar_os_shell_osc.c").read_text()
         source = source.replace('#include "solar_os_shell_osc_send.inc"',

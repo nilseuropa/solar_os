@@ -4961,3 +4961,7 @@ review = "79421d9d6464b818a7074f098aeff8732b0a05d40094182643dd444a8e6b590c"
 [internal.solar_os_robot_model_get_joint_state]
 reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
 review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
+
+[internal.solar_os_osc_query_packet]
+reason = "The OSC job encodes discovery responses from the existing stream, parameter and identity services."
+review = "8ad77c8a68acb4851e5297cbfc511fdc92daaf95e91994c6abb83e23dd32f8de"

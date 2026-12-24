@@ -577,8 +577,8 @@ when its queue is idle.
 
 ## osc
 
-OSC 1.0 IPv4 UDP adapter for incoming native-parameter writes, named scalar
-stream receive bindings, and outbound stream, event-stream or control bindings.
+OSC 1.0 IPv4 UDP adapter for native-parameter writes, scalar stream commands,
+outbound stream or control bindings, and read-only node and registry queries.
 
 ```text
 job start osc [listen=port] [target=host:port] [peer=ipv4]
@@ -594,7 +594,10 @@ The worker owns one UDP socket and a 6 KiB internal stack. It accepts packets
 up to 512 bytes, at most eight parameter or mapped stream updates per packet, immediate bundles
 only, and at most 100 accepted packets per second. Detailed status includes the
 listener, target, peer filter, inbound apply/error counters, outbound
-send/source errors, and the current binding count.
+send/source errors, discovery replies and errors, and the current binding count.
+
+Clients can query the node and enumerate or look up the live stream and
+parameter registries on the same UDP port. See [Registry discovery](osc.md#registry-discovery).
 
 Receive bindings acquire scalar writers on the first valid packet. Stop releases
 those writers without sending another value; each target retains its own
