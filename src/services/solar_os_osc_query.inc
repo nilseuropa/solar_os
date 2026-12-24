@@ -1,13 +1,13 @@
 /* Registry discovery uses ordinary, bounded OSC messages. Every query has an
  * opaque int32 correlation ID and produces at most one response. */
-typedef struct {
-    char type;
-    union {
-        int32_t integer;
-        const char *string;
-        float real;
-    };
-} osc_query_arg_t;
+typedef solar_os_osc_query_arg_t osc_query_arg_t;
+
+static const char *const osc_query_paths[] = {
+    OSC_QUERY_NODE, OSC_QUERY_STREAMS, OSC_QUERY_PARAMETERS,
+};
+static const char *const osc_reply_paths[] = {
+    "/solaros/reply/node", "/solaros/reply/streams", "/solaros/reply/parameters",
+};
 
 #define OSC_QUERY_INT(value) { .type = 'i', .integer = (int32_t)(value) }
 #define OSC_QUERY_STRING(value) { .type = 's', .string = (value) }
@@ -194,6 +194,80 @@ esp_err_t solar_os_osc_query_packet(const uint8_t *packet, size_t packet_len,
 
     return stream ? osc_query_stream(request, index, name, reply, reply_capacity, reply_len) :
         osc_query_parameter(request, index, name, reply, reply_capacity, reply_len);
+}
+
+esp_err_t solar_os_osc_query_request(solar_os_osc_query_kind_t kind, int32_t request_id,
+                                    int32_t index, const char *name, uint8_t *packet,
+                                    size_t capacity, size_t *bytes)
+{
+    if (bytes == NULL) return ESP_ERR_INVALID_ARG;
+    *bytes = 0;
+    if (packet == NULL || (unsigned)kind >= OSC_QUERY_COUNT(osc_query_paths) ||
+        (kind == SOLAR_OS_OSC_QUERY_NODE && name != NULL) ||
+        (kind != SOLAR_OS_OSC_QUERY_NODE && name == NULL && index < 0))
+        return ESP_ERR_INVALID_ARG;
+    if (capacity > SOLAR_OS_OSC_PACKET_MAX) capacity = SOLAR_OS_OSC_PACKET_MAX;
+    if (name != NULL) {
+        const size_t max = kind == SOLAR_OS_OSC_QUERY_STREAMS ?
+            SOLAR_OS_STREAM_ID_MAX : SOLAR_OS_PARAMETER_PATH_MAX;
+        if (name[0] == '\0' || strnlen(name, max) == max) return ESP_ERR_INVALID_ARG;
+        const osc_query_arg_t args[] = { OSC_QUERY_INT(request_id), OSC_QUERY_STRING(name) };
+        return osc_query_encode(osc_query_paths[kind], args, OSC_QUERY_COUNT(args),
+                                packet, capacity, bytes);
+    }
+    const osc_query_arg_t args[] = { OSC_QUERY_INT(request_id), OSC_QUERY_INT(index) };
+    const size_t count = kind == SOLAR_OS_OSC_QUERY_NODE ? 1U : OSC_QUERY_COUNT(args);
+    return osc_query_encode(osc_query_paths[kind], args, count, packet, capacity, bytes);
+}
+
+esp_err_t solar_os_osc_query_reply(solar_os_osc_query_kind_t kind, int32_t request_id,
+                                  const uint8_t *packet, size_t bytes,
+                                  solar_os_osc_query_reply_t *reply)
+{
+    if (reply == NULL) return ESP_ERR_INVALID_ARG;
+    reply->count = 0;
+    if ((unsigned)kind >= OSC_QUERY_COUNT(osc_reply_paths) || packet == NULL ||
+        bytes == 0U || bytes > SOLAR_OS_OSC_PACKET_MAX) return ESP_ERR_INVALID_ARG;
+
+    size_t offset = 0, length = 0;
+    const char *address, *types;
+    if (osc_read_string(packet, bytes, &offset, &address, &length) != ESP_OK)
+        return ESP_ERR_INVALID_RESPONSE;
+    if (strcmp(address, osc_reply_paths[kind]) != 0) return ESP_ERR_NOT_FOUND;
+    if (osc_read_string(packet, bytes, &offset, &types, &length) != ESP_OK ||
+        length < 2U || types[0] != ',' || types[1] != 'i' || bytes - offset < 4U)
+        return ESP_ERR_INVALID_RESPONSE;
+    if ((int32_t)osc_read_u32(packet + offset) != request_id) return ESP_ERR_NOT_FOUND;
+
+    const char *full = kind == SOLAR_OS_OSC_QUERY_NODE ? ",iisii" :
+        kind == SOLAR_OS_OSC_QUERY_STREAMS ? ",iii" "ssssssssss" "iiff" "siiii" "siii" :
+        ",iiissssssfff";
+    if (strcmp(types, full) != 0 &&
+        (kind == SOLAR_OS_OSC_QUERY_NODE || strcmp(types, ",iii") != 0))
+        return ESP_ERR_INVALID_RESPONSE;
+    const size_t count = length - 1U;
+    if (count > SOLAR_OS_OSC_QUERY_REPLY_ARGS) return ESP_ERR_INVALID_SIZE;
+    for (size_t i = 0; i < count; ++i) {
+        osc_query_arg_t *arg = &reply->args[i];
+        arg->type = types[i + 1U];
+        if (arg->type == 's') {
+            if (osc_read_string(packet, bytes, &offset, &arg->string, &length) != ESP_OK)
+                return ESP_ERR_INVALID_RESPONSE;
+        } else {
+            if (bytes - offset < 4U) return ESP_ERR_INVALID_RESPONSE;
+            const uint32_t raw = osc_read_u32(packet + offset);
+            offset += 4U;
+            if (arg->type == 'f') {
+                memcpy(&arg->real, &raw, sizeof(raw));
+                if (!isfinite(arg->real)) return ESP_ERR_INVALID_RESPONSE;
+            } else {
+                arg->integer = (int32_t)raw;
+            }
+        }
+    }
+    if (offset != bytes) return ESP_ERR_INVALID_RESPONSE;
+    reply->count = count;
+    return ESP_OK;
 }
 
 #undef OSC_QUERY_INT

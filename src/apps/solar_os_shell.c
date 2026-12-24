@@ -1266,8 +1266,9 @@ static const char * const encoder_keys[] = {"ppr","gear_ratio","polarity","encod
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
 static const char * const osc_subcommands[] = {
-    "bindings", "bind", "unbind", "clear", "send",
+    "bindings", "bind", "unbind", "clear", "send", "query",
 };
+static const char * const osc_query_types[] = {"node", "streams", "parameters"};
 static const char * const osc_source_types[] = {"stream", "control", "receive"};
 static const char * const osc_receive_options[] = {"arg=0","arg=1","arg=2","arg=3","arg=4","arg=5","arg=6","arg=7"};
 #endif
@@ -2857,6 +2858,7 @@ static const char * const path_control_parameter_set[] = {"control", "parameter"
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
 static const char * const path_osc[] = {"osc"};
+static const char * const path_osc_query[] = {"osc", "query", SHELL_COMPLETION_ANY};
 static const char * const path_osc_bind_type[] = {
     "osc", "bind", SHELL_COMPLETION_ANY
 };
@@ -4182,6 +4184,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
     SHELL_COMPLETION_STATIC(path_osc, osc_subcommands),
+    SHELL_COMPLETION_STATIC(path_osc_query, osc_query_types),
     SHELL_COMPLETION_STATIC(path_osc_bind_type, osc_source_types),
     SHELL_COMPLETION_STREAMS(path_osc_bind_stream),
     SHELL_COMPLETION_CONTROLS(path_osc_bind_control),

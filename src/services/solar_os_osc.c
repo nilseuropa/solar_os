@@ -1,4 +1,5 @@
 #include "solar_os_osc.h"
+#include "solar_os_osc_framing.h"
 #include "solar_os_sync.h"
 
 #include <math.h>
@@ -340,18 +341,18 @@ void solar_os_osc_binding_note_sent(uint32_t id, uint64_t now_ms)
     xSemaphoreGive(osc_mutex);
 }
 
-static uint32_t osc_read_u32(const uint8_t *data)
+void solar_os_osc_bindings_resend_scalars(void)
 {
-    return ((uint32_t)data[0] << 24U) | ((uint32_t)data[1] << 16U) |
-           ((uint32_t)data[2] << 8U) | (uint32_t)data[3];
-}
-
-static void osc_write_u32(uint8_t *data, uint32_t value)
-{
-    data[0] = (uint8_t)(value >> 24U);
-    data[1] = (uint8_t)(value >> 16U);
-    data[2] = (uint8_t)(value >> 8U);
-    data[3] = (uint8_t)value;
+    if (osc_ensure_mutex() != ESP_OK) return;
+    xSemaphoreTake(osc_mutex, portMAX_DELAY);
+    for (size_t i = 0; i < SOLAR_OS_OSC_BINDING_MAX; ++i) {
+        osc_binding_slot_t *slot = &osc_bindings[i];
+        if (slot->active && slot->info.config.direction == SOLAR_OS_OSC_SEND &&
+            slot->info.config.value_type == SOLAR_OS_OSC_VALUE_SCALAR) {
+            slot->info.has_sent_value = false;
+        }
+    }
+    xSemaphoreGive(osc_mutex);
 }
 
 static esp_err_t osc_read_string(const uint8_t *packet,

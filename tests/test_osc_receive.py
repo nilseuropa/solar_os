@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class OscReceiveTest(unittest.TestCase):
     def test_registry_queries_reply_to_requester(self):
         source = (ROOT / "src/jobs/solar_os_osc_job.c").read_text()
-        receive = production_functions(source, ("osc_receive_packet",))
+        receive = production_functions(source, ("osc_receive_packet", "osc_udp_receive"))
         fixture = (ROOT / "tests/host/osc_query_udp_test.inc").read_text().replace("/* RECEIVE */", receive)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
@@ -22,7 +22,8 @@ class OscReceiveTest(unittest.TestCase):
                 "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"),
-                "-I" + str(ROOT / "src"), "-I" + str(ROOT / "include"), str(path / "test.c"),
+                "-I" + str(ROOT / "src"), "-I" + str(ROOT / "src/jobs"),
+                "-I" + str(ROOT / "include"), str(path / "test.c"),
                 str(ROOT / "src/services/solar_os_osc.c"),
                 str(ROOT / "src/services/solar_os_native_network.c"),
                 str(ROOT / "src/services/solar_os_parameters.c"),
@@ -34,6 +35,8 @@ class OscReceiveTest(unittest.TestCase):
         source = (ROOT / "src/shell/solar_os_shell_osc.c").read_text()
         source = source.replace('#include "solar_os_shell_osc_send.inc"',
             (ROOT / "src/shell/solar_os_shell_osc_send.inc").read_text())
+        source = source.replace('#include "solar_os_shell_osc_query.inc"',
+            (ROOT / "src/shell/solar_os_shell_osc_query.inc").read_text())
         source = "\n".join(line for line in source.splitlines() if not line.startswith("#include"))
         common = (ROOT / "src/shell/solar_os_shell_common.c").read_text()
         source = production_functions(common, ("solar_os_shell_parse_size_arg",)) + "\n" + source
@@ -57,10 +60,10 @@ class OscReceiveTest(unittest.TestCase):
     def test_receive_completion(self):
         source = (ROOT / "src/apps/solar_os_shell.c").read_text()
         tables = "\n".join(re.findall(
-            r"^static const char \* const (?:osc_source_types|osc_receive_options|path_osc_bind_type|path_osc_bind_receive|path_osc_receive_options)\[\] = .*?;",
+            r"^static const char \* const (?:osc_source_types|osc_query_types|osc_receive_options|path_osc_query|path_osc_bind_type|path_osc_bind_receive|path_osc_receive_options)\[\] = .*?;",
             source, re.M | re.S))
         rules = "\n".join(re.findall(
-            r"^    SHELL_COMPLETION_(?:STATIC|SCALAR_SINKS)\((?:path_osc_bind_type|path_osc_bind_receive|path_osc_receive_options)[^\n]+",
+            r"^    SHELL_COMPLETION_(?:STATIC|SCALAR_SINKS)\((?:path_osc_query|path_osc_bind_type|path_osc_bind_receive|path_osc_receive_options)[^\n]+",
             source, re.M))
         macros = []
         lines = source.splitlines()
@@ -114,6 +117,8 @@ static void check(const char *line,const char *expected){
     if(strcmp(state.values,expected)){fprintf(stderr,"%s: %s\n",line,state.values);assert(false);}
 }
 int main(void){
+    check("osc query bot:9000 ","node|streams|parameters");
+    check("osc query tcp://bot:9000 p","parameters");
     check("osc bind base ","stream|control|receive");
     check("osc bind base re","receive");
     check("osc bind base receive ","drive.linear|motor");
