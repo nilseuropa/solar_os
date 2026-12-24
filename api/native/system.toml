@@ -2516,6 +2516,115 @@ solar_os_http_same_origin = ["http.same_origin"]
 solar_os_http_redirect_status = ["http.redirect_status"]
 solar_os_http_redirect_url = ["http.redirect_url"]
 
+[internal.solar_os_plumb_build_argv]
+reason = "Core argv staging for session launches; producers pass request structs, not argv arrays."
+review = "45462e9241b4700e9ff08b5504b6c085ca796cfc1a6ecbd65a92704ade6f375c"
+
+
+[internal.solar_os_plumb_dispatch]
+reason = "On-demand dispatcher entry used by the shell command and the native service binding; producers do not link against it."
+review = "5c053b9d1366f2afeb9e8d6cb350c2a93056fe7d3ad4c3245b2285135fe8c674"
+
+
+[internal.solar_os_plumb_find]
+reason = "Internal table lookup shared by dispatch and the shell surface."
+review = "f0cbfcf0e0870b5e4d39e38dc3bdaed6ff024df53b9451b14d6fee1e4bc21d16"
+
+
+[internal.solar_os_plumb_find_target]
+reason = "Internal target lookup shared by dispatch and the shell surface."
+review = "8b7ffed7a75ea44848b48a42b2418bd726883a4a205b5ffcb5cf631f5bfb6d12"
+
+
+[internal.solar_os_plumb_init]
+reason = "Core binds the dispatcher to the filesystem and session services during boot."
+review = "e49044a2f2b7c44b10e1825b925912d496f60679db8c22990819fd794185ca74"
+
+
+[internal.solar_os_plumb_key_is_reserved]
+reason = "Internal message-key validation used by the parser."
+review = "ee15d286729a86f1b8799c8c97d5dd81ef45da4ea9b0b03363ccfacfba46d509"
+
+
+[internal.solar_os_plumb_key_is_transport]
+reason = "Internal message-key classification used by the parser."
+review = "ccb8954512a84ec877434fb928465b614e54e957b9e99bf382cab58b5a5f016a"
+
+
+[internal.solar_os_plumb_nonce_valid]
+reason = "Internal session-nonce validation used by the parser."
+review = "2e66733da19139d14b097a604c01d2a6aeb978da57c8884a76c93daacaa9b0a4"
+
+
+[internal.solar_os_plumb_parse]
+reason = "Internal message parser shared by dispatch and the shell surface."
+review = "c940acb575fb0dc5c85323f24fc9c32f070015c3a1e229c60b317befc02ca0ff"
+
+
+[internal.solar_os_plumb_parse_position]
+reason = "Internal position-header parser used by the parser core."
+review = "c3671909b70b14b0cfed367caf66b60b241ce3f667e79d71bbc3cac356f1417e"
+
+
+[internal.solar_os_plumb_parse_routes]
+reason = "Internal routing-table parser used by dispatch."
+review = "43c54100461e5290aeddee039643e03b4cade5242c92784a611a2b1f4b67f83d"
+
+
+[internal.solar_os_plumb_parse_targets]
+reason = "Internal target-table parser used by dispatch."
+review = "36fe436f152b2db8afddbb0fcf1f42a2566145685ed6232e5a8293efa127e36e"
+
+
+[internal.solar_os_plumb_resolve]
+reason = "Internal resolver shared by dispatch and the shell surface."
+review = "0c37a9f81888ade73b6a4f34879962e4befe6694e9da0005dd6b4de248214dce"
+
+
+[internal.solar_os_plumb_resolve_path]
+reason = "Internal path resolver used by the resolver core."
+review = "30dc22fa9fef35af23eb8d4217cb715d6f3665f52f5dc4c86f48f96308cd586f"
+
+
+[internal.solar_os_plumb_route_extension]
+reason = "Internal extension routing used by the resolver core."
+review = "5150161529eeeac4457aa86a29475bee9ac72de8f32900bafb5b0317519e30b9"
+
+
+[internal.solar_os_plumb_route_scheme]
+reason = "Internal scheme routing used by the resolver core."
+review = "06fdca2da1a799f2b2035aac912339fdb204b94148bc4e3395d751db85c5954d"
+
+
+[internal.solar_os_plumb_sender_valid]
+reason = "Internal sender validation used by the parser."
+review = "750e6659ad6d9426b3181d6c8aaa72a01081ad88c319d54be480561683b0c281"
+
+
+[internal.solar_os_plumb_serialize_open]
+reason = "Internal open-file serialization used by delivery."
+review = "3f17cd242f0995f438f5d6f50882281396f8efe20ec278631a7ae15971dd0951"
+
+
+[internal.solar_os_plumb_service]
+reason = "Core service singleton consumed by the native ABI binding at boot."
+review = "f871c7d1d57b092f708c80801e140ed4917456489906b5fe34d7f5d6a05b6f34"
+
+
+[internal.solar_os_plumb_shell_command]
+reason = "Internal shell adapter over dispatch; operators use the shell command."
+review = "164ef836b1b701638eded330a4685b1861d95088fae6839811f9dc9cc0f77752"
+
+
+[internal.solar_os_plumb_target_valid]
+reason = "Internal target-name validation used by the parser."
+review = "3b7c1540b69af3396d2206afebb1a691b56fa40649e0bd415ef7cf393843aa95"
+
+
+[internal.solar_os_plumb_verdict_name]
+reason = "Internal verdict-to-text helper used by the shell surface."
+review = "ac4b3c66baa0ff36723bd86bb6927a21bca2372dcc4ebbd32e586460e127047e"
+
 [internal.solar_os_robot_model_get_joint_state]
 reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
 review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
