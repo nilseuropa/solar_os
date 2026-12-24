@@ -56,10 +56,22 @@ bool solar_os_task_can_create(uint32_t stack, solar_os_task_role_t role, bool ex
 { assert(!depth && stack == 4096 && role == SOLAR_OS_TASK_ROLE_BACKGROUND && !external); return can_create; }
 void solar_os_task_note_wait_queued(void) {}
 void solar_os_task_note_wait_finished(bool launched) { (void)launched; }
-size_t solar_os_job_registry_count(void) { return 0; }
-const solar_os_job_registry_entry_t *solar_os_job_registry_get(size_t i) { (void)i; return NULL; }
+/* Two built-in jobs: the longest accepted secret list, and one byte more. */
+static char builtin_secrets[2][SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX + 1];
+static const solar_os_job_t builtin_jobs[2] = {
+    {.name = "builtin", .secret_options = builtin_secrets[0]},
+    {.name = "builtin-long", .secret_options = builtin_secrets[1]},
+};
+static const solar_os_job_registry_entry_t builtin_entries[2] = {
+    {"builtin", "accepted", &builtin_jobs[0]},
+    {"builtin-long", "refused", &builtin_jobs[1]},
+};
+static unsigned errors_logged;
+size_t solar_os_job_registry_count(void) { return SOLAR_OS_JOBS_MAX; }
+const solar_os_job_registry_entry_t *solar_os_job_registry_get(size_t i)
+{ return i < SOLAR_OS_JOBS_MAX ? &builtin_entries[i] : NULL; }
 esp_err_t solar_os_log_write(solar_os_log_level_t level, const char *tag, const char *fmt, ...)
-{ (void)level; (void)tag; (void)fmt; return ESP_OK; }
+{ (void)tag; (void)fmt; assert(!depth); errors_logged += level == SOLAR_OS_LOG_LEVEL_ERROR; return ESP_OK; }
 int64_t esp_timer_get_time(void) { return 0; }
 const char *esp_err_to_name(esp_err_t error) { (void)error; return "test error"; }
 static esp_err_t start(solar_os_context_t *ctx, int argc, char **argv)
@@ -108,10 +120,18 @@ int main(void)
         solar_os_native_jobs_get_service("jobs", 1, sizeof(*api));
     assert(api && !solar_os_native_jobs_get_service("jobs", 2, 8));
     assert(!solar_os_native_jobs_get_service("jobs", 1, sizeof(*api) + 1));
+    char builtin_options[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
+    memset(builtin_secrets[0], 'x', SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX - 1U);
+    memset(builtin_secrets[1], 'x', SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX);
+    assert(api->count() == 1 && errors_logged == 1);
+    assert(solar_os_jobs_get_secret_options("builtin", builtin_options, sizeof(builtin_options)) &&
+        !strcmp(builtin_options, builtin_secrets[0]));
+    assert(!solar_os_jobs_get_secret_options("builtin-long", builtin_options, sizeof(builtin_options)));
+    assert(solar_os_jobs_start(NULL, "builtin-long", 0, NULL) == ESP_ERR_NOT_FOUND);
     register_job();
     solar_os_job_inspection_v1_t snapshot;
     assert(api->find_owner("job:dynamic", &snapshot) == SOLAR_OS_NATIVE_OK && snapshot.status.has_detail);
-    assert(snapshot.disposition == SOLAR_OS_JOB_START_READY && api->count() == 1);
+    assert(snapshot.disposition == SOLAR_OS_JOB_START_READY && api->count() == 2);
     char error[20];
     assert(api->error_detail("dynamic", error, sizeof(error)) && !strcmp(error, "test detail"));
     assert(api->print_detail("dynamic") == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
@@ -145,7 +165,7 @@ int main(void)
      * snapshot and memory preflight. Neither its descriptor nor request lives. */
     register_job(); assert(!solar_os_jobs_start(NULL,"dynamic",0,NULL)); assert(allocations == 1);
     can_create = true; exit_count = 0; hook_exit = 1; exit_hook = release_job;
-    job_retry_pending_start(0,NULL);
+    job_retry_pending_start(SOLAR_OS_JOBS_MAX,NULL);
     assert(!descriptor && !allocations && !exit_hook && starts == 1);
     /* Ordinary queued admission still runs exactly once. */
     char argument[512];
@@ -154,7 +174,7 @@ int main(void)
     char *args[] = {argument};
     register_job(); can_create = false; assert(!solar_os_jobs_start(NULL,"dynamic",1,args));
     memset(argument, 'y', sizeof(argument) - 1U);
-    can_create = true; job_retry_pending_start(0,NULL); assert(starts == 2 && !allocations);
+    can_create = true; job_retry_pending_start(SOLAR_OS_JOBS_MAX,NULL); assert(starts == 2 && !allocations);
     release_job(); assert(stops == 2 && !depth && !allocations);
     register_job();
     assert(api->start("dynamic", 0, NULL) == SOLAR_OS_NATIVE_OK);
@@ -192,17 +212,18 @@ int main(void)
     assert(solar_os_jobs_start(NULL,"dynamic",0,NULL) == ESP_OK);
     assert(solar_os_shutdown_request() == ESP_OK);
     assert(solar_os_jobs_start(NULL,"dynamic",0,NULL) == ESP_ERR_INVALID_STATE);
-    job_runtimes[0].state = SOLAR_OS_JOB_STOPPED;
-    job_runtimes[0].lifecycle_busy = true;
+    job_runtimes[SOLAR_OS_JOBS_MAX].state = SOLAR_OS_JOB_STOPPED;
+    job_runtimes[SOLAR_OS_JOBS_MAX].lifecycle_busy = true;
     assert(solar_os_jobs_prepare_shutdown(NULL) == ESP_ERR_NOT_FINISHED);
-    job_runtimes[0].lifecycle_busy = false;
-    job_runtimes[0].state = SOLAR_OS_JOB_RUNNING;
-    job_runtimes[0].callback_refs = 1;
+    job_runtimes[SOLAR_OS_JOBS_MAX].lifecycle_busy = false;
+    job_runtimes[SOLAR_OS_JOBS_MAX].state = SOLAR_OS_JOB_RUNNING;
+    job_runtimes[SOLAR_OS_JOBS_MAX].callback_refs = 1;
     assert(solar_os_jobs_prepare_shutdown(NULL) == ESP_ERR_NOT_FINISHED);
-    assert(stops == 3 && job_runtimes[0].state == SOLAR_OS_JOB_RUNNING);
-    job_runtimes[0].callback_refs = 0;
+    assert(stops == 3 && job_runtimes[SOLAR_OS_JOBS_MAX].state == SOLAR_OS_JOB_RUNNING);
+    job_runtimes[SOLAR_OS_JOBS_MAX].callback_refs = 0;
     assert(solar_os_jobs_prepare_shutdown(NULL) == ESP_OK);
     assert(stops == 4);
     release_job();
+    assert(api->count() == 1 && errors_logged == 1);
     puts("native job admission/unregister lifetime tests passed");
 }

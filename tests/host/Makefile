@@ -367,7 +367,7 @@ shutdown_test: shutdown_test.c $(ROOT)/src/services/solar_os_shutdown.c
 jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
 		$(ROOT)/src/services/solar_os_native_jobs.c $(ROOT)/src/solar_os_jobs.h \
 		$(ROOT)/include/solar_os_native_jobs_abi.h $(ROOT)/src/services/generated/native_jobs_dispatch.inc
-	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=0 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
+	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=2 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
 		-Ijobs_admission_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		$(filter-out $(ROOT)/src/solar_os_jobs.c,$(filter %.c,$^)) -Wl,--gc-sections -o $@
 LUA_DIR := $(ROOT)/components/lua/lua/src

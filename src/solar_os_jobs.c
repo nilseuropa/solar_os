@@ -283,9 +283,18 @@ static bool job_status_from_runtime(size_t index, solar_os_job_status_t *status)
     return true;
 }
 
+/* A longer list would be cut when it is read, and the value of a lost option
+ * would reach the shell history. Refuse the job instead. */
+static bool job_secret_options_fit(const solar_os_job_t *job)
+{
+    return job == NULL || job->secret_options == NULL ||
+        strlen(job->secret_options) < SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX;
+}
+
 esp_err_t solar_os_jobs_init(void)
 {
     esp_err_t ret = ESP_OK;
+    bool refused = false;
 
     portENTER_CRITICAL(&jobs_lock);
     if (!jobs_initialized) {
@@ -297,7 +306,12 @@ esp_err_t solar_os_jobs_init(void)
         }
 
         for (size_t i = 0; ret == ESP_OK && i < job_runtime_count; i++) {
-            job_runtimes[i].entry = solar_os_job_registry_get(i);
+            const solar_os_job_registry_entry_t *entry = solar_os_job_registry_get(i);
+            if (entry != NULL && !job_secret_options_fit(entry->job)) {
+                refused = true;
+                entry = NULL;
+            }
+            job_runtimes[i].entry = entry;
             job_runtimes[i].state = SOLAR_OS_JOB_STOPPED;
             job_runtimes[i].last_error = ESP_OK;
             if (job_runtimes[i].entry != NULL) {
@@ -309,6 +323,13 @@ esp_err_t solar_os_jobs_init(void)
         jobs_initialized = ret == ESP_OK;
     }
     portEXIT_CRITICAL(&jobs_lock);
+
+    for (size_t i = 0; refused && i < solar_os_job_registry_count(); i++) {
+        const solar_os_job_registry_entry_t *entry = solar_os_job_registry_get(i);
+        if (entry != NULL && !job_secret_options_fit(entry->job)) {
+            SOLAR_OS_LOGE("solar_os_jobs", "job %s refused: secret options are too long", entry->name);
+        }
+    }
     return ret;
 }
 
@@ -318,8 +339,7 @@ esp_err_t solar_os_jobs_register_dynamic(const char *name,
 {
     if (name == NULL || name[0] == '\0' || strlen(name) >= SOLAR_OS_JOB_NAME_MAX ||
         summary == NULL || strlen(summary) >= SOLAR_OS_JOB_SUMMARY_MAX ||
-        (job != NULL && job->secret_options != NULL &&
-         strlen(job->secret_options) >= SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX) ||
+        !job_secret_options_fit(job) ||
         job == NULL || job->name == NULL ||
         strcmp(name, job->name) != 0 || !job_has_start(job)) {
         return ESP_ERR_INVALID_ARG;
