@@ -64,6 +64,8 @@ static void diff_drive_integration_test(void)
     assert(solar_os_stream_unregister(collision.info.id)==ESP_OK);
     assert(solar_os_robot_start()==ESP_OK && solar_os_robot_joint_count()==2);
     assert(drive_info().state==SOLAR_OS_ROBOT_WAITING);
+    assert(solar_os_stream_get_info("robot.joint.dl_joint.command",&collision_info)==ESP_ERR_NOT_FOUND);
+    assert(solar_os_stream_get_info("robot.joint.dr_joint.command",&collision_info)==ESP_ERR_NOT_FOUND);
     assert(solar_os_robot_joint_command("dl_joint",1)==ESP_ERR_INVALID_STATE);
     float radius;assert(solar_os_parameter_get("diff_drive.base.wheel_radius",&radius)==ESP_OK && radius==.1f);
     assert(solar_os_parameter_set("diff_drive.base.wheel_radius",.2f)==ESP_ERR_INVALID_STATE);

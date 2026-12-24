@@ -5,12 +5,14 @@
 #include "solar_os_shell_commands.h"
 
 #include <errno.h>
+#include <inttypes.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "solar_os_controls.h"
 #include "solar_os_osc.h"
+#include "solar_os_osc_framing.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_stream.h"
@@ -26,7 +28,8 @@
 
 static const char *const osc_usage =
     "osc bindings\n"
-    "  osc send <host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]\n"
+    "  osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]\n"
+    "  osc query <[tcp://]host:port> node|streams|parameters [name]\n"
     "  osc bind <name> stream <stream> <address> [rate=hz] [delta=value] "
     "[send=change|always]\n"
     "  osc bind <name> receive <scalar-sink> <address> [arg=0..7]\n"
@@ -53,6 +56,7 @@ static bool osc_parse_float(const char *text, float *value)
 }
 
 #include "solar_os_shell_osc_send.inc"
+#include "solar_os_shell_osc_query.inc"
 
 static void osc_print_error(solar_os_shell_io_t *io,
                             const char *operation,
@@ -241,6 +245,8 @@ void solar_os_shell_cmd_osc(solar_os_context_t *ctx, int argc, char **argv)
         osc_list_bindings(io);
     } else if (argc >= 2 && strcmp(argv[1], "send") == 0) {
         osc_send_command(ctx, argc, argv);
+    } else if (argc >= 2 && strcmp(argv[1], "query") == 0) {
+        osc_query_command(ctx, argc, argv);
     } else if (argc >= 2 && strcmp(argv[1], "bind") == 0) {
         osc_bind_command(io, argc, argv);
     } else if (argc == 3 && strcmp(argv[1], "unbind") == 0) {

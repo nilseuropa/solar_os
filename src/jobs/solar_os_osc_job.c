@@ -1,6 +1,7 @@
 #include "solar_os_osc_job.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,10 +10,13 @@
 #include "freertos/task.h"
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
+#include "lwip/tcp.h"
 #include "solar_os_controls.h"
 #include "solar_os_jobs.h"
+#include "solar_os_memory.h"
 #include "solar_os_net.h"
 #include "solar_os_osc.h"
+#include "solar_os_osc_framing.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_stream.h"
@@ -24,12 +28,20 @@
 #define OSC_JOB_WORKER_STACK 6144U
 #define OSC_JOB_PACKET_RATE_MAX 100U
 #define OSC_JOB_HOST_MAX 64U
+#define OSC_JOB_TCP_CLIENT_MAX 4U
+
+typedef struct osc_tcp_job osc_tcp_job_t;
 
 typedef struct {
     bool running;
     volatile bool worker_done;
     TaskHandle_t worker_task;
     int socket_fd;
+    bool tcp_mode;
+    osc_tcp_job_t *tcp;
+    unsigned tcp_clients;
+    bool tcp_target_connected;
+    uint32_t tcp_rejected;
     uint16_t listen_port;
     char target_host[OSC_JOB_HOST_MAX];
     char target_ip[SOLAR_OS_NET_ADDR_MAX];
@@ -42,6 +54,9 @@ typedef struct {
     uint32_t inbound_unknown;
     uint32_t inbound_rejected;
     uint32_t inbound_malformed;
+    uint32_t queries;
+    uint32_t query_replies;
+    uint32_t query_errors;
     uint32_t outbound_messages;
     uint32_t outbound_failures;
     uint32_t source_failures;
@@ -49,6 +64,8 @@ typedef struct {
 } osc_job_state_t;
 
 static osc_job_state_t osc_job;
+static bool osc_tcp_target_pending(void);
+static esp_err_t osc_tcp_send_binding(uint32_t id, uint64_t now_ms, const uint8_t *packet, size_t bytes);
 
 static bool osc_parse_port(const char *text, uint16_t *port)
 {
@@ -94,19 +111,25 @@ static bool osc_parse_start(int argc,
                             size_t target_host_len,
                             uint16_t *target_port,
                             char *peer,
-                            size_t peer_len)
+                            size_t peer_len,
+                            bool *tcp)
 {
     *listen_port = OSC_JOB_DEFAULT_LISTEN_PORT;
     target_host[0] = '\0';
     *target_port = 0U;
     peer[0] = '\0';
+    *tcp = false;
     int first = argc > 0 && argv != NULL && argv[0] != NULL &&
         strcmp(argv[0], "osc") == 0 ? 1 : 0;
     for (int i = first; i < argc; i++) {
         if (argv[i] == NULL) {
             return false;
         }
-        if (strncmp(argv[i], "listen=", 7U) == 0) {
+        if (strcmp(argv[i], "transport=tcp") == 0) {
+            *tcp = true;
+        } else if (strcmp(argv[i], "transport=udp") == 0) {
+            *tcp = false;
+        } else if (strncmp(argv[i], "listen=", 7U) == 0) {
             if (!osc_parse_port(argv[i] + 7U, listen_port)) {
                 return false;
             }
@@ -197,6 +220,11 @@ static void osc_send_binding(const solar_os_osc_binding_info_t *binding,
     if (err == ESP_OK && osc_job.target_host[0] == '\0') {
         err = ESP_ERR_INVALID_STATE;
     }
+    if (err == ESP_OK && osc_job.tcp_mode) {
+        err = osc_tcp_send_binding(binding->id, now_ms, packet, packet_len);
+        /* Accepted frames report success or failure when the TCP send finishes. */
+        if (err == ESP_OK) return;
+    }
     if (err == ESP_OK) {
         const struct sockaddr_in target = {
             .sin_family = AF_INET,
@@ -220,6 +248,7 @@ static void osc_send_binding(const solar_os_osc_binding_info_t *binding,
 
 static void osc_sample_bindings(uint64_t now_ms)
 {
+    if (osc_tcp_target_pending()) return;
     const size_t count = solar_os_osc_binding_count();
     for (size_t i = 0; i < count; i++) {
         solar_os_osc_binding_info_t binding;
@@ -240,11 +269,12 @@ static void osc_sample_bindings(uint64_t now_ms)
                                            &send, &send_integer);
         if (err == ESP_OK && send) {
             osc_send_binding(&binding, now_ms, value, send_integer);
+            if (osc_tcp_target_pending()) break;
         }
     }
 }
 
-static void osc_receive_packet(uint8_t *packet,
+static size_t osc_receive_packet(uint8_t *packet,
                                size_t packet_len,
                                bool truncated,
                                const char *source_address,
@@ -255,7 +285,7 @@ static void osc_receive_packet(uint8_t *packet,
     osc_job.inbound_packets++;
     if (osc_job.peer[0] != '\0' && strcmp(osc_job.peer, source_address) != 0) {
         osc_job.inbound_filtered++;
-        return;
+        return 0;
     }
     const uint64_t second = now_ms / 1000U;
     if (*window_second != second) {
@@ -264,7 +294,23 @@ static void osc_receive_packet(uint8_t *packet,
     }
     if ((*window_packets)++ >= OSC_JOB_PACKET_RATE_MAX) {
         osc_job.inbound_rate_limited++;
-        return;
+        return 0;
+    }
+    if (!truncated) {
+        size_t reply_len;
+        const esp_err_t query = solar_os_osc_query_packet(packet, packet_len,
+            packet, SOLAR_OS_OSC_PACKET_MAX, &reply_len);
+        if (query != ESP_ERR_NOT_FOUND) {
+            ++osc_job.queries;
+            if (query != ESP_OK) {
+                ++osc_job.inbound_malformed;
+                ++osc_job.query_errors;
+                osc_job.last_error = query;
+            } else {
+                return reply_len;
+            }
+            return 0;
+        }
     }
     solar_os_osc_dispatch_result_t result = {0};
     const esp_err_t err = truncated ? ESP_ERR_INVALID_SIZE :
@@ -275,57 +321,88 @@ static void osc_receive_packet(uint8_t *packet,
     if (err != ESP_OK) {
         osc_job.inbound_malformed++;
         osc_job.last_error = err;
-        return;
     }
+    return 0;
+}
+
+static void osc_udp_receive(uint8_t *packet, size_t packet_len, bool truncated,
+                            const struct sockaddr_in *source, const char *source_address,
+                            uint64_t now_ms, uint64_t *window_second, uint32_t *window_packets)
+{
+    const size_t reply_len = osc_receive_packet(packet, packet_len, truncated, source_address,
+        now_ms, window_second, window_packets);
+    if (reply_len != 0U) {
+        if (sendto(osc_job.socket_fd, packet, reply_len, 0,
+                   (const struct sockaddr *)source, sizeof(*source)) == (ssize_t)reply_len) {
+            ++osc_job.query_replies;
+        } else {
+            ++osc_job.query_errors;
+            osc_job.last_error = ESP_FAIL;
+        }
+    }
+}
+
+#include "solar_os_osc_tcp_job.inc"
+
+static void osc_udp_step(uint64_t *window_second, uint32_t *window_packets)
+{
+    uint8_t packet[SOLAR_OS_OSC_PACKET_MAX];
+    fd_set read_fds;
+    FD_ZERO(&read_fds);
+    FD_SET(osc_job.socket_fd, &read_fds);
+    struct timeval timeout = {
+        .tv_sec = 0,
+        .tv_usec = OSC_JOB_POLL_MS * 1000U,
+    };
+    const int ready = select(osc_job.socket_fd + 1, &read_fds, NULL, NULL,
+                             &timeout);
+    const uint64_t now_ms = solar_os_time_uptime_ms();
+    if (ready > 0 && FD_ISSET(osc_job.socket_fd, &read_fds)) {
+        struct sockaddr_in source;
+        socklen_t source_len = sizeof(source);
+        const ssize_t received = recvfrom(
+            osc_job.socket_fd, packet, sizeof(packet), MSG_TRUNC,
+            (struct sockaddr *)&source, &source_len);
+        if (received > 0) {
+            char source_address[16];
+            if (inet_ntop(AF_INET, &source.sin_addr, source_address,
+                          sizeof(source_address)) == NULL) {
+                strlcpy(source_address, "0.0.0.0", sizeof(source_address));
+            }
+            const size_t packet_len = (size_t)received > sizeof(packet) ?
+                sizeof(packet) : (size_t)received;
+            osc_udp_receive(packet, packet_len,
+                               (size_t)received > sizeof(packet),
+                               &source, source_address, now_ms,
+                               window_second, window_packets);
+        } else if (received < 0 && osc_job.running) {
+            osc_job.last_error = ESP_FAIL;
+        }
+    } else if (ready < 0 && osc_job.running) {
+        osc_job.last_error = ESP_FAIL;
+    }
+}
+
+static void osc_job_close_transport(void)
+{
+    osc_tcp_destroy();
+    if (osc_job.socket_fd >= 0) close(osc_job.socket_fd);
+    osc_job.socket_fd = -1;
 }
 
 static void osc_job_worker(void *arg)
 {
     (void)arg;
-    uint8_t packet[SOLAR_OS_OSC_PACKET_MAX];
     uint64_t window_second = UINT64_MAX;
     uint32_t window_packets = 0U;
     while (osc_job.running) {
-        fd_set read_fds;
-        FD_ZERO(&read_fds);
-        FD_SET(osc_job.socket_fd, &read_fds);
-        struct timeval timeout = {
-            .tv_sec = 0,
-            .tv_usec = OSC_JOB_POLL_MS * 1000U,
-        };
-        const int ready = select(osc_job.socket_fd + 1, &read_fds, NULL, NULL,
-                                 &timeout);
-        const uint64_t now_ms = solar_os_time_uptime_ms();
-        if (ready > 0 && FD_ISSET(osc_job.socket_fd, &read_fds)) {
-            struct sockaddr_in source;
-            socklen_t source_len = sizeof(source);
-            const ssize_t received = recvfrom(
-                osc_job.socket_fd, packet, sizeof(packet), MSG_TRUNC,
-                (struct sockaddr *)&source, &source_len);
-            if (received > 0) {
-                char source_address[16];
-                if (inet_ntop(AF_INET, &source.sin_addr, source_address,
-                              sizeof(source_address)) == NULL) {
-                    strlcpy(source_address, "0.0.0.0", sizeof(source_address));
-                }
-                const size_t packet_len = (size_t)received > sizeof(packet) ?
-                    sizeof(packet) : (size_t)received;
-                osc_receive_packet(packet, packet_len,
-                                   (size_t)received > sizeof(packet),
-                                   source_address, now_ms,
-                                   &window_second, &window_packets);
-            } else if (received < 0 && osc_job.running) {
-                osc_job.last_error = ESP_FAIL;
-            }
-        } else if (ready < 0 && osc_job.running) {
-            osc_job.last_error = ESP_FAIL;
-        }
+        if (osc_job.tcp_mode) osc_tcp_step(&window_second, &window_packets);
+        else osc_udp_step(&window_second, &window_packets);
         if (osc_job.running) {
-            osc_sample_bindings(now_ms);
+            osc_sample_bindings(solar_os_time_uptime_ms());
         }
     }
-    (void)close(osc_job.socket_fd);
-    osc_job.socket_fd = -1;
+    osc_job_close_transport();
     osc_job.worker_done = true;
     solar_os_task_delete_internal(NULL);
 }
@@ -336,13 +413,15 @@ static esp_err_t osc_job_start(solar_os_context_t *ctx, int argc, char **argv)
     uint16_t target_port = 0U;
     char target_host[OSC_JOB_HOST_MAX];
     char peer[16];
+    bool tcp;
     if (!osc_parse_start(argc, argv, &listen_port, target_host,
-                         sizeof(target_host), &target_port, peer, sizeof(peer))) {
+                         sizeof(target_host), &target_port, peer, sizeof(peer), &tcp)) {
         return ESP_ERR_INVALID_ARG;
     }
     memset(&osc_job, 0, sizeof(osc_job));
     osc_job.socket_fd = -1;
     osc_job.running = true;
+    osc_job.tcp_mode = tcp;
     osc_job.listen_port = listen_port;
     osc_job.target_port = target_port;
     strlcpy(osc_job.target_host, target_host, sizeof(osc_job.target_host));
@@ -353,8 +432,14 @@ static esp_err_t osc_job_start(solar_os_context_t *ctx, int argc, char **argv)
                                         sizeof(osc_job.target_ip));
     }
     if (err == ESP_OK) {
-        osc_job.socket_fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        osc_job.socket_fd = socket(AF_INET, tcp ? SOCK_STREAM : SOCK_DGRAM,
+                                   tcp ? IPPROTO_TCP : IPPROTO_UDP);
         err = osc_job.socket_fd >= 0 ? ESP_OK : ESP_FAIL;
+    }
+    if (err == ESP_OK && tcp) {
+        const int enabled = 1;
+        if (setsockopt(osc_job.socket_fd, SOL_SOCKET, SO_REUSEADDR, &enabled, sizeof(enabled)) != 0 ||
+            fcntl(osc_job.socket_fd, F_SETFL, O_NONBLOCK) != 0) err = ESP_FAIL;
     }
     if (err == ESP_OK) {
         const struct sockaddr_in local = {
@@ -366,22 +451,29 @@ static esp_err_t osc_job_start(solar_os_context_t *ctx, int argc, char **argv)
                    sizeof(local)) == 0 ? ESP_OK : ESP_FAIL;
     }
     if (err != ESP_OK) {
-        if (osc_job.socket_fd >= 0) {
-            (void)close(osc_job.socket_fd);
-        }
+        osc_job_close_transport();
         memset(&osc_job, 0, sizeof(osc_job));
         return err;
+    }
+    if (tcp) {
+        err = listen(osc_job.socket_fd, OSC_JOB_TCP_CLIENT_MAX) == 0 ?
+            osc_tcp_create() : ESP_FAIL;
+        if (err != ESP_OK) {
+            osc_job_close_transport();
+            memset(&osc_job, 0, sizeof(osc_job));
+            return err;
+        }
     }
     if (solar_os_task_create_pinned_internal(
             osc_job_worker, "osc_worker", OSC_JOB_WORKER_STACK, NULL,
             tskIDLE_PRIORITY + 1, &osc_job.worker_task, tskNO_AFFINITY,
             SOLAR_OS_TASK_ROLE_BACKGROUND) != pdPASS) {
-        (void)close(osc_job.socket_fd);
+        osc_job_close_transport();
         memset(&osc_job, 0, sizeof(osc_job));
         return ESP_ERR_NO_MEM;
     }
     char resource[SOLAR_OS_JOB_RESOURCE_NAME_MAX];
-    snprintf(resource, sizeof(resource), "udp:%u", (unsigned)listen_port);
+    snprintf(resource, sizeof(resource), "%s:%u", tcp ? "tcp" : "udp", (unsigned)listen_port);
     (void)solar_os_jobs_note_resource("osc", SOLAR_OS_JOB_RESOURCE_NET,
                                       resource, "OSC listen");
     if (target_host[0] != '\0') {
@@ -392,8 +484,8 @@ static esp_err_t osc_job_start(solar_os_context_t *ctx, int argc, char **argv)
     }
     solar_os_shell_io_t *io = solar_os_context_shell_io(ctx);
     if (io != NULL) {
-        solar_os_shell_io_printf(io, "OSC listening on UDP %u%s%s\n",
-                                 (unsigned)listen_port,
+        solar_os_shell_io_printf(io, "OSC listening on %s %u%s%s\n",
+                                 tcp ? "TCP" : "UDP", (unsigned)listen_port,
                                  peer[0] != '\0' ? "; peer " : "",
                                  peer);
     }
@@ -447,6 +539,15 @@ void solar_os_osc_job_print_status(solar_os_context_t *ctx)
         (unsigned)osc_job.outbound_failures,
         (unsigned)osc_job.source_failures,
         (unsigned)solar_os_osc_binding_count());
+    solar_os_shell_io_printf(io, "  discovery: queries=%u replies=%u errors=%u\n",
+        (unsigned)osc_job.queries, (unsigned)osc_job.query_replies,
+        (unsigned)osc_job.query_errors);
+    if (osc_job.tcp_mode) {
+        solar_os_shell_io_printf(io, "  TCP: clients=%u/%u target=%s rejected=%u\n",
+            osc_job.tcp_clients, OSC_JOB_TCP_CLIENT_MAX,
+            osc_job.tcp_target_connected ? "connected" : "disconnected",
+            (unsigned)osc_job.tcp_rejected);
+    }
     const size_t count = solar_os_osc_binding_count();
     for (size_t i = 0; i < count; i++) {
         solar_os_osc_binding_info_t binding;
@@ -476,7 +577,7 @@ void solar_os_osc_job_print_status(solar_os_context_t *ctx)
 
 const solar_os_job_t solar_os_osc_job = {
     .name = "osc",
-    .summary = "OSC parameter control and outbound bindings",
+    .summary = "OSC control, stream bindings and registry queries",
     .kind = SOLAR_OS_JOB_KIND_BACKGROUND,
     .start = osc_job_start,
     .stop = osc_job_stop,

@@ -94,12 +94,12 @@ static void kinematics(void)
     assert(solar_os_robot_model_lookup(m,"tip","sensor",&t)==OK);near(t.translation[2],1);
     assert(solar_os_robot_model_lookup(m,"arm","arm",&t)==OK);near(t.rotation[3],1);
     /* Relative counts cannot establish a bounded joint's absolute pose. */
-    assert(solar_os_robot_model_feedback(m,"rotation",.5f,true,false)==OK);
+    assert(solar_os_robot_model_runtime_position(m,"rotation",.5f,true,false)==OK);
     assert(solar_os_robot_model_lookup(m,"root","sensor",&t)==STATE);
-    assert(solar_os_robot_model_feedback(m,"rotation",.5f,true,true)==OK);
+    assert(solar_os_robot_model_runtime_position(m,"rotation",.5f,true,true)==OK);
     solar_os_robot_model_joint_info_t feedback_joint;
     assert(solar_os_robot_model_joint(m,0,&feedback_joint)==OK && feedback_joint.position_known);
-    assert(solar_os_robot_model_feedback(m,"rotation",NAN,true,true)==OK);
+    assert(solar_os_robot_model_runtime_position(m,"rotation",NAN,true,true)==OK);
     assert(solar_os_robot_model_joint(m,0,&feedback_joint)==OK && !feedback_joint.position_known);
     const char *names[]={"rotation","slide"};float q[]={1.5707963267948966f,.5f};
     assert(solar_os_robot_model_set_positions(m,names,q,2)==OK);
@@ -353,9 +353,51 @@ static void parser_diagnostics(void)
     assert(!strcmp(error,"line 2, column 3: Duplicate XML attribute"));
 }
 
+static void servo_bindings(void)
+{
+    const char *prefix = "<robot name='pan_tilt'><link name='r'/><link name='p'/><link name='t'/>"
+        "<joint name='pan' type='revolute'><parent link='r'/><child link='p'/>"
+        "<limit lower='0.5' upper='4' effort='1' velocity='1'/></joint>"
+        "<joint name='tilt' type='revolute'><parent link='p'/><child link='t'/>"
+        "<limit lower='-1' upper='1' effort='1' velocity='1'/></joint>"
+        "<solar_os version='1'>";
+    const char *pan = "<joint name='pan' command='position'>"
+        "<servo provider='native' output='2' min_us='1000' max_us='2000' min_rad='0' max_rad='4'/>"
+        "</joint>";
+    const char *suffix = "</solar_os></robot>";
+    char xml[2048];
+    snprintf(xml,sizeof(xml),"%s%s%s",prefix,pan,suffix);
+    solar_os_robot_model_t *m=parse(xml);
+    solar_os_robot_joint_config_v3_t binding;
+    assert(solar_os_robot_model_binding(m,0,&binding)==OK && binding.kind==SOLAR_OS_ROBOT_SERVO_POSITION);
+    assert(binding.position_min==.5f && binding.position_max==4 && binding.servo.frequency_hz==50);
+    solar_os_robot_model_destroy(m);
+    const char *bad[] = {
+        "<joint name='tilt' command='position'/>",
+        "<joint name='tilt' command='position'><motor device='m'/></joint>",
+        "<joint name='tilt' command='position'>"
+        "<servo provider='native' output='2' min_us='1000' max_us='2000' min_rad='-1' max_rad='1'/></joint>",
+        "<joint name='tilt' command='position'>"
+        "<servo provider='native' output='1.5' min_us='1000' max_us='2000' min_rad='-1' max_rad='1'/></joint>",
+        "<joint name='tilt' command='position'>"
+        "<servo provider='native' output='3' min_us='1000' max_us='2000' min_rad='-1' max_rad='1' frequency_hz='500'/></joint>",
+        "<joint name='tilt' command='position'>"
+        "<servo provider='native' output='3' min_us='1000' max_us='2000' min_rad='2' max_rad='3'/></joint>",
+        "<joint name='tilt' command='velocity'><motor device='m'/><encoder device='e' ppr='70'/>"
+        "<transmission gear_ratio='30'/></joint>"
+        "<diff_drive name='base' left_joint='pan' right_joint='tilt'>"
+        "<geometry wheel_radius='.015' wheel_separation='.07'/></diff_drive>",
+    };
+    for (unsigned i=0;i<sizeof(bad)/sizeof(bad[0]);++i) {
+        snprintf(xml,sizeof(xml),"%s%s%s%s",prefix,pan,bad[i],suffix);
+        reject(xml);
+    }
+}
+
 int main(int argc,char **argv)
 {
     transform_math();kinematics();parser_validation();binding_validation();device_frames();parser_diagnostics();
+    servo_bindings();
     solbot(argc>1?argv[1]:"../fixtures/solbot.urdf");
     assert(!allocations);puts("robot model: transform math, URDF validation, unknown state, atomic batches, OOM and Solbot passed");
     return 0;

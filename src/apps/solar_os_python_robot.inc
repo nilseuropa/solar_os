@@ -158,13 +158,15 @@ static mp_obj_t solaros_robot_model_info(void)
     }
     for (uint32_t i = 0; i < info.joints; ++i) {
         solar_os_robot_model_joint_info_t j;
-        python_check_esp(solar_os_robot_model_get_joint(i, &j));
+        const char *source;
+        python_check_esp(solar_os_robot_model_get_joint_state(i, &j, &source));
         mp_obj_t item = mp_obj_new_dict(0);
         python_dict_store_cstr(item, "name", j.name);
         python_dict_store_cstr(item, "parent", j.parent);
         python_dict_store_cstr(item, "child", j.child);
         python_dict_store_int(item, "kind", j.kind);
         python_dict_store_int(item, "position_known", j.position_known);
+        python_dict_store_cstr(item, "position_source", source);
         python_dict_store_float(item, "position", j.position);
         mp_obj_list_append(joints, item);
     }

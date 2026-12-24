@@ -7,6 +7,7 @@
 #include <inttypes.h>
 #include "solar_os_keys.h"
 #include "solar_os_net_session.h"
+#include "solar_os_osc_framing.h"
 #include "freertos/task.h"
 typedef struct {char text[8192];size_t used;int port;} solar_os_shell_io_t;
 typedef struct {solar_os_shell_io_t io;bool exit_requested,sleep_requested,deep_sleep_requested;} solar_os_context_t;
@@ -65,5 +66,6 @@ int main(void)
     assert(strstr(run("osc clear"),"bindings cleared"));
     assert(solar_os_stream_unregister("linear")==ESP_OK && solar_os_stream_unregister("angular")==ESP_OK);
     send_tests();
+    query_shell_tests();
     puts("OSC shell: receive syntax, indices, listing, cleanup errors and outbound compatibility passed");
 }

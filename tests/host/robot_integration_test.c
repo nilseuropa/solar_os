@@ -43,7 +43,8 @@ static int worker_start(void **p,void(*fn)(void*),void *arg,uint32_t bytes,uint3
 static int worker_join(void *p) { free(p);workers--;return 0; }
 int solar_os_native_library_acquire(const char *name,uint32_t abi,uint32_t bytes,uint32_t *lease,const void **api)
 { assert(!strcmp(name,"robot") && abi==SOLAR_OS_ROBOT_ABI &&
-    (bytes==sizeof(*provider) || bytes==offsetof(solar_os_robot_api_v3_t,model_device) || bytes==SOLAR_OS_ROBOT_JOINT_API_SIZE));*api=provider;*lease=++leases;return 0; }
+    (bytes==SOLAR_OS_ROBOT_MODEL_DEVICE_API_SIZE || bytes==offsetof(solar_os_robot_api_v3_t,model_device) ||
+     bytes==SOLAR_OS_ROBOT_JOINT_API_SIZE));*api=provider;*lease=++leases;return 0; }
 int solar_os_native_library_release(uint32_t lease)
 { assert(lease && leases);if(fail_release)return STATE;leases--;return 0; }
 static esp_err_t hw_status(void *ctx,solar_os_motor_status_t *s)
@@ -56,6 +57,37 @@ static esp_err_t hw_coast(void *ctx)
 static esp_err_t hw_read(void *ctx,int32_t *value)
 { (void)ctx;read_calls++;if(fail_read_from && read_calls>=fail_read_from)return ESP_FAIL;*value=encoder_count;return ESP_OK; }
 static esp_err_t hw_reset(void *ctx) { (void)ctx;encoder_count=0;return ESP_OK; }
+
+static bool servo_claimed, servo_pulsing, fail_servo_open, fail_servo_write;
+static float servo_shaft;
+static int hw_servo_open(const char *name, const char *owner, const solar_os_native_servo_config_v1_t *config)
+{
+    assert(!strcmp(name,owner) && !strcmp(config->provider,"servos0"));
+    assert(config->output==3 && config->frequency_hz==50 && config->pulse_min_us==1000 && config->pulse_max_us==2000);
+    if (fail_servo_open || servo_claimed) return STATE;
+    servo_claimed=true;
+    return OK;
+}
+static int hw_servo_set(const char *name, const char *owner, float angle)
+{
+    assert(!strcmp(name,owner) && servo_claimed);
+    if (fail_servo_write) return STATE;
+    servo_shaft=angle;
+    servo_pulsing=true;
+    return OK;
+}
+static int hw_servo_disable(const char *name, const char *owner)
+{
+    assert(!strcmp(name,owner) && servo_claimed);
+    servo_pulsing=false;
+    return OK;
+}
+static int hw_servo_close(const char *name, const char *owner)
+{
+    int err=hw_servo_disable(name,owner);
+    servo_claimed=false;
+    return err;
+}
 
 static void setup(void)
 {
@@ -70,13 +102,20 @@ static void setup(void)
         .mutex_unlock=native_mutex_unlock,.mutex_destroy=native_mutex_destroy,.worker_start=worker_start,.worker_join=worker_join};
     const solar_os_native_motion_api_v1_t *hw=solar_os_native_motion_get_service("motion",1,sizeof(*hw));
     assert(hw && hw->capabilities==3 && !hw->servo_open);
+    static solar_os_native_motion_api_v1_t motion_with_servo;
+    motion_with_servo=*hw;
+    motion_with_servo.capabilities|=SOLAR_OS_NATIVE_MOTION_SERVO;
+    motion_with_servo.servo_open=hw_servo_open;
+    motion_with_servo.servo_set=hw_servo_set;
+    motion_with_servo.servo_disable=hw_servo_disable;
+    motion_with_servo.servo_close=hw_servo_close;
     const solar_os_native_controllers_api_v1_t *control=solar_os_native_controllers_get_service("controllers",1,sizeof(*control));
     assert(control);
-    provider=solar_os_robot_engine_init(&mem,&time,&th,hw,control);assert(provider);
+    provider=solar_os_robot_engine_init(&mem,&time,&th,&motion_with_servo,control);assert(provider);
 }
 static void teardown(void)
 {
-    assert(!leases && !workers && !provider_allocations);
+    assert(!leases && !workers && !provider_allocations && !servo_claimed && !servo_pulsing);
     assert(!solar_os_controller_count());
     assert(solar_os_robot_engine_shutdown()==0);
     assert(solar_os_motor_unregister("left")==ESP_OK && solar_os_encoder_unregister("left_enc")==ESP_OK);
@@ -88,6 +127,177 @@ static const char *model_velocity_fixture=
         "<solar_os version='1'><joint name='model_wheel' command='velocity'>"
         "<motor device='left'/><encoder device='left_enc' ppr='70'/><transmission gear_ratio='30'/>"
         "<param name='velocity_limit' value='3'/></joint></solar_os></robot>";
+
+static const char *model_servo_fixture=
+    "<robot name='mixed'><link name='root'/><link name='wheel'/><link name='camera'/>"
+    "<joint name='model_wheel' type='continuous'><parent link='root'/><child link='wheel'/></joint>"
+    "<joint name='pan' type='revolute'><parent link='root'/><child link='camera'/>"
+    "<axis xyz='0 0 1'/><limit lower='-.5' upper='.5' effort='1' velocity='1'/></joint>"
+    "<solar_os version='1'><joint name='model_wheel' command='velocity'>"
+    "<motor device='left'/><encoder device='left_enc' ppr='70'/><transmission gear_ratio='30'/></joint>"
+    "<joint name='pan' command='position'>"
+    "<servo provider='servos0' output='3' min_us='1000' max_us='2000' min_rad='-1.5' max_rad='1.5'/>"
+    "<transmission gear_ratio='2'/><param name='position_zero' value='.125'/>"
+    "<param name='motor_polarity' value='-1'/><param name='position_max' value='.375'/>"
+    "<param name='command_timeout_ms' value='60'/></joint></solar_os></robot>";
+
+static void model_tick(void)
+{
+    time_value+=20000;
+    lock();
+    for (unsigned i=0;i<SOLAR_OS_ROBOT_JOINT_MAX;++i)
+        if (joints[i] && !atomic_load(&joints[i]->stop)) cycle(joints[i]);
+    unlock();
+}
+
+static esp_err_t joint_command_test_sample(void *user, const solar_os_stream_read_options_t *options,
+    solar_os_stream_scalar_sample_t *sample)
+{
+    (void)user; (void)options;
+    *sample = (solar_os_stream_scalar_sample_t){.uptime_ms=time_value/1000};
+    return ESP_OK;
+}
+
+static void model_servo_test(void)
+{
+    assert(solar_os_robot_model_load_xml(model_servo_fixture,strlen(model_servo_fixture),NULL,0)==ESP_OK);
+    assert(!servo_claimed && !workers && !solar_os_robot_joint_count() && leases==1);
+    fail_servo_open=true;
+    assert(solar_os_robot_start()==ESP_ERR_INVALID_STATE);
+    assert(!servo_claimed && !workers && !solar_os_controller_count() && leases==1);
+    fail_servo_open=false;
+    assert(solar_os_robot_start()==ESP_OK && servo_claimed && workers==2 && solar_os_controller_count()==1);
+    solar_os_robot_joint_info_v3_t servo;
+    assert(solar_os_robot_joint_status("pan",&servo)==ESP_OK && servo.state==SOLAR_OS_ROBOT_WAITING);
+    assert(servo.config.position_min==-.5f && servo.config.position_max==.375f);
+    model_tick();
+    solar_os_robot_model_joint_info_t joint;
+    const char *source;
+    solar_os_robot_transform_t transform;
+    assert(solar_os_robot_model_get_joint_state(1,&joint,&source)==ESP_OK);
+    assert(!joint.position_known && !strcmp(source,"unknown") && !servo_pulsing);
+    assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_ERR_INVALID_STATE);
+    assert(solar_os_robot_joint_command("pan",.4f)==ESP_ERR_INVALID_ARG);
+    assert(solar_os_robot_joint_command("pan",-.6f)==ESP_ERR_INVALID_ARG);
+    assert(solar_os_robot_joint_command("pan",.25f)==ESP_OK);
+    assert(solar_os_robot_model_get_joint_state(1,&joint,&source)==ESP_OK && !joint.position_known);
+    model_tick();
+    assert(servo_pulsing && servo_shaft==-.25f);
+    assert(solar_os_robot_model_get_joint_state(1,&joint,&source)==ESP_OK);
+    assert(joint.position_known && joint.position==.25f && !strcmp(source,"commanded"));
+    assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_OK);
+    assert(fabsf(transform.rotation[2]-sinf(.125f))<1e-6f);
+    assert(solar_os_robot_joint_status("pan",&servo)==ESP_OK && !servo.position_valid);
+    model_tick();
+    model_tick();
+    assert(servo_claimed && !servo_pulsing);
+    assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_ERR_INVALID_STATE);
+    assert(solar_os_robot_joint_command("pan",.125f)==ESP_OK);
+    model_tick();
+    assert(servo_pulsing && servo_shaft==0);
+    fail_servo_write=true;
+    model_tick();
+    assert(!servo_pulsing && servo_claimed);
+    assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_ERR_INVALID_STATE);
+    fail_servo_write=false;
+    assert(solar_os_robot_stop()==ESP_OK && !servo_claimed && !workers && !solar_os_controller_count());
+    assert(solar_os_robot_start()==ESP_OK);
+    assert(solar_os_robot_joint_command("pan",0)==ESP_OK);
+    model_tick();
+    assert(servo_pulsing);
+    assert(solar_os_robot_stop()==ESP_OK && !servo_claimed && !servo_pulsing);
+    assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_ERR_INVALID_STATE);
+    assert(solar_os_robot_model_unload()==ESP_OK && !leases);
+}
+
+static void joint_command_stream_test(void)
+{
+    const char *pan_stream = "robot.joint.pan.command";
+    const char *wheel_stream = "robot.joint.model_wheel.command";
+    const solar_os_stream_open_options_t sink = {.direction=SOLAR_OS_STREAM_DIRECTION_SINK};
+    solar_os_stream_info_t info;
+    solar_os_stream_handle_t pan=SOLAR_OS_STREAM_HANDLE_INIT, wheel=SOLAR_OS_STREAM_HANDLE_INIT;
+    assert(solar_os_robot_model_load_xml(model_servo_fixture,strlen(model_servo_fixture),NULL,0)==ESP_OK);
+    assert(solar_os_stream_get_info(pan_stream,&info)==ESP_ERR_NOT_FOUND);
+    assert(solar_os_robot_start()==ESP_OK);
+    assert(solar_os_stream_get_info(pan_stream,&info)==ESP_OK && !strcmp(info.unit,"rad"));
+    assert(info.has_scalar_range && info.scalar_minimum==-.5f && info.scalar_maximum==.375f);
+    assert(solar_os_stream_get_info(wheel_stream,&info)==ESP_OK && !strcmp(info.unit,"rad/s"));
+    assert(solar_os_stream_open_ex(pan_stream,"test",&sink,&pan)==ESP_OK);
+    assert(solar_os_stream_open_ex(pan_stream,"competing",&sink,&wheel)==ESP_ERR_INVALID_STATE);
+    assert(solar_os_robot_joint_command("pan",.125f)==ESP_ERR_INVALID_STATE);
+    float target=.4f;
+    size_t written;
+    assert(solar_os_stream_write(&pan,&target,sizeof(target),0,&written)==ESP_ERR_INVALID_ARG && !written);
+    target=.125f;
+    assert(solar_os_stream_write(&pan,&target,sizeof(target),0,&written)==ESP_OK && written==sizeof(target));
+    time_value+=60000; /* A command delayed past its watchdog never moves the servo. */
+    model_tick();
+    assert(!servo_pulsing);
+    assert(solar_os_stream_write(&pan,&target,sizeof(target),0,&written)==ESP_OK);
+    target=.25f;
+    assert(solar_os_stream_write(&pan,&target,sizeof(target),0,&written)==ESP_OK);
+    assert(solar_os_stream_close_ex(&pan)==ESP_OK); /* A one-shot write still reaches the worker. */
+    assert(solar_os_stream_open_ex(wheel_stream,"test",&sink,&wheel)==ESP_OK);
+    target=.5f;
+    assert(solar_os_stream_write(&wheel,&target,sizeof(target),0,&written)==ESP_OK);
+    const uint64_t written_at=time_value;
+    model_tick();
+    solar_os_robot_joint_info_v3_t joint;
+    assert(servo_pulsing && servo_shaft==-.25f);
+    assert(solar_os_robot_joint_status("pan",&joint)==ESP_OK && joint.command_expires_us==written_at+60000);
+    assert(solar_os_robot_joint_status("model_wheel",&joint)==ESP_OK && joint.target==target &&
+        joint.command_expires_us==written_at+(uint64_t)joint.config.command_timeout_ms*1000);
+    model_tick();
+    model_tick();
+    assert(!servo_pulsing);
+    assert(solar_os_robot_joint_command("pan",.125f)==ESP_OK);
+    model_tick();
+    assert(servo_pulsing);
+    assert(solar_os_stream_close_ex(&wheel)==ESP_OK);
+    const solar_os_stream_driver_t sensor={
+        .info={.id="position_input",.provider="test",.format="f32",.type=SOLAR_OS_STREAM_TYPE_SCALAR,
+               .direction=SOLAR_OS_STREAM_DIRECTION_SOURCE,.sharing=SOLAR_OS_STREAM_SHARING_SHARED},
+        .read_scalar_sample=joint_command_test_sample};
+    assert(solar_os_stream_register(&sensor)==ESP_OK);
+    assert(solar_os_controller_create("outer",SOLAR_OS_CONTROLLER_PID)==ESP_OK);
+    assert(solar_os_controller_bind("outer","position_input","stream:robot.joint.model_wheel.command")==ESP_OK);
+    assert(solar_os_controller_configure("outer","setpoint",.1f)==ESP_OK);
+    assert(solar_os_controller_start("outer")==ESP_OK);
+    time_value+=20000;
+    solar_os_controllers_tick(time_value/1000); /* Writes while holding the controller mutex. */
+    model_tick();
+    assert(solar_os_robot_joint_status("model_wheel",&joint)==ESP_OK && joint.target>0);
+    assert(solar_os_robot_stop()==ESP_ERR_INVALID_STATE);
+    assert(!servo_pulsing && !servo_claimed && !workers && solar_os_controller_count()==1);
+    assert(solar_os_controller_stop("outer")==ESP_OK && solar_os_controller_delete("outer")==ESP_OK);
+    assert(solar_os_stream_unregister(sensor.info.id)==ESP_OK && solar_os_robot_stop()==ESP_OK);
+    assert(solar_os_stream_get_info(pan_stream,&info)==ESP_ERR_NOT_FOUND);
+    assert(solar_os_stream_get_info(wheel_stream,&info)==ESP_ERR_NOT_FOUND);
+    assert(solar_os_robot_model_unload()==ESP_OK);
+}
+
+static void manual_servo_command_stream_test(void)
+{
+    const solar_os_native_servo_config_v1_t servo={
+        .provider="servos0",.output=3,.frequency_hz=50,.pulse_min_us=1000,.pulse_max_us=2000,
+        .angle_min=-1.5f,.angle_max=1.5f};
+    assert(solar_os_robot_joint_create("manual_pan",SOLAR_OS_ROBOT_SERVO_POSITION,"test")==ESP_OK);
+    assert(solar_os_robot_joint_bind_servo("manual_pan",&servo)==ESP_OK);
+    assert(solar_os_robot_joint_configure("manual_pan","position_max",.375f)==ESP_OK);
+    solar_os_stream_handle_t stream=SOLAR_OS_STREAM_HANDLE_INIT;
+    const solar_os_stream_open_options_t sink={.direction=SOLAR_OS_STREAM_DIRECTION_SINK};
+    assert(solar_os_stream_open_ex("robot.joint.manual_pan.command","test",&sink,&stream)==ESP_OK);
+    float target=.4f;
+    size_t written;
+    assert(solar_os_stream_write(&stream,&target,sizeof(target),0,&written)==ESP_ERR_INVALID_ARG);
+    target=.25f;
+    assert(solar_os_stream_write(&stream,&target,sizeof(target),0,&written)==ESP_OK);
+    assert(solar_os_stream_close_ex(&stream)==ESP_OK && solar_os_robot_joint_enable("manual_pan")==ESP_OK);
+    model_tick();
+    assert(servo_pulsing && servo_shaft==target);
+    assert(solar_os_robot_joint_close("manual_pan")==ESP_OK && !servo_pulsing);
+}
 
 /* No robot handles, provider calls or worker are involved in this loop. */
 static void standalone_controllers_test(void)
@@ -403,6 +613,14 @@ static void legacy_model_test(void)
     assert(solar_os_robot_model_frame("imu0",frame,sizeof(frame))==ESP_ERR_NOT_SUPPORTED);
     assert(solar_os_robot_model_get_device(0,&device)==ESP_ERR_NOT_SUPPORTED);
     assert(solar_os_robot_model_unload()==ESP_OK);
+    legacy=*current;
+    legacy.struct_size=SOLAR_OS_ROBOT_MODEL_DEVICE_API_SIZE;
+    assert(solar_os_robot_model_load_xml(model_velocity_fixture,strlen(model_velocity_fixture),NULL,0)==ESP_OK);
+    assert(solar_os_robot_start()==ESP_OK);
+    solar_os_stream_info_t stream;
+    assert(solar_os_stream_get_info("robot.joint.model_wheel.command",&stream)==ESP_ERR_NOT_FOUND);
+    assert(solar_os_robot_joint_command("model_wheel",0)==ESP_OK);
+    assert(solar_os_robot_stop()==ESP_OK && solar_os_robot_model_unload()==ESP_OK);
     provider=current;
 }
 
@@ -490,6 +708,9 @@ int main(void)
     assert(solar_os_motor_drive("left",0)==ESP_OK && solar_os_encoder_reset("left_enc")==ESP_OK);
     model_controllers_test();
     model_feedback_test();
+    model_servo_test();
+    joint_command_stream_test();
+    manual_servo_command_stream_test();
     diff_drive_integration_test();
     legacy_model_test();
     teardown();

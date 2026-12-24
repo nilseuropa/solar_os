@@ -4957,3 +4957,23 @@ review = "f34688958266ad928be6b478b73f0950d9b40de6b1b235b9b2856c26ff9a1a6d"
 [internal.solar_os_context_launch_cwd]
 reason = "The OS exposes the current launch working directory through the existing application service."
 review = "79421d9d6464b818a7074f098aeff8732b0a05d40094182643dd444a8e6b590c"
+
+[internal.solar_os_robot_model_get_joint_state]
+reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
+review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
+
+[internal.solar_os_osc_query_packet]
+reason = "The OSC job encodes discovery responses from the existing stream, parameter and identity services."
+review = "a45f9741ddb2586396cdbd4173b264df7818fbb5490bf29212b598311c55483a"
+
+[internal.solar_os_osc_query_request]
+reason = "The shell discovery client encodes the SolarOS OSC registry query convention."
+review = "be771ca088af06e1fb10f759b3e13c017357dfd116bbd8afefcee181c4959e2c"
+
+[internal.solar_os_osc_query_reply]
+reason = "The shell discovery client validates and decodes registry reply messages."
+review = "c5394cc870e0f645ee8bb6e310534cb7e996a48b51198e79426563f265a510b2"
+
+[internal.solar_os_osc_bindings_resend_scalars]
+reason = "The OSC TCP job republishes scalar state when its outbound connection is established."
+review = "f4b8850e25588465c00f0aa32326aae5f978c4fdae1fd9a976664dc89702b757"

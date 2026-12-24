@@ -19,9 +19,11 @@
 typedef struct {
     uint32_t id, controller, drive, model;
     solar_os_robot_joint_info_v3_t info;
-    bool servo_open, busy, ppr_configured, ratio_configured;
+    bool servo_open, servo_position_applied, busy, ppr_configured, ratio_configured;
     atomic_bool stop;
     void *worker;
+    bool (*take_command)(void *context, float *target, uint64_t *received_us);
+    void *command_context;
     uint64_t last_step_us;
     char servo_name[16];
 } joint_t;
@@ -51,17 +53,22 @@ static void drive_cycle(joint_t *a);
 static void drive_notify(joint_t *a);
 static solar_os_robot_model_t *find_model(uint32_t id);
 static uint64_t now(void);
-static void model_feedback(joint_t *a)
+static void update_model_position(joint_t *a)
 {
     solar_os_robot_model_t *m = a->model ? find_model(a->model) : NULL;
     if (!m) return;
     const solar_os_robot_joint_info_v3_t *s = &a->info;
+    if (s->config.kind == SOLAR_OS_ROBOT_SERVO_POSITION) {
+        (void)solar_os_robot_model_runtime_position(m, s->config.name, s->commanded_position,
+            a->servo_position_applied && !atomic_load(&a->stop), true);
+        return;
+    }
     uint64_t time = now();
     bool fresh = s->sample_us && time >= s->sample_us &&
         time - s->sample_us <= (uint64_t)s->config.feedback_timeout_ms * 1000;
     bool valid = a->controller && !atomic_load(&a->stop) && fresh && s->velocity_valid &&
         (s->state == SOLAR_OS_ROBOT_ACTIVE || s->state == SOLAR_OS_ROBOT_WAITING);
-    (void)solar_os_robot_model_feedback(m, s->config.name, s->position, valid,
+    (void)solar_os_robot_model_runtime_position(m, s->config.name, s->position, valid,
         s->position_valid && s->referenced);
 }
 static drive_t *find_drive(uint32_t id)
@@ -69,8 +76,6 @@ static drive_t *find_drive(uint32_t id)
 
 static bool equal(const char *a, const char *b)
 { if (!a || !b) return false; while (*a && *a == *b) { a++; b++; } return *a == *b; }
-static bool text(const char *s, size_t max)
-{ if (!s || !*s) return false; for (size_t i = 0; i < max; i++) if (!s[i]) return true; return false; }
 static void copy(char *out, const char *in, size_t size)
 { size_t i = 0; for (; i + 1 < size && in[i]; i++) out[i] = in[i]; out[i] = 0; }
 static uint64_t now(void) { return (uint64_t)clock_api->now_us(); }
@@ -112,6 +117,52 @@ static void sync_controller(joint_t *a,const solar_os_native_bound_controller_st
 static bool valid(const joint_t *a)
 { return solar_os_robot_config_valid(&a->info.config, a->ppr_configured, a->ratio_configured); }
 
+static int command_at(joint_t *a, float target, uint64_t received_us)
+{
+    const solar_os_robot_joint_config_v3_t *c = &a->info.config;
+    if (a->busy || a->drive || a->info.state == SOLAR_OS_ROBOT_FAULT) return STATE;
+    if (!solar_os_robot_joint_target_valid(c, target)) return ARG;
+    if (a->controller) {
+        int err = controllers_api->command(a->controller, target, received_us);
+        solar_os_native_bound_controller_status_v1_t status;
+        if (err == OK) err = controllers_api->status_bound(a->controller, &status);
+        if (err == OK) sync_controller(a, &status);
+        return err;
+    }
+    if (c->kind == SOLAR_OS_ROBOT_MOTOR_VELOCITY && fabsf(target) <= c->velocity_deadband) target = 0;
+    a->info.target = target;
+    a->info.command_valid = 1;
+    a->info.command_expires_us = received_us + (uint64_t)c->command_timeout_ms * 1000;
+    if (a->worker && a->info.state == SOLAR_OS_ROBOT_WAITING) a->info.state = SOLAR_OS_ROBOT_ACTIVE;
+    a->info.last_error = OK;
+    return OK;
+}
+
+static void consume_command(joint_t *a)
+{
+    float target;
+    uint64_t received_us;
+    if (!a->take_command || !a->take_command(a->command_context, &target, &received_us)) return;
+    const uint64_t time = now();
+    if (received_us <= time && time - received_us < (uint64_t)a->info.config.command_timeout_ms * 1000)
+        (void)command_at(a, target, received_us);
+}
+
+static int joint_command_input(uint32_t id,
+    bool (*take)(void *context, float *target, uint64_t *received_us), void *context)
+{
+    if (!take) return ARG;
+    lock();
+    joint_t *a = find(id);
+    int ret = !a ? MISSING : a->busy || a->drive || a->take_command ? STATE : OK;
+    if (ret == OK) {
+        a->take_command = take;
+        a->command_context = context;
+    }
+    unlock();
+    return ret;
+}
+
 /* Called with the provider mutex held. Cleanup is output-first: a failed stop
  * pins both devices and preserves the feedback reference for retry. */
 static int cleanup(joint_t *a)
@@ -125,7 +176,8 @@ static int cleanup(joint_t *a)
         err=motion->servo_close(a->servo_name,a->servo_name);
         if(err==OK) a->servo_open=false;
     }
-    a->info.claimed=claims(a);model_feedback(a);return err;
+    a->servo_position_applied=false;
+    a->info.claimed=claims(a);update_model_position(a);return err;
 }
 static void fault(joint_t *a,int error)
 {
@@ -141,18 +193,21 @@ static void fault(joint_t *a,int error)
         a->info.last_error=e!=OK?e:error;
     }
     a->info.state=SOLAR_OS_ROBOT_FAULT;a->info.velocity_valid=a->info.position_valid=0;
-    model_feedback(a);
+    a->servo_position_applied=false;
+    update_model_position(a);
 }
 static void expire_command(joint_t *a)
 {
     int err=a->servo_open?motion->servo_disable(a->servo_name,a->servo_name):OK;
     if(err!=OK) { fault(a,err);return; }
+    a->servo_position_applied=false;
     a->info.command_valid=0;a->info.command_expires_us=0;
     a->info.target=a->info.setpoint=a->info.output=0;
     a->info.state=SOLAR_OS_ROBOT_WAITING;a->info.last_error=TIMEOUT;a->last_step_us=now();
 }
 static void cycle(joint_t *a)
 {
+    consume_command(a);
     const solar_os_robot_joint_config_v3_t *c=&a->info.config;
     if(c->kind==SOLAR_OS_ROBOT_MOTOR_VELOCITY) {
         solar_os_native_bound_controller_status_v1_t s={0};
@@ -166,10 +221,11 @@ static void cycle(joint_t *a)
     if(time-a->last_step_us<(uint64_t)c->period_ms*1000) return;
     if(a->info.command_valid && time>=a->info.command_expires_us) { expire_command(a);return; }
     if(!a->info.command_valid) { a->last_step_us=time;a->info.steps++;return; }
-    float shaft=c->motor_polarity*(a->info.target-c->position_zero)*c->gear_ratio;
+    float shaft=solar_os_robot_servo_shaft_angle(c,a->info.target);
     if(!isfinite(shaft) || shaft<c->servo.angle_min || shaft>c->servo.angle_max) { fault(a,ARG);return; }
     int err=motion->servo_set(a->servo_name,a->servo_name,shaft);
     if(err!=OK) { fault(a,err);return; }
+    a->servo_position_applied=true;
     a->info.commanded_position=a->info.target;a->info.output=shaft;
     a->info.steps++;a->last_step_us=time;
 }
@@ -190,7 +246,7 @@ static void worker(void *user)
 
 static int create(const char *name, uint32_t kind, uint32_t *out)
 {
-    if (out == NULL || !text(name, SOLAR_OS_ROBOT_JOINT_NAME_MAX) ||
+    if (out == NULL || !solar_os_robot_config_name_valid(name, SOLAR_OS_ROBOT_JOINT_NAME_MAX) ||
         (kind != SOLAR_OS_ROBOT_SERVO_POSITION && kind != SOLAR_OS_ROBOT_MOTOR_VELOCITY)) return ARG;
     *out = 0;
     /* Initialization occurs on the module loader's serialized entry path. */
@@ -235,7 +291,7 @@ static int configure(uint32_t id, const char *key, float value)
 }
 static int bind_motor(uint32_t id, const char *motor, const char *encoder)
 {
-    if (!text(motor, 20) || !text(encoder, 20)) return ARG;
+    if (!solar_os_robot_config_name_valid(motor, 20) || !solar_os_robot_config_name_valid(encoder, 20)) return ARG;
     lock(); joint_t *a = find(id); int ret = a ? OK : MISSING;
     if (a && (a->busy || a->drive || a->worker || claims(a) || a->info.config.kind != SOLAR_OS_ROBOT_MOTOR_VELOCITY)) ret = STATE;
     if (ret == OK) {
@@ -247,9 +303,7 @@ static int bind_motor(uint32_t id, const char *motor, const char *encoder)
 }
 static int bind_servo(uint32_t id, const solar_os_native_servo_config_v1_t *c)
 {
-    if (!c || !text(c->provider, sizeof(c->provider)) || !isfinite(c->angle_min) || !isfinite(c->angle_max) ||
-        c->angle_min >= c->angle_max || !c->frequency_hz || c->frequency_hz > 1000 ||
-        !c->pulse_min_us || c->pulse_min_us >= c->pulse_max_us || (uint64_t)c->pulse_max_us * c->frequency_hz >= 1000000) return ARG;
+    if (!solar_os_robot_servo_config_valid(c)) return ARG;
     lock(); joint_t *a = find(id); int ret = a ? OK : MISSING;
     if (a && (a->busy || a->drive || a->worker || claims(a) || a->info.config.kind != SOLAR_OS_ROBOT_SERVO_POSITION)) ret = STATE;
     if (ret == OK) a->info.config.servo = *c;
@@ -258,30 +312,8 @@ static int bind_servo(uint32_t id, const solar_os_native_servo_config_v1_t *c)
 static int command(uint32_t id, float target)
 {
     if (!isfinite(target)) return ARG;
-    lock(); joint_t *a = find(id); int ret = a ? OK : MISSING;
-    if (a) {
-        const solar_os_robot_joint_config_v3_t *c = &a->info.config;
-        if (a->busy || a->drive || a->info.state == SOLAR_OS_ROBOT_FAULT) ret = STATE;
-        else if (c->kind == SOLAR_OS_ROBOT_MOTOR_VELOCITY ? fabsf(target) > c->velocity_limit :
-                 target < c->position_min || target > c->position_max) ret = ARG;
-        else if (c->kind == SOLAR_OS_ROBOT_SERVO_POSITION &&
-            (c->motor_polarity * (target - c->position_zero) * c->gear_ratio < c->servo.angle_min ||
-             c->motor_polarity * (target - c->position_zero) * c->gear_ratio > c->servo.angle_max)) ret = ARG;
-        if(ret==OK && a->controller) {
-            ret=controllers_api->command(a->controller,target,now());
-            solar_os_native_bound_controller_status_v1_t s;
-            if(ret==OK) ret=controllers_api->status_bound(a->controller,&s);
-            if(ret==OK) sync_controller(a,&s);
-            unlock();return ret;
-        }
-        if (ret == OK) {
-            if (c->kind == SOLAR_OS_ROBOT_MOTOR_VELOCITY && fabsf(target) <= c->velocity_deadband) target = 0;
-            a->info.target = target; a->info.command_valid = 1;
-            a->info.command_expires_us = now() + (uint64_t)c->command_timeout_ms * 1000;
-            if (a->worker && a->info.state == SOLAR_OS_ROBOT_WAITING) a->info.state = SOLAR_OS_ROBOT_ACTIVE;
-            a->info.last_error = OK;
-        }
-    }
+    lock(); joint_t *a = find(id);
+    int ret = a ? command_at(a, target, now()) : MISSING;
     unlock(); return ret;
 }
 static int enable(uint32_t id)
@@ -289,6 +321,7 @@ static int enable(uint32_t id)
     lock(); joint_t *a = find(id);
     if (!a) { unlock(); return MISSING; }
     if (a->busy || a->drive || a->worker || claims(a) || a->info.state != SOLAR_OS_ROBOT_READY) { unlock(); return STATE; }
+    consume_command(a);
     const solar_os_robot_joint_config_v3_t *c = &a->info.config;
     int err = valid(a) ? OK : ARG;
     a->info.velocity_valid = a->info.position_valid = a->info.referenced = 0;
@@ -311,9 +344,17 @@ static int enable(uint32_t id)
             }
         }
     } else if (err == OK) {
+        bool fresh=a->info.command_valid && now()<a->info.command_expires_us;
         if (!(motion->capabilities & SOLAR_OS_NATIVE_MOTION_SERVO)) err = UNSUPPORTED;
-        else if (!a->info.command_valid || now() >= a->info.command_expires_us) err = STATE;
-        else { err = motion->servo_open(a->servo_name, a->servo_name, &c->servo); if (err == OK) a->servo_open = true; }
+        else if (!a->model && !fresh) err = STATE;
+        else {
+            err = motion->servo_open(a->servo_name, a->servo_name, &c->servo);
+            if (err == OK) {
+                a->servo_open = true;
+                a->info.command_valid = fresh;
+                if (!fresh) a->info.command_expires_us = 0;
+            }
+        }
     }
     if (err == OK) {
         a->info.state = a->info.command_valid ? SOLAR_OS_ROBOT_ACTIVE : SOLAR_OS_ROBOT_WAITING;
@@ -407,7 +448,7 @@ static int model_close(uint32_t id)
 #define MODEL_CALL(expression) do { \
     lock(); solar_os_robot_model_t *m = find_model(id); \
     for (unsigned i = 0; m && i < SOLAR_OS_ROBOT_JOINT_MAX; ++i) \
-        if (joints[i] && joints[i]->model == id) model_feedback(joints[i]); \
+        if (joints[i] && joints[i]->model == id) update_model_position(joints[i]); \
     int e = m ? (expression) : MISSING; unlock(); return e; \
 } while (0)
 static int model_info(uint32_t id, solar_os_robot_model_info_t *out)
@@ -457,8 +498,11 @@ static int model_create_joint(uint32_t id, uint32_t index, uint32_t *out)
     lock();
     joint_t *a=find(joint);
     if (!find_model(id)) { unlock(); (void)close_joint(joint); return MISSING; }
-    a->info.config=c; a->ppr_configured=a->ratio_configured=true; a->model=id;
-    model_feedback(a);
+    a->info.config=c;
+    a->ppr_configured=c.kind==SOLAR_OS_ROBOT_MOTOR_VELOCITY;
+    a->ratio_configured=true;
+    a->model=id;
+    update_model_position(a);
     unlock(); *out=joint;
     return OK;
 }
@@ -470,6 +514,7 @@ static const solar_os_robot_api_v3_t api = {.abi_version = SOLAR_OS_ROBOT_ABI, .
     .model_link = model_link, .model_joint = model_joint, .model_set_positions = model_set_positions,
     .model_lookup = model_lookup, .model_extension = model_extension,
     .model_device = model_device, .model_device_frame = model_device_frame,
+    .joint_command_input = joint_command_input,
     .transform_from_rpy = solar_os_robot_transform_from_rpy, .transform_compose = solar_os_robot_transform_compose,
     .transform_inverse = solar_os_robot_transform_inverse, .transform_apply = solar_os_robot_transform_apply,
     .model_binding=model_binding, .model_create_joint=model_create_joint,

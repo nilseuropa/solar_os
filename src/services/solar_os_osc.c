@@ -1,4 +1,5 @@
 #include "solar_os_osc.h"
+#include "solar_os_osc_framing.h"
 #include "solar_os_sync.h"
 
 #include <math.h>
@@ -7,12 +8,23 @@
 #include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "solar_os_identity.h"
 #include "solar_os_parameters.h"
 #include "solar_os_stream.h"
 #include "solar_os_time.h"
 
 #define OSC_PARAMETER_PREFIX "/solaros/parameter/"
 #define OSC_PARAMETER_NORMALIZED_SUFFIX "/normalized"
+#define OSC_QUERY_NODE "/solaros/query/node"
+#define OSC_QUERY_STREAMS "/solaros/query/streams"
+#define OSC_QUERY_PARAMETERS "/solaros/query/parameters"
+
+static bool osc_query_address(const char *address)
+{
+    return strcmp(address, OSC_QUERY_NODE) == 0 ||
+           strcmp(address, OSC_QUERY_STREAMS) == 0 ||
+           strcmp(address, OSC_QUERY_PARAMETERS) == 0;
+}
 
 typedef struct {
     bool active;
@@ -114,7 +126,8 @@ esp_err_t solar_os_osc_bind(const solar_os_osc_binding_config_t *config,
          (config->source_type != SOLAR_OS_OSC_SOURCE_STREAM ||
           config->value_type != SOLAR_OS_OSC_VALUE_SCALAR ||
           config->argument >= SOLAR_OS_OSC_ARGUMENT_MAX || config->delta != 0 ||
-          config->send_always || !strncmp(config->address, OSC_PARAMETER_PREFIX, sizeof(OSC_PARAMETER_PREFIX)-1))) ||
+          config->send_always || osc_query_address(config->address) ||
+          !strncmp(config->address, OSC_PARAMETER_PREFIX, sizeof(OSC_PARAMETER_PREFIX)-1))) ||
         !isfinite(config->delta) || config->delta < 0.0f ||
         (config->source_type == SOLAR_OS_OSC_SOURCE_CONTROL &&
          config->value_type != SOLAR_OS_OSC_VALUE_SCALAR) ||
@@ -328,18 +341,18 @@ void solar_os_osc_binding_note_sent(uint32_t id, uint64_t now_ms)
     xSemaphoreGive(osc_mutex);
 }
 
-static uint32_t osc_read_u32(const uint8_t *data)
+void solar_os_osc_bindings_resend_scalars(void)
 {
-    return ((uint32_t)data[0] << 24U) | ((uint32_t)data[1] << 16U) |
-           ((uint32_t)data[2] << 8U) | (uint32_t)data[3];
-}
-
-static void osc_write_u32(uint8_t *data, uint32_t value)
-{
-    data[0] = (uint8_t)(value >> 24U);
-    data[1] = (uint8_t)(value >> 16U);
-    data[2] = (uint8_t)(value >> 8U);
-    data[3] = (uint8_t)value;
+    if (osc_ensure_mutex() != ESP_OK) return;
+    xSemaphoreTake(osc_mutex, portMAX_DELAY);
+    for (size_t i = 0; i < SOLAR_OS_OSC_BINDING_MAX; ++i) {
+        osc_binding_slot_t *slot = &osc_bindings[i];
+        if (slot->active && slot->info.config.direction == SOLAR_OS_OSC_SEND &&
+            slot->info.config.value_type == SOLAR_OS_OSC_VALUE_SCALAR) {
+            slot->info.has_sent_value = false;
+        }
+    }
+    xSemaphoreGive(osc_mutex);
 }
 
 static esp_err_t osc_read_string(const uint8_t *packet,
@@ -423,6 +436,7 @@ static esp_err_t osc_parameter_path(const char *address,
     return ESP_OK;
 }
 
+#include "solar_os_osc_query.inc"
 #include "solar_os_osc_receive.inc"
 
 static esp_err_t osc_dispatch_message(const osc_message_t *message,

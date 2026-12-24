@@ -2,17 +2,33 @@
 id = "osc"
 title = "Open Sound Control"
 section = "network"
-summary = "Receive scalar stream commands, control live parameters and publish named OSC bindings over UDP"
+summary = "Discover streams and parameters, receive commands and publish named OSC bindings over UDP or TCP"
 aliases = ["open-sound-control"]
-keywords = "osc open sound control udp synth funcgen parameter stream event control binding telemetry"
+keywords = "osc open sound control udp tcp discovery synth funcgen parameter stream event control binding telemetry"
 packages_any = ["service_osc", "job_osc"]
 +++
 # Open Sound Control
 
-SolarOS implements a bounded OSC 1.0 subset over IPv4 UDP. It accepts exact
+SolarOS implements a bounded OSC 1.0 subset over IPv4 UDP or TCP. It accepts exact
 addresses for live native application parameters and explicitly bound scalar
 stream sinks. It sends named stream, event-stream, or normalized-control
 bindings to one configured target.
+
+UDP is the default transport. Use TCP for an ordered, connection-oriented
+transport with the same message and bundle format.
+
+```text
+job start osc transport=tcp listen=9000
+job start osc transport=tcp listen=9000 target=192.168.1.50:9001
+```
+
+TCP uses a four-byte big-endian packet length as defined by OSC 1.0.
+The worker supports up to four incoming TCP connections and one configured
+outbound connection. Connection buffers are allocated when TCP mode starts
+and prefer PSRAM. The worker reconnects to its configured target and sends
+the current scalar values after reconnection. Each connection buffers one
+incoming packet and one outgoing packet. An incomplete frame or blocked send
+closes the connection after two seconds.
 
 OSC has no authentication or encryption. Keep the job stopped until it is
 needed. Use it only on a trusted LAN or SoftAP, or carry the traffic through a
@@ -69,8 +85,9 @@ job start osc listen=9000 peer=192.168.1.50
 
 The example maps a message with type tags `,ff` and arguments `0.02, 0.0` to
 the drive's linear and angular command streams. Start the robot to make its
-streams available. The same binding syntax works for standalone controller
-setpoints, servo commands and other scalar sinks. `arg=` defaults to zero and
+streams available. The same binding syntax works for
+`robot.joint.<name>.command`, standalone controller setpoints, servo commands
+and other scalar sinks. `arg=` defaults to zero and
 accepts 0..7. Messages accept up to eight float32, int32 or Boolean arguments.
 Values retain the target stream's native unit, without normalization or scaling.
 
@@ -117,6 +134,64 @@ hold/stop/watchdog policy applies. Stop OSC before stopping a robot whose
 streams it holds. Failed closes retain the binding and handle for retry with
 `osc unbind` or `osc clear`.
 
+## Registry discovery
+
+The running OSC job answers standalone queries on its listening port.
+UDP replies go to the requester's IP address and source port. TCP replies
+use the requesting connection. The `peer=` filter and inbound packet
+rate limit apply to queries too. Discovery reads live registry metadata
+without opening streams, claiming writers or invoking parameter providers.
+
+The shell can browse another SolarOS node.
+
+```text
+osc query xiao:9000 node
+osc query xiao:9000 streams
+osc query xiao:9000 parameters
+osc query xiao:9000 streams imu.imu0
+osc query xiao:9000 parameters diff_drive.base.wheel_radius
+osc query tcp://xiao:9000 streams
+```
+
+Listing queries enumerate the live registry. Adding a name shows the full
+descriptor for that resource. The shell correlates replies to each request
+and retries UDP queries on timeout. Ctrl+C cancels the command.
+
+| Request address | Type tags | Arguments | Reply address |
+|---|---|---|---|
+| `/solaros/query/node` | `,i` | request ID | `/solaros/reply/node` |
+| `/solaros/query/streams` | `,ii` | request ID, zero-based index | `/solaros/reply/streams` |
+| `/solaros/query/streams` | `,is` | request ID, stream ID | `/solaros/reply/streams` |
+| `/solaros/query/parameters` | `,ii` | request ID, zero-based index | `/solaros/reply/parameters` |
+| `/solaros/query/parameters` | `,is` | request ID, dotted parameter path | `/solaros/reply/parameters` |
+
+The node reply has tags `,iisii` and contains the echoed request ID,
+registry query version (currently 1), hostname, stream count and parameter
+count. All stream and parameter replies begin with three int32 values.
+These are the echoed request ID, the queried index (−1 for a named lookup)
+and the current registry count. A missing entry returns just these three
+values. Enumerate indices from zero, or query an exact ID or path. Each
+query receives one reply of at most 512 bytes, so it can be retried
+independently. Registry counts and indices reflect the live registry and
+may change between queries.
+
+Stream descriptors append the following arguments in order.
+
+| Type tags | Fields |
+|---|---|
+| `ssssssssss` | ID, provider, device, type, direction, sharing, format, unit, summary, current owner |
+| `iiff` | Active handles, scalar-range available (0 or 1), minimum, maximum |
+| `siiii` | Audio sample format, sample rate, channels, bits per sample, frames per block |
+| `siii` | Video codec, width, height, JPEG quality |
+
+Media-specific fields use empty strings or zero for other stream types.
+The minimum and maximum are zero when the scalar-range flag is zero.
+
+Parameter descriptors append six strings followed by three float32 arguments
+(`ssssssfff`). These are the path, owner, name, label, unit, curve, minimum,
+maximum and step. Use the returned dotted path to construct the parameter write
+address described above.
+
 ## Sending from the shell
 
 Send one OSC message directly, without bindings or a running OSC job:
@@ -125,8 +200,14 @@ Send one OSC message directly, without bindings or a running OSC job:
 osc send 192.168.1.238:9000 /base/cmd_vel 0.02 0
 ```
 
-The destination is an IPv4 address or hostname followed by a UDP port from 1
-to 65535. One to eight finite numeric values are encoded as float32 arguments
+The destination is an IPv4 address or hostname followed by a port from 1
+to 65535. Prefix it with `tcp://` to send over TCP.
+
+```text
+osc send tcp://192.168.1.238:9000 /base/cmd_vel 0.02 0
+```
+
+One to eight finite numeric values are encoded as float32 arguments
 in a single message, in the order supplied. The example sends type tags `,ff`;
 the receive bindings above map its values to linear and angular velocity.
 
@@ -262,11 +343,12 @@ last receive time and last error.
 ## Quick reference
 
 ```text
-job start osc [listen=port] [target=host:port] [peer=ipv4]
+job start osc [transport=udp|tcp] [listen=port] [target=host:port] [peer=ipv4]
 job status osc
 job stop osc
 osc bindings
-osc send <host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]
+osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]
+osc query <[tcp://]host:port> node|streams|parameters [name]
 osc bind <name> stream <stream> <address> [rate=hz] [delta=value] [send=change|always]
 osc bind <name> stream <event-stream> <address> edge=rising|falling|both [rate=hz]
 osc bind <name> control <control> <address> [rate=hz] [send=change|always]

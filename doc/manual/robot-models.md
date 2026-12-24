@@ -2,7 +2,7 @@
 id = "robot-models"
 title = "Robot models and transforms"
 section = "hardware"
-summary = "Load URDF models, query transforms and run declared joint and differential-drive components"
+summary = "Load URDF models, query transforms and run declared servo, motor and differential-drive components"
 keywords = "robot model URDF Xacro transform quaternion forward kinematics frames solar_os diff_drive odometry streams"
 packages_any = ["service_robot"]
 +++
@@ -132,9 +132,15 @@ Queries do not command movement.
 
 Missing, stale or faulted feedback makes the bound position unavailable. Stopping
 the joint also clears its model position; restarting establishes a new relative
-reference. Revolute and prismatic joints require referenced position feedback;
-relative encoder counts alone cannot establish their absolute pose. A servo
-command is not measured position feedback.
+reference. For encoder feedback on revolute and prismatic joints, an absolute
+pose requires a referenced position.
+
+A model-bound PWM servo supplies an estimated position from the last target
+successfully written to its output, expressed in joint radians. This lets
+transform, point and vector queries follow the commanded pose. The position
+is unknown until the first successful write and becomes unknown again after
+command expiry, disable, fault or stop. Model inspection reports this estimate
+as `source=commanded`. Encoder positions use `source=measured`.
 
 Supply model state explicitly for unbound joints or while the robot is stopped,
 for example:
@@ -153,8 +159,7 @@ components own command-limit enforcement. Continuous joints accept finite
 unwrapped angles. A `set` command validates every name and
 value before updating any joint. Duplicate names in one batch are rejected.
 These updates describe a pose; they never command a motor or servo.
-Manual updates to runtime-bound joints are rejected so they cannot replace
-measured state. Stop the robot before supplying a manual pose for those joints.
+Stop the robot before supplying a manual pose for runtime-bound joints.
 
 URDF origins use `Rz(yaw) * Ry(pitch) * Rx(roll)`. Joint motion follows the origin
 in the joint's local axis. The axis defaults to +X and supplied nonzero axes are
@@ -190,8 +195,10 @@ For the supplied Solbot model at zero wheel angles, the left wheel centre is
 
 ## SolarOS extension
 
-One optional `<solar_os version="1">` child of `<robot>` declares rotary motor
-velocity controllers and components alongside the standard model:
+One optional `<solar_os version="1">` child of `<robot>` declares motor velocity
+joints, servo position joints and components alongside the standard model.
+
+### Motor velocity joints
 
 ```xml
 <solar_os version="1">
@@ -211,14 +218,14 @@ velocity controllers and components alongside the standard model:
 
 Add a matching right-wheel declaration with devices `right` and `right_enc`.
 The loader validates the tree, joint references, controller parameters,
-calibration, duplicate declarations and exclusive motor/encoder bindings. It
-retains the extension's XML verbatim for inspection:
+calibration, duplicate declarations and exclusive actuator bindings. It
+retains the extension's XML verbatim for inspection.
 
 ```text
 robot model metadata
 ```
 
-Loading creates no controllers and claims no hardware. Start them explicitly:
+Loading validates the configuration. Use `robot start` to claim the hardware.
 
 ```text
 robot model load /sdcard/solbot.urdf
@@ -232,31 +239,60 @@ robot model unload
 components. Device availability is checked at startup.
 Motor joints create named PID instances in the OS controller service. Inspect
 them with `controller list` or `controller status <joint>` (`owner=robot`).
+Robot joints run their own workers.
 Calibration and bindings apply to the OS encoder, motor and controller services.
 Their previous settings are restored before release;
 failed cleanup retains the settings/claims for a stop retry.
-Outputs stay stopped until fresh commands arrive; the configured command
-watchdog applies. A startup failure closes every controller created by that
+Outputs stay stopped until fresh commands arrive. The configured command
+watchdog applies. A startup failure closes every joint created by that
 attempt. If a device stop or lease release fails, ownership is retained: retry
 `robot stop` before starting, replacing or unloading the model.
 
-`robot stop` releases only model-owned controllers and leaves the model loaded.
+`robot stop` releases only model-owned joints and components and leaves the model loaded.
 Separately created joints are unaffected. Commands, status and disable remain
 available through `robot joint`; model-owned joints must be stopped together
 before changing bindings or configuration. They survive interpreter cleanup.
 
-Each binding requires `command="velocity"`, a motor, an encoder, positive PPR
+Each motor binding requires `command="velocity"`, a motor, an encoder, positive PPR
 and an explicit gear ratio. Encoder placement is `motor` (default) or `output`;
 decoder factor comes from the actual provider. Optional `<param name="..."
 value="..."/>` elements use the existing `robot joint configure` keys. Defaults
 match manually created joints. Parameters are validated together, in any order;
 duplicate keys, unknown keys/attributes and malformed values are rejected.
 Do not repeat calibration or polarity as both an attribute and a parameter.
-Up to eight bindings are allowed; bound joint names must fit 23 bytes.
+The model supports up to eight joint bindings in total, with names up to 23 bytes.
 
 Verify example calibration, gains and polarities for the mounted hardware.
-Servo controllers remain available through the manual joint API; position and
-prismatic bindings are unsupported here.
+
+### PWM servo position joints
+
+Declare a standard URDF `revolute` joint with travel limits. Add a binding
+with the same name to the model's existing `solar_os` block.
+
+```xml
+<joint name="pan_joint" command="position">
+  <servo provider="servos0" output="3"
+         min_us="1000" max_us="2000" min_rad="-1" max_rad="1"
+         frequency_hz="50"/>
+</joint>
+```
+
+`provider="native"` uses a PWM-capable GPIO as `output`. For a PCA9685,
+attach the controller before starting the robot and use its device name
+and output channel. Use the pulse lengths in microseconds and the angles
+in radians from the mounted servo's calibration. `frequency_hz` defaults to 50.
+An optional `<transmission gear_ratio="..."/>` defaults to 1.
+Use `motor_polarity` and `position_zero` parameters for reversed mounting
+and the joint zero offset. The URDF limits and the servo shaft calibration
+both apply to commands. Optional `position_min` and `position_max` parameters
+can narrow the joint limits.
+
+`robot start` reserves each PWM output and waits with pulses off. Send a
+joint target in radians with `robot joint command pan_joint 0.25` or
+`solaros.robot.joint_command("pan_joint", 0.25)`. Keep refreshing the target
+to maintain PWM. The `command_timeout_ms` parameter defaults to 300 ms.
+Use `robot model joints` to inspect the commanded pose and `robot stop`
+to stop and release the outputs.
 
 ## Differential drive
 
@@ -375,8 +411,10 @@ Both runtimes expose these functions on `solaros.robot`:
 | `diff_drive_command(name, linear, angular)` | Update both body-command axes atomically, in m/s and rad/s. Rejects competing writes while either command stream has a writer. |
 | `diff_drive_status(name)` | Configuration, state, errors, body commands, wheel targets, measured pose and velocity, validity and sample timestamps. |
 
-Joint records include `name`, `parent`, `child`, numeric `kind`, `position` and
-`position_known`. Kinds are 0 fixed, 1 revolute, 2 continuous and 3 prismatic.
+Joint records include `name`, `parent`, `child`, numeric `kind`, `position`,
+`position_known` and `position_source`. Position sources are `unknown`,
+`fixed`, `manual`, `measured` or `commanded`. Kinds are 0 fixed, 1 revolute,
+2 continuous and 3 prismatic.
 Python returns lists/dictionaries; Lua returns tables with 1-based arrays.
 
 ```python
