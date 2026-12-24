@@ -918,8 +918,8 @@ Notes:
 - Login is anonymous by default. Anonymous clients use `anonymous` or `ftp` as
   the username; the supplied password is ignored.
 - `--user` and `--password` must be supplied together. They provide plaintext
-  access control, not encryption. The password also remains in local shell
-  history. Use the daemon only on a trusted network.
+  access control, not encryption. The shell history keeps `****` instead of the
+  password. Use the daemon only on a trusted network.
 - FTP `/` is the exported folder. Normalized paths cannot walk above that
   folder, and the export root itself cannot be deleted, replaced, or renamed.
 - Supported operations include directory listing, download, upload, create and
@@ -992,8 +992,8 @@ Notes:
   or resource it owns.
 - Remote sessions do not run `/.shell/startup`.
 - Telnet is unencrypted. The optional password limits access but is also sent
-  over the network in plaintext, and the start command remains in the local
-  shell history. Use this service only on a trusted network.
+  over the network in plaintext. The shell history keeps `****` instead of the
+  password. Use this service only on a trusted network.
 
 ## ntp-sync
 
@@ -1177,8 +1177,8 @@ chat
 
 The job requires BLE and PSRAM. The optional PIN requests Secure Connections
 pairing; inspect `job status meshcore-ble` and confirm `encrypted=yes` and
-`bonded=yes`. The PIN is retained only while the job runs, but the start command
-can remain in shell history. The worker reconnects with exponential backoff and
+`bonded=yes`. The PIN is retained only while the job runs, and the start command
+is not kept in shell history. The worker reconnects with exponential backoff and
 coexists with the BLE keyboard; a concurrent keyboard connection attempt can
 delay a reconnect but does not tear down either established link.
 
