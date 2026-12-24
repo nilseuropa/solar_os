@@ -136,6 +136,8 @@ struct solar_os_job {
     bool (*event_with_user)(void *user,
                             solar_os_context_t *ctx,
                             const solar_os_event_t *event);
+    /* Optional space-separated start options whose values are secrets. */
+    const char *secret_options;
 };
 
 void solar_os_context_init(solar_os_context_t *ctx,

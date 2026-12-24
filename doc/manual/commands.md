@@ -65,7 +65,20 @@ launch ends the current script; the script does not resume after the application
 closes.
 
 History is kept in memory and cached at `/.shell/history` when storage is
-available. The optional user alias file follows the default storage volume:
+available. Setup commands that take credentials are not kept. For `job start`,
+the values of options the job declares as secrets are replaced with `****`, as
+in `job start telnetd --password ****`; type the value again after recalling
+such a line. Abbreviated or slightly misspelled options, such as `--pass`, are
+masked too. A value wholly in quotes is masked by itself, so
+`job start telnetd --password "my secret" 2323` keeps the port. Without quotes,
+the mask covers everything up to the next word that starts with `-`, because
+the password may contain spaces. Quote the whole password, not part of it: in
+`--password "my" secret`, the word `secret` is kept.
+A start with arguments is not kept when no job has that name.
+Values passed to an alias or written in a script are not recognized. Neither is
+a line whose `job start` is misspelled or quoted as one argument, as in
+`job strat telnetd --password secret`: it is kept as typed, password included.
+The optional user alias file follows the default storage volume:
 
 ```text
 /.shell/alias

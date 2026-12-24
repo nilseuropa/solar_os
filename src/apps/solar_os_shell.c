@@ -5294,14 +5294,29 @@ static void shell_history_load(solar_os_shell_session_t *session)
     }
 }
 
+static bool shell_job_secret_options(const char *job, char *options, size_t options_len)
+{
+    if (strcmp(job, "shell") == 0) {
+        /* `job start shell` is handled by the shell and has no registry entry. */
+        options[0] = '\0';
+        return true;
+    }
+    return solar_os_jobs_get_secret_options(job, options, options_len);
+}
+
 static void shell_history_add(solar_os_context_t *ctx, const char *line, int argc, char **argv)
 {
-    if (solar_os_shell_command_has_secrets(argc, (const char *const *)argv)) return;
+    char *redacted = solar_os_memory_alloc(SHELL_INPUT_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "shell.history");
+    if (redacted == NULL) return;
+    const char *entry = solar_os_shell_history_line(line, argc, (const char *const *)argv,
+        shell_job_secret_options, redacted, SHELL_INPUT_MAX);
     solar_os_shell_session_t *session = shell_session(ctx);
 
-    if (shell_history_add_ram(session, line)) {
+    if (entry != NULL && shell_history_add_ram(session, entry)) {
         shell_history_save(session);
     }
+    solar_os_memory_free(redacted);
 }
 
 static void shell_history_previous(solar_os_context_t *ctx)
@@ -5467,55 +5482,6 @@ static bool shell_for_each_alias(shell_alias_callback_t callback, void *user)
     return shell_for_each_alias_file(path, callback, user, &stopped) || opened;
 }
 
-static bool shell_append_token(char *line, size_t line_len, const char *token)
-{
-    const size_t used = strlen(line);
-    const size_t token_len = token != NULL ? strlen(token) : 0;
-    const size_t space = used > 0 ? 1 : 0;
-
-    if (token == NULL || token[0] == '\0') {
-        return false;
-    }
-
-    bool needs_quotes = false;
-    size_t escaped_len = token_len;
-    for (const char *p = token; *p != '\0'; p++) {
-        if (isspace((unsigned char)*p)) {
-            needs_quotes = true;
-        }
-        if (*p == '"' || *p == '\\') {
-            needs_quotes = true;
-            escaped_len++;
-        }
-    }
-
-    const size_t append_len = needs_quotes ? escaped_len + 2 : token_len;
-    if (used + space + append_len + 1 > line_len) {
-        return false;
-    }
-
-    char *out = &line[used];
-    if (space != 0) {
-        *out++ = ' ';
-    }
-
-    if (!needs_quotes) {
-        memcpy(out, token, token_len + 1);
-        return true;
-    }
-
-    *out++ = '"';
-    for (const char *p = token; *p != '\0'; p++) {
-        if (*p == '"' || *p == '\\') {
-            *out++ = '\\';
-        }
-        *out++ = *p;
-    }
-    *out++ = '"';
-    *out = '\0';
-    return true;
-}
-
 typedef struct {
     const char *name;
     int user_argc;
@@ -5537,14 +5503,14 @@ static bool shell_alias_expand_callback(const char *name, int argc, char **argv,
     expand->expanded[0] = '\0';
 
     for (int i = 1; i < argc; i++) {
-        if (!shell_append_token(expand->expanded, sizeof(expand->expanded), argv[i])) {
+        if (!solar_os_shell_append_token(expand->expanded, sizeof(expand->expanded), argv[i])) {
             expand->too_long = true;
             return false;
         }
     }
 
     for (int i = 1; i < expand->user_argc; i++) {
-        if (!shell_append_token(expand->expanded,
+        if (!solar_os_shell_append_token(expand->expanded,
                                 sizeof(expand->expanded),
                                 expand->user_argv[i])) {
             expand->too_long = true;
@@ -5783,7 +5749,7 @@ static bool shell_watch_build_command(int argc, char **argv, int first_arg, char
 
     command[0] = '\0';
     for (int i = first_arg; i < argc; i++) {
-        if (!shell_append_token(command, command_len, argv[i])) {
+        if (!solar_os_shell_append_token(command, command_len, argv[i])) {
             return false;
         }
     }
@@ -10672,7 +10638,7 @@ static void cmd_session(solar_os_context_t *ctx, int argc, char **argv)
 
         char command[SHELL_INPUT_MAX] = "";
         for (int i = 3; i < argc; i++) {
-            if (!shell_append_token(command, sizeof(command), argv[i])) {
+            if (!solar_os_shell_append_token(command, sizeof(command), argv[i])) {
                 solar_os_shell_diag_problem(io, "session send",
                                             "command is empty or too long",
                                             "session send <session-id> <command> [args...]", NULL);

@@ -120,6 +120,20 @@ int main(void)
     callback_active = false;
     assert(api->start("dynamic", 0, NULL) == SOLAR_OS_NATIVE_OK);
     assert(starts == 1); release_job(); assert(stops == 1 && !allocations);
+    char options[16];
+    assert(!solar_os_jobs_get_secret_options("dynamic", options, sizeof(options)) && !options[0]);
+    register_job();
+    assert(solar_os_jobs_get_secret_options("dynamic", options, sizeof(options)) && !options[0]);
+    char secrets[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX + 1] = "--password";
+    descriptor->secret_options = secrets;
+    assert(solar_os_jobs_get_secret_options("dynamic", options, sizeof(options)) &&
+        !strcmp(options, "--password"));
+    assert(!solar_os_jobs_get_secret_options("dynamic", options, 0));
+    solar_os_job_t oversized = *descriptor;
+    release_job(); stops = 1;
+    memset(secrets, 'x', sizeof(secrets) - 1U);
+    oversized.name = "oversized";
+    assert(solar_os_jobs_register_dynamic("oversized", "test", &oversized) == ESP_ERR_INVALID_ARG);
     assert(!strcmp(snapshot.status.name, "dynamic") && !strcmp(snapshot.status.summary, "admission test"));
     /* Admission was copied, but the descriptor disappears before preflight.
      * A queued request allocated afterwards must also be released on lookup. */

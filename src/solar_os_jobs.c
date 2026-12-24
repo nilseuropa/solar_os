@@ -318,6 +318,8 @@ esp_err_t solar_os_jobs_register_dynamic(const char *name,
 {
     if (name == NULL || name[0] == '\0' || strlen(name) >= SOLAR_OS_JOB_NAME_MAX ||
         summary == NULL || strlen(summary) >= SOLAR_OS_JOB_SUMMARY_MAX ||
+        (job != NULL && job->secret_options != NULL &&
+         strlen(job->secret_options) >= SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX) ||
         job == NULL || job->name == NULL ||
         strcmp(name, job->name) != 0 || !job_has_start(job)) {
         return ESP_ERR_INVALID_ARG;
@@ -736,6 +738,19 @@ bool solar_os_jobs_get_error_detail(const char *name, char *buffer, size_t buffe
     job_release_detail(runtime);
     buffer[buffer_len - 1U] = '\0';
     return buffer[0] != '\0';
+}
+
+bool solar_os_jobs_get_secret_options(const char *name, char *options, size_t options_len)
+{
+    if (!options || !options_len) return false;
+    options[0] = '\0';
+    if (solar_os_jobs_init() != ESP_OK) return false;
+    portENTER_CRITICAL(&jobs_lock);
+    const int index = job_index_by_name(name);
+    const solar_os_job_t *job = index >= 0 ? job_runtimes[index].entry->job : NULL;
+    if (job && job->secret_options) strlcpy(options, job->secret_options, options_len);
+    portEXIT_CRITICAL(&jobs_lock);
+    return index >= 0;
 }
 
 esp_err_t solar_os_jobs_print_detail(solar_os_context_t *ctx, const char *name)
