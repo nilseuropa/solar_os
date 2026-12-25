@@ -3425,7 +3425,7 @@ capabilities = ["uart"]
 
 [packages.service_battery]
 label = "service.battery"
-depends = ["service_streams"]
+depends = ["service_streams", "service_charger"]
 sources = [
   "services/solar_os_battery.c",
   "services/solar_os_battery_trend.c",

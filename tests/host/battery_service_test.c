@@ -7,6 +7,7 @@
 
 #include "nvs.h"
 #include "solar_os_battery.h"
+#include "solar_os_charger.h"
 #include "solar_os_memory.h"
 #include "solar_os_native_battery_provider.h"
 #include "solar_os_native_client.h"
@@ -771,6 +772,90 @@ static void native_provider_lifecycle(void)
     assert(!solar_os_battery_unregister_provider("portable") && !stream_owner && !solar_os_native_handle_count());
 }
 
+
+static bool charger_enabled = true;
+static bool charger_input = true;
+static bool overlap;
+static solar_os_battery_status_t overlapping_status;
+
+static esp_err_t charger_read(void *ctx, solar_os_charger_status_t *status)
+{
+    assert(ctx == &charger_enabled);
+    if (overlap) { /* a second task reads the battery during this query */
+        overlap = false;
+        overlapping_status = read_status();
+    }
+    *status = (solar_os_charger_status_t){
+        .enabled = charger_enabled,
+        .input_present = charger_input,
+        .state = SOLAR_OS_CHARGER_STATE_UNKNOWN,
+    };
+    return ESP_OK;
+}
+
+static esp_err_t charger_set(void *ctx, bool enabled)
+{
+    assert(ctx == &charger_enabled);
+    charger_enabled = enabled;
+    return ESP_OK;
+}
+
+static esp_err_t charger_unsupported(void *ctx, uint16_t value)
+{
+    (void)ctx;
+    (void)value;
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
+/* A gauge cannot see VBUS: without a provider value the service must take
+ * external power from the registered charger instead of reporting unknown. */
+static void test_charger_external_power(void)
+{
+    static const solar_os_charger_ops_t ops = {
+        .read_status = charger_read,
+        .set_enabled = charger_set,
+        .set_input_current_limit = charger_unsupported,
+        .set_charge_current = charger_unsupported,
+        .set_charge_voltage = charger_unsupported,
+    };
+    const solar_os_charger_registration_t registration = {
+        .name = "charger-test",
+        .driver = "fake",
+        .input_current_limit_ma = {0U, 0U, 1U},
+        .charge_current_ma = {0U, 0U, 1U},
+        .charge_voltage_mv = {0U, 0U, 1U},
+        .ops = &ops,
+        .ctx = &charger_enabled,
+    };
+    assert(solar_os_charger_register(&registration) == ESP_OK);
+
+    provider_sample = (solar_os_battery_sample_t) {
+        .battery_mv = 3800U,
+        .calibrated = true,
+    };
+    charger_input = true;
+    solar_os_battery_status_t status = read_status();
+    assert(status.external_power_known && status.external_power);
+
+    charger_input = false;
+    status = read_status();
+    assert(status.external_power_known && !status.external_power);
+    assert(!status.charging_known);
+
+    /* Overlapping readers must both get the known value. */
+    charger_input = true;
+    overlap = true;
+    status = read_status();
+    assert(!overlap);
+    assert(status.external_power_known && status.external_power);
+    assert(overlapping_status.external_power_known && overlapping_status.external_power);
+
+    /* A missing charger must not turn into a definitive reading. */
+    assert(solar_os_charger_unregister("charger-test") == ESP_OK);
+    status = read_status();
+    assert(!status.external_power_known);
+}
+
 int main(void)
 {
     solar_os_battery_config_t initial_config;
@@ -859,6 +944,7 @@ int main(void)
     test_charging_latch_slow_reversal();
     test_fast_charging_noise_and_gaps();
     test_fast_charging_hardware_precedence();
+    test_charger_external_power();
 
     assert(solar_os_battery_unregister_provider("test-battery") == ESP_OK);
     assert(stream_unregister_count == 1U);
