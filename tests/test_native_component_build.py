@@ -1,6 +1,7 @@
 """The generic SDK builder produces both forms from one closed object graph."""
 from pathlib import Path
 import dataclasses
+import os
 import shutil
 import shlex
 import subprocess
@@ -14,8 +15,9 @@ from build_native_component import build, load_spec, inputs, symbols
 from generate_flavor_config import load_catalog, load_flavor, generate_cmake
 from solaros_components import load_builtin_components
 
-CC = Path.home() / '.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc'
-PREFIX = str(CC)[:-3]
+EXE = '.exe' if os.name == 'nt' else ''
+CC = Path.home() / ('.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc' + EXE)
+PREFIX = str(CC)[:-3 - len(EXE)]
 
 
 def fixture(root, *, cpp=False, foreground=False):
@@ -76,7 +78,8 @@ class NativeComponentSpecTest(unittest.TestCase):
                 enabled['app_cc'] = flag
                 cmake = generate_cmake('probe', '', groups, enabled, catalog, flavor,
                                        ROOT / 'packages/solar_os_packages.toml')
-                self.assertEqual(str(manifest) in cmake, flag)
+                # CMake strings escape each backslash of a Windows path.
+                self.assertEqual(str(manifest).replace('\\', '\\\\') in cmake, flag)
 
     def test_inputs_reject_escapes_duplicates_and_bad_export_names(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -100,13 +103,34 @@ class NativeComponentSpecTest(unittest.TestCase):
             self.assertIn(manifest.parent / 'local.h', inputs(load_spec(manifest)))
 
 
+class NativeComponentCompilerRefusalTest(unittest.TestCase):
+    def test_host_gcc_is_refused_as_not_xtensa(self):
+        host = shutil.which('gcc')
+        if not host:
+            self.skipTest('no host gcc on PATH')
+        with tempfile.TemporaryDirectory() as directory:
+            spec = load_spec(fixture(Path(directory) / 'source'))
+            # Its file name ends in gcc (gcc.exe on Windows): only -dumpmachine can refuse it.
+            self.assertTrue(Path(host).stem.endswith('gcc'))
+            with self.assertRaisesRegex(ValueError, 'requires an Xtensa compiler'):
+                build(spec, Path(directory) / 'out', host)
+
+    def test_compiler_not_called_gcc_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            spec = load_spec(fixture(Path(directory) / 'source'))
+            cc = Path(directory) / ('xtensa-esp32s3-elf-cc' + EXE)
+            cc.write_bytes(b'')
+            with self.assertRaisesRegex(ValueError, 'use the Xtensa GCC toolchain'):
+                build(spec, Path(directory) / 'out', cc)
+
+
 @unittest.skipUnless(CC.is_file(), 'Xtensa compiler is installed by firmware job')
 class NativeComponentBuildTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temporary.name)
-        cls.validator = cls.root / 'elf-check'
+        cls.validator = cls.root / ('elf-check' + EXE)
         subprocess.run(['cc', '-std=c11', '-O2', '-include', 'stdbool.h',
             '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
             '-I' + str(ROOT / 'src/services'), str(ROOT / 'modules/experimental/tinycc/elf_check.c'),
@@ -167,12 +191,12 @@ class NativeComponentBuildTest(unittest.TestCase):
 project(component_probe C CXX)
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(IDF_TARGET esp32s3)
-set(SOLAR_OS_PROJECT_DIR "''' + str(ROOT) + '''")
-set(SOLAR_OS_COMPONENT_BUILD_MANIFESTS "''' + str(manifest) + '''")
+set(SOLAR_OS_PROJECT_DIR "''' + ROOT.as_posix() + '''")
+set(SOLAR_OS_COMPONENT_BUILD_MANIFESTS "''' + manifest.as_posix() + '''")
 add_executable(consumer consumer.c)
-target_include_directories(consumer PRIVATE "''' + str(ROOT / 'include') + '''")
+target_include_directories(consumer PRIVATE "''' + (ROOT / 'include').as_posix() + '''")
 target_link_options(consumer PRIVATE -nostdlib -Wl,-e,main -Wl,--no-undefined)
-include("''' + str(ROOT / 'cmake/solar_os_components.cmake') + '''")
+include("''' + (ROOT / 'cmake/solar_os_components.cmake').as_posix() + '''")
 solar_os_link_components(consumer)
 ''')
             (root / 'consumer.c').write_text('''#include "solar_os_native_abi.h"
@@ -182,8 +206,10 @@ static const solar_os_native_host_api_v1_t host={.write_utf8=write_text};
 const solar_os_native_host_api_v1_t *solar_os_native_host_v1(void) { return &host; }
 int main(void) { return solar_os_build_probe_entry(0, 0); }
 ''')
+            # Windows cmake defaults to Visual Studio and Windows linker options; this compiler knows neither.
             subprocess.run(['cmake', '-S', str(root), '-B', str(root / 'build'),
-                '-DCMAKE_C_COMPILER=' + str(CC), '-DCMAKE_CXX_COMPILER=' + PREFIX + 'g++',
+                *(['-G', 'Ninja', '-DCMAKE_SYSTEM_NAME=Generic'] if os.name == 'nt' else []),
+                '-DCMAKE_C_COMPILER=' + CC.as_posix(), '-DCMAKE_CXX_COMPILER=' + PREFIX + 'g++' + EXE,
                 '-DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY'], check=True, stdout=subprocess.DEVNULL)
             subprocess.run(['cmake', '--build', str(root / 'build')], check=True, stdout=subprocess.DEVNULL)
             archive = root / 'build/native-components/build-probe/libsolar_os_build-probe.a'
@@ -222,7 +248,11 @@ int main(void) { return solar_os_build_probe_entry(0, 0); }
         with tempfile.TemporaryDirectory(dir=self.root) as directory:
             root = Path(directory)
             fixture(root / 'modules/probe')
-            (root / 'scripts').symlink_to(ROOT / 'scripts', target_is_directory=True)
+            if os.name == 'nt':  # a directory junction needs no privilege, unlike a symlink
+                subprocess.run(['cmd', '/c', 'mklink', '/J', str(root / 'scripts'), str(ROOT / 'scripts')],
+                               check=True, stdout=subprocess.DEVNULL)
+            else:
+                (root / 'scripts').symlink_to(ROOT / 'scripts', target_is_directory=True)
             config = root / 'build/generated/solar_os/solar_os_config.h'
             config.parent.mkdir(parents=True)
             script = ROOT / 'scripts/platformio_components.py'
@@ -231,7 +261,7 @@ int main(void) { return solar_os_build_probe_entry(0, 0); }
                 def __init__(self): self.commands = []; self.libraries = []
                 def subst(self, name):
                     return {'$PROJECT_DIR': str(root), '$BUILD_DIR': str(root / 'build'),
-                            '$CC': str(CC), '$CXX': PREFIX + 'g++'}[name]
+                            '$CC': str(CC), '$CXX': PREFIX + 'g++' + EXE}[name]
                 def BoardConfig(self): return {'build.mcu': 'esp32s3'}
                 def WhereIs(self, name): return name
                 def VerboseAction(self, command, label): return command
@@ -274,6 +304,30 @@ struct Object { Object() { constructor_seen=1; } } object;
             source.write_text('#include "../private.h"\n' + source.read_text())
             with self.assertRaisesRegex(ValueError, 'non-SDK header outside its module'):
                 build(load_spec(manifest), root / 'out', CC)
+
+    def test_private_includes_are_refused_in_every_spelling(self):
+        # The file name's case is the one the include uses on a case-sensitive
+        # file system; on Windows the include differs from it in case.
+        for include, name in (('../private.h', 'private.h'), ('../PRIVATE.h', 'private.h' if os.name == 'nt' else 'PRIVATE.h'),
+                              ('sub/../../private.h', 'private.h')):
+            with self.subTest(include=include), tempfile.TemporaryDirectory(dir=self.root) as directory:
+                root = Path(directory)
+                manifest = fixture(root / 'source')
+                (root / 'source/sub').mkdir()
+                (root / name).write_text('#define FIRMWARE_PRIVATE 1\n')
+                source = manifest.parent / 'probe.c'
+                source.write_text('#include "' + include + '"\n' + source.read_text())
+                # The message must name the private header, not just any path.
+                with self.assertRaisesRegex(ValueError, '(?i)non-SDK header outside its module: [^\n]*private[.]h'):
+                    build(load_spec(manifest), root / 'out', CC)
+
+    def test_module_folder_with_a_space_builds(self):
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            root = Path(directory)
+            manifest = fixture(root / 'my module/source dir')
+            report = build(load_spec(manifest), root / 'out dir', CC)
+            self.assertEqual(set(report['artifacts']), {'builtin', 'external'})
+            self.assertTrue((root / 'out dir' / report['artifacts']['external']).is_file())
 
 
 if __name__ == '__main__':
