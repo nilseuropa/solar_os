@@ -74,6 +74,8 @@ Choose a filter shorter than the valid signal pulses at the highest expected
 speed. The hardware glitch filter does not replace suitable electrical
 debouncing for mechanical contacts. The existing `rotary-encoder` driver
 provides debounced knob navigation events instead of this raw count API.
+The `seesaw-encoder` driver gives both: it publishes navigation keys and also
+registers an x1 endpoint for the Adafruit I2C QT Rotary Encoder.
 
 Each attachment uses one PCNT unit: x1/x2 use one channel, x4 uses two channels
 within that unit. Resource limits come from the chip; exhausting the pool
