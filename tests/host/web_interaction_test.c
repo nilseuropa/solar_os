@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -12,6 +13,8 @@
 #include "solar_os_http_client.h"
 #include "solar_os_key_codes.h"
 #include "solar_os_mjpeg.h"
+#include "solar_os_plumb.h"
+#define SOLAR_OS_PACKAGE_JOB_PLUMB 1
 #include "solar_os_storage.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui_widgets.h"
@@ -35,9 +38,13 @@ static struct solar_os_gfx canvas = {320, 240};
 static solar_os_context_t context;
 static web_line_t lines[20];
 static web_item_t items[2];
+static web_link_t links[2];
 static web_control_t controls[1];
 static int cancelled, discarded, reset_count, opened, parsed, created;
 static bool uplink_ready = true, worker_stops = true;
+static bool plumb_running;
+static unsigned plumb_calls;
+static char plumb_url[WEB_URL_MAX];
 static BaseType_t create_result = pdPASS;
 static web_event_t queued_event;
 static bool event_queued;
@@ -45,7 +52,8 @@ static solar_os_gfx_icon_t drawn_icons[3];
 static size_t icon_count;
 static solar_os_gfx_font_t current_font;
 
-size_t strlcpy(char *out, const char *in, size_t capacity)
+#if !defined(__APPLE__)
+static size_t strlcpy(char *out, const char *in, size_t capacity)
 {
     const size_t len = strlen(in);
     if (capacity > 0) {
@@ -55,6 +63,7 @@ size_t strlcpy(char *out, const char *in, size_t capacity)
     }
     return len;
 }
+#endif
 
 esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len)
 {
@@ -157,6 +166,25 @@ static int xQueueReceive(QueueHandle_t queue, web_event_t *event, unsigned wait)
     return pdPASS;
 }
 
+static bool solar_os_plumb_service_key(uint8_t key)
+{
+    return plumb_running && key == 0x10;
+}
+static int solar_os_plumb_service_dispatch(const solar_os_plumb_request_v1_t *request,
+    solar_os_plumb_result_v1_t *result)
+{
+    assert(request->focus && request->url);
+    strlcpy(plumb_url, request->url, sizeof(plumb_url));
+    ++plumb_calls;
+    *result = (solar_os_plumb_result_v1_t){.target = "web", .verdict = SOLAR_OS_PLUMB_DROPPED_BUSY};
+    return SOLAR_OS_PLUMB_ERR_FAILED;
+}
+static const char *solar_os_plumb_service_message(int status, const solar_os_plumb_result_v1_t *result)
+{
+    (void)status; (void)result;
+    return "busy";
+}
+
 #include "web_interaction.inc"
 
 static void reset(void)
@@ -168,6 +196,9 @@ static void reset(void)
     context.gfx = &canvas;
     web.lines = lines;
     web.items = items;
+    web.links = links;
+    plumb_running = false;
+    plumb_calls = 0;
     web.controls = controls;
     web.events = &queued_event;
     web.selected_item = -1;
@@ -472,6 +503,30 @@ static void test_zoom_and_focus(void)
     assert(strcmp(web.address, "http://old/") == 0);
 }
 
+static void test_plumb_shortcut(void)
+{
+    reset();
+    const solar_os_event_t chord = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = 0x10};
+    (void)web_event(&context, &chord);
+    assert(plumb_calls == 0);
+    plumb_running = true;
+    key(0x10);
+    assert(plumb_calls == 1 && strcmp(plumb_url, web.url) == 0);
+    key(0x0c);
+    key(0x15);
+    assert(web.address_editing && web.address[0] == '\0' && plumb_calls == 1);
+    (void)web_event(&context, &chord);
+    assert(plumb_calls == 1);
+    key(SOLAR_OS_KEY_ESCAPE);
+    web.item_count = web.link_count = 1;
+    web.selected_item = 0;
+    items[0] = (web_item_t){.type = WEB_ITEM_LINK, .index = 0};
+    strlcpy(links[0].href, "/next", sizeof(links[0].href));
+    key(0x10);
+    assert(plumb_calls == 2 && !strcmp(plumb_url, "http://old/next"));
+    assert(!strcmp(web.url, plumb_url) && web.loading);
+}
+
 static void test_short_display(void)
 {
     reset();
@@ -495,5 +550,6 @@ int main(void)
     test_stop_and_history();
     test_zoom_and_focus();
     test_short_display();
+    test_plumb_shortcut();
     return 0;
 }

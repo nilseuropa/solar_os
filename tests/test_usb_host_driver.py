@@ -4,6 +4,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +26,7 @@ def run_c(source):
         path = Path(directory)
         (path / "test.c").write_text(source)
         result = subprocess.run(
-            ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            ["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
              "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/drivers"),
              "-I", str(ROOT / "include"),
              str(path / "test.c"), "-o", str(path / "test")],
@@ -107,7 +108,7 @@ int main(void) {
                 '#include "solar_os_shell_commands.h"\n'
                 "void (*usb_command)(solar_os_context_t *, int, char **) = solar_os_shell_cmd_usb;\n")
             result = subprocess.run(
-                ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+                ["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
                  "-I", str(path), "-I", str(ROOT / "src/shell"), str(path / "test.c")],
                 capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)

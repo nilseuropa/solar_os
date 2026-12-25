@@ -1,5 +1,14 @@
 # SolarOS Changelog
 
+## [Unreleased]
+
+- Plumb is an opt-in background job with disk-based route configuration and
+  Ctrl+P application shortcuts. It routes files and URLs on demand through
+  the existing session service, bounds request memory, and releases job-owned
+  state on stop. Included as an optional firmware group in `full` and
+  `writerdeck`. Web retains Ctrl+U for address editing. See
+  [Plumb](doc/design/plumb.md).
+
 ## 4.x
 
 - **4.19.8** — 2026-12-18 — Added Synth harmony and arpeggiator, improved

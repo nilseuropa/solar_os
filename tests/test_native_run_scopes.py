@@ -6,6 +6,7 @@ import tomllib
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,7 +50,7 @@ class NativeRunScopesTest(unittest.TestCase):
             Path(tmp, 'native_scope_providers.inc').write_text(''.join(stubs))
             binary = Path(tmp, "scopes")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-I", tmp,
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread", "-I", tmp,
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
                 "-I", str(ROOT / "src/services"),
                 str(ROOT / "tests/host/native_run_scopes_test.c"), "-o", str(binary),

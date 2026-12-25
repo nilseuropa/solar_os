@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -128,7 +129,7 @@ int main(void)
         with tempfile.TemporaryDirectory(prefix="solaros-telnet-") as directory:
             binary = Path(directory, "telnet-client")
             subprocess.run(
-                ["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                ["cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
                  "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                  "-I", str(ROOT / "include"), "-o", str(binary), "-"],
                 input=code, text=True, check=True,

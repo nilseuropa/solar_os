@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,11 +15,11 @@ class NotesTest(unittest.TestCase):
         self.binary = self.directory / "notes"
         self.path = self.directory / "note.md"
         subprocess.run([
-            "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+            "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
             "-ffunction-sections", "-fdata-sections", "-include", "tests/host/compat.h",
             "-Itests/host", "-Isrc", "-Isrc/apps", "-Isrc/services", "-Isrc/shell",
-            "-idirafter", "include", "src/services/solar_os_tui_widgets.c", "src/services/solar_os_utf8.c",
-            "tests/host/notes_app_test.c", "-Wl,--gc-sections", "-o", self.binary,
+            "-idirafter", "include", "src/services/solar_os_tui_widgets.c",
+            "tests/host/notes_app_test.c", *host_section_gc_flags(), "-o", self.binary,
         ], cwd=ROOT, check=True)
 
     def test_utf8_editing_and_shortcuts(self):

@@ -42,6 +42,7 @@ static bool display_snapshot_slot(size_t index, uint32_t generation, solar_os_di
     return true;
 }
 
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *value, size_t capacity)
 {
     size_t length = strlen(value);
@@ -52,6 +53,7 @@ static size_t strlcpy(char *out, const char *value, size_t capacity)
     }
     return length;
 }
+#endif
 
 #define SOLAR_OS_DISPLAY_CLAIM_BLOCK_TERMINAL (1U << 0)
 #define SOLAR_OS_DISPLAY_CLAIM_LOCK_ORIENTATION (1U << 1)

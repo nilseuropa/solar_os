@@ -492,6 +492,16 @@ class FlavorPackagesTest(unittest.TestCase):
         )
         self.assertFalse(unavailable["driver_ds3231"])
 
+    def test_plumb_job_is_an_optional_flavor_group(self):
+        for flavor in ("full", "writerdeck"):
+            _, _, groups, packages = self.resolve(flavor)
+            self.assertTrue(groups["plumb"], flavor)
+            self.assertTrue(packages["job_plumb"], flavor)
+        for flavor in ("core", "classic"):
+            _, _, groups, packages = self.resolve(flavor)
+            self.assertFalse(groups["plumb"], flavor)
+            self.assertFalse(packages["job_plumb"], flavor)
+
     def test_gesture_listener_job_is_part_of_the_core_runtime(self):
         for flavor in ("full", "writerdeck"):
             _, _, _, packages = self.resolve(flavor)

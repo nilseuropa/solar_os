@@ -2,14 +2,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeHidReportTest(unittest.TestCase):
     def run_fixture(self, enabled):
-        command = ['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
-                   '-fno-pie', '-no-pie', '-pthread', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=' + str(int(enabled))]
+        command = ['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
+                   *host_sanitizer_flags(), '-pthread', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=' + str(int(enabled))]
         for path in ('tests/host/native_abi_stubs', 'tests/host', 'include', 'src', 'src/services'):
             command += ['-I', str(ROOT / path)]
         sources = [ROOT / 'src/services/solar_os_native_hid_report.c']

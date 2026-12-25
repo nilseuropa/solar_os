@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,9 +19,9 @@ class NativeInputCompositionTest(unittest.TestCase):
                 '{SOLAR_OS_INPUT_MOD_LEFT_SHIFT,SOLAR_OS_KEY_LEFT,SOLAR_OS_KEY_HOME} }\n')
             binary = stage / 'composition'
             sources = ['solar_os_input.c', 'solar_os_keys.c', 'solar_os_input_composition.c', 'solar_os_native_input.c', 'solar_os_native_handles.c']
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
                 '-Wall', '-Wextra', '-Werror', '-pthread', '-g', '-O1', '-fsanitize=address,undefined',
-                '-fno-pie', '-no-pie', '-include', str(ROOT / 'tests/host/compat.h'),
+                *host_sanitizer_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', str(stage), '-I', str(ROOT / 'tests/host/registry_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 str(ROOT / 'tests/host/native_input_composition_test.c'), str(ROOT / 'tests/host/native_no_library.c'),

@@ -6,6 +6,7 @@ import unittest
 
 from tests.test_foreground_presenter import production_functions
 from scripts.solaros_board_manifest import load_board_manifest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,7 +46,7 @@ class SleepWakeTest(unittest.TestCase):
                 Path(tmp, "sleep.inc").write_text(macros + "\n" + functions)
                 binary = Path(tmp, "sleep")
                 subprocess.run([
-                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-I", tmp, "-I", str(ROOT / "tests/host"),
                     "-I", str(ROOT / "src/services"),
                     "-I", str(ROOT / "include"),
@@ -61,7 +62,7 @@ class SleepWakeTest(unittest.TestCase):
             Path(tmp, "cl32_interrupt.inc").write_text(defines + "\n" + functions)
             binary = Path(tmp, "interrupt")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 str(ROOT / "tests/host/cl32_interrupt_test.c"), "-o", str(binary),
             ], check=True)

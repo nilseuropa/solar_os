@@ -8,6 +8,7 @@ import subprocess
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from test_flavor_packages import generate_flavor_config as config
 from flavor_config import SelectionModel, load_board_contexts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -85,7 +86,7 @@ class CoreFlavorTest(unittest.TestCase):
                 'assert(!hid_port_is_connected()); '
                 'assert(hid_port_send_report(1, 0, 0) == ESP_ERR_NOT_SUPPORTED); return 0; }\n')
             binary = Path(temporary) / "hid"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/drivers"),
                 str(source), str(ROOT / "src/drivers/hid_port_unavailable.c"),
                 "-o", str(binary)], check=True)

@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,7 +15,7 @@ class NativeVectorTest(unittest.TestCase):
                 ROOT / "src/services/solar_os_native_vector.c", ROOT / "src/services/solar_os_vector.c"]
             sources += [ROOT / "components/stb_image" / name for name in
                 ("stb_image_port.c", "jpeg_fast.c", "jpeg_simd.c")]
-            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-pthread",
                 "-DSOLAR_OS_TEST_VECTOR_ABI=1", "-DSOLAR_OS_PACKAGE_SERVICE_VECTOR=1",
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "include"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "components/stb_image/include"),
@@ -25,8 +26,8 @@ class NativeVectorTest(unittest.TestCase):
         for enabled in (0, 1):
             with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as temporary:
                 binary = Path(temporary) / "vector"
-                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                    "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-fsanitize=address,undefined", *host_sanitizer_flags(),
                     "-DSOLAR_OS_PACKAGE_SERVICE_VECTOR=" + str(enabled),
                     "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "include"),
                     "-I" + str(ROOT / "src/services"),

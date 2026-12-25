@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -41,8 +42,8 @@ class NativeControlsApiTest(unittest.TestCase):
                 'solar_os_display_set_brightness',
             ))
             (Path(tmp) / 'display_brightness_parameter.inc').write_text('\n'.join(definitions) + '\n' + functions)
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1', '-DSOLAR_OS_PACKAGE_SERVICE_CONTROLS=1',
                 '-DSOLAR_OS_PACKAGE_SERVICE_AUDIO=1', '-DSOLAR_OS_PACKAGE_SERVICE_STREAMS=1',
                 '-include', str(ROOT / 'tests/host/compat.h'),

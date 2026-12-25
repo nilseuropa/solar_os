@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "protocol/sc2"
@@ -34,7 +35,7 @@ class Sc2ProtocolTest(unittest.TestCase):
                 obj = Path(directory) / (src.stem + ".o")
                 # orlp ref10 code left-shifts negative values (implementation-defined in practice),
                 # so shift checks are disabled for the vendor objects only.
-                subprocess.run(["cc", "-std=c11", "-w", *SANITIZE, "-fno-sanitize=shift", *INCLUDES,
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-w", *SANITIZE, "-fno-sanitize=shift", *INCLUDES,
                                 "-c", str(src), "-o", str(obj)], check=True)
                 objects.append(str(obj))
             for name in ("crypto", "session", "frame", "admin", "engine", "client"):
@@ -45,7 +46,7 @@ class Sc2ProtocolTest(unittest.TestCase):
                              for part in ("engine", "selftest")]
                 if name == "client":
                     extra.append(str(ROOT / "src/services/solar_os_sc2_client.c"))
-                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *SANITIZE, *INCLUDES,
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", *SANITIZE, *INCLUDES,
                                 "-I" + str(ROOT / "src/services"),
                                 str(HOST / f"sc2_{name}_test.c"), *extra, *sources(), *objects, "-o", str(binary)],
                                check=True)
@@ -54,7 +55,7 @@ class Sc2ProtocolTest(unittest.TestCase):
     def test_strict_warnings(self):
         with tempfile.TemporaryDirectory() as directory:
             for src in sources():
-                subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-Wshadow",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-Wpedantic", "-Wshadow",
                                 "-Wconversion", "-Wno-sign-conversion", "-Wstrict-prototypes",
                                 "-Wmissing-prototypes", "-Wvla", *INCLUDES, "-c", src,
                                 "-o", str(Path(directory) / "x.o")], check=True)
@@ -64,7 +65,7 @@ class Sc2ProtocolTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             src = Path(directory) / "h.cpp"
             src.write_text('#include "sc2.h"\nint main() { return sc2_strerror(SC2_OK)[0] == 0; }\n')
-            subprocess.run(["c++", "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+            subprocess.run(["c++", *host_sanitizer_flags(), "-std=c++11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
                             "-I" + str(LIB / "include"), str(src)], check=True)
 
     def test_no_sdk_or_core_includes(self):

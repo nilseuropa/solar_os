@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,7 +35,7 @@ class NativeVisionServicesTest(unittest.TestCase):
                               'int main(void) { assert(!solar_os_native_media_get_service("image", 1, 0));\n'
                               'assert(!solar_os_native_media_get_service("media.sample", 1, 0)); }\n')
             binary = Path(tmp) / "disabled"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
                             "-I", str(ROOT / "tests/host/rtsp_stubs"), "-I", str(ROOT / "src"),
                             "-I", str(ROOT / "src/services"), str(source),
