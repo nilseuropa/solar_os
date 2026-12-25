@@ -10,6 +10,7 @@
 #include "../solar_os_native_controllers.h"
 #include "../solar_os_native_media.h"
 #include "../solar_os_native_fs.h"
+#include "../solar_os_native_plumb.h"
 #include "../solar_os_native_saved_config.h"
 #include "../solar_os_native_network.h"
 #include "../solar_os_native_http.h"

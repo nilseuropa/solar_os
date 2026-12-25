@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,6 +39,6 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(fixture.replace("/* STREAMING_HANDOFF */", "\n".join(functions)))
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             str(path / "test.c"), "-o", str(path / "test")], check=True)
             subprocess.run([str(path / "test")], check=True)

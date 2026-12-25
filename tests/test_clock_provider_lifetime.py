@@ -3,6 +3,7 @@ import unittest
 
 from test_foreground_presenter import production_functions
 from test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,4 +89,4 @@ int main(void)
     assert(!solar_os_time_unregister_provider("rtc") && !solar_os_time_has_provider());
 }
 ''', "-D_GNU_SOURCE", "-I", str(ROOT / "src/services"),
-              "-fsanitize=address,undefined", "-no-pie")
+              "-fsanitize=address,undefined", *host_sanitizer_flags())

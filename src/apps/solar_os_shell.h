@@ -67,3 +67,5 @@ esp_err_t solar_os_shell_run_background_command(const char *command);
 void solar_os_shell_session_redraw_prompt(solar_os_context_t *ctx,
                                          solar_os_shell_session_t *session);
 esp_err_t solar_os_shell_set_cwd(solar_os_context_t *ctx, const char *path);
+/* The session's current working directory, or NULL when unset. */
+const char *solar_os_shell_get_cwd(solar_os_context_t *ctx);

@@ -80,6 +80,7 @@ static void display_release_slot_ref(size_t index, uint32_t generation)
     --display_targets[0].refs;
     portEXIT_CRITICAL(&display_targets_lock);
 }
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *out, const char *input, size_t capacity)
 {
     size_t size = strlen(input);

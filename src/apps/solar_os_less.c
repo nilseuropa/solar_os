@@ -13,6 +13,8 @@
 #include "solar_os_keys.h"
 #include "solar_os_manual.h"
 #include "solar_os_memory.h"
+#include "solar_os_plumb.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
 #include "solar_os_native_client_ui_utf8.h"
@@ -641,9 +643,111 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+static size_t less_current_line(void)
+{
+    /* The top of the viewport, counted in logical lines; close enough for
+     * an editor handoff even when long lines wrap. */
+    size_t line = 1;
+    const size_t limit = less_state.top_offset < less_state.len ?
+        less_state.top_offset : less_state.len;
+    for (size_t i = 0; i < limit; i++) {
+        if (less_state.buffer[i] == '\n') {
+            line++;
+        }
+    }
+    return line;
+}
+
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+/* v: hand the viewed file to the editor through plumb's on-demand
+ * dispatch, with the viewed line for the position handoff. */
+static void less_plumb_poll(void)
+{
+}
+
+static void less_edit_current(solar_os_context_t *ctx)
+{
+    (void)ctx;
+    if (less_state.display_name[0] == '\0') {
+        less_set_message("not a file");
+        return;
+    }
+    solar_os_plumb_t *plumb = solar_os_plumb_service();
+    if (plumb == NULL) {
+        less_set_message("[ NO PLUMB ]");
+        return;
+    }
+    char position[32];
+    snprintf(position, sizeof(position), "+%u",
+        (unsigned)less_current_line());
+    const solar_os_plumb_request_v1_t request = {
+        .to = "edit",
+        .path = less_state.display_name,
+        .position = position,
+        .focus = true,
+    };
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_dispatch(plumb, &request, &result);
+    if (status == SOLAR_OS_PLUMB_ERR_REFUSED) {
+        less_set_message("no editor for file");
+        return;
+    }
+    if (status != SOLAR_OS_PLUMB_OK) {
+        less_set_message("plumb failed");
+        return;
+    }
+    less_set_message("opened in editor");
+}
+
+#else
+/* Without the dispatcher package the handoff rides the open-file
+ * contract alone: the request is staged straight into the editor's
+ * data directory, with the viewed line for the position handoff. */
+static void less_plumb_poll(void)
+{
+}
+
+static void less_edit_current(solar_os_context_t *ctx)
+{
+    (void)ctx;
+    if (less_state.display_name[0] == '\0') {
+        less_set_message("not a file");
+        return;
+    }
+    char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
+    char open_path[SOLAR_OS_STORAGE_PATH_MAX + 8];
+    char staged[SOLAR_OS_STORAGE_PATH_MAX + 16];
+    if (solar_os_storage_default_path(".edit", edit_dir, sizeof(edit_dir)) !=
+            ESP_OK ||
+        solar_os_storage_makedirs(edit_dir, true) != ESP_OK) {
+        less_set_message("handoff failed");
+        return;
+    }
+    snprintf(open_path, sizeof(open_path), "%s/open", edit_dir);
+    snprintf(staged, sizeof(staged), "%s/open.tmp", edit_dir);
+    char request[SOLAR_OS_STORAGE_PATH_MAX + 96];
+    const int written = snprintf(request, sizeof(request),
+        "to: edit\npath: %s\nline: %u\nfocus: yes\n",
+        less_state.display_name, (unsigned)less_current_line());
+    if (written <= 0 || (size_t)written >= sizeof(request) ||
+        solar_os_storage_write_file(staged, request, (size_t)written,
+            false) != ESP_OK ||
+        solar_os_storage_rename(staged, open_path) != ESP_OK) {
+        (void)solar_os_storage_remove(staged);
+        less_set_message("handoff failed");
+        return;
+    }
+    less_set_message("staged; open edit to continue");
+}
+#endif
+
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
     if (event == NULL) return false;
+    if (event->type == SOLAR_OS_EVENT_TICK) {
+        less_plumb_poll();
+        return true;
+    }
     uint8_t ch;
     const bool key = solar_os_tui_event_key(event, &ch);
     if (!key && (event->type != SOLAR_OS_EVENT_TEXT || !less_state.search.input_active)) return false;
@@ -657,6 +761,11 @@ static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
 
     switch (ch) {
+    case 'v':
+    case 'V':
+        /* Hand the current file to the editor through plumb. */
+        less_edit_current(ctx);
+        return true;
     case SOLAR_OS_KEY_ESCAPE:
     case 'q':
     case 'Q':

@@ -71,6 +71,7 @@ static void vTaskDelay(unsigned ticks)
     assert(!locked && ticks == 100);
     if (cancel_during_disconnect_wait) wifi_cancel_saved_scan();
 }
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *dst, const char *src, size_t size)
 {
     const size_t len = strlen(src);

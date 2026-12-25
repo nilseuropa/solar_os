@@ -5,6 +5,7 @@ import tomllib
 import unittest
 
 from tests.test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,7 @@ class TrackballTest(unittest.TestCase):
             write_keyboard_layouts(tmp)
             binary = Path(tmp, "trackball")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-DCONFIG_PM_SLP_DISABLE_GPIO=1",
                 "-include", str(ROOT / "tests/host/compat.h"),

@@ -3,6 +3,7 @@ import subprocess
 import re
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,7 +31,7 @@ class FlashStorageTest(unittest.TestCase):
             Path(directory, "flash_cache_generated.inc").write_text(code)
             binary = Path(directory, "flash_cache")
             subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + directory,

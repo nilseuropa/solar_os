@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from host_cjson import CJSON
 from test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -94,9 +95,9 @@ int main(void)
             binary = stage / 'layout'
             sources = ['solar_os_input.c', 'solar_os_keys.c', 'solar_os_input_composition.c', 'solar_os_native_input.c', 'solar_os_input_keymap.c',
                 'solar_os_input_keymap_mapper.c', 'solar_os_input_keymap_json.c', 'solar_os_native_keymap.c', 'solar_os_native_handles.c']
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_SERVICE_INPUT_KEYMAP=1',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_SERVICE_INPUT_KEYMAP=1',
                 '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1', '-Wall', '-Wextra', '-Werror', '-pthread', '-g', '-O1',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-include', str(ROOT / 'tests/host/compat.h'),
+                '-fsanitize=address,undefined', *host_sanitizer_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', str(stage), '-I', str(ROOT / 'tests/host/registry_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'), '-I', str(CJSON),
                 str(source), *[str(ROOT / 'src/services' / name) for name in sources],
@@ -110,9 +111,9 @@ int main(void)
             (stage / 'freertos/task.h').write_text('#pragma once\n#include "freertos/FreeRTOS.h"\n'
                 'TickType_t xTaskGetTickCount(void);\nvoid vTaskDelay(TickType_t ticks);\n')
             binary = stage / 'keymap'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_SERVICE_INPUT_KEYMAP=1',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_SERVICE_INPUT_KEYMAP=1',
                 '-Wall', '-Wextra', '-Werror', '-pthread', '-g', '-O1', '-fsanitize=address,undefined',
-                '-fno-pie', '-no-pie', '-include', str(ROOT / 'tests/host/compat.h'),
+                *host_sanitizer_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', str(stage), '-I', str(ROOT / 'tests/host/registry_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'), '-I', str(CJSON),
                 str(ROOT / 'tests/host/native_keymap_test.c'), str(ROOT / 'src/services/solar_os_input_keymap.c'),
@@ -127,7 +128,7 @@ int main(void)
             source = stage / 'absent.c'
             source.write_text('#include <assert.h>\n#include "solar_os_native_keymap.h"\n'
                 'int main(void){assert(!solar_os_native_keymap_get_service("input.keymap",1,8));return 0;}\n')
-            subprocess.run(['cc', '-std=c11', '-DSOLAR_OS_PACKAGE_SERVICE_INPUT_KEYMAP=0', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-DSOLAR_OS_PACKAGE_SERVICE_INPUT_KEYMAP=0', '-Wall', '-Wextra', '-Werror',
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 str(source), str(ROOT / 'src/services/solar_os_native_keymap.c'), '-o', str(stage / 'absent')], check=True)
             subprocess.run([str(stage / 'absent')], check=True)

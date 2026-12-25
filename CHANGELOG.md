@@ -1,5 +1,57 @@
 # SolarOS Changelog
 
+## [Unreleased]
+
+- Fixed the plumb consumer's claim rename missing its NUL terminator, which
+  made every dispatch fail with an invalid target path before any verdict was
+  logged. The plumb service test now validates filesystem paths and covers the
+  full producer → signal → dispatch → stage chain end to end.
+
+- Added the Plumb dispatcher as an opt-in package: programs route open
+  requests to each other by writing a small text message to
+  `/.plumb/drop`, and the shell service resolves destinations through
+  `/.plumb/routes` and `/.plumb/targets` — by
+  explicit `to:` address, URI scheme, or file extension — and stages the
+  request as an `open` file into the target's data directory (or launches it
+  with command-line arguments for targets without the open-file convention).
+  The shell `plumb` command wraps the same contract with `id` nonce
+  correlation and honest failure reports (`plumb: not available`, `no
+  handler for`, `is running (open files unsupported)`). Demonstrators:
+  the web browser opens the current page source in the editor with
+  Ctrl+U, and the pager hands the viewed file to the editor with `v` at
+  the line the pager is showing (`edit` accepts an optional
+  `+LINE:COL|+CURSOR` position from plumb) — both report the dispatch
+  outcome in their status line via nonce correlation. Uxn ROMs speak the
+  identical contract: writes to the synthesized write-only `sys/plumb`
+  file are consumed between VM events and staged into the host drop
+  under the ROM's slug, with workspace-rooted path translation and
+  containment enforced by the module; installed ROM slugs
+  (`<volume>/sys/app/<slug>/<slug>.rom`, the Volvelle install convention)
+  are plumb targets launched with workspace-relative argv deep links.
+  Default routes (`.md`/`.txt` to `edit`, `.log` to `less`,
+  `.epub` to `reader`) and targets are seeded on first start
+  when the operator has not created `/.plumb/routes` or
+  `/.plumb/targets`; the seeded `edit` target registers its data
+  directory as the open-file convention, so builds without the
+  dispatcher package deliver the same handoff through direct staging.
+  The consumer runs at 1 Hz — or immediately after a
+  producer posts — and pulses: one stat of the drop directory and the
+  two routing tables per tick, draining only when one moved, a producer
+  nudged, or a 30 s fallback elapsed. Tables, drop text, parsed message,
+  The consumer pulses on filesystem change and user presence: one
+  second while the user is active, backing off per quiet observation to
+  a cap set by the power profile (30 s on `performance` up to 5 minutes
+  on `lowpower`), skipped entirely while suspended — the idle cost is a
+  few stat calls per capped interval. Tables, drop text, parsed message,
+  Native apps and Uxn ROMs signal the dispatcher through the new
+  `plumb` native service (`post` stages the drop message and wakes the
+  consumer), so the dispatcher sleeps between signalled requests — the
+  wake path drains synchronously in the shell runtime's next pass and
+  launches the target right away. A directory watcher for unsignalled
+  writers stays a separately enabled opt-in. Tables, drop text, parsed message,
+  and the open-request scratch live in the dispatcher state rather than
+  the task stack. See `doc/design/plumb.md`.
+
 ## 4.x
 
 - **4.19.8** — 2026-12-18 — Added Synth harmony and arpeggiator, improved

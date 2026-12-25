@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import generate_flavor_config as flavors
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 class ImlibIntegrationTest(unittest.TestCase):
@@ -20,8 +21,8 @@ class ImlibIntegrationTest(unittest.TestCase):
             binary = Path(tmp) / "lab-test"
             subprocess.run([sys.executable, str(component / "pack_lab_table.py"),
                             str(original), str(packed)], check=True)
-            subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-no-pie", "-I", str(component / "include"),
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(), "-I", str(component / "include"),
                 str(original), str(packed), "-x", "c", "-", "-o", str(binary)], input=r'''
 #include <assert.h>
 #include "solaros_imlib_lab.h"

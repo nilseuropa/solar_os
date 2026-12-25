@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from solaros_components import load_builtin_components, selected_components
 from generate_flavor_config import load_catalog, load_flavor, generate_header, apply_target_pruning
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 class ComponentsTest(unittest.TestCase):
@@ -91,7 +92,7 @@ int main(void) {
     return 0;
 }
 ''')
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                 "-I" + str(root), "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/services"),
                 str(root / "test.c"), str(ROOT / "src/services/solar_os_components.c"), "-o", str(root / "test")], check=True)
             subprocess.run([str(root / "test")], check=True)
@@ -120,7 +121,7 @@ int main(void) {
                 'assert(!strcmp(cc->dependencies[0].id,tcc->id));'
                 'assert(!strcmp(cc->dependencies[0].version,tcc->version));return 0;}\n')
             binary = root / "test"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                 "-I" + str(root), "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/services"), str(source),
                 str(ROOT / "src/services/solar_os_components.c"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
@@ -164,7 +165,7 @@ int main(void) {
 }
 ''')
             binary = root / "test"
-            subprocess.run(["cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror", "-pedantic",
                 "-I" + str(root), "-I" + str(ROOT / "include"), "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/services"), str(source),
                 str(ROOT / "src/services/solar_os_components.c"), str(ROOT / "src/services/solar_os_native_components.c"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

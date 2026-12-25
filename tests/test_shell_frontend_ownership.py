@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +27,7 @@ class ShellFrontendOwnershipTest(unittest.TestCase):
                 '#define SOLAR_OS_PACKAGE_' + name.upper() + ' 0\n' for name in packages))
             for index, path in enumerate(frontends):
                 with self.subTest(frontend=path.name):
-                    subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(stage),
+                    subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-I', str(stage),
                                     '-c', str(path), '-o', str(stage / (str(index) + '.o'))], check=True)
 
     def test_service_units_have_no_shell_source_dependency(self):

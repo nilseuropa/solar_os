@@ -918,6 +918,8 @@
     "SOLAR_OS_NATIVE_PLAYGROUND_SERVICE": "\"playground\"",
     "SOLAR_OS_NATIVE_PLAYLIST_ABI": "1U",
     "SOLAR_OS_NATIVE_PLAYLIST_SERVICE": "\"media.playlist\"",
+    "SOLAR_OS_NATIVE_PLUMB_ABI": "1U",
+    "SOLAR_OS_NATIVE_PLUMB_SERVICE": "\"plumb\"",
     "SOLAR_OS_NATIVE_POINTER_ABSOLUTE": "0U",
     "SOLAR_OS_NATIVE_POINTER_MOVE": "0U",
     "SOLAR_OS_NATIVE_POINTER_PRESS": "1U",
@@ -1887,6 +1889,9 @@
       "solar_os_native_service_abi.h"
     ],
     "solar_os_native_playground_abi.h": [
+      "solar_os_native_service_abi.h"
+    ],
+    "solar_os_native_plumb_abi.h": [
       "solar_os_native_service_abi.h"
     ],
     "solar_os_native_port_provider_abi.h": [
@@ -2869,6 +2874,12 @@
       "name": "media.playlist",
       "scoped": false,
       "type": "solar_os_native_playlist_api_v1_t"
+    },
+    "plumb": {
+      "abi": 1,
+      "name": "plumb",
+      "scoped": false,
+      "type": "solar_os_native_plumb_api_v1_t"
     },
     "port_provider": {
       "abi": 1,
@@ -7064,6 +7075,18 @@
         "int ( * set ) ( solar_os_native_handle_t , size_t , const solar_os_m3u_entry_t * )",
         "int ( * remove ) ( solar_os_native_handle_t , size_t )"
       ]
+    },
+    "solar_os_native_plumb_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "int ( * dispatch ) ( const solar_os_native_plumb_request_v1_t * , solar_os_native_plumb_result_v1_t * )"
+      ]
+    },
+    "solar_os_native_plumb_request_v1_t": {
+      "declaration": "struct { const char * to ; const char * url ; const char * path ; const char * wdir ; const char * position ; const char * body ; size_t body_length ; bool focus ; } solar_os_native_plumb_request_v1_t"
+    },
+    "solar_os_native_plumb_result_v1_t": {
+      "declaration": "struct { char target [ 11 ] ; int verdict ; } solar_os_native_plumb_result_v1_t"
     },
     "solar_os_native_port_info_v1_t": {
       "declaration": "struct { char name [ 16 ] , label [ 32 ] , owner [ 24 ] ; uint32_t capabilities , claimed , operations ; } solar_os_native_port_info_v1_t"

@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get('IDF_PATH', str(Path.home() / '.platformio/packages/framework-espidf')))
@@ -17,8 +18,8 @@ class NativeHttpApiTest(unittest.TestCase):
                 (ROOT / 'src/services/solar_os_http_stream.c').read_text(),
                 ('http_stream_copy_options', 'solar_os_http_stream_event_type_name')))
             binary = Path(tmp) / 'http'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-DSOLAR_OS_PACKAGE_SERVICE_HTTP_CLIENT=1', '-DSOLAR_OS_PACKAGE_SERVICE_DOWNLOAD=1', '-I', tmp,
                 '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),

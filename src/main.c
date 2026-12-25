@@ -62,6 +62,8 @@
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_INBOX
 #include "solar_os_inbox.h"
+#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+#endif
 #endif
 #include "solar_os_jobs.h"
 #include "solar_os_font_packs.h"

@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,8 +38,8 @@ esp_err_t adc_port_read(gpio_num_t pin, adc_port_sample_t *sample);
 """.lstrip())
             binary = tmp / "dpad"
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1", "-DSOLAR_OS_PACKAGE_SERVICE_ADC_DPAD=1",
                 "-I", directory, "-I", str(HOST / "native_abi_stubs"),
                 "-I", str(HOST / "gpio_controller_stubs"), "-I", str(HOST),

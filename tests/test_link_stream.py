@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,9 +48,9 @@ class LinkStreamTest(unittest.TestCase):
                 '#pragma once\n#include "esp_err.h"\n#include <stdint.h>\n'
                 'static inline esp_err_t esp_efuse_mac_get_default(uint8_t *mac) '
                 '{ (void)mac; return ESP_FAIL; }\n')
-            flags = ['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L',
-                     '-DESP_ERR_INVALID_VERSION=0x10a', '-DSOLAR_OS_PACKAGE_SERVICE_LINK=1', '-Wall', '-Wextra', '-Werror',
-                     '-fsanitize=address,undefined', '-fno-omit-frame-pointer', '-fno-pie', '-no-pie',
+            flags = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_POSIX_C_SOURCE=200809L',
+                     '-DESP_ERR_INVALID_VERSION=0x10a', '-DSOLAR_OS_PACKAGE_SERVICE_LINK=1', '-DSOLAR_OS_PACKAGE_SERVICE_MESHCORE=1', '-Wall', '-Wextra', '-Werror',
+                     '-fsanitize=address,undefined', '-fno-omit-frame-pointer', *host_sanitizer_flags(),
                      '-include', str(ROOT / 'tests/host/compat.h'),
                      '-I' + directory, '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
                      '-I' + str(ROOT / 'src'), '-I' + str(ROOT / 'src/services')]

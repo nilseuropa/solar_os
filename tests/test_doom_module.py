@@ -8,6 +8,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "modules/doom/main"
@@ -33,7 +34,7 @@ class DoomModuleTest(unittest.TestCase):
             if path.name == "port.c": options += ["-DSOLAR_OS_DOOM_PORT_IMPLEMENTATION"]
             if path.name == "d_deh.c": options += ["-DProcessDehFile=solar_os_doom_unused_deh"]
             if path.name != "doom_module_test.c": options += ["-include", str(SOURCE / "port.h")]
-            subprocess.run(["cc", "-std=gnu11", "-O1", "-g", "-fno-strict-aliasing",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-g", "-fno-strict-aliasing",
                             "-DHAVE_CONFIG_H", "-ffunction-sections", "-fdata-sections", "-w",
                             "-I", str(ROOT / "include"), "-I", str(SOURCE),
                             "-I", str(SOURCE / "vendor/prboom/include"),
@@ -41,7 +42,7 @@ class DoomModuleTest(unittest.TestCase):
                             "-c", str(path), "-o", str(obj)], check=True)
             objects.append(str(obj))
         cls.binary = cls.stage / "doom-test"
-        subprocess.run(["cc", *objects, "-Wl,--gc-sections", "-lm", "-o", str(cls.binary)], check=True)
+        subprocess.run(["cc", *host_sanitizer_flags(), *objects, *host_section_gc_flags(), "-lm", "-o", str(cls.binary)], check=True)
 
     @classmethod
     def tearDownClass(cls):
@@ -73,7 +74,7 @@ class DoomModuleTest(unittest.TestCase):
 
     def test_sample_mixer(self):
         binary = self.stage / "sound-mixer"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-I", str(SOURCE), str(SOURCE / "sound_mixer.c"),
                         str(ROOT / "tests/host/doom_sound_mixer_test.c"),
                         "-o", str(binary)], check=True)
