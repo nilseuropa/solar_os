@@ -1,12 +1,13 @@
 # Scope is the OS's service interfaces, independently of consumers.
 [scope]
-packages = ["core_runtime", "service_*"]
+packages = ["core_runtime", "service_*", "job_plumb"]
 exclude_packages = ["service_native_modules", "service_system_api"]
 exclude_paths = ["src/vendor/**"]
 extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h", "src/services/solar_os_audio_output.h", "src/services/solar_os_meshcore.h", "src/services/solar_os_meshcore_ble.h", "src/services/solar_os_meshcore_instances.h", "src/services/solar_os_meshcore_stream.h", "src/services/solar_os_messaging_lifecycle.h"]
 
 # These public operation(s) provide the named OS capability.
 [operation]
+solar_os_plumb_service_dispatch = ["plumb.dispatch"]
 solar_os_sc2_sync_start = ["sc2_relay.start"]
 solar_os_sc2_sync_stop = ["sc2_relay.stop"]
 solar_os_sc2_sync_stop_checked = ["sc2_relay.stop"]
@@ -2516,115 +2517,6 @@ solar_os_http_same_origin = ["http.same_origin"]
 solar_os_http_redirect_status = ["http.redirect_status"]
 solar_os_http_redirect_url = ["http.redirect_url"]
 
-[internal.solar_os_plumb_build_argv]
-reason = "Core argv staging for session launches; producers pass request structs, not argv arrays."
-review = "45462e9241b4700e9ff08b5504b6c085ca796cfc1a6ecbd65a92704ade6f375c"
-
-
-[internal.solar_os_plumb_dispatch]
-reason = "On-demand dispatcher entry used by the shell command and the native service binding; producers do not link against it."
-review = "5c053b9d1366f2afeb9e8d6cb350c2a93056fe7d3ad4c3245b2285135fe8c674"
-
-
-[internal.solar_os_plumb_find]
-reason = "Internal table lookup shared by dispatch and the shell surface."
-review = "f0cbfcf0e0870b5e4d39e38dc3bdaed6ff024df53b9451b14d6fee1e4bc21d16"
-
-
-[internal.solar_os_plumb_find_target]
-reason = "Internal target lookup shared by dispatch and the shell surface."
-review = "8b7ffed7a75ea44848b48a42b2418bd726883a4a205b5ffcb5cf631f5bfb6d12"
-
-
-[internal.solar_os_plumb_init]
-reason = "Core binds the dispatcher to the filesystem and session services during boot."
-review = "e49044a2f2b7c44b10e1825b925912d496f60679db8c22990819fd794185ca74"
-
-
-[internal.solar_os_plumb_key_is_reserved]
-reason = "Internal message-key validation used by the parser."
-review = "ee15d286729a86f1b8799c8c97d5dd81ef45da4ea9b0b03363ccfacfba46d509"
-
-
-[internal.solar_os_plumb_key_is_transport]
-reason = "Internal message-key classification used by the parser."
-review = "ccb8954512a84ec877434fb928465b614e54e957b9e99bf382cab58b5a5f016a"
-
-
-[internal.solar_os_plumb_nonce_valid]
-reason = "Internal session-nonce validation used by the parser."
-review = "2e66733da19139d14b097a604c01d2a6aeb978da57c8884a76c93daacaa9b0a4"
-
-
-[internal.solar_os_plumb_parse]
-reason = "Internal message parser shared by dispatch and the shell surface."
-review = "c940acb575fb0dc5c85323f24fc9c32f070015c3a1e229c60b317befc02ca0ff"
-
-
-[internal.solar_os_plumb_parse_position]
-reason = "Internal position-header parser used by the parser core."
-review = "c3671909b70b14b0cfed367caf66b60b241ce3f667e79d71bbc3cac356f1417e"
-
-
-[internal.solar_os_plumb_parse_routes]
-reason = "Internal routing-table parser used by dispatch."
-review = "43c54100461e5290aeddee039643e03b4cade5242c92784a611a2b1f4b67f83d"
-
-
-[internal.solar_os_plumb_parse_targets]
-reason = "Internal target-table parser used by dispatch."
-review = "36fe436f152b2db8afddbb0fcf1f42a2566145685ed6232e5a8293efa127e36e"
-
-
-[internal.solar_os_plumb_resolve]
-reason = "Internal resolver shared by dispatch and the shell surface."
-review = "0c37a9f81888ade73b6a4f34879962e4befe6694e9da0005dd6b4de248214dce"
-
-
-[internal.solar_os_plumb_resolve_path]
-reason = "Internal path resolver used by the resolver core."
-review = "30dc22fa9fef35af23eb8d4217cb715d6f3665f52f5dc4c86f48f96308cd586f"
-
-
-[internal.solar_os_plumb_route_extension]
-reason = "Internal extension routing used by the resolver core."
-review = "5150161529eeeac4457aa86a29475bee9ac72de8f32900bafb5b0317519e30b9"
-
-
-[internal.solar_os_plumb_route_scheme]
-reason = "Internal scheme routing used by the resolver core."
-review = "06fdca2da1a799f2b2035aac912339fdb204b94148bc4e3395d751db85c5954d"
-
-
-[internal.solar_os_plumb_sender_valid]
-reason = "Internal sender validation used by the parser."
-review = "750e6659ad6d9426b3181d6c8aaa72a01081ad88c319d54be480561683b0c281"
-
-
-[internal.solar_os_plumb_serialize_open]
-reason = "Internal open-file serialization used by delivery."
-review = "3f17cd242f0995f438f5d6f50882281396f8efe20ec278631a7ae15971dd0951"
-
-
-[internal.solar_os_plumb_service]
-reason = "Core service singleton consumed by the native ABI binding at boot."
-review = "f871c7d1d57b092f708c80801e140ed4917456489906b5fe34d7f5d6a05b6f34"
-
-
-[internal.solar_os_plumb_shell_command]
-reason = "Internal shell adapter over dispatch; operators use the shell command."
-review = "164ef836b1b701638eded330a4685b1861d95088fae6839811f9dc9cc0f77752"
-
-
-[internal.solar_os_plumb_target_valid]
-reason = "Internal target-name validation used by the parser."
-review = "3b7c1540b69af3396d2206afebb1a691b56fa40649e0bd415ef7cf393843aa95"
-
-
-[internal.solar_os_plumb_verdict_name]
-reason = "Internal verdict-to-text helper used by the shell surface."
-review = "ac4b3c66baa0ff36723bd86bb6927a21bca2372dcc4ebbd32e586460e127047e"
-
 [internal.solar_os_robot_model_get_joint_state]
 reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
 review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
@@ -5083,23 +4975,106 @@ review = "f34688958266ad928be6b478b73f0950d9b40de6b1b235b9b2856c26ff9a1a6d"
 reason = "The OS exposes the current launch working directory through the existing application service."
 review = "79421d9d6464b818a7074f098aeff8732b0a05d40094182643dd444a8e6b590c"
 
+[internal.solar_os_plumb_verdict_name]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "27a3193ffa514a914173a9a4e5f1409493a4b89d22e40438205b606ec15a42de"
 
+[internal.solar_os_plumb_parse]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "a77f63405e94a241fd6cf28f2d6b7240ba8def762121213bc390afca3697101b"
 
+[internal.solar_os_plumb_find]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "3bfa7bcda24a2f4bdcdf78d0708fde036dd207fb090d71643f25922496f89764"
 
+[internal.solar_os_plumb_key_is_transport]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "f7f02a4979369b64e2b9731e7680e4823c73294418ef343181faeab7b21e1962"
 
+[internal.solar_os_plumb_key_is_reserved]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "fec879542276469c152b8ec178f72d3b6f99a0948255bc46cb237b84ee980df4"
 
+[internal.solar_os_plumb_sender_valid]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "9926bfb660002c764e138193c6a9e7d957f31122908fb8270b291be6f76ca7c5"
 
+[internal.solar_os_plumb_target_valid]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "6d3b7e0f11f49ee0ce4bfa119a9c9ff676de3bd9e38755fab9425a85a4a70bd2"
 
+[internal.solar_os_plumb_nonce_valid]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "0ae401f961f62f992b88c97e15d995efdb2f173e965dced2bfaa866b78373d2a"
 
+[internal.solar_os_plumb_resolve_path]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "fe7e18c7681658dd29f2499575947d946117ad9589c03e086327fcb586e9621f"
 
+[internal.solar_os_plumb_serialize_open]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "48a15a0a5c884dd63204180088911b15038ff246bfe85513a7ea05ce171f6324"
 
+[internal.solar_os_plumb_build_argv]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "4ecfda919e7c3bf0a07d5cb6d327106ac19351bc77463863936a2742b08a4ae3"
 
+[internal.solar_os_plumb_parse_position]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "1b805d6d29ceedf2d3baf74bbc8bf38bf480aa994a5bc31f2935e8849c5a9b1f"
 
+[internal.solar_os_plumb_parse_routes]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "c0e45d9ce83d2a23e8d97921951d9e2de86c3929976bca2c08c41842baa1838b"
 
+[internal.solar_os_plumb_parse_targets]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "39b8d44410488bd2628e0fde90dd7e62a047b68611c4a899e406f1ddceb1257c"
 
+[internal.solar_os_plumb_find_target]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "4340551c4ee552e233743710209efb6d9866cab3fbed4e3487b8734ef7f75b80"
 
+[internal.solar_os_plumb_route_scheme]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "77b1765f65c42d0ed376833451ce7a47bf5b2470b79dff65d24ee89d9156f5b2"
 
+[internal.solar_os_plumb_route_extension]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "d1813ac29d5b82757f393b629624b303585c5e42fc4b3b566dc6447af2acc302"
 
+[internal.solar_os_plumb_resolve]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "b4b23fa9d6f4a84bd32c18259f79a942568e178078f5d91c529b3029553ea20c"
 
+[internal.solar_os_plumb_configure]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "fe7073d980b89edc981c2be25b5279ec0cc1ff7c4e144d48c1bd940f8eaffe1e"
 
+[internal.solar_os_plumb_text_request]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "29d775a062b53ae0ad91c9d59244aba4729858e37a8fae1330813ff3bf48491d"
 
+[internal.solar_os_plumb_dispatch]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "d5dbdd3d25cbc8135297c4b9c0148bd9d22daabe0394e467b910946cef20892b"
+
+[internal.solar_os_plumb_parse_command]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "e5fc3605f2360133aef46fee1d98c44e3c483ba5b6114de14b6e061747a114a6"
+
+[internal.solar_os_plumb_service_active]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "ef20497f7db070e2d30e084469af5a1a018cd22467cb63ff77a5df1b5b567484"
+
+[internal.solar_os_plumb_service_key]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "ccdeb3d98d7cc6ccf09cd6c54186e38de8f7b9d8d65e690a839823660029c1c4"
+
+[internal.solar_os_plumb_service_message]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "abb1d71d8822173ae6aa5e0e4882e5218bcae9a9adb386d0580ac70d215554c7"
+
+[internal.solar_os_plumb_service_take_open]
+reason = "Internal Plumb job consumer; recipients claim a configured staged request on the session owner."
+review = "cdd00b43a059e56e12fab929cd3111a2253d5061a2ebd03ac20d25b72c67f3a7"

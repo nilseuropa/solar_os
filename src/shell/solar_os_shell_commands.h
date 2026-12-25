@@ -71,7 +71,7 @@ void solar_os_shell_cmd_robot(solar_os_context_t *ctx, int argc, char **argv);
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
 void solar_os_shell_cmd_osc(solar_os_context_t *ctx, int argc, char **argv);
 #endif
-#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
 void solar_os_shell_cmd_plumb(solar_os_context_t *ctx, int argc, char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_APP_CHAT

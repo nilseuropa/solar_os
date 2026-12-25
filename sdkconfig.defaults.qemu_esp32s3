@@ -125,7 +125,3 @@ CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
 # segment on top of it. Keep the RTC fast memory out of the heap entirely so
 # heap blocks never alias the virtual device registers.
 CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n
-
-# The plumb drain runs FATFS and flash chains on the runtime task; the
-# default 8 KiB main-task stack overflows at that depth.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384

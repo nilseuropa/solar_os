@@ -1579,11 +1579,8 @@ Controls:
 - `Home`/`End` or `g`/`G` jump to start/end.
 - `Ctrl+F` or `/` opens Find. `F3` or `n` jumps to the next
   case-insensitive match; `N` jumps to the previous match. Search wraps.
-- `v` hands the viewed file to the editor at the currently viewed line:
-  the dispatcher stages an open request with the file and line, and the
-  status line reports the outcome. Without the plumb package the request
-  is staged straight into the editor's data directory instead — open the
-  editor to continue.
+- `Ctrl+P` sends the viewed file and byte position to the running Plumb job.
+  The configured routes determine the destination.
 - `q`, `Esc`, or app-exit key exits.
 
 ## ltop
@@ -2552,11 +2549,8 @@ Controls:
   MJPEG video are not zoomed.
 - `Ctrl+F` opens Find and `F3` jumps to the next case-insensitive match in
   rendered page text, wrapping at the end.
-- `Ctrl+U` hands the current page source to the editor through plumb: the
-  source is saved under `/.web` and an open request is staged with the
-  outcome reported in the status line. Without the plumb package the
-  request is staged straight into the editor's data directory — open the
-  editor to continue.
+- `Ctrl+P` sends the selected link or current URL to the running Plumb job.
+  This shortcut applies when the page has keyboard focus.
 - `Esc` cancels address, search, or form editing first; otherwise it exits.
   The app-exit key exits from any view.
 

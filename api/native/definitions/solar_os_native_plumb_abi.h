@@ -26,7 +26,8 @@ typedef struct {
     /* Dispatch one handoff synchronously: resolve the destination through
      * the routing tables, arrange the handoff (stage the target's open
      * file or launch it), and return the verdict in `result`. Runs in the
-     * caller's context; there is no resident dispatcher. */
+     * session scheduler while the plumb job is running. A cached table
+     * returns INVALID_STATE after the job stops. */
     int (*dispatch)(const solar_os_native_plumb_request_v1_t *request,
         solar_os_native_plumb_result_v1_t *result);
 } solar_os_native_plumb_api_v1_t;

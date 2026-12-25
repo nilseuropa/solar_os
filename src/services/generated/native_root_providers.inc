@@ -12,7 +12,7 @@ static const void *(*const providers[])(const char *, uint32_t, uint32_t) = {
 #endif
     solar_os_native_media_get_service,
     solar_os_native_fs_get_service,
-#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
     solar_os_native_plumb_get_service,
 #endif
     solar_os_native_saved_config_get_service,

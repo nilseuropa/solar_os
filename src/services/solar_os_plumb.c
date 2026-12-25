@@ -630,7 +630,7 @@ static bool plumb_parse_table_line(const char *line, size_t length,
         target->open_dir[0] = '\0'; /* argv-only */
     } else if (field_len == 0 ||
                field_len + 1 > SOLAR_OS_PLUMB_OPEN_DIR_MAX ||
-               !plumb_path_is_absolute(field)) {
+               field[0] != '/') {
         return false;
     } else {
         memcpy(target->open_dir, field, field_len);
@@ -642,7 +642,7 @@ static bool plumb_parse_table_line(const char *line, size_t length,
 static bool plumb_parse_table(const char *text, size_t length,
     solar_os_plumb_table_t *table, bool routes)
 {
-    if (text == NULL || table == NULL) {
+    if (text == NULL || table == NULL || memchr(text, '\0', length) != NULL) {
         return false;
     }
     if (routes) {
@@ -950,16 +950,21 @@ solar_os_plumb_encode_status_t solar_os_plumb_build_argv(
     *argc = 0;
 
     size_t path_len = 0;
+    bool positional_url = false;
     const char *path_value = resolved_path;
     if (path_value == NULL) {
         path_value = solar_os_plumb_find(message, "path", &path_len);
+        if (path_value == NULL) {
+            path_value = solar_os_plumb_find(message, "url", &path_len);
+            positional_url = true;
+        }
         if (path_value == NULL) {
             return SOLAR_OS_PLUMB_ENCODE_NO_PATH;
         }
     } else {
         path_len = strlen(resolved_path);
     }
-    if (!plumb_value_transport_safe(path_value, path_len)) {
+    if (path_len == 0 || path_value[0] == '-') {
         return SOLAR_OS_PLUMB_ENCODE_BAD_VALUE;
     }
     if (!plumb_append_token(storage, storage_size, &used, path_value,
@@ -1018,6 +1023,7 @@ solar_os_plumb_encode_status_t solar_os_plumb_build_argv(
     for (size_t i = 0; i < message->header_count; i++) {
         const solar_os_plumb_header_t *header = &message->headers[i];
         if (solar_os_plumb_key_is_transport(header->key, header->key_len) ||
+            (positional_url && plumb_key_is(header, "url")) ||
             (solar_os_plumb_key_is_reserved(header->key, header->key_len) &&
              !plumb_key_is(header, "mode"))) {
             continue;
@@ -1086,584 +1092,291 @@ solar_os_plumb_position_kind_t solar_os_plumb_parse_position(const char *arg,
 }
 
 /* ------------------------------------------------------------------ */
-/* Consumer and delivery engine                                        */
+/* Job configuration and on-demand delivery                            */
 
-#define PLUMB_POLL_LIMIT 20
+const char solar_os_plumb_default_config[] =
+    "key ctrl+p\n"
+    "scheme http: web\n"
+    "scheme https: web\n"
+    "ext .md edit\n"
+    "ext .txt edit\n"
+    "ext .log less\n"
+    "ext .epub reader\n";
 
-
-
-
-
-/* Echo the id nonce as the final whitespace-free token. */
-static bool plumb_focus_wanted(const solar_os_plumb_message_t *message)
+bool solar_os_plumb_configure(const char *text, size_t length,
+    solar_os_plumb_table_t *table, uint8_t *key)
 {
+    if (!text || !table || !key || length > SOLAR_OS_PLUMB_CONFIG_MAX ||
+        !plumb_utf8_valid(text, length)) return false;
+    for (size_t i = 0; i < length; i++) {
+        const unsigned char ch = (unsigned char)text[i];
+        if ((ch < 0x20 && ch != '\t' && ch != '\r' && ch != '\n') || ch == 0x7f) return false;
+    }
+    memset(table, 0, sizeof(*table));
+    *key = SOLAR_OS_PLUMB_DEFAULT_KEY;
+    const char *end = text + length;
+    bool key_seen = false;
+    while (text < end) {
+        const char *newline = memchr(text, '\n', (size_t)(end - text));
+        const char *line_end = newline ? newline : end;
+        const char *cursor = text;
+        const char *field;
+        size_t field_len;
+        if (plumb_token_next(&cursor, line_end, &field, &field_len) && field[0] != '#') {
+            if (plumb_range_is(field, field_len, "key")) {
+                if (key_seen || !plumb_token_next(&cursor, line_end, &field, &field_len) ||
+                    field_len != 6 || !plumb_token_ci_is(field, 5, "ctrl+") ||
+                    plumb_lower(field[5]) < 'a' || plumb_lower(field[5]) > 'z') return false;
+                *key = (uint8_t)(plumb_lower(field[5]) - 'a' + 1);
+                if (plumb_token_next(&cursor, line_end, &field, &field_len)) return false;
+                key_seen = true;
+            } else if (plumb_range_is(field, field_len, "target")) {
+                if (!plumb_parse_table_line(cursor, (size_t)(line_end - cursor), table, false)) return false;
+            } else if (!plumb_parse_table_line(text, (size_t)(line_end - text), table, true)) {
+                return false;
+            }
+        }
+        text = newline ? newline + 1 : end;
+    }
+    table->routes_valid = true;
+    table->targets_valid = true;
+    return true;
+}
+
+static bool plumb_append_header(char *out, size_t capacity, size_t *used,
+    const char *key, const char *value)
+{
+    if (!value) return true;
     size_t length = 0;
-    const char *value = solar_os_plumb_find(message, "focus", &length);
-    return value != NULL && plumb_range_is(value, length, "yes");
+    while (length <= SOLAR_OS_PLUMB_VALUE_MAX && value[length]) {
+        const unsigned char ch = (unsigned char)value[length];
+        if (ch < 0x20 || ch == 0x7f) return false;
+        length++;
+    }
+    if (length > SOLAR_OS_PLUMB_VALUE_MAX || *used >= capacity) return false;
+    const int written = snprintf(out + *used, capacity - *used, "%s:%s\n", key, value);
+    if (written < 0 || (size_t)written >= capacity - *used) return false;
+    *used += (size_t)written;
+    return true;
 }
 
-/* ------------------------------------------------------------------ */
-/* Handoff (the router "arranges" the target side)                     */
-
-static solar_os_plumb_verdict_t plumb_deliver(solar_os_plumb_t *plumb,
-    const solar_os_plumb_message_t *message,
-    const solar_os_plumb_target_t *target)
+static bool plumb_encode_request(const solar_os_plumb_request_v1_t *request, solar_os_plumb_workspace_t *work)
 {
-    const bool focus = plumb_focus_wanted(message);
-    const char *target_name = target->name;
-
-    if (target->open_dir[0] != '\0') {
-        /* Open-file delivery: stage <open-dir>/open atomically. */
-        (void)plumb->io->mkdir(plumb->io->user, target->open_dir);
-        char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
-        const solar_os_plumb_path_status_t path_status =
-            solar_os_plumb_resolve_path(message, target->open_dir, resolved,
-                sizeof(resolved));
-        const char *resolved_path =
-            path_status == SOLAR_OS_PLUMB_PATH_OK ? resolved : NULL;
-        if (path_status != SOLAR_OS_PLUMB_PATH_OK &&
-            path_status != SOLAR_OS_PLUMB_PATH_ABSENT) {
-            return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
-        }
-        char request[SOLAR_OS_PLUMB_OPEN_MAX + 1];
-        size_t request_len = 0;
-        if (solar_os_plumb_serialize_open(message, resolved_path, request,
-                sizeof(request), &request_len) != SOLAR_OS_PLUMB_ENCODE_OK) {
-            return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
-        }
-
-        char path[SOLAR_OS_PLUMB_OPEN_DIR_MAX + 16];
-        snprintf(path, sizeof(path), "%s/open", target->open_dir);
-        /* A pending open means the previous request was never consumed:
-         * the newer request replaces it atomically (staged rename), which
-         * is also what keeps valid requests from sticking. */
-
-        char staged[SOLAR_OS_PLUMB_OPEN_DIR_MAX + 24];
-        snprintf(staged, sizeof(staged), "%s/open.tmp", target->open_dir);
-        if (plumb->io->write(plumb->io->user, staged, request, request_len) !=
-                SOLAR_OS_PLUMB_OK ||
-            plumb->io->rename(plumb->io->user, staged, path) !=
-                SOLAR_OS_PLUMB_OK) {
-            (void)plumb->io->remove(plumb->io->user, staged);
-            return SOLAR_OS_PLUMB_DROPPED_FAILED;
-        }
-
-        if (plumb->sessions == NULL) {
-            return SOLAR_OS_PLUMB_DELIVERED;
-        }
-        const solar_os_plumb_session_state_t state =
-            plumb->sessions->state_of(plumb->sessions->user, target_name);
-        if (state == SOLAR_OS_PLUMB_SESSION_RUNNING) {
-            if (plumb->sessions->wake(plumb->sessions->user, target_name) !=
-                SOLAR_OS_PLUMB_OK) {
-                return SOLAR_OS_PLUMB_DROPPED_FAILED;
-            }
-            if (focus) {
-                (void)plumb->sessions->foreground(plumb->sessions->user,
-                    target_name);
-            }
-        } else if (state == SOLAR_OS_PLUMB_SESSION_SUSPENDED) {
-            if (focus) {
-                if (plumb->sessions->foreground(plumb->sessions->user,
-                        target_name) != SOLAR_OS_PLUMB_OK) {
-                    return SOLAR_OS_PLUMB_DROPPED_FAILED;
-                }
-            }
-        } else {
-            const solar_os_plumb_create_result_t created =
-                plumb->sessions->create(plumb->sessions->user, target_name,
-                    NULL, NULL, 0);
-            if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) {
-                (void)plumb->io->remove(plumb->io->user, path);
-                return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
-            }
-            if (created == SOLAR_OS_PLUMB_CREATE_FAILED) {
-                (void)plumb->io->remove(plumb->io->user, path);
-                return SOLAR_OS_PLUMB_DROPPED_FAILED;
-            }
-        }
-        return SOLAR_OS_PLUMB_DELIVERED;
-    }
-
-    /* Argv-only target. */
-    if (plumb->sessions == NULL) {
-        return SOLAR_OS_PLUMB_DROPPED_FAILED;
-    }
-    const solar_os_plumb_session_state_t state =
-        plumb->sessions->state_of(plumb->sessions->user, target_name);
-    if (state != SOLAR_OS_PLUMB_SESSION_NONE) {
-        return SOLAR_OS_PLUMB_DROPPED_BUSY;
-    }
-
-    char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
-    const solar_os_plumb_path_status_t path_status = solar_os_plumb_resolve_path(
-        message, NULL, resolved, sizeof(resolved));
-    if (path_status != SOLAR_OS_PLUMB_PATH_OK) {
-        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
-    }
-    char storage[1024];
-    const char *argv[SOLAR_OS_PLUMB_ARGV_MAX + 1];
-    size_t argc = 0;
-    if (solar_os_plumb_build_argv(message, resolved, storage, sizeof(storage),
-            argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) !=
-        SOLAR_OS_PLUMB_ENCODE_OK) {
-        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
-    }
-    const solar_os_plumb_create_result_t created = plumb->sessions->create(
-        plumb->sessions->user, target_name, NULL, argv, argc);
-    if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) {
-        return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
-    }
-    if (created == SOLAR_OS_PLUMB_CREATE_FAILED) {
-        return SOLAR_OS_PLUMB_DROPPED_FAILED;
-    }
-    return SOLAR_OS_PLUMB_DELIVERED;
-}
-
-/* Deliver a resolved request to an installed ROM slug: argv-only delivery
- * whose workspace is the ROM's directory (its plumb working root). */
-static solar_os_plumb_verdict_t plumb_deliver_rom(solar_os_plumb_t *plumb,
-    const solar_os_plumb_message_t *message, const char *slug,
-    const char *rom_path, const char *workspace)
-{
-    if (plumb->sessions == NULL) {
-        return SOLAR_OS_PLUMB_DROPPED_FAILED;
-    }
-    const solar_os_plumb_session_state_t state =
-        plumb->sessions->state_of(plumb->sessions->user, slug);
-    if (state != SOLAR_OS_PLUMB_SESSION_NONE) {
-        return SOLAR_OS_PLUMB_DROPPED_BUSY;
-    }
-
-    char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
-    const solar_os_plumb_path_status_t path_status = solar_os_plumb_resolve_path(
-        message, workspace, resolved, sizeof(resolved));
-    if (path_status != SOLAR_OS_PLUMB_PATH_OK &&
-        path_status != SOLAR_OS_PLUMB_PATH_ABSENT) {
-        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
-    }
-    char storage[1024];
-    const char *argv[SOLAR_OS_PLUMB_ARGV_MAX + 1];
-    size_t argc = 0;
-    if (solar_os_plumb_build_argv(message,
-            path_status == SOLAR_OS_PLUMB_PATH_OK ? resolved : NULL, storage,
-            sizeof(storage), argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) !=
-        SOLAR_OS_PLUMB_ENCODE_OK) {
-        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
-    }
-    const solar_os_plumb_create_result_t created = plumb->sessions->create(
-        plumb->sessions->user, "uxn", rom_path, argv, argc);
-    if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) {
-        return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
-    }
-    if (created == SOLAR_OS_PLUMB_CREATE_FAILED) {
-        return SOLAR_OS_PLUMB_DROPPED_FAILED;
-    }
-    return SOLAR_OS_PLUMB_DELIVERED;
-}
-
-
-
-
-/* Build a path under the plumb root. Returns the length, or 0 when the
- * root or the result does not fit. */
-static size_t plumb_under_root(const solar_os_plumb_t *plumb, const char *name,
-    size_t name_length, char *out, size_t capacity)
-{
-    const size_t root_length = plumb != NULL ? strlen(plumb->root) : 0;
-    if (root_length == 0 || root_length + 1 + name_length + 1 > capacity) {
-        return 0;
-    }
-    memcpy(out, plumb->root, root_length);
-    size_t used = root_length;
-    if (out[used - 1] != '/') {
-        out[used++] = '/';
-    }
-    memcpy(out + used, name, name_length);
-    used += name_length;
-    out[used] = '\0';
-    return used;
-}
-
-/* ------------------------------------------------------------------ */
-/* On-demand dispatch                                                  */
-
-static void plumb_seed_table(solar_os_plumb_t *plumb, const char *name,
-    const char *content)
-{
-    char path[SOLAR_OS_PLUMB_ROOT_MAX + 16];
-    if (!plumb_under_root(plumb, name, strlen(name), path, sizeof(path))) {
-        return;
-    }
-    bool exists = false;
-    if (plumb->io->exists(plumb->io->user, path, &exists) != SOLAR_OS_PLUMB_OK ||
-        exists) {
-        return; /* never overwrite operator edits */
-    }
-    (void)plumb->io->write(plumb->io->user, path, content, strlen(content));
-}
-
-static const char plumb_default_routes[] =
-    "# kind   token      target\n"
-    "ext      .md        edit\n"
-    "ext      .txt       edit\n"
-    "ext      .log       less\n"
-    "ext      .epub      reader\n";
-
-static const char plumb_default_targets[] =
-    "# name     open-dir ('-' = argv-only)\n"
-    "edit       -\n"
-    "less       -\n"
-    "reader     -\n";
-
-void solar_os_plumb_init(solar_os_plumb_t *plumb,
-    const solar_os_plumb_io_t *io, const solar_os_plumb_sessions_t *sessions,
-    const char *root)
-{
-    memset(plumb, 0, sizeof(*plumb));
-    plumb->io = io;
-    plumb->sessions = sessions;
-    snprintf(plumb->root, sizeof(plumb->root), "%s",
-        root != NULL && root[0] != '\0' ? root : SOLAR_OS_PLUMB_ROOT_DEFAULT);
-
-    /* Announce the dispatcher on first use: the tree, the version marker
-     * and the default tables, never overwriting operator edits. */
-    char drop_dir[SOLAR_OS_PLUMB_ROOT_MAX + 8];
-    (void)plumb->io->mkdir(plumb->io->user, plumb->root);
-    if (plumb_under_root(plumb, "drop", 4, drop_dir, sizeof(drop_dir))) {
-        (void)plumb->io->mkdir(plumb->io->user, drop_dir);
-    }
-    bool have_version = false;
-    char version_path[SOLAR_OS_PLUMB_ROOT_MAX + 12];
-    if (plumb_under_root(plumb, "version", 7, version_path,
-            sizeof(version_path)) &&
-        plumb->io->exists(plumb->io->user, version_path,
-            &have_version) == SOLAR_OS_PLUMB_OK &&
-        !have_version) {
-        char version[8];
-        const int written =
-            snprintf(version, sizeof(version), "%u\n", SOLAR_OS_PLUMB_VERSION);
-        (void)plumb->io->write(plumb->io->user, version_path, version,
-            (size_t)written);
-    }
-    plumb_seed_table(plumb, "routes", plumb_default_routes);
-    plumb_seed_table(plumb, "targets", plumb_default_targets);
-}
-
-/* Dispatch runs serialized in the runtime loop, so the scratch lives here
- * instead of the caller's stack: the message text, the table text and the
- * parsed tables together would overflow an 8-12 KiB task stack. */
-static char plumb_dispatch_text[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
-static char plumb_dispatch_tables[SOLAR_OS_PLUMB_TABLE_TEXT_MAX];
-static solar_os_plumb_table_t plumb_dispatch_parsed;
-
-int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
-    const solar_os_plumb_request_v1_t *request,
-    solar_os_plumb_result_v1_t *result)
-{
-    if (plumb == NULL || plumb->io == NULL || request == NULL ||
-        result == NULL) {
-        return SOLAR_OS_PLUMB_ERR_MALFORMED;
-    }
-    memset(result, 0, sizeof(*result));
-    snprintf(result->target, sizeof(result->target), "-");
-
-    /* Build the message text from the request fields: the same grammar a
-     * drop file carries, resolved in memory. */
-    char *text = plumb_dispatch_text;
     size_t used = 0;
-    bool focus = request->focus;
-    if (request->to != NULL) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used,
-            "to: %s\n", request->to);
-    }
-    if (request->url != NULL) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used,
-            "url: %s\n", request->url);
-    }
-    if (request->path != NULL) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used,
-            "path: %s\n", request->path);
-    }
-    if (request->wdir != NULL) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used,
-            "wdir: %s\n", request->wdir);
-    }
-    if (request->position != NULL) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used,
-            "position: %s\n", request->position);
-    }
-    if (focus) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used, "focus: yes\n");
-    }
-    if (request->body != NULL && request->body_length != 0) {
-        used += (size_t)snprintf(text + used, (size_t)(SOLAR_OS_PLUMB_MESSAGE_MAX + 1) - used, "\n");
-        if (used + request->body_length + 1 > sizeof(text)) {
-            return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    char *text = work->text;
+    const size_t capacity = sizeof(work->text);
+    if (!plumb_append_header(text, capacity, &used, "to", request->to) ||
+        !plumb_append_header(text, capacity, &used, "url", request->url) ||
+        !plumb_append_header(text, capacity, &used, "path", request->path) ||
+        !plumb_append_header(text, capacity, &used, "wdir", request->wdir) ||
+        !plumb_append_header(text, capacity, &used, "focus", request->focus ? "yes" : "no")) return false;
+    if (request->position) {
+        size_t value = 0, column = 0;
+        solar_os_plumb_position_kind_t kind = solar_os_plumb_parse_position(request->position, &value, &column);
+        if (kind == SOLAR_OS_PLUMB_POSITION_NONE) return false;
+        char number[16];
+        snprintf(number, sizeof(number), "%zu", value);
+        if (!plumb_append_header(text, capacity, &used,
+                kind == SOLAR_OS_PLUMB_POSITION_OFFSET ? "cursor" : "line", number)) return false;
+        if (kind == SOLAR_OS_PLUMB_POSITION_LINE_COL) {
+            snprintf(number, sizeof(number), "%zu", column);
+            if (!plumb_append_header(text, capacity, &used, "col", number)) return false;
         }
+    }
+    if (request->body_length) {
+        if (!request->body || used >= capacity - 1 || request->body_length > capacity - used - 2) return false;
+        text[used++] = '\n';
         memcpy(text + used, request->body, request->body_length);
         used += request->body_length;
         text[used] = '\0';
     }
-    if (used == 0 || used > SOLAR_OS_PLUMB_MESSAGE_MAX) {
-        return SOLAR_OS_PLUMB_ERR_MALFORMED;
-    }
-
-    solar_os_plumb_message_t message;
-    const solar_os_plumb_parse_status_t parse_status =
-        solar_os_plumb_parse(text, used, &message);
-    if (parse_status != SOLAR_OS_PLUMB_PARSE_OK) {
-        return SOLAR_OS_PLUMB_ERR_MALFORMED;
-    }
-
-    /* Routing tables: read fresh per dispatch so operator edits apply at
-     * the next handoff without any resident state. */
-    solar_os_plumb_table_t *table = &plumb_dispatch_parsed;
-    memset(table, 0, sizeof(*table));
-    char table_path[SOLAR_OS_PLUMB_ROOT_MAX + 16];
-    char *table_text = plumb_dispatch_tables;
-    size_t table_len = 0;
-    if (plumb_under_root(plumb, "routes", 6, table_path, sizeof(table_path)) &&
-        plumb->io->read(plumb->io->user, table_path, table_text,
-            (size_t)SOLAR_OS_PLUMB_TABLE_TEXT_MAX, &table_len) == SOLAR_OS_PLUMB_OK) {
-        solar_os_plumb_parse_routes(table_text, table_len, table);
-    }
-    table_len = 0;
-    if (plumb_under_root(plumb, "targets", 7, table_path, sizeof(table_path)) &&
-        plumb->io->read(plumb->io->user, table_path, table_text,
-            (size_t)SOLAR_OS_PLUMB_TABLE_TEXT_MAX, &table_len) == SOLAR_OS_PLUMB_OK) {
-        solar_os_plumb_parse_targets(table_text, table_len, table);
-    }
-
-    solar_os_plumb_resolve_via_t via = SOLAR_OS_PLUMB_VIA_DIRECT;
-    const char *resolved_name = NULL;
-    size_t resolved_length = 0;
-    if (!solar_os_plumb_resolve(&message, table, &via, &resolved_name,
-            &resolved_length)) {
-        return SOLAR_OS_PLUMB_ERR_REFUSED;
-    }
-    if (resolved_length == 0 || resolved_length > SOLAR_OS_PLUMB_TARGET_MAX) {
-        return SOLAR_OS_PLUMB_ERR_REFUSED;
-    }
-    char target_name[SOLAR_OS_PLUMB_TARGET_MAX + 1];
-    memcpy(target_name, resolved_name, resolved_length);
-    target_name[resolved_length] = '\0';
-    snprintf(result->target, sizeof(result->target), "%s", target_name);
-
-    const solar_os_plumb_target_t *target =
-        solar_os_plumb_find_target(table, target_name);
-    if (target == NULL) {
-        /* An unknown target name is checked at dispatch — including the
-         * ROM install tree. */
-        char rom_path[SOLAR_OS_PLUMB_ROOT_MAX];
-        char rom_workspace[SOLAR_OS_PLUMB_ROOT_MAX];
-        if (plumb->io->rom_slug != NULL &&
-            plumb->io->rom_slug(plumb->io->user, target_name, rom_path,
-                sizeof(rom_path), rom_workspace,
-                sizeof(rom_workspace)) == SOLAR_OS_PLUMB_OK) {
-            const solar_os_plumb_verdict_t verdict =
-                plumb_deliver_rom(plumb, &message, target_name,
-                    rom_path, rom_workspace);
-            result->verdict = verdict;
-            return verdict == SOLAR_OS_PLUMB_DELIVERED
-                ? SOLAR_OS_PLUMB_OK : SOLAR_OS_PLUMB_ERR_FAILED;
-        }
-        return SOLAR_OS_PLUMB_ERR_REFUSED;
-    }
-
-    const solar_os_plumb_verdict_t verdict =
-        plumb_deliver(plumb, &message, target);
-    result->verdict = verdict;
-    return verdict == SOLAR_OS_PLUMB_DELIVERED
-        ? SOLAR_OS_PLUMB_OK : SOLAR_OS_PLUMB_ERR_FAILED;
+    return solar_os_plumb_parse(text, used, &work->message) == SOLAR_OS_PLUMB_PARSE_OK;
 }
 
-
-/* ------------------------------------------------------------------ */
-/* Shell plumb command                                                 */
-
-#define PLUMB_SHELL_PAIRS_MAX (SOLAR_OS_PLUMB_HEADER_MAX + 4)
-
-typedef struct {
-    const char *key;    /* points into the argv token */
-    size_t key_len;
-    const char *value;  /* points into the argv token */
-    size_t value_len;
-} plumb_shell_pair_t;
-
-static bool plumb_word_is_key(const char *word, size_t length)
+static solar_os_plumb_verdict_t plumb_create(solar_os_plumb_t *plumb,
+    const solar_os_plumb_message_t *message, const char *target,
+    const char *rom_path, const char *workspace, solar_os_plumb_workspace_t *work)
 {
-    if (length == 0 || length > SOLAR_OS_PLUMB_KEY_MAX) {
-        return false;
-    }
-    for (size_t i = 0; i < length; i++) {
-        if (!plumb_key_char_valid(word[i], i == 0)) {
-            return false;
+    if (!plumb->sessions || plumb->sessions->state_of(plumb->sessions->user, target) != SOLAR_OS_PLUMB_SESSION_NONE)
+        return SOLAR_OS_PLUMB_DROPPED_BUSY;
+    if (message->body_len) return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    size_t focus_len;
+    const char *focus = solar_os_plumb_find(message, "focus", &focus_len);
+    if (!focus || !plumb_range_is(focus, focus_len, "yes")) return SOLAR_OS_PLUMB_DROPPED_BUSY;
+    char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    solar_os_plumb_path_status_t status = solar_os_plumb_resolve_path(message, workspace, resolved, sizeof(resolved));
+    if (status != SOLAR_OS_PLUMB_PATH_OK && status != SOLAR_OS_PLUMB_PATH_ABSENT)
+        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    const char *argv[SOLAR_OS_PLUMB_ARGV_MAX + 1];
+    size_t argc = 0;
+    if (status == SOLAR_OS_PLUMB_PATH_OK || solar_os_plumb_find(message, "url", NULL)) {
+        if (solar_os_plumb_build_argv(message, status == SOLAR_OS_PLUMB_PATH_OK ? resolved : NULL,
+                work->delivery, sizeof(work->delivery), argv, SOLAR_OS_PLUMB_ARGV_MAX + 1, &argc) != SOLAR_OS_PLUMB_ENCODE_OK) {
+            return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
         }
+    } else if (solar_os_plumb_find(message, "cursor", NULL) || solar_os_plumb_find(message, "line", NULL)) {
+        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    }
+    argv[argc] = NULL;
+    solar_os_plumb_create_result_t created = plumb->sessions->create(plumb->sessions->user, target, rom_path, argv, argc);
+    if (created == SOLAR_OS_PLUMB_CREATE_OK) return SOLAR_OS_PLUMB_DELIVERED;
+    if (created == SOLAR_OS_PLUMB_CREATE_REFUSED) return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
+    if (created == SOLAR_OS_PLUMB_CREATE_BUSY) return SOLAR_OS_PLUMB_DROPPED_BUSY;
+    return SOLAR_OS_PLUMB_DROPPED_FAILED;
+}
+
+static solar_os_plumb_verdict_t plumb_stage(solar_os_plumb_t *plumb,
+    const solar_os_plumb_message_t *message, const solar_os_plumb_target_t *target, solar_os_plumb_workspace_t *work)
+{
+    char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    solar_os_plumb_path_status_t status = solar_os_plumb_resolve_path(message, target->open_dir, resolved, sizeof(resolved));
+    if (status != SOLAR_OS_PLUMB_PATH_OK && status != SOLAR_OS_PLUMB_PATH_ABSENT)
+        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    size_t length = 0;
+    if (solar_os_plumb_serialize_open(message, status == SOLAR_OS_PLUMB_PATH_OK ? resolved : NULL,
+            work->delivery, sizeof(work->delivery), &length) != SOLAR_OS_PLUMB_ENCODE_OK)
+        return SOLAR_OS_PLUMB_DROPPED_MALFORMED;
+    size_t focus_len;
+    const char *focus_value = solar_os_plumb_find(message, "focus", &focus_len);
+    const bool focus = focus_value && plumb_range_is(focus_value, focus_len, "yes");
+    if (focus && (!plumb->sessions || plumb->sessions->state_of(plumb->sessions->user, target->name) != SOLAR_OS_PLUMB_SESSION_NONE))
+        return SOLAR_OS_PLUMB_DROPPED_BUSY;
+    char path[SOLAR_OS_PLUMB_OPEN_DIR_MAX + 16];
+    snprintf(path, sizeof(path), "%s/open", target->open_dir);
+    if (plumb->io->mkdir(plumb->io->user, target->open_dir) != SOLAR_OS_PLUMB_OK ||
+        plumb->io->write(plumb->io->user, path, work->delivery, length) != SOLAR_OS_PLUMB_OK) {
+        return SOLAR_OS_PLUMB_DROPPED_FAILED;
+    }
+    if (focus && plumb->sessions->create(plumb->sessions->user, target->name, NULL, NULL, 0) != SOLAR_OS_PLUMB_CREATE_OK) {
+        (void)plumb->io->remove(plumb->io->user, path);
+        return SOLAR_OS_PLUMB_DROPPED_FAILED;
+    }
+    return SOLAR_OS_PLUMB_DELIVERED;
+}
+
+static solar_os_plumb_verdict_t plumb_route(solar_os_plumb_t *plumb,
+    solar_os_plumb_workspace_t *work, solar_os_plumb_result_v1_t *result)
+{
+    solar_os_plumb_resolve_via_t via;
+    const char *name = NULL;
+    size_t length = 0;
+    if (!solar_os_plumb_resolve(&work->message, plumb->table, &via, &name, &length) ||
+        !solar_os_plumb_target_valid(name, length)) return SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE;
+    memcpy(result->target, name, length);
+    result->target[length] = '\0';
+    const solar_os_plumb_target_t *target = solar_os_plumb_find_target(plumb->table, result->target);
+    if (target && target->open_dir[0]) return plumb_stage(plumb, &work->message, target, work);
+    if (!target && plumb->io->rom_slug) {
+        char rom[SOLAR_OS_PLUMB_ROOT_MAX], workspace[SOLAR_OS_PLUMB_ROOT_MAX];
+        if (plumb->io->rom_slug(plumb->io->user, result->target, rom, sizeof(rom), workspace, sizeof(workspace)) == SOLAR_OS_PLUMB_OK)
+            return plumb_create(plumb, &work->message, "uxn", rom, workspace, work);
+    }
+    return plumb_create(plumb, &work->message, result->target, NULL, NULL, work);
+}
+
+int solar_os_plumb_dispatch(solar_os_plumb_t *plumb, const solar_os_plumb_request_v1_t *request,
+    solar_os_plumb_result_v1_t *result, solar_os_plumb_workspace_t *work)
+{
+    if (!result) return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    *result = (solar_os_plumb_result_v1_t){.target = "-", .verdict = SOLAR_OS_PLUMB_DROPPED_MALFORMED};
+    if (!plumb || !plumb->io || !plumb->table || !request) return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    if (!work) {
+        result->verdict = SOLAR_OS_PLUMB_DROPPED_FAILED;
+        return SOLAR_OS_PLUMB_ERR_NO_MEMORY;
+    }
+    if (plumb_encode_request(request, work)) result->verdict = plumb_route(plumb, work, result);
+    switch (result->verdict) {
+    case SOLAR_OS_PLUMB_DELIVERED: return SOLAR_OS_PLUMB_OK;
+    case SOLAR_OS_PLUMB_DROPPED_MALFORMED: return SOLAR_OS_PLUMB_ERR_MALFORMED;
+    case SOLAR_OS_PLUMB_DROPPED_UNRESOLVABLE: return SOLAR_OS_PLUMB_ERR_REFUSED;
+    default: return SOLAR_OS_PLUMB_ERR_FAILED;
+    }
+}
+
+static bool plumb_is_uri(const char *text)
+{
+    if (!text || !((text[0] >= 'a' && text[0] <= 'z') || (text[0] >= 'A' && text[0] <= 'Z'))) return false;
+    for (const char *p = text + 1; *p; p++) {
+        if (*p == ':') return p[1] != '\0';
+        if (!(plumb_char_is_lower_alnum_dash(plumb_lower(*p)) || *p == '+' || *p == '.')) return false;
+    }
+    return false;
+}
+
+bool solar_os_plumb_text_request(const char *text, const char *cwd, solar_os_plumb_request_v1_t *request)
+{
+    if (!text || !*text || !request) return false;
+    *request = (solar_os_plumb_request_v1_t){.focus = true};
+    if (plumb_is_uri(text)) {
+        request->url = text;
+    } else {
+        request->path = text;
+        if (text[0] != '/') request->wdir = cwd;
     }
     return true;
 }
 
-typedef enum {
-    PLUMB_SHELL_TOKEN_PATH = 0,
-    PLUMB_SHELL_TOKEN_URL,
-    PLUMB_SHELL_TOKEN_HEADER,
-    PLUMB_SHELL_TOKEN_ERROR,
-} plumb_shell_token_kind_t;
-
-static plumb_shell_token_kind_t plumb_shell_classify(const char *token,
-    size_t length, const char **word, size_t *word_len, const char **value,
-    size_t *value_len)
+bool solar_os_plumb_parse_command(int argc, char **argv, const char *cwd,
+    char *body, size_t capacity, char position[32], solar_os_plumb_request_v1_t *request)
 {
-    const char *colon = memchr(token, ':', length);
-    if (colon == NULL) {
-        return PLUMB_SHELL_TOKEN_PATH;
-    }
-    *word = token;
-    *word_len = (size_t)(colon - token);
-    *value = colon + 1;
-    *value_len = length - *word_len - 1;
-    if (*word_len == 4 && strncmp(token, "path", 4) == 0) {
-        return PLUMB_SHELL_TOKEN_PATH;
-    }
-    if (plumb_word_is_key(token, *word_len)) {
-        return PLUMB_SHELL_TOKEN_HEADER;
-    }
-    /* A scheme-shaped prefix on an otherwise URL token. */
-    if (*word_len >= 3 && *value_len != 0) {
-        return PLUMB_SHELL_TOKEN_URL;
-    }
-    return PLUMB_SHELL_TOKEN_ERROR;
-}
-
-int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
-    char **argv, const char *cwd, solar_os_plumb_yield_fn yield,
-    void *yield_user, solar_os_plumb_print_fn print, void *print_user)
-{
-    (void)yield;
-    (void)yield_user;
-    if (plumb == NULL || plumb->io == NULL) {
-        print(print_user, "plumb: not available");
-        return 1;
-    }
-    if (argc < 2) {
-        print(print_user, "usage: plumb <path>");
-        print(print_user, "       plumb <url>");
-        print(print_user, "       plumb key:value ... [-- body]");
-        print(print_user, "tables: edit /<volume>/.plumb/routes and /.plumb/targets");
-        return 2;
-    }
-
-    solar_os_plumb_request_v1_t request = {0};
-    char body[SOLAR_OS_PLUMB_MESSAGE_MAX];
-    size_t body_len = 0;
-    const char *position = NULL;
-    char position_text[32];
-    bool bare_seen = false;
-
+    if (argc < 2 || !argv || !request) return false;
+    *request = (solar_os_plumb_request_v1_t){.focus = true, .wdir = cwd};
+    bool focus_seen = false, cwd_seen = false;
+    const char *line = NULL, *column = NULL, *cursor = NULL;
     for (int i = 1; i < argc; i++) {
         const char *token = argv[i];
-        const size_t length = strlen(token);
         if (strcmp(token, "--") == 0) {
+            size_t used = 0;
             for (int j = i + 1; j < argc; j++) {
-                const size_t token_length = strlen(argv[j]);
-                if (body_len > 0 && body_len + 1 < sizeof(body)) {
-                    body[body_len++] = ' ';
-                }
-                if (body_len + token_length + 1 > sizeof(body)) {
-                    print(print_user, "plumb: body too long");
-                    return 2;
-                }
-                memcpy(body + body_len, argv[j], token_length);
-                body_len += token_length;
+                size_t length = strlen(argv[j]);
+                size_t separator = j > i + 1 ? 1 : 0;
+                if (!body || used >= capacity || separator > capacity - used - 1 || length > capacity - used - separator - 1) return false;
+                if (separator) body[used++] = ' ';
+                memcpy(body + used, argv[j], length);
+                used += length;
             }
-            body[body_len] = '\0';
-            request.body = body;
-            request.body_length = body_len;
+            request->body = body;
+            request->body_length = used;
             break;
         }
-
-        const char *word = NULL;
-        size_t word_len = 0;
-        const char *value = NULL;
-        size_t value_len = 0;
-        const plumb_shell_token_kind_t kind =
-            plumb_shell_classify(token, length, &word, &word_len, &value,
-                &value_len);
-        if (kind == PLUMB_SHELL_TOKEN_PATH) {
-            /* The classify paths a bare token or an explicit `path:...`
-             * here; strip the prefix so the request carries the value. */
-            if (word_len == 4 && strncmp(word, "path", 4) == 0) {
-                while (*value == ' ') {
-                    value++;
-                    value_len--;
-                }
-                static char path_value[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
-                snprintf(path_value, sizeof(path_value), "%.*s",
-                    (int)value_len, value);
-                request.path = path_value;
-            } else {
-                request.path = token;
-            }
-            bare_seen = true;
+        const char *colon = strchr(token, ':');
+        size_t key_len = colon ? (size_t)(colon - token) : 0;
+        const char *value = colon ? colon + 1 : NULL;
+        const char **field = NULL;
+        if (plumb_range_is(token, key_len, "path")) field = &request->path;
+        else if (plumb_range_is(token, key_len, "url")) field = &request->url;
+        else if (plumb_range_is(token, key_len, "to")) field = &request->to;
+        else if (plumb_range_is(token, key_len, "position")) field = &request->position;
+        else if (plumb_range_is(token, key_len, "line")) field = &line;
+        else if (plumb_range_is(token, key_len, "col")) field = &column;
+        else if (plumb_range_is(token, key_len, "cursor")) field = &cursor;
+        else if (plumb_range_is(token, key_len, "wdir")) {
+            if (cwd_seen) return false;
+            cwd_seen = true;
+            request->wdir = value;
             continue;
-        }
-        if (kind == PLUMB_SHELL_TOKEN_URL) {
-            request.url = token;
+        } else if (plumb_range_is(token, key_len, "focus")) {
+            if (focus_seen || (strcmp(value, "yes") && strcmp(value, "no"))) return false;
+            request->focus = strcmp(value, "yes") == 0;
+            focus_seen = true;
             continue;
+        } else {
+            if (request->path || request->url) return false;
+            field = plumb_is_uri(token) ? &request->url : &request->path;
+            value = token;
         }
-        if (kind == PLUMB_SHELL_TOKEN_HEADER) {
-            if (word_len == 5 && strncmp(word, "focus", word_len) == 0) {
-                request.focus = value_len != 0 && value[0] != '-';
-                continue;
-            }
-            if (word_len == 4 && strncmp(word, "wdir", word_len) == 0) {
-                request.wdir = value;
-                continue;
-            }
-            if (word_len == 8 && strncmp(word, "position", word_len) == 0) {
-                snprintf(position_text, sizeof(position_text), "%.*s",
-                    (int)value_len, value);
-                position = position_text;
-                continue;
-            }
-            if (word_len == 4 && strncmp(word, "path", word_len) == 0) {
-                request.path = value;
-                continue;
-            }
-            if (word_len == 2 && strncmp(word, "to", word_len) == 0) {
-                request.to = value;
-                continue;
-            }
-        }
-        print(print_user, "plumb: usage: unrecognized token");
-        return 2;
+        if (*field || !value || !*value) return false;
+        *field = value;
     }
-    if (!bare_seen && request.url == NULL && request.to == NULL) {
-        print(print_user, "plumb: nothing to hand off");
-        return 2;
+    if (line || column || cursor) {
+        if (!position || request->position || (cursor && (line || column)) || (column && !line)) return false;
+        const int written = cursor ? snprintf(position, 32, "+%s", cursor) :
+            snprintf(position, 32, "+%s:%s", line, column ? column : "1");
+        if (written < 0 || written >= 32) return false;
+        size_t value, col;
+        if (solar_os_plumb_parse_position(position, &value, &col) == SOLAR_OS_PLUMB_POSITION_NONE) return false;
+        request->position = position;
     }
-    if (cwd != NULL && request.wdir == NULL && request.path != NULL &&
-        request.path[0] != '/') {
-        request.wdir = cwd;
-    }
-    request.position = position;
-
-    solar_os_plumb_result_v1_t result;
-    const int status =
-        solar_os_plumb_dispatch(plumb, &request, &result);
-    if (status == SOLAR_OS_PLUMB_ERR_MALFORMED) {
-        print(print_user, "plumb: message rejected");
-        return 2;
-    }
-    if (status == SOLAR_OS_PLUMB_ERR_REFUSED) {
-        print(print_user, "plumb: no handler");
-        return 1;
-    }
-    if (status != SOLAR_OS_PLUMB_OK) {
-        print(print_user, "plumb: failed");
-        return 1;
-    }
-    print(print_user, "plumb: delivered");
-    return 0;
+    if (!cwd_seen && (!request->path || request->path[0] == '/')) request->wdir = NULL;
+    return request->path || request->url || request->to;
 }

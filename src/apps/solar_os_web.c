@@ -541,154 +541,6 @@ static void web_set_status(const char *status)
     web.redraw = true;
 }
 
-/* Stage the page source in bounded chunks: the storage write contract is
- * a bounded operation per call, so large sources compose from 32 KiB
- * pieces. The first call truncates, the rest append. */
-static esp_err_t solar_os_web_write_chunks(const char *path,
-    const char *data, size_t length)
-{
-    size_t offset = 0;
-    bool append = false;
-    while (offset < length) {
-        const size_t chunk = length - offset > 32768U ?
-            32768U : length - offset;
-        const esp_err_t err = solar_os_storage_write_file(path, data + offset,
-            chunk, append);
-        if (err != ESP_OK) {
-            return err;
-        }
-        offset += chunk;
-        append = true;
-    }
-    return ESP_OK;
-}
-
-static const char *solar_os_web_save_reason(int err)
-{
-    switch (err) {
-    case EFBIG:
-        return "source too large (64 KiB max)";
-    case ENOSPC:
-        return "storage full";
-    case ENOENT:
-        return "storage unavailable";
-    default:
-        return "source save failed";
-    }
-}
-
-/* Ctrl+U: hand the current page source to the editor through plumb.
- * Dispatch is asynchronous; the outcome is correlated by the id nonce
- * from the routing log on subsequent ticks. */
-#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
-/* Ctrl+U: hand the current page source to the editor through plumb's
- * on-demand dispatch: the source is saved, the request dispatched, and the
- * verdict shown in the status line — synchronously. */
-static void web_plumb_poll(void)
-{
-}
-
-static void web_view_source(void)
-{
-    if (web.html == NULL || web.html_len == 0) {
-        web_set_status("no page to source");
-        return;
-    }
-    solar_os_plumb_t *plumb = solar_os_plumb_service();
-    if (plumb == NULL) {
-        web_set_status("[ NO PLUMB ]");
-        return;
-    }
-
-    char dir[SOLAR_OS_STORAGE_PATH_MAX];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    if (solar_os_storage_default_path(".web", dir, sizeof(dir)) != ESP_OK ||
-        solar_os_storage_makedirs(dir, true) != ESP_OK ||
-        solar_os_storage_join_path(dir, "source.html", path,
-            sizeof(path)) != ESP_OK) {
-        web_set_status(solar_os_web_save_reason(errno));
-        return;
-    }
-    if (web.html_len > 65536U) {
-        web_set_status("source too large (64 KiB max)");
-        return;
-    }
-    /* One bounded fs write: repeated FAT metadata updates between chunks
-     * trip a flash-layer deadlock on the IDF 6.1 emulator. */
-    if (plumb->io->write(plumb->io->user, path, web.html, web.html_len) !=
-            SOLAR_OS_PLUMB_OK) {
-        web_set_status(solar_os_web_save_reason(errno));
-        return;
-    }
-
-    const solar_os_plumb_request_v1_t request = {
-        .to = "edit",
-        .path = path,
-        .focus = true,
-    };
-    solar_os_plumb_result_v1_t result;
-    const int status = solar_os_plumb_dispatch(plumb, &request, &result);
-    if (status == SOLAR_OS_PLUMB_ERR_REFUSED) {
-        web_set_status("no editor for source");
-        return;
-    }
-    if (status != SOLAR_OS_PLUMB_OK) {
-        web_set_status("plumb failed");
-        return;
-    }
-    web_set_status("source opened in editor");
-}
-
-#else
-/* Without the dispatcher package the handoff rides the open-file
- * contract alone: the page source lands where it always did, and the
- * request is staged straight into the editor's data directory. */
-static void web_plumb_poll(void)
-{
-}
-
-static void web_view_source(void)
-{
-    if (web.html == NULL || web.html_len == 0) {
-        web_set_status("no page to source");
-        return;
-    }
-    char dir[SOLAR_OS_STORAGE_PATH_MAX];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    if (solar_os_storage_default_path(".web", dir, sizeof(dir)) != ESP_OK ||
-        solar_os_storage_makedirs(dir, true) != ESP_OK ||
-        solar_os_storage_join_path(dir, "source.html", path,
-            sizeof(path)) != ESP_OK ||
-        solar_os_web_write_chunks(path, web.html, web.html_len) != ESP_OK) {
-        web_set_status(solar_os_web_save_reason(errno));
-        return;
-    }
-    char edit_dir[SOLAR_OS_STORAGE_PATH_MAX];
-    char open_path[SOLAR_OS_STORAGE_PATH_MAX + 8];
-    char staged[SOLAR_OS_STORAGE_PATH_MAX + 16];
-    if (solar_os_storage_default_path(".edit", edit_dir, sizeof(edit_dir)) !=
-            ESP_OK ||
-        solar_os_storage_makedirs(edit_dir, true) != ESP_OK) {
-        web_set_status(solar_os_web_save_reason(errno));
-        return;
-    }
-    snprintf(open_path, sizeof(open_path), "%s/open", edit_dir);
-    snprintf(staged, sizeof(staged), "%s/open.tmp", edit_dir);
-    char request[SOLAR_OS_STORAGE_PATH_MAX + 64];
-    const int written = snprintf(request, sizeof(request),
-        "to: edit\npath: %s\nfocus: yes\n", path);
-    if (written <= 0 || (size_t)written >= sizeof(request) ||
-        solar_os_storage_write_file(staged, request, (size_t)written,
-            false) != ESP_OK ||
-        solar_os_storage_rename(staged, open_path) != ESP_OK) {
-        (void)solar_os_storage_remove(staged);
-        web_set_status(solar_os_web_save_reason(errno));
-        return;
-    }
-    web_set_status("source staged; open edit");
-}
-#endif
-
 static bool web_send_event(const web_event_t *event)
 {
     if (event == NULL || web.events == NULL) {
@@ -4447,6 +4299,33 @@ static bool web_open_selected(solar_os_context_t *ctx)
     return true;
 }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+static void web_plumb_current(solar_os_context_t *ctx)
+{
+    char url[WEB_URL_MAX];
+    const web_item_t *item = web.selected_item >= 0 && web.selected_item < (int)web.item_count
+        ? &web.items[web.selected_item] : NULL;
+    const bool link = item && item->type == WEB_ITEM_LINK && item->index >= 0 && item->index < (int)web.link_count;
+    if (link) {
+        if (!web_resolve_url(web_current_base_url(), web.links[item->index].href, url, sizeof(url))) {
+            web_set_status("plumb: cannot resolve link");
+            return;
+        }
+    } else {
+        strlcpy(url, web.url, sizeof(url));
+    }
+    if (!url[0]) { web_set_status("plumb: no URL"); return; }
+    const solar_os_plumb_request_v1_t request = {.url = url, .focus = true};
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_service_dispatch(&request, &result);
+    if (result.verdict == SOLAR_OS_PLUMB_DROPPED_BUSY && strcmp(result.target, "web") == 0 && link) {
+        (void)web_start_load(ctx, url, true);
+        return;
+    }
+    web_set_status(solar_os_plumb_service_message(status, &result));
+}
+#endif
+
 static int web_line_at_pointer_y(int pointer_y, int screen_height)
 {
     const int header_height = web_header_height(screen_height);
@@ -4667,7 +4546,6 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 
     if (event->type == SOLAR_OS_EVENT_TICK) {
         web_drain_events(ctx);
-        web_plumb_poll();
         if (!web.suspended && web.redraw) {
             web_render(ctx);
         }
@@ -4693,16 +4571,18 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         web_render(ctx);
         return true;
     }
-    if (ch == 0x15U) { // Ctrl+U: view source in the editor
-        web_view_source();
-        web_render(ctx);
-        return true;
-    }
     if (ch == SOLAR_OS_KEY_CTRL_PLUS || ch == SOLAR_OS_KEY_CTRL_MINUS) {
         (void)web_zoom_page(ctx, ch == SOLAR_OS_KEY_CTRL_PLUS ? 1 : -1);
         web_render(ctx);
         return true;
     }
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (key && !web.address_editing && !web.editing && !web.search.input_active && solar_os_plumb_service_key(ch)) {
+        web_plumb_current(ctx);
+        web_render(ctx);
+        return true;
+    }
+#endif
     if (web_handle_address_key(ctx, ch, event)) {
         web_render(ctx);
         return true;

@@ -1,4 +1,5 @@
 #include "solar_os_shell.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_shell_vocabulary.h"
 
 #include "solar_os_shell_commands.h"
@@ -645,7 +646,7 @@ static const shell_command_t shell_builtin_commands[] = {
 #if SOLAR_OS_PACKAGE_APP_INBOX
     {"inbox", "read incoming messages", solar_os_shell_cmd_inbox},
 #endif
-#if SOLAR_OS_PACKAGE_SERVICE_PLUMB
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
     {"plumb", "send an open request to an app", solar_os_shell_cmd_plumb},
 #endif
 #if SOLAR_OS_PACKAGE_APP_CONTACTS
@@ -11732,6 +11733,26 @@ static void shell_handle_char(solar_os_context_t *ctx, char ch)
     const bool repeated_tab = ch == '\t' && shell_session(ctx)->previous_key_was_tab;
 
     shell_session(ctx)->previous_key_was_tab = ch == '\t';
+
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (solar_os_plumb_service_key((uint8_t)ch)) {
+        solar_os_plumb_request_v1_t request;
+        solar_os_shell_io_t *io = shell_io(ctx);
+        solar_os_shell_io_newline(io);
+        char cwd[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+        const char *directory = solar_os_shell_resolve_path(ctx, NULL, cwd, sizeof(cwd)) == ESP_OK ? cwd : NULL;
+        if (solar_os_plumb_text_request(shell_session(ctx)->input, directory, &request)) {
+            solar_os_plumb_result_v1_t result;
+            const int status = solar_os_plumb_service_dispatch(&request, &result);
+            solar_os_shell_io_printf(io, "plumb: %s (%s)\n", solar_os_plumb_service_message(status, &result), result.target);
+        } else {
+            solar_os_shell_io_writeln(io, "plumb: type a path or URL");
+        }
+        shell_write_prompt(ctx);
+        shell_render_input(ctx);
+        return;
+    }
+#endif
 
 #ifdef SOLAR_OS_BOARD_SHELL_KEY_ACTIONS
     /* Board keys with a fixed action run it from an empty display-shell

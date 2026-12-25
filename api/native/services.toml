@@ -376,7 +376,7 @@ type = "solar_os_native_plumb_api_v1_t"
 scoped = false
 provider = "plumb"
 table = "plumb_api"
-gate = "SOLAR_OS_PACKAGE_SERVICE_PLUMB"
+gate = "SOLAR_OS_PACKAGE_JOB_PLUMB"
 
 [[service]]
 id = "volumes"
@@ -395,7 +395,7 @@ getter = "solar_os_native_fs_get_service"
 [[provider]]
 parent = "root"
 getter = "solar_os_native_plumb_get_service"
-gate = "SOLAR_OS_PACKAGE_SERVICE_PLUMB"
+gate = "SOLAR_OS_PACKAGE_JOB_PLUMB"
 
 [[service]]
 id = "saved_config"

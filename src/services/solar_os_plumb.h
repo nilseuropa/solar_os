@@ -1,14 +1,5 @@
-/* Plumb: message dispatch for SolarOS.
- *
- * Implements doc/design/plumb.md: a central dispatcher that routes open
- * requests between programs through /.plumb drop slots, a routing table and
- * a target registry. The core in this file is pure C: parsing, validation,
- * resolution and encoding are host-testable and free of platform headers.
- * Delivery and the consumer tick run over injected io/session vtables so the
- * shell/application service can bind them to the real fs and session APIs.
- *
- * Grammar version 1; see the design document for the normative rules. */
-
+/* Plumb message grammar, routing and bounded delivery. The optional job
+ * owns the configuration; callers supply scratch for one serialized request. */
 #pragma once
 
 #include <stdbool.h>
@@ -21,16 +12,7 @@ extern "C" {
 
 #define SOLAR_OS_PLUMB_VERSION 1
 
-/* The plumb root lives on the default volume, following the /.shell and
- * /.inbox dot-directory convention (doc/design/plumb.md, Storage layout);
- * "/.plumb" here is the shorthand for `<default-volume>/.plumb`. The
- * device glue resolves it. */
-#define SOLAR_OS_PLUMB_ROOT_DEFAULT "/.plumb"
 #define SOLAR_OS_PLUMB_ROOT_MAX 160
-
-#define SOLAR_OS_PLUMB_ROUTES_FILE "routes"
-#define SOLAR_OS_PLUMB_TARGETS_FILE "targets"
-#define SOLAR_OS_PLUMB_VERSION_FILE "version"
 
 /* Bounds summary from the design document. */
 #define SOLAR_OS_PLUMB_MESSAGE_MAX 2048
@@ -48,8 +30,6 @@ extern "C" {
 #define SOLAR_OS_PLUMB_SCHEME_MAX 32
 #define SOLAR_OS_PLUMB_ROUTE_TOKEN_MAX 32
 #define SOLAR_OS_PLUMB_OPEN_DIR_MAX 160
-/* Shared dispatch scratch: the routing-table text buffer. */
-#define SOLAR_OS_PLUMB_TABLE_TEXT_MAX 2048
 
 /* Verdicts, in log-line order of definition. */
 typedef enum {
@@ -261,12 +241,9 @@ bool solar_os_plumb_resolve(const solar_os_plumb_message_t *message,
  * the fs service; host tests bind an in-memory filesystem. */
 typedef struct {
     void *user;
-    int (*exists)(void *user, const char *path, bool *exists);
-    int (*read)(void *user, const char *path, char *out, size_t capacity,
-        size_t *length);
+    /* Publish a complete request with replacement and rollback on failure. */
     int (*write)(void *user, const char *path, const char *data,
-        size_t length); /* create or truncate */
-    int (*rename)(void *user, const char *from, const char *to);
+        size_t length);
     int (*remove)(void *user, const char *path);
     int (*mkdir)(void *user, const char *path);
     /* Resolve a ROM slug against the install tree
@@ -296,8 +273,6 @@ typedef enum {
 typedef struct {
     void *user;
     solar_os_plumb_session_state_t (*state_of)(void *user, const char *target);
-    int (*wake)(void *user, const char *target);
-    int (*foreground)(void *user, const char *target);
     solar_os_plumb_create_result_t (*create)(void *user, const char *target,
         const char *rom_path, const char *const *argv, size_t argc);
 } solar_os_plumb_sessions_t;
@@ -320,40 +295,42 @@ typedef struct {
     solar_os_plumb_verdict_t verdict;
 } solar_os_plumb_result_v1_t;
 
-/* The dispatcher context: io + sessions bindings, the plumb root, and the
- * bounded scratch the dispatch uses. All calls run in the caller's
- * context, so there is no resident service and no idle cost between
- * handoffs. */
+/* Configuration is immutable during dispatch. */
 typedef struct {
     const solar_os_plumb_io_t *io;
     const solar_os_plumb_sessions_t *sessions;
-    char root[SOLAR_OS_PLUMB_ROOT_MAX];
+    const solar_os_plumb_table_t *table;
 } solar_os_plumb_t;
 
-/* Bind the dispatcher: io and sessions are required; root NULL falls back
- * to the literal root (host tests). Seeds the routing tables and the
- * version marker when missing, never overwriting operator edits. */
-void solar_os_plumb_init(solar_os_plumb_t *plumb,
-    const solar_os_plumb_io_t *io, const solar_os_plumb_sessions_t *sessions,
-    const char *root);
+#define SOLAR_OS_PLUMB_CONFIG_MAX 4096
+#define SOLAR_OS_PLUMB_DEFAULT_KEY 0x10U
 
-/* Resolve and hand off one request synchronously. Reads the routing
- * tables (seeding them when missing), resolves the destination through
- * `to`, the `url` scheme or the `path` extension, then either stages an
- * open request into the target's data directory and wakes, foregrounds or
- * creates its session, or encodes argv for a session launch. Returns the
- * native status; the verdict and resolved target land in `result`. */
+/* One configuration is loaded at job start. Routes use the existing
+ * scheme/ext grammar; optional target declarations select open directories. */
+extern const char solar_os_plumb_default_config[];
+bool solar_os_plumb_configure(const char *text, size_t length,
+    solar_os_plumb_table_t *table, uint8_t *key);
+
+/* Convert a path or URI to a borrowed typed request. */
+bool solar_os_plumb_text_request(const char *text, const char *cwd,
+    solar_os_plumb_request_v1_t *request);
+
+/* Resolve and hand off a request against the configured table. The caller
+ * serializes dispatch and owns the table for the duration of the call. */
+typedef struct {
+    char text[SOLAR_OS_PLUMB_MESSAGE_MAX + 1];
+    solar_os_plumb_message_t message;
+    char delivery[SOLAR_OS_PLUMB_OPEN_MAX + 1];
+} solar_os_plumb_workspace_t;
+
 int solar_os_plumb_dispatch(solar_os_plumb_t *plumb,
     const solar_os_plumb_request_v1_t *request,
-    solar_os_plumb_result_v1_t *result);
+    solar_os_plumb_result_v1_t *result, solar_os_plumb_workspace_t *work);
 
-/* Shell command surface: parse `key:value ... [-- body]` argv into a
- * request, dispatch it, print the verdict through `print`. */
-typedef void (*solar_os_plumb_yield_fn)(void *user);
-typedef void (*solar_os_plumb_print_fn)(void *user, const char *line);
-int solar_os_plumb_shell_command(solar_os_plumb_t *plumb, int argc,
-    char **argv, const char *cwd, solar_os_plumb_yield_fn yield,
-    void *yield_user, solar_os_plumb_print_fn print, void *print_user);
+/* Parse the shell's arguments into a bounded request. Body storage is
+ * supplied by the caller and must remain alive while the request is used. */
+bool solar_os_plumb_parse_command(int argc, char **argv, const char *cwd,
+    char *body, size_t capacity, char position[32], solar_os_plumb_request_v1_t *request);
 
 #ifdef __cplusplus
 }

@@ -83,7 +83,7 @@ static void test_header_and_value_caps(void)
     /* More than 32 header lines is rejected. */
     text[0] = '\0';
     for (int i = 0; i < 33; i++) {
-        char line[16];
+        char line[32];
         snprintf(line, sizeof(line), "k%d: v\n", i);
         strcat(text, line);
     }
@@ -92,7 +92,7 @@ static void test_header_and_value_caps(void)
     /* Exactly 32 header lines pass. */
     text[0] = '\0';
     for (int i = 0; i < 32; i++) {
-        char line[16];
+        char line[32];
         snprintf(line, sizeof(line), "k%d: v\n", i);
         strcat(text, line);
     }

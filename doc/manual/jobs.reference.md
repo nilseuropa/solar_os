@@ -28,6 +28,22 @@ job status [name]
 `jobs` shows state, worker-stack bytes, and resource counts. Use
 `job status NAME` for errors, resource owners, memory placement, and timings.
 
+## plumb
+
+Route files and URLs between applications. Start the optional job explicitly.
+
+```text
+job start plumb
+job start plumb --config /sdcard/plumb.conf
+job status plumb
+job stop plumb
+```
+
+The default key is Ctrl+P. The job reads a custom routing configuration once at
+startup, dispatches requests on demand, and frees its route table on stop.
+There is no periodic filesystem polling. See [Plumb](../design/plumb.md) for
+the configuration format and supported app contexts.
+
 ## Job Control
 
 | Command | Description |

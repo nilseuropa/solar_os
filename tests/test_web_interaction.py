@@ -26,7 +26,7 @@ class WebInteractionTest(unittest.TestCase):
             "web_toolbar_layout", "web_request_active", "web_input_window_start", "web_address_window_start",
             "web_text_metrics", "web_wrap_cols_for_gfx", "web_file_url_path", "web_url_supported",
             "web_base_parts", "web_copy_url_no_fragment", "web_url_has_scheme", "web_url_pop_dir",
-            "web_resolve_url", "web_url_append_char", "web_url_append_encoded",
+            "web_resolve_url", "web_current_base_url", "web_url_append_char", "web_url_append_encoded",
             "web_resolve_file_path", "web_read_file",
             "web_set_status", "web_line_height_at",
             "web_header_height", "web_footer_height", "web_visible_line_height",
@@ -38,7 +38,7 @@ class WebInteractionTest(unittest.TestCase):
             "web_stop_loading", "web_start_load", "web_drain_events",
             "web_zoom_page", "web_open_address", "web_handle_address_key",
             "web_history_back", "web_history_forward", "web_reload",
-            "web_line_at_pointer_y", "web_pointer_event", "web_event",
+            "web_plumb_current", "web_line_at_pointer_y", "web_pointer_event", "web_event",
         ))
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
@@ -48,6 +48,7 @@ class WebInteractionTest(unittest.TestCase):
             subprocess.run([
                 "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
+                "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
                 "-I", str(directory), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "src/shell"),
