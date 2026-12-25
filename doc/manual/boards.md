@@ -1712,7 +1712,10 @@ Pins follow the Seeed hardware overview:
 - E-paper: SCK GPIO13, MOSI GPIO14, CS GPIO15, DC GPIO16, RST GPIO17, BUSY GPIO18, EN GPIO47
 - Touch (GT911): SCL GPIO2, SDA GPIO3, INT GPIO21, RST GPIO41, EN GPIO42; 180-degree panel alignment before display rotation.
 - Buttons: AI/Power GPIO4 (tap: light sleep/wake, hold: shutdown), Up GPIO5 (tap: Up arrow, hold for two seconds: BLE pairing), Down GPIO6 (tap: Down arrow, hold for two seconds: app exit); all active-low.
-- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 charger enable GPIO39 is configured as an output and driven LOW at boot to enable charging.
+- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 `charger0` uses the active-low
+  charge enable on GPIO39 (EN_BAT_CHGn, pulled down by 100 kOhm on the board).
+- External power: GPIO9 (PWR_IN_VOLT) is a 5.1 kOhm/5.1 kOhm divider from VIN_5V
+  and reads HIGH while USB power is present; it is bound to `charger0`.
 - Console: UART0 GPIO43/44 (CH343 USB-C bridge), DIO flash
 - Sensor I2C: SCL GPIO0, SDA GPIO1; PCF8563 RTC at `0x51`, SHT40 at `0x44`, BQ27220 at `0x55`
 - microSD: shared display SPI bus, MISO GPIO12, CS GPIO8, power GPIO10
@@ -1807,8 +1810,24 @@ is open; capture can run alongside the PWM buzzer output. Use `audio mic 1000`
 for a level check, or select `mic0.capture` in `arecord` or Recorder.
 Native four-level grayscale and full peripheral power optimization remain
 unimplemented for this target.
-Battery percentage comes from the BQ27220 state-of-charge register; charging
-state is inferred from its discharge flag.
+Battery voltage and percentage come from the BQ27220 gauge. Charge direction
+comes from the sign of its `Current()` reading and is reported only beyond the
+gauge's own charge and discharge thresholds; between them, as with a full
+battery on USB, it stays unknown. External power comes from the charger.
+
+The BQ25616 is registered as `charger0`. `input` and `power-good` in `charger
+status` both follow GPIO9, because the charger's /PG output is not connected.
+`state` is `not-charging` when charging is disabled or USB is absent, and
+`unknown` otherwise: the charger's STAT output (GPIO40) also drives the red
+charge LED, but a single reading cannot separate a finished charge from a fault,
+so the driver does not use it. `fault` is always zero. Resistors on the board
+fix the charge current (555 mA), the charge voltage (4.2 V), and the input limit
+(937 mA); software cannot change them.
+
+`charger enable off` stops charging without disconnecting the battery: the board
+runs from USB and falls back to the battery when the cable is removed. The
+setting survives light sleep. It is not saved: a reboot, deep sleep, or shutdown
+lets the board charge again.
 
 Power-key shutdown runs after release and releases the hardware power latch
 after jobs, storage, and display shut down. With USB power connected, the
