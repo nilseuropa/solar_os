@@ -84,7 +84,7 @@ are preserved. Library SDK metadata is read directly from installed files.
 The [Jet cube example](../experimental/tinycc/examples/jet-cube) builds a native
 foreground app with input, suspend/resume and clean exit. The compiler accepts
 up to eight source files totaling 64 KiB, eight include directories, a 2 MiB
-private compilation heap and a 20-second cooperative deadline. It validates
+private compilation heap and a 120-second cooperative deadline. It validates
 the generated ELF before replacing the output file. This is a bounded C SDK;
 it does not provide full libc, POSIX, optimization or a general object/archive
 linker. See the [compiler reference](../experimental/tinycc/README.md) for the

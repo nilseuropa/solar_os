@@ -374,7 +374,7 @@ update firmware. Its report and retrieved/validated ELFs are under
 | Additional include directories | 8 |
 | Private compile heap | Default/max 2 MiB, configurable down to 64 KiB |
 | Output ELF | 2 MiB maximum, also limited by caller capacity |
-| Deadline | Cooperative: API default 2000 ms, file command 20000 ms, maximum 20000 ms |
+| Deadline | Cooperative: API default 2000 ms, file command 120000 ms, maximum 120000 ms |
 | Stack | Function-entry guard at 12,000 bytes on the 16 KiB worker |
 
 The private heap limit includes compiler allocations, the intermediate object

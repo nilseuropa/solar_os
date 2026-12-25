@@ -171,9 +171,9 @@ output; compilation errors and cooperative cancellation preserve that output.
 
 Both compiler forms use the same SDK and limits: up to eight source files
 totalling 64 KiB, eight include directories, a 2 MiB private compiler heap and
-a 20-second cooperative deadline. The SDK provides SolarOS ABI headers and a
-bounded C library. Variable-length arrays, inline assembly, optimization and
-general object/archive linking are unavailable. See the
+a 120-second cooperative deadline for file builds. The SDK provides SolarOS
+ABI headers and a bounded C library. Variable-length arrays, inline assembly,
+optimization and general object/archive linking are unavailable. See the
 [compiler reference](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc#c-sdk-and-projects)
 for supported language features and C library functions.
 

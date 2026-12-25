@@ -131,7 +131,7 @@ the foreground API to share display, input, audio, and sessions.
 
 The built-in and installable compiler use the same SDK and limits: up to
 eight source files totalling 64 KiB, eight include directories, a 2 MiB private
-compilation heap, and a 20-second cooperative deadline. The compiler validates
+compilation heap, and a 120-second cooperative deadline. The compiler validates
 the generated ELF before replacing the output.
 
 The SDK provides a subset of standard C library functions. Variable-length
