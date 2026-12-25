@@ -693,10 +693,9 @@ static void wifi_tui_connect_selected(void)
     memset(&wifi_tui.password_input, 0, sizeof(wifi_tui.password_input));
 
     if (err == ESP_OK) {
-        char message[WIFI_TUI_STATUS_MAX];
-        snprintf(message, sizeof(message), "connecting %s", ap->ssid);
+        /* The station row tracks the attempt; a fixed footer would go stale. */
         wifi_tui.view = WIFI_TUI_VIEW_MAIN;
-        wifi_tui_set_status(message);
+        wifi_tui_set_status("");
     } else {
         char message[WIFI_TUI_STATUS_MAX];
         snprintf(message, sizeof(message), "connect failed: %s", solar_os_shell_error_text(err));
@@ -857,17 +856,7 @@ static void wifi_tui_start_radio(void)
 
     err = solar_os_wifi_connect_saved();
     if (err == ESP_OK) {
-        solar_os_wifi_get_status(&status);
-        if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
-            wifi_tui_set_status("scanning for saved networks");
-            return;
-        }
-        char message[WIFI_TUI_STATUS_MAX];
-        snprintf(message,
-                 sizeof(message),
-                 "connecting %s",
-                 status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
-        wifi_tui_set_status(message);
+        wifi_tui_set_status("");
     } else if (err == ESP_ERR_NOT_FOUND) {
         wifi_tui_set_status("radio on");
     } else {
@@ -894,17 +883,7 @@ static void wifi_tui_apply_selected(void)
     case WIFI_TUI_STATION: {
         const esp_err_t err = solar_os_wifi_connect_saved();
         if (err == ESP_OK) {
-            solar_os_wifi_get_status(&status);
-            if (status.state == SOLAR_OS_WIFI_STATE_SCANNING) {
-                wifi_tui_set_status("scanning for saved networks");
-                break;
-            }
-            char message[WIFI_TUI_STATUS_MAX];
-            snprintf(message,
-                     sizeof(message),
-                     "connecting %s",
-                     status.ssid[0] != '\0' ? status.ssid : status.saved_ssid);
-            wifi_tui_set_status(message);
+            wifi_tui_set_status("");
         } else if (err == ESP_ERR_NOT_FOUND) {
             wifi_tui_set_status("no saved station");
         } else {
