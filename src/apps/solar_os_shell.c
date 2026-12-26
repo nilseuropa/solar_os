@@ -1270,7 +1270,7 @@ static const char * const encoder_keys[] = {"ppr","gear_ratio","polarity","encod
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
 static const char * const osc_subcommands[] = {
-    "bindings", "bind", "unbind", "clear", "send", "query", "get", "set", "subscribe", "monitor", "hz",
+    "bindings", "bind", "unbind", "clear", "send", "query", "get", "set", "subscribe", "subscriptions", "unsubscribe", "monitor", "hz",
 };
 static const char * const osc_query_types[] = {"node", "streams", "parameters", "bindings", "subscriptions"};
 static const char * const osc_source_types[] = {"stream", "control", "receive", "parameter", "parameter-normalized"};

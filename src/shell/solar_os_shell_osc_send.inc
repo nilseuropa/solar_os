@@ -2,13 +2,11 @@ typedef struct {
     solar_os_context_t *ctx;
     solar_os_shell_io_t *io;
     bool cancelled;
-    bool cleanup;
 } osc_send_context_t;
 
 static bool osc_send_cancelled(void *user)
 {
     osc_send_context_t *s = user;
-    if (s->cleanup) return false;
     if (s->cancelled) return true;
     if (s->ctx->exit_requested || s->ctx->sleep_requested || s->ctx->deep_sleep_requested)
         return s->cancelled = true;

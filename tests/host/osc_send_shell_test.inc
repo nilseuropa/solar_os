@@ -3,7 +3,7 @@
 struct solar_os_net_session {
     solar_os_net_session_cancel_fn cancel;
     void *user;
-    bool query, tcp, subscription, pending_sample;
+    bool query, tcp;
     uint8_t reply[4 + SOLAR_OS_OSC_PACKET_MAX];
     size_t reply_len, reply_offset;
 };
@@ -24,43 +24,46 @@ void vTaskDelay(TickType_t ticks) { now_ms+=ticks;assert(now_ms<100000); }
 esp_err_t solar_os_net_resolve_host(const char *host,char *out,size_t n)
 { assert(*host);resolves++;strlcpy(out,"127.0.0.1",n);return bad_resolve?ESP_ERR_NOT_FOUND:ESP_OK; }
 esp_err_t solar_os_net_session_create(const char *owner,solar_os_net_session_cancel_fn cancel,void *user,solar_os_net_session_t **out)
-{ assert(!strcmp(owner,"osc-send") || !strcmp(owner,"osc-query") || !strcmp(owner,"osc-parameter") || !strcmp(owner,"osc-subscribe"));*out=NULL;if(bad_create)return ESP_ERR_NO_MEM;*out=calloc(1,sizeof(**out));assert(*out);(*out)->cancel=cancel;(*out)->user=user;(*out)->query=strcmp(owner,"osc-send")!=0;(*out)->subscription=!strcmp(owner,"osc-subscribe");sessions++;return ESP_OK; }
+{ assert(!strcmp(owner,"osc-send") || !strcmp(owner,"osc-query") || !strcmp(owner,"osc-parameter"));*out=NULL;if(bad_create)return ESP_ERR_NO_MEM;*out=calloc(1,sizeof(**out));assert(*out);(*out)->cancel=cancel;(*out)->user=user;(*out)->query=strcmp(owner,"osc-send")!=0;sessions++;return ESP_OK; }
 esp_err_t solar_os_net_session_udp_open(solar_os_net_session_t *s,uint16_t port,uint32_t *handle)
 { assert(s && !port);*handle=1;return bad_open?ESP_FAIL:ESP_OK; }
-static esp_err_t shell_mock_reply(solar_os_net_session_t *s, const uint8_t *packet, size_t bytes,
-                                  uint8_t *reply, size_t capacity, size_t *written)
+static solar_os_osc_remote_info_t mock_subscription;
+static bool mock_job_running;
+
+esp_err_t solar_os_osc_job_subscribe(const solar_os_osc_remote_config_t *config, uint32_t *id)
 {
-    if (!s->subscription) return solar_os_osc_query_packet(packet, bytes, reply, capacity, written);
-    const char *address, *types;
-    solar_os_osc_query_reply_t request;
-    assert(solar_os_osc_message_decode(packet, bytes, &address, &types, &request) == ESP_OK);
-    if (!strcmp(address, SOLAR_OS_OSC_SUBSCRIBE)) {
-        assert(!strcmp(types, ",isssifiii"));
-        assert(!strcmp(request.args[1].string, "parameter") && !strcmp(request.args[2].string, "test.gain"));
-        assert(!strcmp(request.args[3].string, "/gain") && request.args[4].integer == 500);
-        s->pending_sample = true;
-    } else {
-        assert(!strcmp(address, SOLAR_OS_OSC_RENEW) || !strcmp(address, SOLAR_OS_OSC_UNSUBSCRIBE));
-        assert(request.args[1].integer == 42);
-    }
-    const solar_os_osc_query_arg_t result[] = {
-        {.type='i',.integer=request.args[0].integer}, {.type='i',.integer=0}, {.type='i',.integer=42},
+    if (!mock_job_running) return ESP_ERR_INVALID_STATE;
+    assert(!mock_subscription.id);
+    mock_subscription = (solar_os_osc_remote_info_t){
+        .id=42, .remote_id=7, .config=*config, .active=true,
     };
-    return solar_os_osc_message_encode(SOLAR_OS_OSC_SUBSCRIPTION_REPLY, result, 3,
-        reply, capacity, written);
+    *id=42;
+    return ESP_OK;
 }
 
-static void shell_mock_sample(solar_os_net_session_t *s)
+esp_err_t solar_os_osc_job_unsubscribe(uint32_t id)
 {
-    if (!s->pending_sample) return;
-    s->pending_sample = false;
-    size_t bytes;
-    const size_t offset = s->tcp ? 4 : 0;
-    assert(solar_os_osc_encode_float("/gain", 4.5, s->reply + offset,
-        sizeof(s->reply) - offset, &bytes) == ESP_OK);
-    if (s->tcp) osc_write_u32(s->reply, (uint32_t)bytes);
-    s->reply_len = bytes + offset;
-    s->reply_offset = 0;
+    if (mock_subscription.id != id) return ESP_ERR_NOT_FOUND;
+    mock_subscription.id = 0;
+    return ESP_OK;
+}
+
+bool solar_os_osc_job_subscription_get(uint32_t id, solar_os_osc_remote_info_t *info)
+{
+    if (!mock_subscription.id || id != mock_subscription.id) return false;
+    *info = mock_subscription;
+    return true;
+}
+
+bool solar_os_osc_job_subscription_at(size_t index, solar_os_osc_remote_info_t *info)
+{
+    return index == 0 && solar_os_osc_job_subscription_get(mock_subscription.id, info);
+}
+
+const char *solar_os_osc_remote_kind_name(solar_os_osc_remote_kind_t kind)
+{
+    assert(kind == SOLAR_OS_OSC_REMOTE_PARAMETER);
+    return "parameter";
 }
 
 esp_err_t solar_os_net_session_udp_send(solar_os_net_session_t *s,uint32_t handle,const char *host,uint16_t port,const void *data,size_t n,uint32_t timeout)
@@ -71,7 +74,7 @@ esp_err_t solar_os_net_session_udp_send(solar_os_net_session_t *s,uint32_t handl
  if(s->query) {
     s->reply_offset=s->reply_len=0;
     if(drop_reply)drop_reply=false;
-    else assert(shell_mock_reply(s,data,n,s->reply,sizeof(s->reply),&s->reply_len)==ESP_OK);
+    else assert(solar_os_osc_query_packet(data,n,s->reply,sizeof(s->reply),&s->reply_len)==ESP_OK);
  }
  now_ms+=send_delay;return ESP_OK;
 }
@@ -94,7 +97,7 @@ esp_err_t solar_os_net_session_tcp_send(solar_os_net_session_t *s,uint32_t handl
     if(s->query) {
         size_t bytes;
         s->reply_offset=0;
-        assert(shell_mock_reply(s,(const uint8_t *)data+4,n-4,
+        assert(solar_os_osc_query_packet((const uint8_t *)data+4,n-4,
             s->reply+4,sizeof(s->reply)-4,&bytes)==ESP_OK);
         osc_write_u32(s->reply,(uint32_t)bytes);s->reply_len=bytes+4;
     }
@@ -105,7 +108,6 @@ esp_err_t solar_os_net_session_udp_receive(solar_os_net_session_t *s,uint32_t ha
 {
     assert(s && s->query && !s->tcp && handle==1);
     *result=(solar_os_net_receive_result_t){0};
-    if(!s->reply_len) shell_mock_sample(s);
     if(!s->reply_len) {now_ms+=timeout;result->timed_out=true;return ESP_OK;}
     assert(bytes>=s->reply_len);
     memcpy(buffer,s->reply,s->reply_len);result->data_len=s->reply_len;s->reply_len=0;
@@ -116,7 +118,6 @@ esp_err_t solar_os_net_session_tcp_receive(solar_os_net_session_t *s,uint32_t ha
 {
     assert(s && s->query && s->tcp && handle==1);
     *result=(solar_os_net_receive_result_t){0};
-    if(s->reply_len==s->reply_offset) shell_mock_sample(s);
     size_t remaining=s->reply_len-s->reply_offset;
     if(!remaining) {now_ms+=timeout;result->timed_out=true;return ESP_OK;}
     size_t count=bytes<remaining?bytes:remaining;
@@ -198,14 +199,23 @@ static void query_shell_tests(void)
     reset_send();
     assert(strstr(run("osc query bot:9000 bindings gain"),"gain  parameter test.gain -> /gain"));
     assert(strstr(run("osc clear"),"bindings cleared"));
-    reset_send(); cancel_at=6500; cancel_key=0x03;
-    const char *out=run("osc subscribe bot:9000 parameter test.gain /gain rate=2");
-    assert(strstr(out,"OSC subscription 42") && strstr(out,"/gain  ,f 4.5") && strstr(out,"subscription stopped"));
-    assert(tx_count==3 && !strcmp((char *)packets[1].data,SOLAR_OS_OSC_RENEW) &&
-        !strcmp((char *)packets[2].data,SOLAR_OS_OSC_UNSUBSCRIBE));
-    reset_send(); cancel_at=1200; cancel_key=0x03;
-    out=run("osc subscribe tcp://bot:9000 parameter test.gain /gain rate=2");
-    assert(strstr(out,"OSC subscription 42") && strstr(out,"/gain  ,f 4.5") && tx_count==1);
+    reset_send();
+    assert(strstr(run("osc subscribe bot:9000 parameter test.gain /gain rate=2"), "start the OSC job"));
+    mock_job_running=true;
+    const unsigned before=sessions;
+    assert(strstr(run("osc subscribe bot:9000 parameter test.gain /gain rate=2"),"OSC subscription 42 active remote-id=7"));
+    assert(mock_subscription.id==42 && mock_subscription.config.interval_ms==500 &&
+        mock_subscription.config.kind==SOLAR_OS_OSC_REMOTE_PARAMETER && !mock_subscription.config.tcp &&
+        !strcmp(mock_subscription.config.source,"test.gain") && !strcmp(mock_subscription.config.address,"/gain"));
+    assert(sessions==before && !tx_count);
+    assert(strstr(run("osc bindings"),"subscription 42: receive parameter test.gain"));
+    assert(strstr(run("osc subscriptions"),"state=active remote-id=7"));
+    assert(strstr(run("osc unsubscribe 42"),"removal requested"));
+    assert(strstr(run("osc subscriptions"),"No remote OSC subscriptions"));
+    assert(strstr(run("osc subscribe tcp://bot:9000 parameter test.gain /gain rate=2"),"OSC subscription 42 active"));
+    assert(mock_subscription.config.tcp && sessions==before);
+    assert(strstr(run("osc unsubscribe 42"),"removal requested"));
+    mock_job_running=false;
     reset_send();
     assert(strstr(run("osc query bot:9000 parameters missing"),"entry not found"));
     reset_send();

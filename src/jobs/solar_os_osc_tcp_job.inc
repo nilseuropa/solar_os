@@ -10,6 +10,7 @@ typedef struct {
     uint32_t ipv4;
     uint16_t port;
     bool connecting;
+    bool managed;
     uint64_t connect_started_ms;
     uint8_t rx[SOLAR_OS_OSC_TCP_HEADER_BYTES + SOLAR_OS_OSC_PACKET_MAX];
     size_t rx_used;
@@ -21,7 +22,11 @@ typedef struct {
     uint64_t tx_started_ms;
     uint32_t tx_binding;
     bool tx_subscription;
+    bool tx_control;
 } osc_tcp_connection_t;
+
+static bool osc_remote_reply_packet(int fd, const uint8_t *packet, size_t bytes, uint64_t now_ms);
+static osc_tcp_connection_t *osc_remote_tcp_connection(int fd);
 
 struct osc_tcp_job {
     osc_tcp_connection_t clients[OSC_JOB_TCP_CLIENT_MAX];
@@ -51,17 +56,17 @@ static void osc_tcp_close(osc_tcp_connection_t *connection, uint64_t now_ms, esp
             ++osc_job.outbound_failures;
         } else if (connection->tx_subscription) {
             ++osc_job.outbound_failures;
-        } else {
+        } else if (!connection->tx_control) {
             ++osc_job.query_errors;
         }
     }
     if (error != ESP_OK) osc_job.last_error = error;
     osc_subscription_disconnect(connection->fd);
     close(connection->fd);
-    if (connection == &osc_job.tcp->target) {
+    if (osc_job.tcp && connection == &osc_job.tcp->target) {
         osc_job.tcp_target_connected = false;
         osc_job.tcp->target_retry_ms = now_ms + OSC_TCP_RECONNECT_MS;
-    } else if (osc_job.tcp_clients != 0U) {
+    } else if (!connection->managed && osc_job.tcp_clients != 0U) {
         --osc_job.tcp_clients;
     }
     memset(connection, 0, sizeof(*connection));
@@ -92,8 +97,10 @@ static void osc_tcp_destroy(void)
 static void osc_tcp_connected(osc_tcp_connection_t *connection)
 {
     connection->connecting = false;
-    osc_job.tcp_target_connected = true;
-    solar_os_osc_bindings_resend_scalars();
+    if (osc_job.tcp && connection == &osc_job.tcp->target) {
+        osc_job.tcp_target_connected = true;
+        solar_os_osc_bindings_resend_scalars();
+    }
 }
 
 static void osc_tcp_connect_target(uint64_t now_ms)
@@ -174,6 +181,7 @@ static esp_err_t osc_tcp_queue(osc_tcp_connection_t *connection, uint32_t bindin
     connection->tx_started_ms = now_ms;
     connection->tx_binding = binding;
     connection->tx_subscription = false;
+    connection->tx_control = false;
     return ESP_OK;
 }
 
@@ -200,7 +208,7 @@ static void osc_tcp_flush(osc_tcp_connection_t *connection, uint64_t now_ms)
             ++osc_job.outbound_messages;
         } else if (connection->tx_subscription) {
             ++osc_job.outbound_messages;
-        } else {
+        } else if (!connection->tx_control) {
             ++osc_job.query_replies;
         }
         connection->tx_total = 0;
@@ -223,11 +231,12 @@ static esp_err_t osc_tcp_send_binding(uint32_t id, uint64_t now_ms, const uint8_
 
 static osc_tcp_connection_t *osc_tcp_subscription_connection(int fd)
 {
-    if (!osc_job.tcp) return NULL;
-    if (osc_job.tcp->target.fd == fd) return &osc_job.tcp->target;
-    for (size_t i = 0; i < OSC_JOB_TCP_CLIENT_MAX; ++i)
-        if (osc_job.tcp->clients[i].fd == fd) return &osc_job.tcp->clients[i];
-    return NULL;
+    if (osc_job.tcp) {
+        if (osc_job.tcp->target.fd == fd) return &osc_job.tcp->target;
+        for (size_t i = 0; i < OSC_JOB_TCP_CLIENT_MAX; ++i)
+            if (osc_job.tcp->clients[i].fd == fd) return &osc_job.tcp->clients[i];
+    }
+    return osc_remote_tcp_connection(fd);
 }
 
 static bool osc_tcp_subscription_ready(int fd)
@@ -281,12 +290,14 @@ static void osc_tcp_read(osc_tcp_connection_t *connection, uint64_t now_ms,
 
         uint8_t *payload = connection->rx + SOLAR_OS_OSC_TCP_HEADER_BYTES;
         const size_t bytes = connection->rx_total - SOLAR_OS_OSC_TCP_HEADER_BYTES;
+        connection->rx_used = connection->rx_total = 0;
+        if (connection->managed && osc_remote_reply_packet(connection->fd, payload, bytes, now_ms))
+            return;
         const osc_subscription_peer_t peer = {
             .fd = connection->fd, .ipv4 = connection->ipv4, .port = connection->port,
         };
         const size_t reply = osc_receive_packet(payload, bytes, false, connection->peer,
             &peer, now_ms, window_second, window_packets);
-        connection->rx_used = connection->rx_total = 0;
         if (reply != 0U) {
             if (osc_tcp_queue(connection, 0, now_ms, payload, reply) == ESP_OK)
                 osc_tcp_flush(connection, now_ms);

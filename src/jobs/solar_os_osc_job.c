@@ -21,6 +21,7 @@
 #include "solar_os_parameters.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_sync.h"
 #include "solar_os_stream.h"
 #include "solar_os_task.h"
 #include "solar_os_time.h"
@@ -366,6 +367,7 @@ static void osc_udp_receive(uint8_t *packet, size_t packet_len, bool truncated,
 }
 
 #include "solar_os_osc_tcp_job.inc"
+#include "solar_os_osc_client.inc"
 
 static void osc_udp_step(uint64_t *window_second, uint32_t *window_packets)
 {
@@ -408,6 +410,7 @@ static void osc_udp_step(uint64_t *window_second, uint32_t *window_packets)
 
 static void osc_job_close_transport(void)
 {
+    osc_remote_shutdown();
     osc_tcp_destroy();
     memset(osc_subscriptions, 0, sizeof(osc_subscriptions));
     osc_job.subscription_count = 0;
@@ -425,6 +428,7 @@ static void osc_job_worker(void *arg)
         else osc_udp_step(&window_second, &window_packets);
         if (osc_job.running) {
             const uint64_t now = solar_os_time_uptime_ms();
+            osc_remote_step(now, &window_second, &window_packets);
             osc_sample_bindings(now);
             osc_sample_subscriptions(now);
             osc_job.subscription_count = osc_subscription_count();
@@ -492,6 +496,7 @@ static esp_err_t osc_job_start(solar_os_context_t *ctx, int argc, char **argv)
             return err;
         }
     }
+    osc_remote_start(peer);
     if (solar_os_task_create_pinned_internal(
             osc_job_worker, "osc_worker", OSC_JOB_WORKER_STACK, NULL,
             tskIDLE_PRIORITY + 1, &osc_job.worker_task, tskNO_AFFINITY,
@@ -527,6 +532,7 @@ static void osc_job_stop(solar_os_context_t *ctx)
         osc_job.last_error=solar_os_osc_receive_release();
         return;
     }
+    osc_remote_stop_accepting();
     osc_job.running = false;
     if (!solar_os_task_wait_done(osc_job.worker_task, &osc_job.worker_done,
                                  SOLAR_OS_TASK_STOP_WAIT_MS)) {
@@ -567,9 +573,10 @@ void solar_os_osc_job_print_status(solar_os_context_t *ctx)
         (unsigned)osc_job.outbound_failures,
         (unsigned)osc_job.source_failures,
         (unsigned)solar_os_osc_binding_count());
-    solar_os_shell_io_printf(io, "  discovery: queries=%u replies=%u errors=%u\n",
+    solar_os_shell_io_printf(io, "  management: requests=%u replies=%u errors=%u served=%u remote=%u\n",
         (unsigned)osc_job.queries, (unsigned)osc_job.query_replies,
-        (unsigned)osc_job.query_errors);
+        (unsigned)osc_job.query_errors, (unsigned)osc_job.subscription_count,
+        (unsigned)osc_remote_count());
     if (osc_job.tcp_mode) {
         solar_os_shell_io_printf(io, "  TCP: clients=%u/%u target=%s rejected=%u\n",
             osc_job.tcp_clients, OSC_JOB_TCP_CLIENT_MAX,

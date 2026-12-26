@@ -12,6 +12,9 @@
 
 #include "solar_os_controls.h"
 #include "solar_os_osc.h"
+#if SOLAR_OS_PACKAGE_JOB_OSC
+#include "jobs/solar_os_osc_client.h"
+#endif
 #include "solar_os_parameters.h"
 #include "solar_os_osc_framing.h"
 #include "solar_os_shell_common.h"
@@ -35,6 +38,8 @@ static const char *const osc_usage =
     "  osc set <[tcp://]host:port> <parameter> <value> [--normalized]\n"
     "  osc subscribe <[tcp://]host:port> binding <name>\n"
     "  osc subscribe <[tcp://]host:port> stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]\n"
+    "  osc subscriptions\n"
+    "  osc unsubscribe <subscription-id>\n"
     "  osc monitor [address]\n"
     "  osc hz <address> [window=seconds]\n"
     "  osc bind <name> parameter|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change|always]\n"
@@ -256,14 +261,25 @@ void solar_os_shell_cmd_osc(solar_os_context_t *ctx, int argc, char **argv)
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
     if (argc == 2 && strcmp(argv[1], "bindings") == 0) {
         osc_list_bindings(io);
+#if SOLAR_OS_PACKAGE_JOB_OSC
+        osc_list_remote_subscriptions(io, false);
+#endif
     } else if (argc >= 2 && strcmp(argv[1], "send") == 0) {
         osc_send_command(ctx, argc, argv);
     } else if (argc >= 2 && strcmp(argv[1], "query") == 0) {
         osc_query_command(ctx, argc, argv);
     } else if (argc >= 2 && (!strcmp(argv[1], "get") || !strcmp(argv[1], "set"))) {
         osc_parameter_command(ctx, argc, argv);
-    } else if (argc >= 2 && !strcmp(argv[1], "subscribe")) {
-        osc_subscribe_command(ctx, argc, argv);
+    } else if (argc >= 2 && (!strcmp(argv[1], "subscribe") ||
+               !strcmp(argv[1], "subscriptions") || !strcmp(argv[1], "unsubscribe"))) {
+#if SOLAR_OS_PACKAGE_JOB_OSC
+        if (!strcmp(argv[1], "subscribe")) osc_subscribe_command(ctx, argc, argv);
+        else if (!strcmp(argv[1], "unsubscribe")) osc_unsubscribe_command(ctx, argc, argv);
+        else if (argc == 2) osc_list_remote_subscriptions(io, true);
+        else solar_os_shell_io_writeln(io, "osc subscriptions");
+#else
+        solar_os_shell_io_writeln(io, "osc: subscription commands require the OSC job package");
+#endif
     } else if (argc >= 2 && (!strcmp(argv[1], "monitor") || !strcmp(argv[1], "hz"))) {
         osc_diagnostics_command(ctx, argc, argv);
     } else if (argc >= 2 && strcmp(argv[1], "bind") == 0) {

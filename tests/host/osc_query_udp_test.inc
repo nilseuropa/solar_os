@@ -16,6 +16,8 @@
 #include "solar_os_controls.h"
 #include "esp_attr.h"
 #include "solar_os_osc_framing.h"
+#include "solar_os_osc_client.h"
+#include "solar_os_sync.h"
 
 #define OSC_JOB_PACKET_RATE_MAX 100U
 #define OSC_JOB_POLL_MS 10U
@@ -49,6 +51,7 @@ esp_err_t solar_os_control_find(const char *name, solar_os_control_info_t *info)
 /* RECEIVE */
 
 #include "solar_os_osc_tcp_job.inc"
+#include "solar_os_osc_client.inc"
 
 static int query_test_socket(struct sockaddr_in *address)
 {
@@ -471,6 +474,125 @@ static void test_tcp_target(void)
     puts("OSC TCP target: reconnect and republish scalar state passed");
 }
 
+static void managed_udp_source_step(uint64_t *second, uint32_t *packets)
+{
+    uint8_t packet[SOLAR_OS_OSC_PACKET_MAX];
+    struct sockaddr_in source;
+    socklen_t address_len = sizeof(source);
+    const ssize_t len = recvfrom(osc_job.socket_fd, packet, sizeof(packet), MSG_DONTWAIT,
+        (struct sockaddr *)&source, &address_len);
+    if (len > 0) osc_udp_receive(packet, (size_t)len, false, &source, "127.0.0.1",
+                               now_ms, second, packets);
+    else assert(len < 0 && errno == EAGAIN);
+}
+
+static void managed_step(bool tcp, uint64_t *second, uint32_t *packets)
+{
+    osc_remote_step(now_ms, second, packets);
+    if (tcp) osc_tcp_step(second, packets);
+    else managed_udp_source_step(second, packets);
+    osc_sample_subscriptions(now_ms);
+    osc_remote_step(now_ms, second, packets);
+    now_ms += 10;
+}
+
+static void test_managed_subscriptions(bool tcp)
+{
+    memset(&osc_job, 0, sizeof(osc_job));
+    memset(sinks, 0, sizeof(sinks));
+    struct sockaddr_in listener;
+    osc_job.socket_fd = tcp ? tcp_test_listener(&listener) : query_test_socket(&listener);
+    if (tcp) assert(osc_tcp_create() == ESP_OK);
+    const solar_os_parameter_definition_t definition = {
+        .name="gain", .label="Gain", .unit="", .minimum=0, .maximum=1, .get=test_get, .set=test_set,
+    };
+    solar_os_parameter_registration_t registration = SOLAR_OS_PARAMETER_REGISTRATION_INIT;
+    assert(solar_os_parameters_register("test", &definition, 1, &registration) == ESP_OK);
+    const solar_os_stream_driver_t driver = sink_driver(0);
+    assert(solar_os_stream_register(&driver) == ESP_OK);
+    solar_os_osc_binding_config_t binding = receiver("gain", "linear", 0);
+    strcpy(binding.address, "/gain");
+    assert(solar_os_osc_bind(&binding, NULL) == ESP_OK);
+    solar_os_osc_remote_config_t config = {
+        .ip="127.0.0.1", .port=ntohs(listener.sin_port), .tcp=tcp,
+        .kind=SOLAR_OS_OSC_REMOTE_PARAMETER, .source="test.gain",
+        .address="/gain", .interval_ms=100, .edge=-1, .send_always=true,
+    };
+    now_ms=100; test_value=.25f;
+    uint32_t id, duplicate, other;
+    assert(solar_os_osc_job_subscribe(&config, &id)==ESP_ERR_INVALID_STATE);
+    osc_remote_start("192.0.2.1");
+    assert(solar_os_osc_job_subscribe(&config, &id)==ESP_ERR_INVALID_STATE);
+    osc_remote_start("");
+    assert(solar_os_osc_job_subscribe(&config, &id)==ESP_OK);
+    assert(solar_os_osc_job_subscribe(&config, &duplicate)==ESP_OK && duplicate==id);
+    strcpy(config.address, "/other");
+    assert(solar_os_osc_job_subscribe(&config, &other)==ESP_OK && other!=id);
+    assert(osc_remote_count()==2);
+    uint64_t second=UINT64_MAX; uint32_t packets=0;
+    for (unsigned i=0;i<20;++i) managed_step(tcp, &second, &packets);
+    solar_os_osc_remote_info_t info;
+    assert(solar_os_osc_job_subscription_get(id,&info) && info.active && info.remote_id);
+    const uint32_t original_remote_id=info.remote_id;
+    assert(solar_os_osc_job_subscription_get(other,&info) && info.active && info.remote_id!=original_remote_id);
+    assert(osc_subscription_count()==2 && osc_remote_peers[0].used && !osc_remote_peers[1].used);
+    if (tcp) assert(osc_job.tcp_clients==1);
+    assert(sinks[0].writes && sinks[0].value==.25f);
+    /* The diagnostic can attach after the subscribe command has completed.
+     * Periodic data continues arriving on the job-owned socket. */
+    assert(solar_os_osc_monitor_start()==ESP_OK);
+    now_ms+=100;
+    for (unsigned i=0;i<10;++i) managed_step(tcp,&second,&packets);
+    solar_os_osc_observation_t observation;
+    uint32_t dropped;
+    bool saw_gain=false;
+    while (solar_os_osc_monitor_read(&observation, &dropped)) {
+        if (!strcmp((char *)observation.packet, "/gain")) saw_gain=true;
+    }
+    assert(saw_gain);
+    solar_os_osc_monitor_stop();
+
+    /* Advance across several leases after the shell command has returned. */
+    for (unsigned i=0;i<3;++i) {
+        now_ms+=5000;
+        test_value+=.1f;
+        for (unsigned j=0;j<10;++j) managed_step(tcp,&second,&packets);
+        assert(solar_os_osc_job_subscription_get(id,&info) && info.active &&
+               info.remote_id==original_remote_id && fabsf(sinks[0].value-test_value)<.001f);
+        assert(osc_subscription_count()==2);
+    }
+    if (tcp) {
+        osc_tcp_close(&osc_job.tcp->clients[0],now_ms,ESP_OK);
+        for (unsigned i=0;i<150;++i) managed_step(tcp,&second,&packets);
+        assert(solar_os_osc_job_subscription_get(id,&info) && info.active &&
+               info.remote_id!=original_remote_id && osc_subscription_count()==2);
+    } else {
+        /* Source-side job restart removes the previous lease table. The
+         * receiver keeps its binding and recreates it after renewal fails. */
+        memset(osc_subscriptions,0,sizeof(osc_subscriptions));
+        now_ms+=5000;
+        for (unsigned i=0;i<150;++i) managed_step(tcp,&second,&packets);
+        assert(solar_os_osc_job_subscription_get(id,&info) && info.active &&
+               info.remote_id!=original_remote_id && osc_subscription_count()==2);
+    }
+    assert(solar_os_osc_job_unsubscribe(id)==ESP_OK);
+    for (unsigned i=0;i<20;++i) managed_step(tcp,&second,&packets);
+    assert(!solar_os_osc_job_subscription_get(id,&info) && osc_subscription_count()==1);
+    assert(solar_os_osc_job_subscription_get(other,&info) && info.active);
+    osc_remote_stop_accepting();
+    osc_remote_shutdown();
+    assert(osc_remote_count()==0);
+    if (tcp) osc_tcp_step(&second,&packets);
+    else managed_udp_source_step(&second,&packets);
+    assert(osc_subscription_count()==0);
+    osc_tcp_destroy();
+    close(osc_job.socket_fd);
+    assert(solar_os_osc_clear()==ESP_OK);
+    assert(solar_os_stream_unregister("linear")==ESP_OK);
+    assert(solar_os_parameters_unregister(&registration)==ESP_OK);
+    printf("OSC managed %s: shared peer, dispatch, monitor, renew, removal and shutdown passed\n", tcp?"TCP":"UDP");
+}
+
 int main(void)
 {
     struct sockaddr_in listener, client;
@@ -525,5 +647,7 @@ int main(void)
     test_stream_subscription();
     test_tcp_queries();
     test_tcp_target();
+    test_managed_subscriptions(false);
+    test_managed_subscriptions(true);
     return 0;
 }

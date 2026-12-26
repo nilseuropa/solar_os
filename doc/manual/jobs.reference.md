@@ -607,9 +607,10 @@ incoming-only job or for serving subscriptions. It is required for autonomous
 publication of locally configured bindings.
 `peer=` accepts one exact IPv4 address and drops all other incoming sources.
 
-The worker has a 6 KiB internal stack. UDP mode owns one UDP socket. TCP mode
-owns a listener, up to four incoming connections and an optional outbound
-connection, using OSC 1.0 length-prefixed frames. It accepts packets
+The worker has a 6 KiB internal stack. UDP mode owns a listening UDP socket.
+TCP mode owns a listener, up to four incoming connections and an optional
+outbound connection, using OSC 1.0 length-prefixed frames. Job-managed
+subscriptions can use up to four additional shared UDP or TCP peer sockets. It accepts packets
 up to 512 bytes, at most eight parameter or mapped stream updates per packet, immediate bundles
 only, and at most 100 accepted packets per second. Detailed status includes the
 listener, target, peer filter, inbound apply/error counters, outbound
@@ -618,8 +619,10 @@ subscription counts.
 
 Clients can query the node and enumerate or look up the live stream and
 parameter registries, bindings and active subscriptions on the same transport
-and port. The job serves parameter get/set requests and peer-owned subscriptions;
-the shell can monitor incoming topics and measure received message frequency.
+and port. The job serves parameter get/set requests and peer-owned subscriptions.
+On a receiver, `osc subscribe` creates a runtime binding that the job renews
+until unsubscribe or stop. The shell can monitor incoming topics and measure
+received message frequency after subscribing.
 See [Registry discovery](osc.md#registry-discovery).
 
 Receive bindings acquire scalar writers on the first valid packet. Stop releases

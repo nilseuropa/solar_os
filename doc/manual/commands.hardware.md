@@ -112,8 +112,9 @@ command reference](commands.md) for shell conventions and other commands.
 | `osc` | `osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]` | Send one to eight float32 arguments in one OSC message over UDP or TCP, once or periodically. Ctrl+C stops. |
 | `osc` | `osc query <[tcp://]host:port> node\|streams\|parameters\|bindings\|subscriptions [name]` | Discover a remote node, live resources, configured bindings and active subscriptions. |
 | `osc` | `osc get <host:port> <path> [--normalized]` or `osc set <host:port> <path> <value> [--normalized]` | Read or set a remote parameter and display its current value. |
-| `osc` | `osc subscribe <host:port> binding <name>` | Subscribe to a configured outgoing binding until Ctrl+C. |
-| `osc` | `osc subscribe <host:port> stream\|parameter\|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change\|always] [edge=rising\|falling\|both]` | Request runtime publication of a readable stream or parameter to the shell's socket. |
+| `osc` | `osc subscribe <host:port> binding <name>` | Create a job-managed subscription to a configured outgoing binding. |
+| `osc` | `osc subscribe <host:port> stream\|parameter\|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change\|always] [edge=rising\|falling\|both]` | Create a job-managed subscription to a readable stream or parameter. |
+| `osc` | `osc subscriptions` or `osc unsubscribe <subscription-id>` | Inspect or remove the receiver job's runtime subscriptions. |
 | `osc` | `osc monitor [address]` or `osc hz <address> [window=seconds]` | Inspect incoming messages or measure a topic's received message frequency in a rolling window. |
 | `osc` | `osc bind <name> parameter\|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish live native or normalized parameter values. |
 | `osc` | `osc bind <name> stream <stream> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish one scalar stream as OSC float32 values in its native unit. |

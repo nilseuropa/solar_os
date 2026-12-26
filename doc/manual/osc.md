@@ -243,9 +243,11 @@ continuous control.
 
 A client can discover configured outgoing bindings and subscribe to their
 existing addresses and sampling settings, or request additional data using
-a resource from the registry.
+a resource from the registry. Start the OSC job on both devices. On the
+receiver, subscribe with the existing job running.
 
 ```text
+job start osc listen=9000
 osc subscribe xiao:9000 binding ambient
 osc subscribe xiao:9000 stream battery /device/battery rate=2
 osc subscribe xiao:9000 stream gpio17 /button edge=both
@@ -253,13 +255,32 @@ osc subscribe tcp://xiao:9000 parameter synth.filter.cutoff /synth/cutoff
 osc subscribe xiao:9000 parameter-normalized synth.osc2.mix /synth/mix
 ```
 
-The shell holds the requesting socket, prints the received messages and
-renews the 15-second lease every five seconds until Ctrl+C. UDP cancellation
-sends an unsubscribe request from that socket. TCP subscriptions end when
-the connection closes. A lost client expires when its lease runs out.
-The OSC server supports up to 16 simultaneous subscriptions independent of
-its 16 configured bindings. The `peer=` filter and inbound rate limit apply
-to all management requests.
+The receiver's OSC job owns the runtime binding and requesting socket.
+The shell returns the local subscription ID and initial status. The job
+renews the 15-second lease every five seconds, retries pending requests
+and recreates subscriptions after disconnect or lease loss. Updates enter
+the normal OSC receive path, including any local receive bindings and
+diagnostic tap. The receiver can use either UDP or TCP subscriptions
+independent of its listening transport.
+
+```text
+osc subscriptions
+osc bindings
+osc monitor /device/battery
+osc hz /device/battery window=5
+osc unsubscribe 1
+```
+
+The local ID displayed by `osc subscribe` is used with `osc unsubscribe`.
+Inspect the active source-side bindings with `osc query xiao:9000 subscriptions`.
+Stopping a diagnostic command leaves subscriptions running. Unsubscribe
+requests are retried; stopping the job cancels its subscriptions and closes
+their sockets. If removal cannot reach the source, the lease expires.
+The receiver supports up to 16 subscriptions to four distinct remote
+endpoints, sharing one connection per endpoint. The OSC server supports
+up to 16 simultaneous served subscriptions independent of its 16 configured
+bindings. The `peer=` filter and inbound rate limit apply to management
+requests and received subscription data.
 
 Direct subscriptions accept readable scalar and event streams and live
 parameters. For scalar sources, the worker uses non-consuming observation
@@ -307,7 +328,8 @@ reserved for management.
 
 Observe incoming traffic at the local OSC job without changing its dispatch
 or bindings. Only messages that pass the peer filter and rate limit are tapped,
-including unbound messages, management requests and bundled messages.
+including unbound messages, management requests, bundled messages and updates
+from job-managed remote subscriptions.
 
 ```text
 osc monitor
@@ -479,9 +501,10 @@ job stop osc
 
 Detailed job status reports the listening port, target, peer filter, inbound
 packet/application/error counters, outbound sends and failures, source errors,
-binding count and runtime subscription count. `osc bindings` shows outgoing source state and send counters,
-or incoming argument mappings, target claims, receive/write-error counters,
-last receive time and last error.
+binding count and served and requested subscription counts. `osc bindings`
+shows outgoing source state and send counters, incoming argument mappings,
+target claims, receive/write-error counters, last receive time and last
+error, and job-managed remote subscription status.
 
 ## Quick reference
 
@@ -496,6 +519,8 @@ osc get <[tcp://]host:port> <path> [--normalized]
 osc set <[tcp://]host:port> <path> <value> [--normalized]
 osc subscribe <[tcp://]host:port> binding <name>
 osc subscribe <[tcp://]host:port> stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]
+osc subscriptions
+osc unsubscribe <subscription-id>
 osc monitor [address]
 osc hz <address> [window=seconds]
 osc bind <name> parameter|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change|always]

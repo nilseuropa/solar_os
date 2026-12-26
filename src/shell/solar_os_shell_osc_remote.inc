@@ -16,7 +16,7 @@ static esp_err_t osc_remote_send(solar_os_net_session_t *session, uint32_t handl
 static esp_err_t osc_remote_exchange(solar_os_net_session_t *session, uint32_t handle,
     const osc_destination_t *destination, const char *path, const solar_os_osc_query_arg_t *args,
     size_t count, const char *reply_path, bool retry, uint8_t *frame,
-    solar_os_osc_query_reply_t *reply, solar_os_shell_io_t *telemetry)
+    solar_os_osc_query_reply_t *reply)
 {
     const unsigned attempts = retry && !destination->tcp ? OSC_QUERY_UDP_ATTEMPTS : 1U;
     for (unsigned attempt = 0; attempt < attempts; ++attempt) {
@@ -32,8 +32,6 @@ static esp_err_t osc_remote_exchange(solar_os_net_session_t *session, uint32_t h
                     bytes, &address, &types, reply);
                 if (err != ESP_OK) return err;
                 if (strcmp(address, reply_path)) {
-                    if (telemetry) osc_print_message(telemetry, destination->ip, destination->port,
-                        address, types, reply);
                     err = ESP_ERR_NOT_FOUND;
                 } else if (reply->count == 0 || reply->args[0].type != 'i')
                     return ESP_ERR_INVALID_RESPONSE;
@@ -72,7 +70,7 @@ static void osc_parameter_command(solar_os_context_t *ctx, int argc, char **argv
     solar_os_osc_query_reply_t reply;
     if (err == ESP_OK) err = osc_remote_exchange(session, handle, &destination,
         write ? SOLAR_OS_OSC_PARAMETER_SET : SOLAR_OS_OSC_PARAMETER_GET,
-        args, write ? 4 : 3, SOLAR_OS_OSC_PARAMETER_REPLY, !write, frame, &reply, NULL);
+        args, write ? 4 : 3, SOLAR_OS_OSC_PARAMETER_REPLY, !write, frame, &reply);
     if (err == ESP_OK) {
         const solar_os_osc_query_arg_t *a = reply.args;
         if (reply.count < 3 || a[1].type != 'i' || a[2].type != 's' ||
@@ -87,6 +85,7 @@ static void osc_parameter_command(solar_os_context_t *ctx, int argc, char **argv
     else if (err != ESP_OK) solar_os_shell_io_printf(io, "osc %s: %s\n", argv[1], solar_os_shell_error_text(err));
 }
 
+#if SOLAR_OS_PACKAGE_JOB_OSC
 static bool osc_subscription_options(int argc, char **argv, uint32_t *interval,
                                       float *delta, bool *always, int32_t *edge)
 {
@@ -111,14 +110,26 @@ static bool osc_subscription_options(int argc, char **argv, uint32_t *interval,
     return true;
 }
 
-static esp_err_t osc_subscription_status(const solar_os_osc_query_reply_t *reply, uint32_t *id)
+static const char *osc_remote_state(const solar_os_osc_remote_info_t *info)
 {
-    if (reply->count != 3 || reply->args[1].type != 'i' || reply->args[2].type != 'i')
-        return ESP_ERR_INVALID_RESPONSE;
-    if (reply->args[1].integer != ESP_OK) return reply->args[1].integer;
-    if (!reply->args[2].integer) return ESP_ERR_INVALID_RESPONSE;
-    *id = (uint32_t)reply->args[2].integer;
-    return ESP_OK;
+    return info->removing ? "removing" : info->active ? "active" : "pending";
+}
+
+static void osc_list_remote_subscriptions(solar_os_shell_io_t *io, bool show_empty)
+{
+    solar_os_osc_remote_info_t info;
+    size_t index = 0;
+    while (solar_os_osc_job_subscription_at(index++, &info)) {
+        const solar_os_osc_remote_config_t *c = &info.config;
+        solar_os_shell_io_table_printf(io,
+            "subscription %" PRIu32 ": receive %s %s from %s%s:%u",
+            info.id, solar_os_osc_remote_kind_name(c->kind), c->source,
+            c->tcp ? "tcp://" : "", c->ip, (unsigned)c->port);
+        if (c->address[0]) solar_os_shell_io_table_printf(io, " -> %s", c->address);
+        solar_os_shell_io_table_printf(io, " state=%s remote-id=%" PRIu32 " error=%s\n",
+            osc_remote_state(&info), info.remote_id, solar_os_shell_error_text(info.last_error));
+    }
+    if (index == 1 && show_empty) solar_os_shell_io_table_writeln(io, "No remote OSC subscriptions");
 }
 
 static void osc_subscribe_command(solar_os_context_t *ctx, int argc, char **argv)
@@ -126,72 +137,69 @@ static void osc_subscribe_command(solar_os_context_t *ctx, int argc, char **argv
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
     osc_destination_t destination;
     const bool binding = argc > 3 && !strcmp(argv[3], "binding");
-    uint32_t interval;
-    float delta;
-    bool always;
-    int32_t edge;
+    solar_os_osc_remote_config_t config = {0};
     if (argc < 5 || (binding ? argc != 5 : argc < 6) ||
         !osc_parse_destination(argv[2], &destination) ||
         (!binding && (strcmp(argv[3], "stream") && strcmp(argv[3], "parameter") &&
                       strcmp(argv[3], "parameter-normalized"))) ||
+        strlen(argv[4]) >= sizeof(config.source) ||
         (!binding && !solar_os_osc_address_valid(argv[5])) ||
-        !osc_subscription_options(argc, argv, &interval, &delta, &always, &edge)) {
+        !osc_subscription_options(argc, argv, &config.interval_ms, &config.delta,
+            &config.send_always, &config.edge)) {
         solar_os_shell_io_writeln(io, "osc subscribe <host:port> binding <name> | stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]");
         return;
     }
-    const solar_os_osc_query_arg_t args[] = {
-        OSC_REMOTE_INT(1), OSC_REMOTE_STRING(argv[3]), OSC_REMOTE_STRING(argv[4]),
-        OSC_REMOTE_STRING(binding ? "" : argv[5]), OSC_REMOTE_INT(interval), OSC_REMOTE_FLOAT(delta),
-        OSC_REMOTE_INT(always), OSC_REMOTE_INT(edge), OSC_REMOTE_INT(SOLAR_OS_OSC_LEASE_MS),
-    };
+    config.kind = binding ? SOLAR_OS_OSC_REMOTE_BINDING :
+        !strcmp(argv[3], "stream") ? SOLAR_OS_OSC_REMOTE_STREAM :
+        !strcmp(argv[3], "parameter") ? SOLAR_OS_OSC_REMOTE_PARAMETER :
+        SOLAR_OS_OSC_REMOTE_PARAMETER_NORMALIZED;
+    config.tcp = destination.tcp;
+    config.port = destination.port;
+    strcpy(config.source, argv[4]);
+    if (!binding) strcpy(config.address, argv[5]);
+    esp_err_t err = solar_os_net_resolve_host(destination.host, config.ip, sizeof(config.ip));
+    uint32_t id = 0;
+    if (err == ESP_OK) err = solar_os_osc_job_subscribe(&config, &id);
+    if (err != ESP_OK) {
+        solar_os_shell_io_printf(io, "osc subscribe: %s%s\n", solar_os_shell_error_text(err),
+            err == ESP_ERR_INVALID_STATE ? "; start the OSC job and check peer= restriction" : "");
+        return;
+    }
+    /* Leave the binding with the job even if the remote has not yet replied.
+     * The bounded wait gives the shell a useful initial status. */
     osc_send_context_t state = {.ctx = ctx, .io = io};
-    solar_os_net_session_t *session = NULL;
-    uint32_t handle = 0, id = 0;
-    const char *operation;
-    esp_err_t err = osc_open_client("osc-subscribe", &destination, &state, &session, &handle, &operation);
-    uint8_t frame[SOLAR_OS_OSC_TCP_HEADER_BYTES + SOLAR_OS_OSC_PACKET_MAX];
-    solar_os_osc_query_reply_t reply;
-    if (err == ESP_OK) err = osc_remote_exchange(session, handle, &destination,
-        SOLAR_OS_OSC_SUBSCRIBE, args, sizeof(args)/sizeof(args[0]), SOLAR_OS_OSC_SUBSCRIPTION_REPLY,
-        true, frame, &reply, io);
-    if (err == ESP_OK) err = osc_subscription_status(&reply, &id);
-    if (err == ESP_OK) solar_os_shell_io_printf(io, "OSC subscription %u; Ctrl+C stops\n", (unsigned)id);
-    uint64_t renew_at = solar_os_time_uptime_ms() + SOLAR_OS_OSC_LEASE_MS / 3U;
-    int32_t request = 2;
-    while (err == ESP_OK && !osc_send_cancelled(&state)) {
-        const uint64_t now = solar_os_time_uptime_ms();
-        if (now >= renew_at) {
-            const solar_os_osc_query_arg_t renew[] = {
-                OSC_REMOTE_INT(request++), OSC_REMOTE_INT(id), OSC_REMOTE_INT(SOLAR_OS_OSC_LEASE_MS),
-            };
-            err = osc_remote_exchange(session, handle, &destination, SOLAR_OS_OSC_RENEW, renew, 3,
-                SOLAR_OS_OSC_SUBSCRIPTION_REPLY, true, frame, &reply, io);
-            uint32_t returned = 0;
-            if (err == ESP_OK) err = osc_subscription_status(&reply, &returned);
-            if (err == ESP_OK && returned != id) err = ESP_ERR_INVALID_RESPONSE;
-            renew_at = now + SOLAR_OS_OSC_LEASE_MS / 3U;
-            continue;
+    const uint64_t deadline = solar_os_time_uptime_ms() + 2000U;
+    solar_os_osc_remote_info_t info;
+    while (solar_os_osc_job_subscription_get(id, &info)) {
+        if (info.active || info.last_error != ESP_OK || solar_os_time_uptime_ms() >= deadline) {
+            solar_os_shell_io_printf(io, "OSC subscription %" PRIu32 " %s remote-id=%" PRIu32 " error=%s\n",
+                id, osc_remote_state(&info), info.remote_id, solar_os_shell_error_text(info.last_error));
+            return;
         }
-        size_t bytes;
-        err = osc_query_receive(session, handle, &destination, frame, &bytes, now + 1000U);
-        if (err == ESP_ERR_TIMEOUT || err == ESP_ERR_NOT_FOUND) { err = ESP_OK; continue; }
-        if (err == ESP_OK) {
-            const char *address, *types;
-            if (solar_os_osc_message_decode(frame + SOLAR_OS_OSC_TCP_HEADER_BYTES,
-                    bytes, &address, &types, &reply) == ESP_OK &&
-                strcmp(address, SOLAR_OS_OSC_SUBSCRIPTION_REPLY))
-                osc_print_message(io, destination.ip, destination.port, address, types, &reply);
+        if (osc_send_cancelled(&state)) {
+            (void)solar_os_osc_job_unsubscribe(id);
+            solar_os_shell_io_writeln(io, "OSC subscription cancelled");
+            return;
         }
+        const TickType_t ticks = pdMS_TO_TICKS(10U);
+        vTaskDelay(ticks ? ticks : 1);
     }
-    if (id && session && !destination.tcp) {
-        const solar_os_osc_query_arg_t remove[] = { OSC_REMOTE_INT(request), OSC_REMOTE_INT(id) };
-        state.cleanup = true; /* Best-effort, bounded send using the owning UDP socket. */
-        (void)osc_remote_send(session, handle, &destination, SOLAR_OS_OSC_UNSUBSCRIBE, remove, 2, frame);
-    }
-    solar_os_net_session_destroy(session);
-    if (state.cancelled) solar_os_shell_io_writeln(io, "OSC subscription stopped");
-    else if (err != ESP_OK) solar_os_shell_io_printf(io, "osc subscribe: %s\n", solar_os_shell_error_text(err));
+    solar_os_shell_io_writeln(io, "OSC subscription was removed");
 }
+
+static void osc_unsubscribe_command(solar_os_context_t *ctx, int argc, char **argv)
+{
+    solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
+    size_t id;
+    if (argc != 3 || !solar_os_shell_parse_size_arg(argv[2], 1, UINT32_MAX, &id)) {
+        solar_os_shell_io_writeln(io, "osc unsubscribe <subscription-id>");
+        return;
+    }
+    const esp_err_t err = solar_os_osc_job_unsubscribe((uint32_t)id);
+    if (err != ESP_OK) solar_os_shell_io_printf(io, "osc unsubscribe: %s\n", solar_os_shell_error_text(err));
+    else solar_os_shell_io_printf(io, "OSC subscription %u removal requested\n", (unsigned)id);
+}
+#endif
 
 #undef OSC_REMOTE_INT
 #undef OSC_REMOTE_STRING

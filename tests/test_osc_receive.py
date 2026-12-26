@@ -20,7 +20,7 @@ class OscReceiveTest(unittest.TestCase):
             (path / "test.c").write_text(fixture)
             subprocess.run([
                 "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
-                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1",
+                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1", "-DSOLAR_OS_PACKAGE_JOB_OSC=1",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"),
                 "-I" + str(ROOT / "src"), "-I" + str(ROOT / "src/jobs"),
@@ -50,7 +50,7 @@ class OscReceiveTest(unittest.TestCase):
             (path / "test.c").write_text(fixture)
             subprocess.run([
                 "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
-                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1",
+                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1", "-DSOLAR_OS_PACKAGE_JOB_OSC=1",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"),
                 "-I" + str(ROOT / "src"),

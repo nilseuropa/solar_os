@@ -40,7 +40,7 @@ static void check(const char *line,bool handled,const char *expected) {
     if(result!=handled || strcmp(state.values,expected)){fprintf(stderr,"%s -> %s\n",line,state.values);assert(false);}
 }
 int main(void) {
-    check("osc s",false,"send|set|subscribe");
+    check("osc s",false,"send|set|subscribe|subscriptions");
     check("osc send ",true,"");
     check("osc send bot:9000 ",true,"");
     check("osc send bot:9000 /cmd ",true,"");
