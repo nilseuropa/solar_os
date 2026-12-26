@@ -5,6 +5,7 @@ import unittest
 
 from test_foreground_presenter import production_functions
 from test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,8 +26,8 @@ class PortShellLifecycleTest(unittest.TestCase):
             (temporary / "port_shell_lifecycle.inc").write_text(functions)
             binary = temporary / "port-shell-lifecycle"
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", tmp, "-I", str(ROOT / "tests/host/native_abi_stubs"),
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),

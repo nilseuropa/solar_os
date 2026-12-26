@@ -19,12 +19,14 @@ typedef struct value {
     const char *keys[10];
     struct value *values[10];
 } solar_os_json_value_t;
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *text, size_t size)
 {
     size_t len = strlen(text);
     if (size) { size_t copy = len < size - 1 ? len : size - 1; memcpy(out, text, copy); out[copy] = 0; }
     return len;
 }
+#endif
 static const solar_os_json_value_t *solar_os_json_object_get(const solar_os_json_value_t *v, const char *key)
 {
     if (!v || v->kind != OBJECT) return NULL;

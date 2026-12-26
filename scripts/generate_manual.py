@@ -126,6 +126,7 @@ DERIVED_ALIAS_OWNERS = {
     ("job.midi", "midi"): "command.midi",
     ("job.osc", "osc"): "osc",
     ("job.pocsag", "pocsag"): "command.pocsag",
+    ("job.plumb", "plumb"): "command.plumb",
     ("job.radio-link", "radio-link"): "link",
     ("job.reticulum", "reticulum"): "reticulum",
 }

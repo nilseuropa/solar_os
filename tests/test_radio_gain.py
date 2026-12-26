@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,9 +12,9 @@ class RadioGainTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp, "radio-gain")
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-D_POSIX_C_SOURCE=200809L", *defines,
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(ROOT / "tests/host/gpio_controller_stubs"),

@@ -18,12 +18,15 @@
 #define OSC_QUERY_NODE "/solaros/query/node"
 #define OSC_QUERY_STREAMS "/solaros/query/streams"
 #define OSC_QUERY_PARAMETERS "/solaros/query/parameters"
+#define OSC_QUERY_BINDINGS "/solaros/query/bindings"
+#define OSC_QUERY_RECORDS "/solaros/query/records"
 
 static bool osc_query_address(const char *address)
 {
     return strcmp(address, OSC_QUERY_NODE) == 0 ||
            strcmp(address, OSC_QUERY_STREAMS) == 0 ||
-           strcmp(address, OSC_QUERY_PARAMETERS) == 0;
+           strcmp(address, OSC_QUERY_PARAMETERS) == 0 ||
+           strcmp(address, OSC_QUERY_BINDINGS) == 0 || strcmp(address, OSC_QUERY_RECORDS) == 0;
 }
 
 typedef struct {
@@ -66,7 +69,7 @@ static bool osc_source_valid(const char *source, size_t capacity)
            strnlen(source, capacity) < capacity;
 }
 
-static bool osc_address_valid(const char *address)
+bool solar_os_osc_address_valid(const char *address)
 {
     if (address == NULL || address[0] != '/' || address[1] == '\0' ||
         strnlen(address, SOLAR_OS_OSC_ADDRESS_MAX) >= SOLAR_OS_OSC_ADDRESS_MAX) {
@@ -116,29 +119,33 @@ esp_err_t solar_os_osc_bind(const solar_os_osc_binding_config_t *config,
     if (config == NULL ||
         !osc_name_valid(config->name, sizeof(config->name)) ||
         !osc_source_valid(config->source, sizeof(config->source)) ||
-        !osc_address_valid(config->address) ||
-        config->source_type > SOLAR_OS_OSC_SOURCE_CONTROL ||
-        config->value_type > SOLAR_OS_OSC_VALUE_EVENT ||
+        !solar_os_osc_address_valid(config->address) ||
+        config->source_type > SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED ||
+        config->value_type > SOLAR_OS_OSC_VALUE_RECORD ||
         config->edge > SOLAR_OS_OSC_EDGE_BOTH ||
         config->direction > SOLAR_OS_OSC_RECEIVE ||
         (config->direction == SOLAR_OS_OSC_SEND && config->interval_ms == 0U) ||
         (config->direction == SOLAR_OS_OSC_RECEIVE &&
          (config->source_type != SOLAR_OS_OSC_SOURCE_STREAM ||
-          config->value_type != SOLAR_OS_OSC_VALUE_SCALAR ||
-          config->argument >= SOLAR_OS_OSC_ARGUMENT_MAX || config->delta != 0 ||
-          config->send_always || osc_query_address(config->address) ||
-          !strncmp(config->address, OSC_PARAMETER_PREFIX, sizeof(OSC_PARAMETER_PREFIX)-1))) ||
+          config->value_type == SOLAR_OS_OSC_VALUE_EVENT ||
+          (config->value_type == SOLAR_OS_OSC_VALUE_SCALAR && config->argument >= SOLAR_OS_OSC_ARGUMENT_MAX) || config->delta != 0 ||
+          config->send_always ||
+          !strncmp(config->address, OSC_PARAMETER_PREFIX, sizeof(OSC_PARAMETER_PREFIX)-1) ||
+          solar_os_osc_management_address(config->address))) ||
         !isfinite(config->delta) || config->delta < 0.0f ||
-        (config->source_type == SOLAR_OS_OSC_SOURCE_CONTROL &&
+        (config->source_type != SOLAR_OS_OSC_SOURCE_STREAM &&
          config->value_type != SOLAR_OS_OSC_VALUE_SCALAR) ||
+        (config->value_type == SOLAR_OS_OSC_VALUE_RECORD &&
+         (config->argument & ~SOLAR_OS_OSC_RECORD_OPTIONS)) ||
         osc_ensure_mutex() != ESP_OK) {
         return ESP_ERR_INVALID_ARG;
     }
     if(config->direction==SOLAR_OS_OSC_RECEIVE) {
         solar_os_stream_info_t info;
         esp_err_t err=solar_os_stream_get_info(config->source,&info);
-        if(err==ESP_OK && (info.type!=SOLAR_OS_STREAM_TYPE_SCALAR ||
-            info.direction==SOLAR_OS_STREAM_DIRECTION_SOURCE || strcmp(info.format,"f32")))return ESP_ERR_NOT_SUPPORTED;
+        if(err==ESP_OK && (info.direction==SOLAR_OS_STREAM_DIRECTION_SOURCE ||
+            (config->value_type==SOLAR_OS_OSC_VALUE_RECORD ? info.type!=SOLAR_OS_STREAM_TYPE_RECORD :
+             info.type!=SOLAR_OS_STREAM_TYPE_SCALAR || strcmp(info.format,"f32"))))return ESP_ERR_NOT_SUPPORTED;
         if(err!=ESP_OK && err!=ESP_ERR_NOT_FOUND)return err;
     }
     xSemaphoreTake(osc_mutex, portMAX_DELAY);
@@ -241,6 +248,33 @@ bool solar_os_osc_binding_get(size_t index, solar_os_osc_binding_info_t *info)
     return false;
 }
 
+bool solar_os_osc_binding_find(const char *name, solar_os_osc_binding_info_t *info)
+{
+    if (name == NULL || info == NULL || osc_ensure_mutex() != ESP_OK) return false;
+    xSemaphoreTake(osc_mutex, portMAX_DELAY);
+    const int index = osc_binding_find_name_locked(name);
+    if (index >= 0) *info = osc_bindings[index].info;
+    xSemaphoreGive(osc_mutex);
+    return index >= 0;
+}
+
+bool solar_os_osc_management_address(const char *address)
+{
+    return address && (!strncmp(address, "/solaros/request/", sizeof("/solaros/request/") - 1U) ||
+           !strncmp(address, "/solaros/query/", sizeof("/solaros/query/") - 1U) ||
+           !strncmp(address, "/solaros/reply/", sizeof("/solaros/reply/") - 1U));
+}
+
+esp_err_t solar_os_osc_parameter_read(const char *path, bool normalized, float *value)
+{
+    if (!value) return ESP_ERR_INVALID_ARG;
+    if (!normalized) return solar_os_parameter_get(path, value);
+    uint16_t position;
+    const esp_err_t err = solar_os_parameter_get_normalized(path, &position);
+    if (err == ESP_OK) *value = (float)position / SOLAR_OS_PARAMETER_NORMALIZED_MAX;
+    return err;
+}
+
 bool solar_os_osc_binding_due(const solar_os_osc_binding_info_t *info,
                               uint64_t now_ms)
 {
@@ -249,26 +283,11 @@ bool solar_os_osc_binding_due(const solar_os_osc_binding_info_t *info,
          now_ms - info->last_sample_ms >= info->config.interval_ms);
 }
 
-esp_err_t solar_os_osc_binding_prepare(uint32_t id,
-                                       uint64_t now_ms,
-                                       float value,
-                                       bool *send,
-                                       bool *send_integer)
+void solar_os_osc_sample_prepare(solar_os_osc_binding_info_t *info,
+    uint64_t now_ms, float value, bool *send, bool *send_integer)
 {
-    if (id == 0U || !isfinite(value) || send == NULL || send_integer == NULL ||
-        osc_ensure_mutex() != ESP_OK) {
-        return ESP_ERR_INVALID_ARG;
-    }
     *send = false;
     *send_integer = false;
-    xSemaphoreTake(osc_mutex, portMAX_DELAY);
-    const int index = osc_binding_find_id_locked(id);
-    if (index < 0) {
-        xSemaphoreGive(osc_mutex);
-        return ESP_ERR_NOT_FOUND;
-    }
-    osc_binding_slot_t *slot = &osc_bindings[index];
-    solar_os_osc_binding_info_t *info = &slot->info;
     const bool had_value = info->has_value;
     const float previous = info->last_value;
     info->source_available = true;
@@ -292,6 +311,29 @@ esp_err_t solar_os_osc_binding_prepare(uint32_t id,
                  value != info->last_sent_value);
         *send = info->config.send_always || changed;
     }
+}
+
+esp_err_t solar_os_osc_binding_prepare(uint32_t id,
+                                       uint64_t now_ms,
+                                       float value,
+                                       bool *send,
+                                       bool *send_integer)
+{
+    if (id == 0U || !isfinite(value) || send == NULL || send_integer == NULL ||
+        osc_ensure_mutex() != ESP_OK) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *send = false;
+    *send_integer = false;
+    xSemaphoreTake(osc_mutex, portMAX_DELAY);
+    const int index = osc_binding_find_id_locked(id);
+    if (index < 0) {
+        xSemaphoreGive(osc_mutex);
+        return ESP_ERR_NOT_FOUND;
+    }
+    osc_binding_slot_t *slot = &osc_bindings[index];
+    solar_os_osc_binding_info_t *info = &slot->info;
+    solar_os_osc_sample_prepare(info, now_ms, value, send, send_integer);
     if (*send) {
         slot->pending_value = value;
     }
@@ -437,6 +479,7 @@ static esp_err_t osc_parameter_path(const char *address,
 }
 
 #include "solar_os_osc_query.inc"
+#include "solar_os_osc_monitor.inc"
 #include "solar_os_osc_receive.inc"
 
 static esp_err_t osc_dispatch_message(const osc_message_t *message,
@@ -525,7 +568,7 @@ static esp_err_t osc_encode(const char *address,
                             size_t packet_capacity,
                             size_t *packet_len)
 {
-    if (!osc_address_valid(address) || packet == NULL || packet_len == NULL) {
+    if (!solar_os_osc_address_valid(address) || packet == NULL || packet_len == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     const size_t address_len = strlen(address) + 1U;
@@ -555,7 +598,7 @@ esp_err_t solar_os_osc_encode_float(const char *address,
 esp_err_t solar_os_osc_encode_floats(const char *address,
     const float *values, size_t count, uint8_t *packet, size_t capacity, size_t *packet_len)
 {
-    if (!osc_address_valid(address) || !values || !count || count > SOLAR_OS_OSC_ARGUMENT_MAX ||
+    if (!solar_os_osc_address_valid(address) || !values || !count || count > SOLAR_OS_OSC_ARGUMENT_MAX ||
         !packet || !packet_len) return ESP_ERR_INVALID_ARG;
     for (size_t i = 0; i < count; ++i)
         if (!isfinite(values[i])) return ESP_ERR_INVALID_ARG;
@@ -588,12 +631,17 @@ esp_err_t solar_os_osc_encode_int(const char *address,
 
 const char *solar_os_osc_source_name(solar_os_osc_source_t source)
 {
-    return source == SOLAR_OS_OSC_SOURCE_CONTROL ? "control" : "stream";
+    switch (source) {
+    case SOLAR_OS_OSC_SOURCE_CONTROL: return "control";
+    case SOLAR_OS_OSC_SOURCE_PARAMETER: return "parameter";
+    case SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED: return "parameter-normalized";
+    default: return "stream";
+    }
 }
 
 const char *solar_os_osc_value_name(solar_os_osc_value_t value)
 {
-    return value == SOLAR_OS_OSC_VALUE_EVENT ? "event" : "scalar";
+    return value == SOLAR_OS_OSC_VALUE_RECORD ? "record" : value == SOLAR_OS_OSC_VALUE_EVENT ? "event" : "scalar";
 }
 
 const char *solar_os_osc_edge_name(solar_os_osc_edge_t edge)

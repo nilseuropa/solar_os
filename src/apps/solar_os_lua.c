@@ -2824,6 +2824,22 @@ static int solua_osc_bind_stream(lua_State *L)
     return solua_osc_bind_config(L, &config);
 }
 
+static int solua_osc_bind_parameter(lua_State *L)
+{
+    solar_os_osc_binding_config_t config = {
+        .source_type = lua_toboolean(L, 7) ? SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED :
+            SOLAR_OS_OSC_SOURCE_PARAMETER,
+        .value_type = SOLAR_OS_OSC_VALUE_SCALAR,
+        .interval_ms = lua_isnoneornil(L, 4) ? 20U :
+                                                  solua_osc_interval(L, 4),
+        .delta = (float)luaL_optnumber(L, 5, 0.0),
+        .send_always = !lua_isnoneornil(L, 6) && lua_toboolean(L, 6),
+        .edge = SOLAR_OS_OSC_EDGE_BOTH,
+    };
+    solua_osc_binding_strings(L, &config);
+    return solua_osc_bind_config(L, &config);
+}
+
 static int solua_osc_bind_receive(lua_State *L)
 {
     lua_Integer argument=luaL_optinteger(L,4,0);

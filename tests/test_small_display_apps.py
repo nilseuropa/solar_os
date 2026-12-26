@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +44,7 @@ class SmallDisplayAppsTest(unittest.TestCase):
             (tmp / "synth_types.inc").write_text(declarations)
             (tmp / "synth_play_view.inc").write_text(functions)
             binary = tmp / "synth-view"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I" + str(tmp), "-I" + str(ROOT / "tests/host"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "include"),
@@ -73,7 +74,7 @@ class SmallDisplayAppsTest(unittest.TestCase):
             tmp = Path(directory)
             (tmp / "media_app_views.inc").write_text(helpers)
             binary = tmp / "media-views"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I" + str(tmp), "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "include"),
                 str(ROOT / "tests/host/media_app_views_test.c"), str(ROOT / "src/services/solar_os_gfx_widgets.c"), "-o", str(binary)], check=True)
@@ -90,7 +91,7 @@ class SmallDisplayAppsTest(unittest.TestCase):
             (tmp / "invaders_geometry.inc").write_text(declarations + "\nstatic invaders_state_t invaders;\n"
                 "static void invaders_sound_queue(invaders_sound_t sound) { (void)sound; }\n" + functions)
             binary = tmp / "invaders-test"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I" + str(tmp), "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "include"),
                 str(ROOT / "tests/host/invaders_geometry_test.c"), "-o", str(binary)], check=True)

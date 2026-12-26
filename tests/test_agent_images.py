@@ -4,9 +4,10 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
+from host_cjson import CJSON
 
 ROOT = Path(__file__).resolve().parents[1]
-CJSON = Path.home() / '.platformio/packages/framework-espidf/components/json/cJSON'
 
 
 class AgentImagesTest(unittest.TestCase):
@@ -16,7 +17,7 @@ class AgentImagesTest(unittest.TestCase):
                 binary = Path(directory) / 'sources'
                 adapter = Path(directory) / 'native-media.o'
                 support = [
-                    'cc', '-std=c11', '-D_GNU_SOURCE', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+                    'cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
                     '-fsanitize=address,undefined', '-fno-pie',
                     '-DSOLAR_OS_PACKAGE_SERVICE_MEDIA_SAMPLE=1', '-DSOLAR_OS_PACKAGE_SERVICE_MEDIA_SAMPLE_SOURCE=1',
                     '-I', str(ROOT / 'tests/host/script_media_stubs'), '-I', str(ROOT / 'tests/host'),
@@ -26,7 +27,7 @@ class AgentImagesTest(unittest.TestCase):
                 subprocess.run([*support, '-c', str(ROOT / 'src/services/solar_os_native_media.c'),
                                 '-o', str(adapter)], check=True)
                 subprocess.run([
-                    *support, '-no-pie', str(adapter), f'-DSOLAR_OS_PACKAGE_SERVICE_RTSP_CLIENT={rtsp}',
+                    *support, *host_sanitizer_flags(), str(adapter), f'-DSOLAR_OS_PACKAGE_SERVICE_RTSP_CLIENT={rtsp}',
                     f'-DSOLAR_OS_PACKAGE_SERVICE_PIPELINE={pipeline}', str(ROOT / 'tests/host/media_sample_source_test.c'),
                     str(ROOT / 'src/services/solar_os_media_sample.c'),
                     str(ROOT / 'src/services/solar_os_native_handles.c'),
@@ -39,9 +40,9 @@ class AgentImagesTest(unittest.TestCase):
             binary = Path(directory) / 'images'
             output = Path(directory) / 'requests.jsonl'
             subprocess.run([
-                'cc', '-std=c11', '-D_GNU_SOURCE', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
-                '-fsanitize=address,undefined', '-no-pie', '-ffunction-sections', '-fdata-sections',
-                '-Wl,--gc-sections', '-include', str(ROOT / 'tests/host/compat.h'),
+                'cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(), '-ffunction-sections', '-fdata-sections',
+                *host_section_gc_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'src'),
                 '-I', str(ROOT / 'src/services'), '-I', str(CJSON), '-idirafter', str(ROOT / 'include'),
                 str(ROOT / 'tests/host/agent_images_test.c'),

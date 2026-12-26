@@ -4,13 +4,14 @@ import re
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class ScriptDspBindingsTest(unittest.TestCase):
     def run_runtime(self, language):
-        command = ["cc", "-std=gnu11", "-O1", "-g", "-pthread", "-DSOLAR_OS_DSP_HOST_TEST",
+        command = ["cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-g", "-pthread", "-DSOLAR_OS_DSP_HOST_TEST",
             "-DSOLAR_OS_PACKAGE_SERVICE_DSP=1", "-include", str(ROOT / "tests/host/compat.h")]
         includes = [ROOT / "tests/host/native_abi_stubs", ROOT / "tests/host", ROOT / "include", ROOT / "src/services"]
         sources = [ROOT / "tests/host" / ("dsp_" + language + "_bindings_test.c")]

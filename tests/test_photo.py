@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,10 +20,10 @@ class PhotoTest(unittest.TestCase):
                 (Path(directory) / "solar_os_task.h").write_text(
                     f'#include "{ROOT / "src/solar_os_task.h"}"\n')
                 subprocess.run([
-                    "cc", "-std=c11", "-D_GNU_SOURCE", "-O1", "-g", "-Wall", "-Wextra",
+                    "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-O1", "-g", "-Wall", "-Wextra",
                     "-Werror", "-Wno-misleading-indentation", "-pthread",
-                    "-fsanitize=address,undefined", "-no-pie", "-DpdTRUE=1",
-                    "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                    "-fsanitize=address,undefined", *host_sanitizer_flags(), "-DpdTRUE=1",
+                    "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
                     "-DCONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=1",
                     f"-DSOLAR_OS_PACKAGE_SERVICE_RTSP_CLIENT={rtsp}",
                     "-include", str(ROOT / "tests/host/compat.h"),

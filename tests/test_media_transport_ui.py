@@ -3,6 +3,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,7 +41,7 @@ class MediaTransportUiTest(unittest.TestCase):
             (tmp / "media_transport_ui.inc").write_text(helpers)
             binary = tmp / "media_transport_ui_test"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 f"-I{tmp}", f"-I{ROOT / 'tests/host'}", f"-I{ROOT / 'src'}",
                 f"-I{ROOT / 'src/services'}",

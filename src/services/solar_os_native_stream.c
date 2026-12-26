@@ -23,6 +23,7 @@ static int type_out(solar_os_stream_type_t type)
     case SOLAR_OS_STREAM_TYPE_BYTES: return SOLAR_OS_NATIVE_STREAM_BYTES;
     case SOLAR_OS_STREAM_TYPE_AUDIO: return SOLAR_OS_NATIVE_STREAM_AUDIO;
     case SOLAR_OS_STREAM_TYPE_VIDEO: return SOLAR_OS_NATIVE_STREAM_VIDEO;
+    case SOLAR_OS_STREAM_TYPE_RECORD: return SOLAR_OS_NATIVE_STREAM_RECORD;
     default: return -1;
     }
 }
