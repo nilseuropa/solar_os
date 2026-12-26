@@ -54,7 +54,7 @@ static void diff_drive_integration_test(void)
     char error[128];
     assert(solar_os_robot_model_load_xml(drive_xml,strlen(drive_xml),error,sizeof(error))==ESP_OK);
     assert(!solar_os_robot_joint_count());
-    solar_os_stream_driver_t collision={.info={.id="diff_drive.base.odom_x",.provider="foreign",.format="f32",
+    solar_os_stream_driver_t collision={.info={.id="diff_drive.base.odom.x",.provider="foreign",.format="f32",
         .type=SOLAR_OS_STREAM_TYPE_SCALAR,.direction=SOLAR_OS_STREAM_DIRECTION_SOURCE,.sharing=SOLAR_OS_STREAM_SHARING_SHARED},
         .read_scalar_sample=drive_collision_sample};
     assert(solar_os_stream_register(&collision)==ESP_OK);
@@ -71,6 +71,9 @@ static void diff_drive_integration_test(void)
     assert(solar_os_parameter_set("diff_drive.base.wheel_radius",.2f)==ESP_ERR_INVALID_STATE);
     assert(solar_os_parameter_claim("diff_drive.base.wheel_radius","foreign")==ESP_ERR_INVALID_STATE);
     drive_tick();drive_tick();assert(drive_info().odometry_valid);
+    solar_os_stream_scalar_sample_t position;
+    assert(solar_os_stream_observe_scalar_sample("robot.joint.dl_joint.position",NULL,&position)==ESP_OK);
+    assert(solar_os_stream_observe_scalar_sample("robot.joint.dr_joint.position",NULL,&position)==ESP_OK);
     /* A generic controller must be able to consume odometry and write a
      * body-command stream while the robot worker holds its provider mutex.
      * This reproduces the lock ordering that previously could deadlock. */
@@ -78,7 +81,7 @@ static void diff_drive_integration_test(void)
     assert(solar_os_controller_create("outer",SOLAR_OS_CONTROLLER_PID)==ESP_OK);
     assert(solar_os_controller_configure("outer","output_max",.3f)==ESP_OK);
     assert(solar_os_controller_configure("outer","setpoint",.1f)==ESP_OK);
-    assert(solar_os_controller_bind("outer","diff_drive.base.odom_x","stream:diff_drive.base.cmd_linear")==ESP_OK);
+    assert(solar_os_controller_bind("outer","diff_drive.base.odom.x","stream:diff_drive.base.cmd_vel.linear")==ESP_OK);
     assert(solar_os_controller_start("outer")==ESP_OK);
     time_value+=20000;alarm(3);lock();solar_os_controllers_tick(time_value/1000);unlock();alarm(0);
     solar_os_controller_info_t outer;
@@ -101,17 +104,33 @@ static void diff_drive_integration_test(void)
     double angle=2*PI*.1*.005/.5,distance=2*PI*.1*.0075;
     assert(fabs(s.x-start_x-distance/angle*(sin(start_yaw+angle)-sin(start_yaw)))<1e-7);
     assert(fabs(s.y-start_y+distance/angle*(cos(start_yaw+angle)-cos(start_yaw)))<1e-7);
+    solar_os_stream_record_t odom_record;
+    assert(solar_os_stream_read_record("diff_drive.base.odom",NULL,&odom_record)==ESP_OK && odom_record.valid==31);
+    assert(odom_record.timestamp_us==s.sample_us && fabs(odom_record.values[0].real-s.x)<1e-7 &&
+        fabs(odom_record.values[2].real-s.yaw)<1e-7);
+    assert(solar_os_stream_read_record("robot.joints",NULL,&odom_record)==ESP_OK && odom_record.valid==15);
     for(unsigned i=0;i<7;++i)drive_tick();
     assert(drive_info().state==SOLAR_OS_ROBOT_WAITING && !drive_hw[0].output && !drive_hw[1].output);
     solar_os_stream_handle_t input=SOLAR_OS_STREAM_HANDLE_INIT,other=SOLAR_OS_STREAM_HANDLE_INIT,reader=SOLAR_OS_STREAM_HANDLE_INIT;
     solar_os_stream_open_options_t sink={.direction=SOLAR_OS_STREAM_DIRECTION_SINK};
-    assert(solar_os_stream_open_ex("diff_drive.base.cmd_linear","test",&sink,&input)==ESP_OK);
-    assert(solar_os_stream_open_ex("diff_drive.base.cmd_linear","competing",&sink,&other)==ESP_ERR_INVALID_STATE);
+    assert(solar_os_stream_open_ex("diff_drive.base.cmd_vel","record",&sink,&input)==ESP_OK);
+    assert(solar_os_stream_open_ex("diff_drive.base.cmd_vel.linear","competing",&sink,&other)==ESP_ERR_INVALID_STATE);
+    solar_os_stream_record_t command_record={.valid=3,.values={{.real=.1f},{.real=.2f}}};
+    assert(solar_os_stream_write_record(&input,&command_record)==ESP_OK);
+    assert(solar_os_stream_read_record("diff_drive.base.cmd_vel",NULL,&odom_record)==ESP_OK && odom_record.valid==3);
+    assert(odom_record.values[0].real==.1f && odom_record.values[1].real==.2f);
+    command_record.values[1].real=100;
+    assert(solar_os_stream_write_record(&input,&command_record)==ESP_ERR_INVALID_ARG);
+    assert(solar_os_stream_read_record("diff_drive.base.cmd_vel",NULL,&odom_record)==ESP_OK && odom_record.values[1].real==.2f);
+    assert(solar_os_stream_close_ex(&input)==ESP_OK);
+    for(unsigned i=0;i<7;++i)drive_tick();
+    assert(solar_os_stream_open_ex("diff_drive.base.cmd_vel.linear","test",&sink,&input)==ESP_OK);
+    assert(solar_os_stream_open_ex("diff_drive.base.cmd_vel.linear","competing",&sink,&other)==ESP_ERR_INVALID_STATE);
     assert(solar_os_robot_diff_drive_command("base",0,0)==ESP_ERR_INVALID_STATE);
     float value=.1f;size_t written;
     assert(solar_os_stream_write(&input,&value,sizeof(value),0,&written)==ESP_OK);
     solar_os_stream_info_t command_info;
-    assert(solar_os_stream_get_info("diff_drive.base.cmd_linear",&command_info)==ESP_OK);
+    assert(solar_os_stream_get_info("diff_drive.base.cmd_vel.linear",&command_info)==ESP_OK);
     assert(command_info.has_scalar_range && command_info.scalar_minimum==-.4f && command_info.scalar_maximum==.4f);
     solar_os_stream_scalar_sample_t before_bad,after_bad;
     assert(solar_os_stream_observe_scalar_sample(input.id,NULL,&before_bad)==ESP_OK);
@@ -120,11 +139,11 @@ static void diff_drive_integration_test(void)
     assert(solar_os_stream_observe_scalar_sample(input.id,NULL,&after_bad)==ESP_OK);
     assert(before_bad.value==after_bad.value && before_bad.uptime_ms==after_bad.uptime_ms);
     drive_tick();assert(drive_info().state==SOLAR_OS_ROBOT_WAITING); /* angular is stale. */
-    assert(solar_os_stream_open_ex("diff_drive.base.cmd_angular","test",&sink,&other)==ESP_OK);
+    assert(solar_os_stream_open_ex("diff_drive.base.cmd_vel.angular","test",&sink,&other)==ESP_OK);
     value=0;assert(solar_os_stream_write(&other,&value,sizeof(value),0,&written)==ESP_OK);
     drive_tick();assert(drive_info().state==SOLAR_OS_ROBOT_ACTIVE);
     assert(solar_os_stream_close_ex(&input)==ESP_OK && solar_os_stream_close_ex(&other)==ESP_OK);
-    assert(solar_os_stream_open("diff_drive.base.odom_x","observer",&reader)==ESP_OK);
+    assert(solar_os_stream_open("diff_drive.base.odom.x","observer",&reader)==ESP_OK);
     solar_os_stream_scalar_sample_t sample;solar_os_stream_read_options_t options={0};
     assert(solar_os_stream_read_scalar_sample(&reader,&options,&sample)==ESP_OK);
     assert(sample.uptime_ms==drive_info().sample_us/1000 && fabsf(sample.value-(float)drive_info().x)<1e-6f);

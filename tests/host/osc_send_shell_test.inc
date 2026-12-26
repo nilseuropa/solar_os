@@ -201,7 +201,7 @@ static void query_shell_tests(void)
     solar_os_parameter_registration_t registration=SOLAR_OS_PARAMETER_REGISTRATION_INIT;
     assert(solar_os_parameters_register("test",&definition,1,&registration)==ESP_OK);
     reset_send();
-    assert(strstr(run("osc query bot:9000 node"),"test-node  query-version=2 streams=1 parameters=1"));
+    assert(strstr(run("osc query bot:9000 node"),"test-node  query-version=3 streams=1 parameters=1"));
     reset_send(); drop_reply=true;
     assert(strstr(run("osc query bot:9000 streams"),"linear  scalar sink  f32 m/s [-1..1]"));
     assert(tx_count==2 && sessions==destroyed);

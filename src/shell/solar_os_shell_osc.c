@@ -35,20 +35,20 @@ static const char *const osc_usage =
     "osc bindings\n"
     "  osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]\n"
     "  osc query <[tcp://]host:port> node|streams|parameters|bindings|subscriptions [name]\n"
+    "  osc query <[tcp://]host:port> records <stream>\n"
     "  osc get <[tcp://]host:port> <parameter> [--normalized]\n"
     "  osc set <[tcp://]host:port> <parameter> <value> [--normalized]\n"
     "  osc subscribe <[tcp://]host:port> binding <name>\n"
-    "  osc subscribe <[tcp://]host:port> stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]\n"
+    "  osc subscribe <[tcp://]host:port> stream|record|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]\n"
     "  osc subscriptions\n"
     "  osc unsubscribe <subscription-id>\n"
     "  osc monitor [address]\n"
     "  osc hz <address> [window=seconds]\n"
     "  osc bind <name> parameter|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change|always]\n"
-    "  osc bind <name> stream <stream> <address> [rate=hz] [delta=value] "
-    "[send=change|always]\n"
-    "  osc bind <name> receive <scalar-sink> <address> [arg=0..7]\n"
-    "  osc bind <name> stream <event-stream> <address> edge=rising|falling|both "
-    "[rate=hz]\n"
+    "  osc bind <name> publisher <stream> <address> [rate=hz] [delta=value] [send=change|always]\n"
+    "    composition options: [mask=bits] [timestamp=none|arg|bundle|both] [validity=on|off]\n"
+    "    event options: [edge=rising|falling|both]\n"
+    "  osc bind <name> subscriber <stream> <address> [arg=0..7 for scalar streams]\n"
     "  osc bind <name> control <control> <address> [rate=hz] "
     "[send=change|always]\n"
     "  osc unbind <name>\n"
@@ -138,7 +138,7 @@ static bool osc_list_bindings(solar_os_shell_io_t *io)
 static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
 {
     if (argc < 6 ||
-        (strcmp(argv[3], "stream") != 0 && strcmp(argv[3], "control") != 0 && strcmp(argv[3],"receive") != 0 &&
+        (strcmp(argv[3], "publisher") != 0 && strcmp(argv[3], "control") != 0 && strcmp(argv[3],"subscriber") != 0 &&
          strcmp(argv[3], "parameter") != 0 && strcmp(argv[3], "parameter-normalized") != 0)) {
         solar_os_shell_diag_problem(io, "osc bind", "invalid binding", osc_usage,
                                     NULL);
@@ -152,7 +152,7 @@ static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
         .value_type = SOLAR_OS_OSC_VALUE_SCALAR,
         .interval_ms = (uint32_t)lroundf(1000.0f / OSC_DEFAULT_RATE_HZ),
         .edge = SOLAR_OS_OSC_EDGE_BOTH,
-        .direction = !strcmp(argv[3],"receive")?SOLAR_OS_OSC_RECEIVE:SOLAR_OS_OSC_SEND,
+        .direction = !strcmp(argv[3],"subscriber")?SOLAR_OS_OSC_RECEIVE:SOLAR_OS_OSC_SEND,
     };
     if (strlen(argv[2]) >= sizeof(config.name) ||
         strlen(argv[4]) >= sizeof(config.source) ||
@@ -165,16 +165,43 @@ static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
     strlcpy(config.name, argv[2], sizeof(config.name));
     strlcpy(config.source, argv[4], sizeof(config.source));
     strlcpy(config.address, argv[5], sizeof(config.address));
+    if(config.source_type==SOLAR_OS_OSC_SOURCE_STREAM) {
+        solar_os_stream_info_t stream;
+        esp_err_t err=solar_os_stream_get_info(config.source,&stream);
+        if(err!=ESP_OK) {osc_print_error(io,"bind",err);return;}
+        if(stream.type==SOLAR_OS_STREAM_TYPE_RECORD)config.value_type=SOLAR_OS_OSC_VALUE_RECORD;
+        else if(stream.type==SOLAR_OS_STREAM_TYPE_EVENT && config.direction==SOLAR_OS_OSC_SEND)config.value_type=SOLAR_OS_OSC_VALUE_EVENT;
+        else if(stream.type!=SOLAR_OS_STREAM_TYPE_SCALAR) {osc_print_error(io,"bind",ESP_ERR_NOT_SUPPORTED);return;}
+        if((config.direction==SOLAR_OS_OSC_SEND && stream.direction==SOLAR_OS_STREAM_DIRECTION_SINK) ||
+           (config.direction==SOLAR_OS_OSC_RECEIVE && stream.direction==SOLAR_OS_STREAM_DIRECTION_SOURCE)) {
+            osc_print_error(io,"bind",ESP_ERR_NOT_SUPPORTED);return;
+        }
+    }
+    if(config.value_type==SOLAR_OS_OSC_VALUE_RECORD && config.direction==SOLAR_OS_OSC_SEND) {
+        config.argument=SOLAR_OS_OSC_RECORD_EXPLICIT|SOLAR_OS_OSC_RECORD_DEFAULT;config.send_always=true;
+    }
     bool edge_option = false;
     bool argument_set = false;
     for (int i = 6; i < argc; i++) {
         if(config.direction==SOLAR_OS_OSC_RECEIVE) {
             size_t argument;
-            if(argument_set || strncmp(argv[i],"arg=",4) ||
+            if(config.value_type==SOLAR_OS_OSC_VALUE_RECORD || argument_set || strncmp(argv[i],"arg=",4) ||
                !solar_os_shell_parse_size_arg(argv[i]+4,0,SOLAR_OS_OSC_ARGUMENT_MAX-1,&argument)) {
                 solar_os_shell_diag_invalid(io,"osc bind","receive option",argv[i],"one arg=0..7",osc_usage,false);return;
             }
             config.argument=(uint32_t)argument;argument_set=true;
+        } else if(config.value_type==SOLAR_OS_OSC_VALUE_RECORD && !strncmp(argv[i],"mask=",5)) {
+            size_t mask;if(!solar_os_shell_parse_size_arg(argv[i]+5,0,SOLAR_OS_OSC_RECORD_FIELDS,&mask)) {osc_print_error(io,"bind",ESP_ERR_INVALID_ARG);return;}
+            config.argument=(config.argument&~SOLAR_OS_OSC_RECORD_FIELDS)|(uint32_t)mask;
+        } else if(config.value_type==SOLAR_OS_OSC_VALUE_RECORD && !strncmp(argv[i],"timestamp=",10)) {
+            const char *value=argv[i]+10;config.argument&=~(SOLAR_OS_OSC_RECORD_TIME_ARG|SOLAR_OS_OSC_RECORD_TIMETAG);
+            if(!strcmp(value,"arg") || !strcmp(value,"both"))config.argument|=SOLAR_OS_OSC_RECORD_TIME_ARG;
+            if(!strcmp(value,"bundle") || !strcmp(value,"both"))config.argument|=SOLAR_OS_OSC_RECORD_TIMETAG;
+            if(strcmp(value,"none") && strcmp(value,"arg") && strcmp(value,"bundle") && strcmp(value,"both")) {osc_print_error(io,"bind",ESP_ERR_INVALID_ARG);return;}
+        } else if(config.value_type==SOLAR_OS_OSC_VALUE_RECORD && !strncmp(argv[i],"validity=",9)) {
+            if(!strcmp(argv[i]+9,"on"))config.argument|=SOLAR_OS_OSC_RECORD_VALIDITY;
+            else if(!strcmp(argv[i]+9,"off"))config.argument&=~SOLAR_OS_OSC_RECORD_VALIDITY;
+            else {osc_print_error(io,"bind",ESP_ERR_INVALID_ARG);return;}
         } else if (strncmp(argv[i], "rate=", 5U) == 0) {
             float rate = 0.0f;
             if (!osc_parse_float(argv[i] + 5U, &rate) ||
@@ -232,10 +259,10 @@ static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
     if (config.source_type == SOLAR_OS_OSC_SOURCE_STREAM) {
         solar_os_stream_info_t stream;
         if (solar_os_stream_get_info(config.source, &stream) == ESP_OK) {
-            const solar_os_stream_type_t expected = edge_option ?
+            const solar_os_stream_type_t expected = config.value_type==SOLAR_OS_OSC_VALUE_RECORD?SOLAR_OS_STREAM_TYPE_RECORD:config.value_type==SOLAR_OS_OSC_VALUE_EVENT ?
                 SOLAR_OS_STREAM_TYPE_EVENT : SOLAR_OS_STREAM_TYPE_SCALAR;
             if (stream.type != expected || (config.direction==SOLAR_OS_OSC_RECEIVE &&
-                (stream.direction==SOLAR_OS_STREAM_DIRECTION_SOURCE || strcmp(stream.format,"f32")))) {
+                (stream.direction==SOLAR_OS_STREAM_DIRECTION_SOURCE || (expected==SOLAR_OS_STREAM_TYPE_SCALAR && strcmp(stream.format,"f32"))))) {
                 solar_os_shell_diag_problem(
                     io, "osc bind",
                     config.direction==SOLAR_OS_OSC_RECEIVE?"target is not a writable float32 scalar stream":

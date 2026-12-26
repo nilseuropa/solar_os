@@ -4,11 +4,11 @@ typedef solar_os_osc_query_arg_t osc_query_arg_t;
 
 static const char *const osc_query_paths[] = {
     OSC_QUERY_NODE, OSC_QUERY_STREAMS, OSC_QUERY_PARAMETERS, OSC_QUERY_BINDINGS,
-    SOLAR_OS_OSC_QUERY_SUBSCRIPTION_PATH,
+    SOLAR_OS_OSC_QUERY_SUBSCRIPTION_PATH, OSC_QUERY_RECORDS,
 };
 static const char *const osc_reply_paths[] = {
     "/solaros/reply/node", "/solaros/reply/streams", "/solaros/reply/parameters",
-    "/solaros/reply/bindings", SOLAR_OS_OSC_REPLY_SUBSCRIPTION_PATH,
+    "/solaros/reply/bindings", SOLAR_OS_OSC_REPLY_SUBSCRIPTION_PATH, "/solaros/reply/records",
 };
 
 #define OSC_QUERY_INT(value) { .type = 'i', .integer = (int32_t)(value) }
@@ -36,7 +36,7 @@ esp_err_t solar_os_osc_message_encode(const char *address,
     *bytes = 0;
     if (capacity > SOLAR_OS_OSC_PACKET_MAX) capacity = SOLAR_OS_OSC_PACKET_MAX;
     for (size_t i = 0; i < count; ++i) {
-        if (!strchr("sifTF", args[i].type) || !args[i].type ||
+        if (!strchr("sifhTF", args[i].type) || !args[i].type ||
             (args[i].type == 's' && !args[i].string) ||
             (args[i].type == 'f' && !isfinite(args[i].real))) return ESP_ERR_INVALID_ARG;
     }
@@ -54,6 +54,12 @@ esp_err_t solar_os_osc_message_encode(const char *address,
         if (args[i].type == 's') {
             if (!osc_query_write_string(packet, capacity, &offset, args[i].string))
                 return ESP_ERR_INVALID_SIZE;
+        } else if (args[i].type == 'h') {
+            if (capacity - offset < 8U) return ESP_ERR_INVALID_SIZE;
+            uint64_t raw = (uint64_t)args[i].integer64;
+            osc_write_u32(packet + offset, (uint32_t)(raw >> 32));
+            osc_write_u32(packet + offset + 4, (uint32_t)raw);
+            offset += 8U;
         } else if (args[i].type != 'T' && args[i].type != 'F') {
             if (capacity - offset < 4U) return ESP_ERR_INVALID_SIZE;
             uint32_t raw;
@@ -73,7 +79,7 @@ static esp_err_t osc_query_node(int32_t request, uint8_t *reply, size_t capacity
     solar_os_identity_get_hostname(hostname, sizeof(hostname));
     const osc_query_arg_t args[] = {
         OSC_QUERY_INT(request),
-        OSC_QUERY_INT(2),             /* Registry query protocol version. */
+        OSC_QUERY_INT(3),             /* Registry query protocol version. */
         OSC_QUERY_STRING(hostname),
         OSC_QUERY_INT(solar_os_stream_count()),
         OSC_QUERY_INT(solar_os_parameter_count()),
@@ -200,6 +206,12 @@ esp_err_t solar_os_osc_message_decode(const uint8_t *packet, size_t bytes,
             break;
         }
         case 'T': case 'F': arg->integer = arg->type == 'T'; break;
+        case 'h':
+            if (bytes - offset < 8U) return ESP_ERR_INVALID_RESPONSE;
+            arg->integer64 = (int64_t)(((uint64_t)osc_read_u32(packet + offset) << 32) |
+                                      osc_read_u32(packet + offset + 4));
+            offset += 8U;
+            break;
         default: return ESP_ERR_NOT_SUPPORTED;
         }
     }
@@ -294,6 +306,26 @@ esp_err_t solar_os_osc_query_packet(const uint8_t *packet, size_t packet_len,
         return osc_query_node(request, reply, reply_capacity, reply_len);
     }
 
+    if(!strcmp(address,OSC_QUERY_RECORDS)) {
+        const char *name=NULL;
+        if(strcmp(types,",isi") || osc_read_string(packet,packet_len,&offset,&name,&length)!=ESP_OK ||
+            !length || length>=SOLAR_OS_STREAM_ID_MAX || packet_len-offset!=4)return ESP_ERR_INVALID_RESPONSE;
+        int32_t index=(int32_t)osc_read_u32(packet+offset);
+        if(index<0)return ESP_ERR_INVALID_ARG;
+        char id[SOLAR_OS_STREAM_ID_MAX];strlcpy(id,name,sizeof(id));
+        solar_os_stream_record_schema_t schema;
+        esp_err_t err=solar_os_stream_record_schema(id,&schema);
+        if(err!=ESP_OK || (unsigned)index>=schema.count) {
+            const osc_query_arg_t args[]={OSC_QUERY_INT(request),OSC_QUERY_INT(index),OSC_QUERY_INT(err==ESP_OK?schema.count:0)};
+            return solar_os_osc_message_encode("/solaros/reply/records",args,3,reply,reply_capacity,reply_len);
+        }
+        const solar_os_stream_record_field_t *field=&schema.fields[index];
+        char type[]={field->type,0};
+        const osc_query_arg_t args[]={OSC_QUERY_INT(request),OSC_QUERY_INT(index),OSC_QUERY_INT(schema.count),
+            OSC_QUERY_STRING(id),OSC_QUERY_STRING(field->name),OSC_QUERY_STRING(type),OSC_QUERY_STRING(field->unit)};
+        return solar_os_osc_message_encode("/solaros/reply/records",args,7,reply,reply_capacity,reply_len);
+    }
+
     int32_t index = -1;
     const char *name = NULL;
     if (strcmp(types, ",ii") == 0 && packet_len - offset == 4U) {
@@ -323,6 +355,11 @@ esp_err_t solar_os_osc_query_request(solar_os_osc_query_kind_t kind, int32_t req
         (kind != SOLAR_OS_OSC_QUERY_NODE && name == NULL && index < 0))
         return ESP_ERR_INVALID_ARG;
     if (capacity > SOLAR_OS_OSC_PACKET_MAX) capacity = SOLAR_OS_OSC_PACKET_MAX;
+    if(kind==SOLAR_OS_OSC_QUERY_RECORDS) {
+        if(!name || !*name || strlen(name)>=SOLAR_OS_STREAM_ID_MAX || index<0)return ESP_ERR_INVALID_ARG;
+        const osc_query_arg_t args[]={OSC_QUERY_INT(request_id),OSC_QUERY_STRING(name),OSC_QUERY_INT(index)};
+        return solar_os_osc_message_encode(osc_query_paths[kind],args,3,packet,capacity,bytes);
+    }
     if (name != NULL) {
         const size_t max = kind == SOLAR_OS_OSC_QUERY_STREAMS ?
             SOLAR_OS_STREAM_ID_MAX : SOLAR_OS_PARAMETER_PATH_MAX;
@@ -359,6 +396,7 @@ esp_err_t solar_os_osc_query_reply(solar_os_osc_query_kind_t kind, int32_t reque
         kind == SOLAR_OS_OSC_QUERY_STREAMS ? ",iii" "ssssssssss" "iiff" "siiii" "siii" :
         kind == SOLAR_OS_OSC_QUERY_PARAMETERS ? ",iiissssssfff" :
         kind == SOLAR_OS_OSC_QUERY_BINDINGS ? ",iiisssssssifiii" :
+        kind == SOLAR_OS_OSC_QUERY_RECORDS ? ",iiissss" :
         ",iiisssssssifiiii";
     if (strcmp(types, full) != 0 &&
         (kind == SOLAR_OS_OSC_QUERY_NODE || strcmp(types, ",iii") != 0))

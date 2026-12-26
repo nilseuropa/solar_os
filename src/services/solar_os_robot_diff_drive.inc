@@ -22,8 +22,13 @@ static void drive_cache_publish(void *context,const solar_os_robot_diff_drive_st
 { (void)context;portENTER_CRITICAL(&drive_cache_lock);drive_front.latest=*info;portEXIT_CRITICAL(&drive_cache_lock); }
 static void drive_front_accept(bool accepting)
 { portENTER_CRITICAL(&drive_cache_lock);drive_front.accepting=accepting;portEXIT_CRITICAL(&drive_cache_lock); }
-static unsigned drive_indices[]={0,1,2,3,4,5,6};
-static const char *const drive_stream_keys[]={"cmd_linear","cmd_angular","odom_x","odom_y","odom_yaw","odom_linear","odom_angular"};
+static unsigned drive_indices[]={0,1,2,3,4,5,6,7,8,9};
+static const char *const drive_stream_keys[]={"cmd_vel.linear","cmd_vel.angular","odom.x","odom.y","odom.yaw","odom.linear","odom.angular","odom","twist","cmd_vel"};
+static const solar_os_stream_record_schema_t drive_odom_schema = {.count=5,.fields={
+    {"x","m",'f'},{"y","m",'f'},{"yaw","rad",'f'},
+    {"linear","m/s",'f'},{"angular","rad/s",'f'}}};
+static const solar_os_stream_record_schema_t drive_twist_schema = {.count=2,.fields={
+    {"linear","m/s",'f'},{"angular","rad/s",'f'}}};
 static const char *const drive_parameter_keys[]={"wheel_radius","wheel_separation","linear_velocity_limit","angular_velocity_limit","command_timeout_ms"};
 static void drive_stream_id(unsigned i,char *out,size_t bytes)
 { snprintf(out,bytes,"diff_drive.%s.%s",drive_front.config.name,drive_stream_keys[i]); }
@@ -77,6 +82,63 @@ static esp_err_t drive_stream_sample(void *user,const solar_os_stream_read_optio
     }
     portEXIT_CRITICAL(&drive_cache_lock);return e;
 }
+static esp_err_t drive_record_read(void *user,const solar_os_stream_read_options_t *options,solar_os_stream_record_t *out)
+{
+    (void)options;unsigned i=*(unsigned *)user;
+    portENTER_CRITICAL(&drive_cache_lock);
+    esp_err_t e=drive_front.id?ESP_OK:ESP_ERR_NOT_FOUND;
+    if(e==ESP_OK && i==9) {
+        if(!drive_front.stamp[0] || !drive_front.stamp[1]) e=ESP_ERR_TIMEOUT;
+        else {
+            out->timestamp_us=drive_front.stamp[0]<drive_front.stamp[1]?drive_front.stamp[0]:drive_front.stamp[1];
+            out->valid=3;out->values[0].real=drive_front.input[0];out->values[1].real=drive_front.input[1];
+        }
+    } else if(e==ESP_OK) {
+        const solar_os_robot_diff_drive_status_t *s=&drive_front.latest;
+        if(!s->odometry_valid) e=ESP_ERR_TIMEOUT;
+        else {
+            out->timestamp_us=s->sample_us;
+            unsigned offset=i==7?3:0;
+            if(i==7) {
+                out->values[0].real=(float)s->x;out->values[1].real=(float)s->y;out->values[2].real=(float)s->yaw;
+            }
+            out->values[offset].real=s->linear_velocity;out->values[offset+1].real=s->angular_velocity;
+            out->valid=i==7?31:3;
+        }
+    }
+    portEXIT_CRITICAL(&drive_cache_lock);return e;
+}
+static esp_err_t drive_record_open(void *user,const char *owner,const solar_os_stream_open_options_t *options,solar_os_stream_handle_t *handle)
+{
+    (void)user;(void)owner;
+    if(options->direction==SOLAR_OS_STREAM_DIRECTION_SOURCE) return ESP_OK;
+    portENTER_CRITICAL(&drive_cache_lock);
+    bool available=drive_front.accepting && drive_front.id && !drive_front.writer[0] && !drive_front.writer[1];
+    if(available) { drive_front.writer[0]=drive_front.writer[1]=true;handle->private_data[0]=1; }
+    portEXIT_CRITICAL(&drive_cache_lock);return available?ESP_OK:ESP_ERR_INVALID_STATE;
+}
+static esp_err_t drive_record_close(void *user,solar_os_stream_handle_t *handle)
+{
+    (void)user;portENTER_CRITICAL(&drive_cache_lock);
+    if(handle->private_data[0]) { drive_front.writer[0]=drive_front.writer[1]=false;handle->private_data[0]=0; }
+    portEXIT_CRITICAL(&drive_cache_lock);return ESP_OK;
+}
+static esp_err_t drive_record_write(void *user,solar_os_stream_handle_t *handle,const solar_os_stream_record_t *record)
+{
+    (void)user;
+    if(!handle->private_data[0]) return ESP_ERR_INVALID_STATE;
+    float linear=record->values[0].real,angular=record->values[1].real;
+    uint64_t time=(uint64_t)esp_timer_get_time();
+    portENTER_CRITICAL(&drive_cache_lock);
+    esp_err_t e=drive_front.accepting && drive_front.id && drive_front.latest.state!=SOLAR_OS_ROBOT_FAULT?ESP_OK:ESP_ERR_INVALID_STATE;
+    if(!isfinite(linear) || !isfinite(angular) || fabsf(linear)>drive_front.config.linear_limit ||
+       fabsf(angular)>drive_front.config.angular_limit) e=ESP_ERR_INVALID_ARG;
+    if(e==ESP_OK) {
+        drive_front.input[0]=linear;drive_front.input[1]=angular;
+        drive_front.stamp[0]=drive_front.stamp[1]=time;
+    }
+    portEXIT_CRITICAL(&drive_cache_lock);return e;
+}
 static esp_err_t drive_parameter_get(void *user,float *value)
 {
     unsigned i=*(unsigned *)user;portENTER_CRITICAL(&drive_cache_lock);
@@ -107,6 +169,18 @@ static esp_err_t drive_front_publish(void)
         esp_err_t e=solar_os_stream_register(&d);if(e!=ESP_OK)return e;
         drive_front.registered|=1u<<i;
     }
+    for(unsigned i=7;i<10;++i) {
+        solar_os_stream_driver_t d={.info={.provider="diff_drive",.format="record-v1",.type=SOLAR_OS_STREAM_TYPE_RECORD,
+            .direction=i==9?SOLAR_OS_STREAM_DIRECTION_DUPLEX:SOLAR_OS_STREAM_DIRECTION_SOURCE,
+            .sharing=SOLAR_OS_STREAM_SHARING_MIXED},.user=&drive_indices[i],
+            .record_schema=i==7?&drive_odom_schema:&drive_twist_schema,.read_record=drive_record_read};
+        if(i==9) { d.open=drive_record_open;d.close_checked=drive_record_close;d.write_record=drive_record_write; }
+        drive_stream_id(i,d.info.id,sizeof(d.info.id));
+        strlcpy(d.info.device,drive_front.config.name,sizeof(d.info.device));
+        strlcpy(d.info.summary,i==7?"coherent planar odometry":i==8?"measured planar twist":"atomic paired body velocity command",sizeof(d.info.summary));
+        esp_err_t e=solar_os_stream_register(&d);if(e!=ESP_OK)return e;
+        drive_front.registered|=1u<<i;
+    }
     solar_os_parameter_definition_t defs[5];memset(defs,0,sizeof(defs));
     for(unsigned i=0;i<5;++i) {
         defs[i]=(solar_os_parameter_definition_t){.name=drive_parameter_keys[i],.label=drive_parameter_keys[i],
@@ -127,7 +201,7 @@ static esp_err_t drive_front_unpublish(void)
 {
     esp_err_t e=ESP_OK;
     if(drive_front.parameters.token) e=solar_os_parameters_unregister(&drive_front.parameters);
-    for(unsigned i=0;i<7;++i) if(drive_front.registered&(1u<<i)) {
+    for(unsigned i=0;i<10;++i) if(drive_front.registered&(1u<<i)) {
         char id[SOLAR_OS_STREAM_ID_MAX];drive_stream_id(i,id,sizeof(id));
         esp_err_t one=solar_os_stream_unregister(id);
         if(one==ESP_OK) drive_front.registered&=~(1u<<i);

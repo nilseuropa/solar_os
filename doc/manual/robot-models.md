@@ -142,6 +142,13 @@ is unknown until the first successful write and becomes unknown again after
 command expiry, disable, fault or stop. Model inspection reports this estimate
 as `source=commanded`. Encoder positions use `source=measured`.
 
+With a robot library that supports joint position output, `robot start`
+registers each bound joint as `robot.joint.<name>.position`, a shared,
+read-only `f32` stream in radians. The stream reports the same position as
+the model, with the original acquisition time and a timeout when position is
+unknown or expired. It is available for OSC stream subscriptions and local
+stream readers. `robot stop` removes the endpoints after readers close.
+
 Supply model state explicitly for unbound joints or while the robot is stopped,
 for example:
 
@@ -323,10 +330,10 @@ still apply. Direct commands/disable on a drive-owned wheel are rejected; use
 the body-command streams or `robot stop`.
 
 ```text
-stream status diff_drive.base.cmd_linear
+stream status diff_drive.base.cmd_vel.linear
 control parameter get diff_drive.base.linear_velocity_limit
-stream write diff_drive.base.cmd_linear 0.02 diff_drive.base.cmd_angular 0 --rate 20 --duration 2
-stream echo diff_drive.base.odom_x --once
+stream write diff_drive.base.cmd_vel.linear 0.02 diff_drive.base.cmd_vel.angular 0 --rate 20 --duration 2
+stream echo diff_drive.base.odom.x --once
 ```
 
 This publishes both body-command axes at 20 Hz for two seconds. Without
@@ -337,12 +344,19 @@ both wheel controllers with output zero, retaining ownership and feedback.
 Fresh body commands resume operation. A wheel feedback/control fault stops the pair and
 latches a drive fault; stop/start the robot to recover.
 
-Two float32 command streams are published:
+The atomic `diff_drive.base.cmd_vel` record takes linear (m/s) and angular
+(rad/s) together. The associated `diff_drive.base.twist` record provides
+measured linear and angular velocity from one drive snapshot, and
+`diff_drive.base.odom` includes x, y, yaw, linear and angular velocity from
+the same snapshot. The `robot.joints` record publishes the latest joint
+position and measured velocity fields together with individual validity bits.
+
+Two float32 command leaves are also published:
 
 | Stream | Unit |
 | --- | --- |
-| `diff_drive.base.cmd_linear` | m/s |
-| `diff_drive.base.cmd_angular` | rad/s |
+| `diff_drive.base.cmd_vel.linear` | m/s |
+| `diff_drive.base.cmd_vel.angular` | rad/s |
 
 Both are duplex: writing supplies a command, and reading returns the last
 accepted command. Readback is not measured motion; use the odometry streams
@@ -380,10 +394,10 @@ Read-only odometry streams share that acquisition timestamp:
 
 | Stream suffix under `diff_drive.base` | Unit |
 | --- | --- |
-| `odom_x`, `odom_y` | m |
-| `odom_yaw` | rad |
-| `odom_linear` | m/s |
-| `odom_angular` | rad/s |
+| `odom.x`, `odom.y` | m |
+| `odom.yaw` | rad |
+| `odom.linear` | m/s |
+| `odom.angular` | rad/s |
 
 The scripting status API includes frames, pose, measured velocities, validity
 and sample time.

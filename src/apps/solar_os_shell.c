@@ -234,6 +234,7 @@ enum {
     SHELL_COMPLETION_SOURCE_BUSES,
     SHELL_COMPLETION_SOURCE_SPI_CS,
     SHELL_COMPLETION_SOURCE_STREAMS,
+    SHELL_COMPLETION_SOURCE_OSC_STREAMS,
     SHELL_COMPLETION_SOURCE_DLP_STREAMS,
     SHELL_COMPLETION_SOURCE_SCHEDULE_ENTRIES,
     SHELL_COMPLETION_SOURCE_CONTROLS,
@@ -1272,9 +1273,9 @@ static const char * const encoder_keys[] = {"ppr","gear_ratio","polarity","encod
 static const char * const osc_subcommands[] = {
     "bindings", "bind", "unbind", "clear", "send", "query", "get", "set", "subscribe", "subscriptions", "unsubscribe", "monitor", "hz",
 };
-static const char * const osc_query_types[] = {"node", "streams", "parameters", "bindings", "subscriptions"};
-static const char * const osc_source_types[] = {"stream", "control", "receive", "parameter", "parameter-normalized"};
-static const char * const osc_subscription_types[] = {"binding", "stream", "parameter", "parameter-normalized"};
+static const char * const osc_query_types[] = {"node", "streams", "records", "parameters", "bindings", "subscriptions"};
+static const char * const osc_source_types[] = {"publisher", "subscriber", "control", "parameter", "parameter-normalized"};
+static const char * const osc_subscription_types[] = {"binding", "stream", "record", "parameter", "parameter-normalized"};
 static const char * const osc_receive_options[] = {"arg=0","arg=1","arg=2","arg=3","arg=4","arg=5","arg=6","arg=7"};
 #endif
 
@@ -2490,6 +2491,8 @@ static const char * const path_session_send[] = {"session", "send"};
 static const char * const path_session_focus[] = {"session", "focus"};
 static const char * const path_stream[] = {"stream"};
 static const char * const path_stream_status[] = {"stream", "status"};
+static const char * const path_stream_schema[] = {"stream", "schema"};
+static const char * const path_stream_uncompose[] = {"stream", "uncompose"};
 static const char * const path_stream_echo[] = {"stream", "echo"};
 static const char * const path_stream_echo_options[] = {"stream", "echo", SHELL_COMPLETION_ANY};
 static const char * const stream_echo_options[] = {"--once", "--rate"};
@@ -2868,7 +2871,7 @@ static const char * const path_osc_bind_type[] = {
     "osc", "bind", SHELL_COMPLETION_ANY
 };
 static const char * const path_osc_bind_stream[] = {
-    "osc", "bind", SHELL_COMPLETION_ANY, "stream"
+    "osc", "bind", SHELL_COMPLETION_ANY, "publisher"
 };
 static const char * const path_osc_bind_control[] = {
     "osc", "bind", SHELL_COMPLETION_ANY, "control"
@@ -2876,8 +2879,8 @@ static const char * const path_osc_bind_control[] = {
 static const char * const path_osc_subscribe_type[] = {"osc", "subscribe", SHELL_COMPLETION_ANY};
 static const char * const path_osc_bind_parameter[] = {"osc", "bind", SHELL_COMPLETION_ANY, "parameter"};
 static const char * const path_osc_bind_parameter_normalized[] = {"osc", "bind", SHELL_COMPLETION_ANY, "parameter-normalized"};
-static const char * const path_osc_bind_receive[] = {"osc","bind",SHELL_COMPLETION_ANY,"receive"};
-static const char * const path_osc_receive_options[] = {"osc","bind",SHELL_COMPLETION_ANY,"receive",SHELL_COMPLETION_ANY,SHELL_COMPLETION_ANY};
+static const char * const path_osc_bind_receive[] = {"osc","bind",SHELL_COMPLETION_ANY,"subscriber"};
+static const char * const path_osc_receive_options[] = {"osc","bind",SHELL_COMPLETION_ANY,"subscriber",SHELL_COMPLETION_ANY,SHELL_COMPLETION_ANY};
 #endif
 #if SOLAR_OS_PACKAGE_EXPANSION_NEOPIXEL
 static const char * const path_neopixel[] = {"neopixel"};
@@ -3363,6 +3366,9 @@ static const char * const path_ota_boot[] = {"ota", "boot"};
         .source = SHELL_COMPLETION_SOURCE_STREAMS, \
         .flags = SHELL_COMPLETION_FLAG_SCALAR_STREAMS | SHELL_COMPLETION_FLAG_SCALAR_SINKS, \
     }
+#define SHELL_COMPLETION_OSC_STREAMS(path_array, sink_flags) \
+    { .path=path_array,.path_count=SHELL_ARRAY_COUNT(path_array), \
+      .source=SHELL_COMPLETION_SOURCE_OSC_STREAMS,.flags=sink_flags }
 #define SHELL_COMPLETION_CONTROLS(path_array) \
     { \
         .path = path_array, \
@@ -3894,6 +3900,8 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_DISPLAY_TARGETS(path_session_focus),
     SHELL_COMPLETION_STATIC(path_stream, stream_subcommands),
     SHELL_COMPLETION_STREAMS(path_stream_status),
+    SHELL_COMPLETION_STREAMS(path_stream_schema),
+    SHELL_COMPLETION_STREAMS(path_stream_uncompose),
     SHELL_COMPLETION_STREAMS(path_stream_echo),
     SHELL_COMPLETION_OPTIONS(path_stream_echo_options, stream_echo_options),
 #if SOLAR_OS_PACKAGE_SERVICE_BLE_STREAM
@@ -4194,12 +4202,12 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_osc, osc_subcommands),
     SHELL_COMPLETION_STATIC(path_osc_query, osc_query_types),
     SHELL_COMPLETION_STATIC(path_osc_bind_type, osc_source_types),
-    SHELL_COMPLETION_STREAMS(path_osc_bind_stream),
+    SHELL_COMPLETION_OSC_STREAMS(path_osc_bind_stream,0),
     SHELL_COMPLETION_CONTROLS(path_osc_bind_control),
     SHELL_COMPLETION_STATIC(path_osc_subscribe_type, osc_subscription_types),
     SHELL_COMPLETION_PARAMETERS(path_osc_bind_parameter),
     SHELL_COMPLETION_PARAMETERS(path_osc_bind_parameter_normalized),
-    SHELL_COMPLETION_SCALAR_SINKS(path_osc_bind_receive),
+    SHELL_COMPLETION_OSC_STREAMS(path_osc_bind_receive,SHELL_COMPLETION_FLAG_SCALAR_SINKS),
     SHELL_COMPLETION_STATIC(path_osc_receive_options,osc_receive_options),
 #endif
 #if SOLAR_OS_PACKAGE_EXPANSION_NEOPIXEL
@@ -4436,6 +4444,7 @@ static uint16_t shell_completion_rule_next(uint16_t index, const char *command)
 #undef SHELL_COMPLETION_STREAMS
 #undef SHELL_COMPLETION_SCALAR_STREAMS
 #undef SHELL_COMPLETION_SCALAR_SINKS
+#undef SHELL_COMPLETION_OSC_STREAMS
 #undef SHELL_COMPLETION_SPI_CS
 #undef SHELL_COMPLETION_UART_BUSES
 #undef SHELL_COMPLETION_UART_ARGUMENTS
@@ -7908,6 +7917,19 @@ static void shell_completion_emit_streams(shell_completion_match_t *state, bool 
     }
 }
 
+static void shell_completion_emit_osc_streams(shell_completion_match_t *state,bool sinks)
+{
+    for(size_t i=0;i<solar_os_stream_count();++i) {
+        solar_os_stream_info_t info;
+        if(!solar_os_stream_get(i,&info))continue;
+        if(info.type==SOLAR_OS_STREAM_TYPE_SCALAR || info.type==SOLAR_OS_STREAM_TYPE_RECORD ||
+           (!sinks && info.type==SOLAR_OS_STREAM_TYPE_EVENT)) {
+            if(sinks?info.direction!=SOLAR_OS_STREAM_DIRECTION_SOURCE:info.direction!=SOLAR_OS_STREAM_DIRECTION_SINK)
+                shell_completion_emit(state,info.id);
+        }
+    }
+}
+
 static bool shell_completion_emit_stream_write(shell_completion_match_t *state,
                                                const char *const *tokens,size_t token_count)
 {
@@ -9485,6 +9507,9 @@ static bool shell_completion_collect_matches(solar_os_context_t *ctx,
                 state,
                 (rule->flags & SHELL_COMPLETION_FLAG_SCALAR_STREAMS) != 0U,
                 (rule->flags & SHELL_COMPLETION_FLAG_SCALAR_SINKS) != 0U);
+            break;
+        case SHELL_COMPLETION_SOURCE_OSC_STREAMS:
+            shell_completion_emit_osc_streams(state,(rule->flags&SHELL_COMPLETION_FLAG_SCALAR_SINKS)!=0);
             break;
         case SHELL_COMPLETION_SOURCE_DLP_STREAMS:
 #if SOLAR_OS_PACKAGE_APP_DLP

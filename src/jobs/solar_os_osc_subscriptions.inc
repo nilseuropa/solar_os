@@ -14,6 +14,7 @@ typedef struct {
     solar_os_osc_binding_info_t binding;
     char source[SOLAR_OS_PARAMETER_PATH_MAX];
     uint32_t named_binding;
+    osc_record_cache_t record_cache;
 } osc_subscription_t;
 
 static EXT_RAM_BSS_ATTR osc_subscription_t osc_subscriptions[SOLAR_OS_OSC_SUBSCRIPTION_MAX];
@@ -95,7 +96,7 @@ static void osc_subscription_expire(uint64_t now_ms)
 }
 
 static esp_err_t osc_subscription_configure(osc_subscription_t *sub,
-                                             const solar_os_osc_query_arg_t *a)
+                                             const solar_os_osc_query_arg_t *a,size_t count)
 {
     solar_os_osc_binding_config_t *c = &sub->binding.config;
     const char *kind = a[1].string, *source = a[2].string, *address = a[3].string;
@@ -122,19 +123,30 @@ static esp_err_t osc_subscription_configure(osc_subscription_t *sub,
     c->delta = a[5].real;
     c->send_always = a[6].integer != 0;
     c->edge = a[7].integer < 0 ? SOLAR_OS_OSC_EDGE_BOTH : (uint32_t)a[7].integer;
-    if (!strcmp(kind, "stream")) {
+    if (!strcmp(kind, "stream") || !strcmp(kind,"record")) {
         solar_os_stream_info_t info;
         esp_err_t err = solar_os_stream_get_info(source, &info);
         if (err != ESP_OK) return err;
         if (info.direction == SOLAR_OS_STREAM_DIRECTION_SINK ||
-            (info.type != SOLAR_OS_STREAM_TYPE_SCALAR && info.type != SOLAR_OS_STREAM_TYPE_EVENT))
+            (info.type != SOLAR_OS_STREAM_TYPE_SCALAR && info.type != SOLAR_OS_STREAM_TYPE_EVENT &&
+             info.type != SOLAR_OS_STREAM_TYPE_RECORD))
             return ESP_ERR_NOT_SUPPORTED;
         c->source_type = SOLAR_OS_OSC_SOURCE_STREAM;
-        c->value_type = info.type == SOLAR_OS_STREAM_TYPE_EVENT ?
-            SOLAR_OS_OSC_VALUE_EVENT : SOLAR_OS_OSC_VALUE_SCALAR;
+        c->value_type = info.type == SOLAR_OS_STREAM_TYPE_RECORD ? SOLAR_OS_OSC_VALUE_RECORD :
+            info.type == SOLAR_OS_STREAM_TYPE_EVENT ? SOLAR_OS_OSC_VALUE_EVENT : SOLAR_OS_OSC_VALUE_SCALAR;
+        if(!strcmp(kind,"record") && c->value_type!=SOLAR_OS_OSC_VALUE_RECORD)return ESP_ERR_INVALID_ARG;
+        if(count==10) {
+            if(c->value_type!=SOLAR_OS_OSC_VALUE_RECORD || ((uint32_t)a[9].integer & ~SOLAR_OS_OSC_RECORD_OPTIONS))return ESP_ERR_INVALID_ARG;
+            c->argument=(uint32_t)a[9].integer;
+        }
+        if(c->value_type==SOLAR_OS_OSC_VALUE_RECORD) {
+            solar_os_stream_record_schema_t schema;
+            if(solar_os_stream_record_schema(source,&schema)!=ESP_OK ||
+                ((c->argument&SOLAR_OS_OSC_RECORD_FIELDS) & ~((1u<<schema.count)-1u)))return ESP_ERR_INVALID_ARG;
+        }
         if (c->value_type == SOLAR_OS_OSC_VALUE_EVENT && (c->delta || c->send_always))
             return ESP_ERR_INVALID_ARG;
-        if (c->value_type == SOLAR_OS_OSC_VALUE_SCALAR && a[7].integer >= 0)
+        if (c->value_type != SOLAR_OS_OSC_VALUE_EVENT && a[7].integer >= 0)
             return ESP_ERR_INVALID_ARG;
     } else if (!strcmp(kind, "parameter") || !strcmp(kind, "parameter-normalized")) {
         solar_os_parameter_info_t info;
@@ -208,7 +220,8 @@ static esp_err_t osc_subscription_request(uint8_t *packet, size_t packet_len,
     osc_subscription_expire(now_ms);
     const solar_os_osc_query_arg_t *a = message.args;
     if (query) return osc_subscription_query(a, types, packet, now_ms, bytes);
-    if (strcmp(types, create ? ",isssifiii" : renew ? ",iii" : ",ii")) return ESP_ERR_INVALID_RESPONSE;
+    if (strcmp(types, create ? ",isssifiii" : renew ? ",iii" : ",ii") &&
+        !(create && !strcmp(types,",isssifiiii"))) return ESP_ERR_INVALID_RESPONSE;
     const int32_t request = a[0].integer;
     const int32_t lease = create ? a[8].integer : renew ? a[2].integer : 0;
     uint32_t id = 0;
@@ -224,7 +237,7 @@ static esp_err_t osc_subscription_request(uint8_t *packet, size_t packet_len,
         if (!empty) err = ESP_ERR_NO_MEM;
         else {
             memset(empty, 0, sizeof(*empty));
-            err = osc_subscription_configure(empty, a);
+            err = osc_subscription_configure(empty, a,message.count);
             if (err == ESP_OK) {
                 if (++osc_subscription_next_id == 0) ++osc_subscription_next_id;
                 empty->id = osc_subscription_next_id;
@@ -237,14 +250,14 @@ static esp_err_t osc_subscription_request(uint8_t *packet, size_t packet_len,
     else if (create) {
         /* Retrying a request ID must refer to the same subscription. */
         osc_subscription_t candidate = {0};
-        err = osc_subscription_configure(&candidate, a);
+        err = osc_subscription_configure(&candidate, a,message.count);
         const solar_os_osc_binding_config_t *old = &slot->binding.config;
         const solar_os_osc_binding_config_t *new_config = &candidate.binding.config;
         if (err == ESP_OK && (candidate.named_binding != slot->named_binding ||
             strcmp(candidate.source, slot->source) || strcmp(new_config->address, old->address) ||
             new_config->source_type != old->source_type || new_config->value_type != old->value_type ||
             new_config->interval_ms != old->interval_ms || new_config->delta != old->delta ||
-            new_config->send_always != old->send_always || new_config->edge != old->edge))
+            new_config->send_always != old->send_always || new_config->edge != old->edge || new_config->argument!=old->argument))
             err = ESP_ERR_INVALID_STATE;
     }
     if (err == ESP_OK) {
@@ -281,10 +294,15 @@ static void osc_sample_subscriptions(uint64_t now_ms)
                 continue;
             }
         }
-        float value;
-        esp_err_t err = osc_read_source(info, sub->source, true, &value);
+        float value=0;
+        uint8_t packet[SOLAR_OS_OSC_PACKET_MAX];size_t bytes=0;bool send=false,integer=false;
+        solar_os_stream_record_t record;
+        bool composed=info->config.value_type==SOLAR_OS_OSC_VALUE_RECORD;
+        esp_err_t err=composed?osc_record_packet(&info->config,sub->source,&sub->record_cache,packet,&bytes,&record,&send):
+            osc_read_source(info, sub->source, true, &value);
         if (err == ESP_OK && !isfinite(value)) err = ESP_ERR_INVALID_RESPONSE;
         if (err != ESP_OK) {
+            if(composed)sub->record_cache.sent=false;
             info->last_sample_ms = now_ms;
             info->source_available = false;
             info->has_sent_value = false;
@@ -294,12 +312,11 @@ static void osc_sample_subscriptions(uint64_t now_ms)
             ++osc_job.source_failures;
             continue;
         }
-        bool send, integer;
-        solar_os_osc_sample_prepare(info, now_ms, value, &send, &integer);
+        if(composed) {
+            info->last_sample_ms=now_ms;info->source_available=true;info->has_value=true;
+        } else solar_os_osc_sample_prepare(info, now_ms, value, &send, &integer);
         if (!send) continue;
-        uint8_t packet[128];
-        size_t bytes;
-        err = integer ? solar_os_osc_encode_int(info->config.address, value != 0,
+        if(!composed)err = integer ? solar_os_osc_encode_int(info->config.address, value != 0,
             packet, sizeof(packet), &bytes) : solar_os_osc_encode_float(info->config.address,
             value, packet, sizeof(packet), &bytes);
         if (err == ESP_OK && sub->peer.fd >= 0)
@@ -312,6 +329,7 @@ static void osc_sample_subscriptions(uint64_t now_ms)
         }
         info->last_error = err;
         if (err == ESP_OK) {
+            if(composed) { sub->record_cache.last=record;sub->record_cache.sent=true; }
             if (sub->peer.fd < 0) ++osc_job.outbound_messages;
             info->has_sent_value = true;
             info->last_sent_value = value;

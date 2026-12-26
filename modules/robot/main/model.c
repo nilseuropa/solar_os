@@ -905,7 +905,7 @@ int solar_os_robot_model_set_positions(solar_os_robot_model_t *m, const char *co
 }
 
 int solar_os_robot_model_runtime_position(solar_os_robot_model_t *m, const char *name,
-    float position, bool valid, bool absolute)
+    float position, bool valid, bool absolute, bool *known)
 {
     if (!m || !name) return ARG;
     int index = joint_index(m, name);
@@ -915,6 +915,7 @@ int solar_os_robot_model_runtime_position(solar_os_robot_model_t *m, const char 
     j->position_known = valid && isfinite(position) &&
         (absolute || j->kind == SOLAR_OS_ROBOT_MODEL_CONTINUOUS);
     if (j->position_known) j->position = position;
+    if (known) *known = j->position_known;
     return OK;
 }
 
