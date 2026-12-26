@@ -50,14 +50,16 @@ class TdeckMaxBoardTest(unittest.TestCase):
                         "driver_cst328", "bhi260ap", "sy6970"):
             self.assertIn(package, packages)
 
-    def test_display_geometry_is_landscape_after_rotation(self):
+    def test_display_geometry_is_portrait_native(self):
         defines = self.board["defines"]
         self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_CONTROLLER"], '"UC8253"')
         self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH"], "240")
         self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT"], "320")
-        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_WIDTH"], "320")
-        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_HEIGHT"], "240")
-        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION"], "U8G2_R3")
+        # The glass is mounted portrait: no rotation between the canvas and
+        # the controller RAM (verified on hardware).
+        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_WIDTH"], "240")
+        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_HEIGHT"], "320")
+        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION"], "U8G2_R0")
         self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_SPI_CLOCK_HZ"], "10000000")
         self.assertEqual(int(defines["SOLAR_OS_BOARD_DISPLAY_WIDTH"]) *
                          int(defines["SOLAR_OS_BOARD_DISPLAY_HEIGHT"]),
@@ -84,10 +86,11 @@ class TdeckMaxBoardTest(unittest.TestCase):
         bindings = devices["gpiox0"]["bindings"]
         output, direction = bindings["output"], bindings["direction"]
         # Output latches (1 = high): LORA_EN (1), LORA_SEL (4, internal
-        # antenna), TOUCH_RST (7), KEY_RST (11). 4G power, GPS, IMU rail,
-        # motor, amplifier, PWRKEY and AUDIO_SEL start low.
-        self.assertEqual(output, 0x89A)
-        self.assertEqual(output | 0xE000, 0xE89A)
+        # antenna), the IMU rail (3), TOUCH_RST (7) and KEY_RST (9, the
+        # vendor's line map). 4G power, GPS, motor, amplifier, PWRKEY and
+        # AUDIO_SEL start low.
+        self.assertEqual(output, 0x29A)
+        self.assertEqual(output | 0xE000, 0xE29A)
         # Direction (1 = input): only the three reserved lines stay inputs.
         self.assertEqual(direction, 0xE000)
         # Lines consumed by drivers use the controller:line form.
@@ -100,9 +103,9 @@ class TdeckMaxBoardTest(unittest.TestCase):
         bindings = devices["touch0"]["bindings"]
         self.assertEqual(bindings["reset"], "gpiox0:7")
         self.assertEqual(bindings["irq"], 12)
-        self.assertEqual(bindings["rotation"], 3)
+        self.assertEqual(bindings["rotation"], 0)
         defines = self.board["defines"]
-        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION"], "U8G2_R3")
+        self.assertEqual(defines["SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION"], "U8G2_R0")
         self.assertIn("pointer", self.board["build"]["capabilities"])
 
     def test_lora_pins_follow_the_vendor_pinmap(self):
