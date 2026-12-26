@@ -123,6 +123,7 @@ static void wifi_tui_attempt_failure(const solar_os_wifi_status_t *status,
         const char *reason;
         switch (status->disconnect_reason) {
         case WIFI_REASON_ASSOC_LEAVE: /* we left the network, nothing failed */
+        case WIFI_REASON_STA_LEAVING:
             return;
         case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
         case WIFI_REASON_AUTH_FAIL:

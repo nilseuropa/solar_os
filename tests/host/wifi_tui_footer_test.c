@@ -207,6 +207,7 @@ static void check_failures(void)
     begin(WIFI_TUI_STATION);
     /* Leaving the previous network is not a failure of the new attempt. */
     check_reason(down, WIFI_REASON_ASSOC_LEAVE, HELP);
+    check_reason(down, WIFI_REASON_STA_LEAVING, HELP);
     check_reason(down, WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT, "connect failed: check the password");
     check_reason(down, WIFI_REASON_AUTH_FAIL, "connect failed: check the password");
     check_reason(down, WIFI_REASON_HANDSHAKE_TIMEOUT, "connect failed: check the password");

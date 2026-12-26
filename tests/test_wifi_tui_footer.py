@@ -23,6 +23,7 @@ class WifiTuiFooterTest(unittest.TestCase):
                 "WIFI_REASON_ASSOC_TOOMANY = 5,\n"
                 "WIFI_REASON_ASSOC_LEAVE = 8,\n"
                 "WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT = 15,\n"
+                "WIFI_REASON_STA_LEAVING = 36,\n"
                 "WIFI_REASON_BEACON_TIMEOUT = 200,\n"
                 "WIFI_REASON_NO_AP_FOUND = 201,\n"
                 "WIFI_REASON_AUTH_FAIL = 202,\n"
