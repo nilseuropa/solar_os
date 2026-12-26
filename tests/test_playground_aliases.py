@@ -37,7 +37,7 @@ class PlaygroundAliasPolicyTest(unittest.TestCase):
 
     def test_user_alias_file_is_read_before_playground_aliases(self):
         iterator = re.search(
-            r"static bool shell_for_each_alias\(.*?\n}\n\nstatic bool shell_append_token",
+            r"static bool shell_for_each_alias\(.*?\n}\n\ntypedef struct",
             SHELL,
             re.DOTALL,
         )

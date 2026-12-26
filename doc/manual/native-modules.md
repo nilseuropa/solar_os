@@ -57,7 +57,11 @@ Application lifecycle ABI 1 runs synchronous `main(argc, argv)` and unloads on
 return. Job ABI 1 registers start/stop/tick callbacks; its ELF remains until
 the stopped job is removed. A native job may supply a separate scheduler name
 using `solar_os_native_named_job_descriptor_v1_t`. The loader still manages
-the ELF under its installed module ID. Driver ABI 1 supports utility drivers and bound
+the ELF under its installed module ID. A job whose start options include
+passwords or keys lists them in `solar_os_native_secret_job_descriptor_v1_t`,
+and the shell keeps their values out of its history. List every form the job
+accepts, for example `.secret_options = "--password -p"`. Older firmware accepts the longer descriptor and
+ignores the list. Driver ABI 1 supports utility drivers and bound
 hardware drivers. Drivers remain loaded until their devices are detached and
 their providers and resource handles are closed.
 Library ABI 1 supplies a versioned API protected by consumer leases. Libraries

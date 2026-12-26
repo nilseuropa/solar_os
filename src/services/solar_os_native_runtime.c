@@ -58,6 +58,7 @@ typedef struct native_resident_slot {
     void *image;
     solar_os_native_job_descriptor_v1_t job_descriptor;
     void (*job_detail)(solar_os_native_job_write_fn write, void *user);
+    char job_secret_options[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
     solar_os_native_driver_descriptor_v1_t driver_descriptor;
     solar_os_native_library_descriptor_v1_t library_descriptor;
     solar_os_native_library_api_header_v1_t library_api_header;
@@ -386,12 +387,22 @@ int solar_os_native_register_job(
         if (!native_module_id_valid(named->name)) return ESP_ERR_INVALID_ARG;
         name = named->name;
     }
+    const char *secret_options = NULL;
+    if (descriptor->struct_size >= sizeof(solar_os_native_secret_job_descriptor_v1_t)) {
+        const solar_os_native_secret_job_descriptor_v1_t *secret = (const void *)descriptor;
+        secret_options = secret->secret_options;
+        /* Refuse a list that does not fit instead of exposing its tail. */
+        if (secret_options && strnlen(secret_options, sizeof(slot->job_secret_options)) >=
+            sizeof(slot->job_secret_options)) return ESP_ERR_INVALID_ARG;
+    }
     slot->job_descriptor = *descriptor;
     if (descriptor->struct_size >= sizeof(solar_os_native_detailed_job_descriptor_v1_t)) {
         const solar_os_native_detailed_job_descriptor_v1_t *detailed = (const void *)descriptor;
         slot->job_detail = detailed->detail;
     }
     snprintf(slot->job_name, sizeof(slot->job_name), "%s", name);
+    snprintf(slot->job_secret_options, sizeof(slot->job_secret_options), "%s",
+             secret_options ? secret_options : "");
     snprintf(slot->summary, sizeof(slot->summary), "%s", descriptor->summary);
     slot->registered = true;
     return ESP_OK;
@@ -724,6 +735,7 @@ static esp_err_t native_register_resident(native_resident_slot_t *slot)
             .detail_with_user = slot->job_detail ? native_job_detail_callback : NULL,
             .event_with_user = slot->job_descriptor.tick != NULL ?
                 native_job_event_callback : NULL,
+            .secret_options = slot->job_secret_options,
         };
         return solar_os_jobs_register_dynamic(slot->job.name,
                                               slot->summary,

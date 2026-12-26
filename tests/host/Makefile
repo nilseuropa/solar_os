@@ -385,7 +385,7 @@ shutdown_test: shutdown_test.c $(ROOT)/src/services/solar_os_shutdown.c
 jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
 		$(ROOT)/src/services/solar_os_native_jobs.c $(ROOT)/src/solar_os_jobs.h \
 		$(ROOT)/include/solar_os_native_jobs_abi.h $(ROOT)/src/services/generated/native_jobs_dispatch.inc
-	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=0 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
+	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=2 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
 		-Ijobs_admission_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		$(filter-out $(ROOT)/src/solar_os_jobs.c,$(filter %.c,$^)) $(SECTION_GC_FLAGS) -o $@
 LUA_DIR := $(ROOT)/components/lua/lua/src
@@ -1000,7 +1000,7 @@ syntax_test: syntax_test.c $(ROOT)/src/services/solar_os_syntax.c $(ROOT)/src/se
 		syntax_test.c $(ROOT)/src/services/solar_os_syntax.c -o $@
 
 shell_parse_test: shell_parse_test.c $(ROOT)/src/shell/solar_os_shell_parse.c $(ROOT)/src/shell/solar_os_shell_parse.h
-	$(CC) $(CFLAGS) -I$(ROOT)/src/shell \
+	$(CC) $(CFLAGS) -I$(ROOT)/src/shell -I$(ROOT)/src/services \
 		shell_parse_test.c $(ROOT)/src/shell/solar_os_shell_parse.c -o $@
 
 plumb_test: plumb_test.c $(ROOT)/src/services/solar_os_plumb.c $(ROOT)/src/services/solar_os_plumb.h
@@ -1024,7 +1024,7 @@ shell_line_test: shell_line_test.c $(ROOT)/src/shell/solar_os_shell_line.c $(ROO
 		shell_line_test.c $(ROOT)/src/shell/solar_os_shell_line.c -o $@
 
 shell_completion_test: shell_completion_test.c $(ROOT)/src/shell/solar_os_shell_completion.c $(ROOT)/src/shell/solar_os_shell_completion.h $(ROOT)/src/shell/solar_os_shell_parse.c $(ROOT)/src/shell/solar_os_shell_parse.h
-	$(CC) $(CFLAGS) -I$(ROOT)/src/shell \
+	$(CC) $(CFLAGS) -I$(ROOT)/src/shell -I$(ROOT)/src/services \
 		shell_completion_test.c $(ROOT)/src/shell/solar_os_shell_completion.c \
 		$(ROOT)/src/shell/solar_os_shell_parse.c -o $@
 

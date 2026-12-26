@@ -1,9 +1,13 @@
 #include "solar_os_shell_parse.h"
+
 #include <ctype.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <string.h>
 #include <strings.h>
+
+#include "solar_os_native_job_abi.h"
 
 bool solar_os_shell_command_has_secrets(int argc, const char *const *argv)
 {
@@ -182,6 +186,187 @@ int solar_os_shell_edit_distance(const char *left, const char *right, int limit)
         memcpy(previous, current, right_len + 1);
     }
     return previous[right_len] <= limit ? previous[right_len] : limit + 1;
+}
+
+bool solar_os_shell_append_token(char *line, size_t line_len, const char *token)
+{
+    const size_t used = strlen(line);
+    const size_t token_len = token != NULL ? strlen(token) : 0;
+    const size_t space = used > 0 ? 1 : 0;
+
+    if (token == NULL || token[0] == '\0') {
+        return false;
+    }
+
+    char operator_text[3];
+    bool needs_quotes = shell_operator_token(token, operator_text);
+    size_t escaped_len = token_len;
+    for (const char *p = token; *p != '\0'; p++) {
+        if (isspace((unsigned char)*p) || *p == '\'') {
+            needs_quotes = true;
+        }
+        if (*p == '"' || *p == '\\') {
+            needs_quotes = true;
+            escaped_len++;
+        }
+    }
+
+    const size_t append_len = needs_quotes ? escaped_len + 2 : token_len;
+    if (used + space + append_len + 1 > line_len) {
+        return false;
+    }
+
+    char *out = &line[used];
+    if (space != 0) {
+        *out++ = ' ';
+    }
+
+    if (!needs_quotes) {
+        memcpy(out, token, token_len + 1);
+        return true;
+    }
+
+    *out++ = '"';
+    for (const char *p = token; *p != '\0'; p++) {
+        if (*p == '"' || *p == '\\') {
+            *out++ = '\\';
+        }
+        *out++ = *p;
+    }
+    *out++ = '"';
+    *out = '\0';
+    return true;
+}
+
+/* Match an argument against the declared names. A dashed option also matches
+ * when it abbreviates a name or is a likely misspelling, by the same limits as
+ * command suggestions: a job that rejects it was still given the secret. */
+static bool shell_is_secret_option(const char *argument, const char *options)
+{
+    char typed[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
+    char declared[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
+    const size_t typed_len = strcspn(argument, "=");
+    if (typed_len == 0 || typed_len >= sizeof(typed)) return false;
+    memcpy(typed, argument, typed_len);
+    typed[typed_len] = '\0';
+
+    while (*(options += strspn(options, " ")) != '\0') {
+        const size_t length = strcspn(options, " ");
+        if (length < sizeof(declared)) {
+            memcpy(declared, options, length);
+            declared[length] = '\0';
+            if (strcmp(typed, declared) == 0) return true;
+            const char *name = declared + strspn(declared, "-");
+            const char *typed_name = typed + strspn(typed, "-");
+            const size_t name_len = strlen(name);
+            if (typed[0] == '-' && declared[0] == '-' && typed_name[0] != '\0') {
+                if (strncasecmp(typed_name, name, strlen(typed_name)) == 0) return true;
+                /* One or two letters are too few to tell a typo from another option. */
+                const int limit = name_len >= 5 ? 2 : 1;
+                if (name_len >= 3 && solar_os_shell_edit_distance(typed_name, name, limit) <= limit) return true;
+            }
+        }
+        options += length;
+    }
+    return false;
+}
+
+/* True when the value of argument index was typed wholly inside one pair of
+ * quotes, so it ends there. The arguments no longer show this; follow the
+ * quoting rules of solar_os_shell_tokenize on the line, which it accepted. */
+static bool shell_value_is_quoted(const char *line, int index, bool assignment)
+{
+    for (;; index--) {
+        while (isspace((unsigned char)*line)) line++;
+        if (*line == '\0') return false;
+        const char *value = line;
+        if (index == 0 && assignment) {
+            value += strcspn(line, "=");
+            if (*value == '=') value++;
+        }
+        const char *first_close = NULL;
+        char quote = '\0';
+        for (; *line != '\0' && (quote != '\0' || !isspace((unsigned char)*line)); line++) {
+            if (*line == '\\' && quote != '\'' && line[1] != '\0') {
+                line++;
+            } else if (quote != '\0' && *line == quote) {
+                quote = '\0';
+                if (first_close == NULL) first_close = line;
+            } else if (quote == '\0' && (*line == '"' || *line == '\'')) {
+                quote = *line;
+            }
+        }
+        if (index == 0) {
+            return (*value == '"' || *value == '\'') && first_close != NULL && first_close + 1 == line;
+        }
+    }
+}
+
+const char *solar_os_shell_masked_secret(int argc, const char *const *argv, const char *options)
+{
+    for (int i = 0; i < argc; i++) {
+        if (!shell_is_secret_option(argv[i], options)) continue;
+        const char *equals = strchr(argv[i], '=');
+        /* Check the value as an option too: it may be the real one. */
+        const char *value = equals != NULL ? equals + 1 : i + 1 < argc ? argv[i + 1] : "";
+        if (strcmp(value, SOLAR_OS_SHELL_SECRET_MASK) == 0) return argv[i];
+    }
+    return NULL;
+}
+
+const char *solar_os_shell_history_line(const char *line,
+                                        int argc,
+                                        const char *const *argv,
+                                        solar_os_shell_job_secrets_fn job_secrets,
+                                        char *redacted,
+                                        size_t redacted_len)
+{
+    /* Also find a start passed on by another command, such as session send. */
+    int job = 0;
+    while (job + 2 < argc && (strcmp(argv[job], "job") != 0 || strcmp(argv[job + 1], "start") != 0)) job++;
+    const bool starts_job = job + 2 < argc;
+    if (solar_os_shell_command_has_secrets(argc, argv) ||
+        (starts_job && solar_os_shell_command_has_secrets(argc - job, argv + job))) return NULL;
+    if (!starts_job) return line;
+
+    const int first = job + 3;
+    char options[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
+    if (!job_secrets(argv[job + 2], options, sizeof(options))) return first < argc ? NULL : line;
+
+    bool masked = false, fits = true;
+    redacted[0] = '\0';
+    for (int i = 0; i < argc; i++) {
+        const char *argument = argv[i];
+        const char *equals = NULL;
+        bool mask_next = false;
+        char assignment[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX + sizeof("=" SOLAR_OS_SHELL_SECRET_MASK)];
+        if (i >= first && shell_is_secret_option(argument, options)) {
+            equals = strchr(argument, '=');
+            mask_next = equals == NULL && i + 1 < argc;
+            /* In --user --pass --password x the first match is the value of
+             * another option, so two in a row do not tell where the secret is. */
+            if (mask_next && shell_is_secret_option(argv[i + 1], options)) return NULL;
+            masked = masked || equals != NULL || mask_next;
+        }
+        if (equals != NULL) {
+            snprintf(assignment, sizeof(assignment), "%.*s=" SOLAR_OS_SHELL_SECRET_MASK,
+                     (int)(equals - argument), argument);
+            argument = assignment;
+        }
+        fits = fits && solar_os_shell_append_token(redacted, redacted_len, argument);
+        if (mask_next) {
+            fits = fits && solar_os_shell_append_token(redacted, redacted_len, SOLAR_OS_SHELL_SECRET_MASK);
+            i++;
+        }
+        /* A value typed without quotes may have spaces and go on up to the
+         * next option. Losing a positional argument here is better than
+         * keeping the rest of the secret. */
+        if ((equals != NULL || mask_next) && !shell_value_is_quoted(line, i, equals != NULL)) {
+            while (i + 1 < argc && argv[i + 1][0] != '-' && !shell_is_secret_option(argv[i + 1], options)) i++;
+        }
+    }
+    if (!masked) return line;
+    return fits ? redacted : NULL;
 }
 
 const char *solar_os_shell_suggest(const char *input,

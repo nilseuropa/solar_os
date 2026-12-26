@@ -38,3 +38,25 @@ bool solar_os_shell_parse_rgb888(const char *text, uint32_t *rgb888);
 /* Classify parsed commands so quoting and whitespace cannot put setup secrets
  * into the interactive history file. */
 bool solar_os_shell_command_has_secrets(int argc, const char *const *argv);
+/* Append one argument to a command line, quoted so it parses back unchanged. */
+bool solar_os_shell_append_token(char *line, size_t line_len, const char *token);
+
+/* Stands in for a secret value in the history. */
+#define SOLAR_OS_SHELL_SECRET_MASK "****"
+/* Copy a job's space-separated secret options; false if the job is unknown. */
+typedef bool (*solar_os_shell_job_secrets_fn)(const char *job, char *options, size_t options_len);
+/* Choose what the history keeps for a parsed line: the line itself, a copy in
+ * redacted with the job's secret values masked, or NULL to keep nothing. The
+ * mask replaces a quoted value, or everything up to the next option.
+ * A line with two secret options in a row is ambiguous and is not kept. An
+ * unknown job has no declaration, so a start with arguments is not kept. */
+const char *solar_os_shell_history_line(const char *line,
+                                        int argc,
+                                        const char *const *argv,
+                                        solar_os_shell_job_secrets_fn job_secrets,
+                                        char *redacted,
+                                        size_t redacted_len);
+/* Return the first secret option whose value is still the history mask. */
+const char *solar_os_shell_masked_secret(int argc,
+                                         const char *const *argv,
+                                         const char *options);

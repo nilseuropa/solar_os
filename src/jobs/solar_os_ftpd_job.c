@@ -941,4 +941,5 @@ const solar_os_job_t solar_os_ftpd_job = {
     .stop = ftpd_stop,
     .event = NULL,
     .worker_stack_bytes = FTPD_TASK_STACK,
+    .secret_options = "--password",
 };
