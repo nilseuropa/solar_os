@@ -60,6 +60,10 @@ static esp_err_t i2c_bus_device(i2c_master_bus_handle_t handle,
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = address,
         .scl_speed_hz = speed_hz,
+        /* Hynitron touch controllers clock-stretch for well over the driver
+         * default while preparing reads; the Arduino driver all reference
+         * firmwares use tolerates far longer stretches. */
+        .scl_wait_us = 50000,
     };
 
     return i2c_master_bus_add_device(handle, &dev_config, dev_handle);

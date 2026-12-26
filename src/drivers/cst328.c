@@ -198,6 +198,7 @@ static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
     const uint8_t mode_b[4] = {0xD0, 0x00, 0x0C, 0x00};
     const uint8_t mode_c[4] = {0xD0, 0x00, 0x01, 0x00};
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
+    uint8_t last_read[6] = {0};
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
         esp_err_t err = command_write(disable_lp, sizeof(disable_lp));
         vTaskDelay(pdMS_TO_TICKS(1));
@@ -209,6 +210,7 @@ static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
         if (err == ESP_OK) {
             uint8_t data[CST3530_INFO_BYTES] = {0};
             err = command_read(info, sizeof(info), data, sizeof(data));
+            memcpy(last_read, data, sizeof(last_read));
             if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
                 *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
                 *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
@@ -218,6 +220,8 @@ static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
         vTaskDelay(pdMS_TO_TICKS(10));
         (void)command_write(disable_lp, sizeof(disable_lp));
     }
+    ESP_LOGW(TAG, "cst66xx identify failed, last info read: %02x %02x %02x %02x %02x %02x",
+             last_read[0], last_read[1], last_read[2], last_read[3], last_read[4], last_read[5]);
     return ESP_ERR_NOT_FOUND;
 }
 
