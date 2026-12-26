@@ -132,13 +132,15 @@ baud_rate = "38400"
 # preloaded before the lines become outputs. LORA_EN (line 1) and LORA_SEL
 # (line 4, internal antenna) start high; the 1.8 V IMU rail (line 3) and
 # TOUCH_RST (line 7) start high so the BHI260AP stays powered and the touch
-# controller leaves reset; KEY_RST (line 11) starts high so the keyboard is
-# out of reset. The 4G modem (lines 0 and 10) starts off until its driver
-# lands; the amplifier and audio route stay at ES8311 defaults.
+# controller leaves reset; KEY_RST (line 9) starts high so the keyboard is
+# out of reset. PWRKEY_EN (line 8) and the 4G modem supply (line 0) start off
+# until the modem driver lands; AUDIO_SEL (line 10) stays low for the ES8311.
+# GPS_EN (line 2), MOTOR_EN (line 5), and AMPLIFIER (line 6) stay off until
+# their services request power.
 [[devices]]
 driver = "xl9555"
 name = "gpiox0"
-bindings = { i2c = "i2c0", addr = 0x20, output = 0x089A, direction = 0xE000 }
+bindings = { i2c = "i2c0", addr = 0x20, output = 0x029A, direction = 0xE000 }
 
 [[devices]]
 driver = "uc8253"
