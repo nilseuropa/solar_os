@@ -16,6 +16,8 @@
 #include <string.h>
 
 #include "driver/spi_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "driver/uart.h"
 #include "esp_err.h"
 #include "solar_os_board.h"
@@ -64,7 +66,7 @@ static void expansion_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "  expansion bus create midi <name> tx=<gpio> rx=<gpio> [baud=<rate>]");
     solar_os_shell_io_writeln(term, "  expansion bus attach <name>");
     solar_os_shell_io_writeln(term, "  expansion bus detach <name>");
-    solar_os_shell_io_writeln(term, "  expansion bus xfer <i2c-bus> <addr> [w <hex>] [r <count>]");
+    solar_os_shell_io_writeln(term, "  expansion bus xfer <i2c-bus> <addr> [w <hex>] [d <ms>] [r <count>] ...");
     solar_os_shell_io_writeln(term, "  expansion bus remove <name>");
     solar_os_shell_io_writeln(term, "  expansion attach <driver> <name> <resource...>");
     solar_os_shell_io_writeln(term, "  expansion attach <board-device-name>");
@@ -2262,7 +2264,7 @@ static void expansion_cmd_bus_xfer(solar_os_shell_io_t *term, int argc, char **a
 {
     if (argc < 5) {
         solar_os_shell_diag_missing(term, "expansion bus xfer", "<addr>",
-                                    "expansion bus xfer <i2c-bus> <addr> [w <hex>] [r <count>]");
+                                    "expansion bus xfer <i2c-bus> <addr> [w <hex>] [d <ms>] [r <count>] ...");
         return;
     }
     const char *bus = argv[3];
@@ -2274,52 +2276,63 @@ static void expansion_cmd_bus_xfer(solar_os_shell_io_t *term, int argc, char **a
         return;
     }
     const uint8_t addr = (uint8_t)address;
-    const uint8_t *write_data = NULL;
-    size_t write_len = 0;
+    /* Segments run in command order, so a whole timing-sensitive chip
+     * sequence (writes, delays, reads) replays inside one shell command. */
     uint8_t write_buffer[64];
-    size_t read_len = 0;
+    uint8_t read_buffer[256];
+    size_t read_total = 0;
+    bool did_any = false;
     for (int i = 5; i < argc; i++) {
         if (strcmp(argv[i], "w") == 0 && i + 1 < argc) {
-            write_len = expansion_hex_bytes(argv[i + 1], write_buffer, sizeof(write_buffer));
+            const size_t write_len = expansion_hex_bytes(argv[i + 1], write_buffer, sizeof(write_buffer));
             if (write_len == 0) {
                 solar_os_shell_diag_unexpected(term, "expansion bus xfer", argv[i + 1],
                                                "w <hex bytes>");
                 return;
             }
-            write_data = write_buffer;
+            const esp_err_t err = solar_os_bus_i2c_transmit(bus, addr, write_buffer, write_len);
+            if (err != ESP_OK) {
+                solar_os_shell_io_printf(term, "write failed: %s\n", esp_err_to_name(err));
+                return;
+            }
+            did_any = true;
+            i++;
+        } else if (strcmp(argv[i], "d") == 0 && i + 1 < argc) {
+            const long delay_ms = strtol(argv[i + 1], &end, 0);
+            if (end == argv[i + 1] || *end != '\0' || delay_ms < 0 || delay_ms > 10000) {
+                solar_os_shell_diag_unexpected(term, "expansion bus xfer", argv[i + 1],
+                                               "d <0..10000>");
+                return;
+            }
+            if (delay_ms > 0) vTaskDelay(pdMS_TO_TICKS((uint32_t)delay_ms));
             i++;
         } else if (strcmp(argv[i], "r") == 0 && i + 1 < argc) {
-            read_len = (size_t)strtoul(argv[i + 1], &end, 0);
-            if (end == argv[i + 1] || *end != '\0' || read_len == 0 || read_len > 256) {
+            const long read_len = strtol(argv[i + 1], &end, 0);
+            if (end == argv[i + 1] || *end != '\0' || read_len < 1 || read_len > 256 ||
+                read_total + (size_t)read_len > sizeof(read_buffer)) {
                 solar_os_shell_diag_unexpected(term, "expansion bus xfer", argv[i + 1],
                                                "r <1..256>");
                 return;
             }
+            const esp_err_t err = solar_os_bus_i2c_receive(bus, addr,
+                                                           read_buffer + read_total,
+                                                           (size_t)read_len);
+            if (err != ESP_OK) {
+                solar_os_shell_io_printf(term, "read failed: %s\n", esp_err_to_name(err));
+                return;
+            }
+            read_total += (size_t)read_len;
+            did_any = true;
             i++;
         } else {
             solar_os_shell_diag_unexpected(term, "expansion bus xfer", argv[i],
-                                           "[w <hex>] [r <count>]");
+                                           "[w <hex>] [d <ms>] [r <count>]");
             return;
         }
     }
-    if (write_data != NULL) {
-        const esp_err_t err = solar_os_bus_i2c_transmit(bus, addr, write_data, write_len);
-        if (err != ESP_OK) {
-            solar_os_shell_io_printf(term, "write failed: %s\n", esp_err_to_name(err));
-            return;
-        }
-        solar_os_shell_io_printf(term, "wrote %u bytes\n", (unsigned)write_len);
-    }
-    if (read_len > 0) {
-        uint8_t data[256];
-        const esp_err_t err = solar_os_bus_i2c_receive(bus, addr, data, read_len);
-        if (err != ESP_OK) {
-            solar_os_shell_io_printf(term, "read failed: %s\n", esp_err_to_name(err));
-            return;
-        }
-        expansion_print_hex(term, data, read_len);
-    }
-    if (write_data == NULL && read_len == 0) {
+    if (did_any && read_total > 0) {
+        expansion_print_hex(term, read_buffer, read_total);
+    } else if (!did_any) {
         const esp_err_t err = solar_os_bus_i2c_probe(bus, addr);
         solar_os_shell_io_printf(term, "probe: %s\n", esp_err_to_name(err));
     }
