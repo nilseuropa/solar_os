@@ -40,7 +40,7 @@ static void check(const char *line,bool handled,const char *expected) {
     if(result!=handled || strcmp(state.values,expected)){fprintf(stderr,"%s -> %s\n",line,state.values);assert(false);}
 }
 int main(void) {
-    check("osc s",false,"send");
+    check("osc s",false,"send|set|subscribe");
     check("osc send ",true,"");
     check("osc send bot:9000 ",true,"");
     check("osc send bot:9000 /cmd ",true,"");
@@ -59,7 +59,7 @@ int main(void) {
             binary = Path(tmp, "completion")
             subprocess.run([
                 "cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-I", str(ROOT / "src/shell"), "-",
+                "-I", str(ROOT / "src/shell"), "-I", str(ROOT / "include"), "-",
                 str(ROOT / "src/shell/solar_os_shell_completion.c"), "-o", str(binary),
             ], input=harness, text=True, check=True)
             subprocess.run([str(binary)], check=True)

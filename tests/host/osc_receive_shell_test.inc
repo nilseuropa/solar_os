@@ -36,6 +36,42 @@ static const char *run(const char *line)
     for(char *s=strtok_r(input," ",&save);s;s=strtok_r(NULL," ",&save)){assert(argc<20);argv[argc++]=s;}
     solar_os_shell_cmd_osc(&ctx,argc,argv);return ctx.io.text;
 }
+static void diagnostic_tests(void)
+{
+    solar_os_shell_io_t io = {0};
+    solar_os_osc_observation_t observation = {.time_ms=1100, .peer="192.0.2.1", .port=9000};
+    uint8_t *packet = observation.packet;
+    memcpy(packet, "#bundle\0", 8);
+    osc_write_u32(packet + 8, 0); osc_write_u32(packet + 12, 1);
+    size_t bytes;
+    assert(solar_os_osc_encode_float("/test", 2.5f, packet + 20,
+        sizeof(observation.packet) - 20, &bytes) == ESP_OK);
+    osc_write_u32(packet + 16, (uint32_t)bytes);
+    observation.bytes = bytes + 20;
+    osc_diagnostic_t diag = {.io=&io, .observation=&observation, .filter="/test", .window=1};
+    osc_visit_packet(packet, observation.bytes, 0, osc_diagnostic_message, &diag);
+    assert(strstr(io.text, "192.0.2.1:9000  /test  ,f 2.5"));
+    const uint8_t invalid_tags[] = {'/','x',0,0,',','b',0x1b,0};
+    const char *address, *types;
+    solar_os_osc_query_reply_t decoded;
+    assert(solar_os_osc_message_decode(invalid_tags, sizeof(invalid_tags),
+        &address, &types, &decoded) == ESP_ERR_INVALID_RESPONSE);
+    memset(&io, 0, sizeof(io));
+    diag.hz = true;
+    for (unsigned i = 0; i < 10; ++i) {
+        observation.time_ms = 1000 + i * 100;
+        osc_visit_packet(packet, observation.bytes, 0, osc_diagnostic_message, &diag);
+    }
+    osc_hz_report(&diag, 2000, 1000);
+    assert(strstr(io.text, "rate: 10.00 Hz (10 messages) min: 100.0 ms max: 100.0 ms jitter: 0.0 ms"));
+    reset_send(); cancel_at=110; cancel_key=0x03;
+    assert(strstr(run("osc monitor /test"), "Observing incoming OSC traffic"));
+    assert(solar_os_osc_monitor_start() == ESP_OK);
+    solar_os_osc_monitor_stop();
+    reset_send(); cancel_at=1200; cancel_key=0x03;
+    assert(strstr(run("osc hz /test window=1"), "rate: 0.00 Hz"));
+}
+
 int main(void)
 {
     osc_service_tests();memset(sinks,0,sizeof(sinks));
@@ -67,5 +103,6 @@ int main(void)
     assert(solar_os_stream_unregister("linear")==ESP_OK && solar_os_stream_unregister("angular")==ESP_OK);
     send_tests();
     query_shell_tests();
+    diagnostic_tests();
     puts("OSC shell: receive syntax, indices, listing, cleanup errors and outbound compatibility passed");
 }

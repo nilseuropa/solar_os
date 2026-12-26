@@ -593,8 +593,8 @@ when its queue is idle.
 
 ## osc
 
-OSC 1.0 IPv4 UDP or TCP adapter for native-parameter writes, scalar stream commands,
-outbound stream or control bindings, and read-only node and registry queries.
+OSC 1.0 IPv4 UDP or TCP adapter for native parameter reads and writes, scalar stream commands,
+outbound stream, parameter and control bindings, discovery and runtime subscriptions.
 
 ```text
 job start osc [transport=udp|tcp] [listen=port] [target=host:port] [peer=ipv4]
@@ -603,7 +603,8 @@ job stop osc
 ```
 
 The transport defaults to UDP and the listening port defaults to `9000`. `target=` is optional for an
-incoming-only job and is required before an outbound binding can send.
+incoming-only job or for serving subscriptions. It is required for autonomous
+publication of locally configured bindings.
 `peer=` accepts one exact IPv4 address and drops all other incoming sources.
 
 The worker has a 6 KiB internal stack. UDP mode owns one UDP socket. TCP mode
@@ -612,14 +613,19 @@ connection, using OSC 1.0 length-prefixed frames. It accepts packets
 up to 512 bytes, at most eight parameter or mapped stream updates per packet, immediate bundles
 only, and at most 100 accepted packets per second. Detailed status includes the
 listener, target, peer filter, inbound apply/error counters, outbound
-send/source errors, discovery replies and errors, and the current binding count.
+send/source errors, management replies and errors, and the current binding and
+subscription counts.
 
 Clients can query the node and enumerate or look up the live stream and
-parameter registries on the same transport and port. See [Registry discovery](osc.md#registry-discovery).
+parameter registries, bindings and active subscriptions on the same transport
+and port. The job serves parameter get/set requests and peer-owned subscriptions;
+the shell can monitor incoming topics and measure received message frequency.
+See [Registry discovery](osc.md#registry-discovery).
 
 Receive bindings acquire scalar writers on the first valid packet. Stop releases
 those writers without sending another value; each target retains its own
-timeout or hold policy. Bindings remain configured for the next start.
+timeout or hold policy. Bindings remain configured for the next start and
+all runtime subscriptions are removed.
 
 OSC has no authentication or encryption. Start the job only on a trusted LAN,
 SoftAP, or WireGuard path. Bindings are volatile and can be restored from

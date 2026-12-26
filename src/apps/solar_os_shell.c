@@ -738,7 +738,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"robot", "access the external robot library", solar_os_shell_cmd_robot},
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
-    {"osc", "configure OSC bindings", solar_os_shell_cmd_osc},
+    {"osc", "discover, control and monitor OSC", solar_os_shell_cmd_osc},
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_I2C
     {"i2c", "I2C bus tools", solar_os_shell_cmd_i2c},
@@ -1270,10 +1270,11 @@ static const char * const encoder_keys[] = {"ppr","gear_ratio","polarity","encod
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
 static const char * const osc_subcommands[] = {
-    "bindings", "bind", "unbind", "clear", "send", "query",
+    "bindings", "bind", "unbind", "clear", "send", "query", "get", "set", "subscribe", "monitor", "hz",
 };
-static const char * const osc_query_types[] = {"node", "streams", "parameters"};
-static const char * const osc_source_types[] = {"stream", "control", "receive"};
+static const char * const osc_query_types[] = {"node", "streams", "parameters", "bindings", "subscriptions"};
+static const char * const osc_source_types[] = {"stream", "control", "receive", "parameter", "parameter-normalized"};
+static const char * const osc_subscription_types[] = {"binding", "stream", "parameter", "parameter-normalized"};
 static const char * const osc_receive_options[] = {"arg=0","arg=1","arg=2","arg=3","arg=4","arg=5","arg=6","arg=7"};
 #endif
 
@@ -2872,6 +2873,9 @@ static const char * const path_osc_bind_stream[] = {
 static const char * const path_osc_bind_control[] = {
     "osc", "bind", SHELL_COMPLETION_ANY, "control"
 };
+static const char * const path_osc_subscribe_type[] = {"osc", "subscribe", SHELL_COMPLETION_ANY};
+static const char * const path_osc_bind_parameter[] = {"osc", "bind", SHELL_COMPLETION_ANY, "parameter"};
+static const char * const path_osc_bind_parameter_normalized[] = {"osc", "bind", SHELL_COMPLETION_ANY, "parameter-normalized"};
 static const char * const path_osc_bind_receive[] = {"osc","bind",SHELL_COMPLETION_ANY,"receive"};
 static const char * const path_osc_receive_options[] = {"osc","bind",SHELL_COMPLETION_ANY,"receive",SHELL_COMPLETION_ANY,SHELL_COMPLETION_ANY};
 #endif
@@ -4192,6 +4196,9 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_osc_bind_type, osc_source_types),
     SHELL_COMPLETION_STREAMS(path_osc_bind_stream),
     SHELL_COMPLETION_CONTROLS(path_osc_bind_control),
+    SHELL_COMPLETION_STATIC(path_osc_subscribe_type, osc_subscription_types),
+    SHELL_COMPLETION_PARAMETERS(path_osc_bind_parameter),
+    SHELL_COMPLETION_PARAMETERS(path_osc_bind_parameter_normalized),
     SHELL_COMPLETION_SCALAR_SINKS(path_osc_bind_receive),
     SHELL_COMPLETION_STATIC(path_osc_receive_options,osc_receive_options),
 #endif

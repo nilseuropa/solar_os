@@ -108,14 +108,19 @@ command reference](commands.md) for shell conventions and other commands.
 | `robot` | `robot joint servo <joint> <provider> <output> <min-us> <max-us> <min-rad> <max-rad> [freq-hz]` | Bind a calibrated input-shaft servo output. |
 | `robot` | `robot joint command <joint> <target>` | Refresh an joint target in radians/second or radians. |
 | `robot` | `robot joint enable\|disable\|close <joint>` | Activate, stop and release, or destroy an joint; see [Robot joints](robot.md). |
-| `osc` | `osc bindings` | Inspect named outbound OSC bindings and their live source, value, send, and error state. |
+| `osc` | `osc bindings` | Inspect configured OSC bindings and their live source, value, send, receive and error state. |
 | `osc` | `osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]` | Send one to eight float32 arguments in one OSC message over UDP or TCP, once or periodically. Ctrl+C stops. |
-| `osc` | `osc query <[tcp://]host:port> node\|streams\|parameters [name]` | Browse a remote SolarOS node's stream and parameter registries or look up a named resource. |
+| `osc` | `osc query <[tcp://]host:port> node\|streams\|parameters\|bindings\|subscriptions [name]` | Discover a remote node, live resources, configured bindings and active subscriptions. |
+| `osc` | `osc get <host:port> <path> [--normalized]` or `osc set <host:port> <path> <value> [--normalized]` | Read or set a remote parameter and display its current value. |
+| `osc` | `osc subscribe <host:port> binding <name>` | Subscribe to a configured outgoing binding until Ctrl+C. |
+| `osc` | `osc subscribe <host:port> stream\|parameter\|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change\|always] [edge=rising\|falling\|both]` | Request runtime publication of a readable stream or parameter to the shell's socket. |
+| `osc` | `osc monitor [address]` or `osc hz <address> [window=seconds]` | Inspect incoming messages or measure a topic's received message frequency in a rolling window. |
+| `osc` | `osc bind <name> parameter\|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish live native or normalized parameter values. |
 | `osc` | `osc bind <name> stream <stream> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish one scalar stream as OSC float32 values in its native unit. |
 | `osc` | `osc bind <name> stream <event-stream> <address> edge=rising\|falling\|both [rate=hz]` | Publish sampled boolean transitions as OSC int32 `0` or `1`. |
 | `osc` | `osc bind <name> control <control> <address> [rate=hz] [send=change\|always]` | Publish one normalized named control as an OSC float32 value from `0.0..1.0`. |
 | `osc` | `osc bind <name> receive <scalar-sink> <address> [arg=0..7]` | Map one incoming OSC argument to a scalar sink in its native unit. Several bindings may map one message to multiple streams. See [Open Sound Control](osc.md#incoming-stream-bindings). |
-| `osc` | `osc unbind <name>` or `osc clear` | Remove one outbound binding or all outbound bindings. |
+| `osc` | `osc unbind <name>` or `osc clear` | Remove one configured binding or all configured bindings. |
 | `radio` | `radio` | Open the packet-radio TUI with live status and editable common config. |
 | `radio` | `radio scan [name]` | Open the graphical `rfscan` app when included in the firmware. |
 | `radio` | `radio status\|list` | List packet radios registered by expansion drivers. |
