@@ -187,12 +187,11 @@ static esp_err_t normal_mode_sequence(void)
 /* Probe order and framing follow LilyGO's production HynTouch driver. */
 static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
 {
-    /* Factory cst66xx identify, verbatim: every attempt first runs the full
-     * normal-mode entry (leave-bootloader twice, then the three mode
-     * commands), then reads the info block. A chip put into boot mode by the
-     * attach-time reset only answers the 0xCACA signature after the mode
-     * entry; identify-then-exit-boot (Phone-OS order) only works when the
-     * chip was never reset. */
+    /* Phone-OS identify order: read the info block as the chip is — its
+     * firmware boots at power-on — and only send the exit-boot sequence
+     * after a failed read. The attach-time reset pulses put the chip back
+     * into boot mode, which is why this pairs with probing the running
+     * chip first. */
     const uint8_t disable_lp[4] = {0xD0, 0x00, 0x04, 0x00};
     const uint8_t mode_a[4] = {0xD0, 0x00, 0x00, 0x00};
     const uint8_t mode_b[4] = {0xD0, 0x00, 0x0C, 0x00};
@@ -200,22 +199,13 @@ static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
     uint8_t last_read[6] = {0};
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
-        esp_err_t err = command_write(disable_lp, sizeof(disable_lp));
-        vTaskDelay(pdMS_TO_TICKS(1));
-        if (err == ESP_OK) err = command_write(disable_lp, sizeof(disable_lp));
-        vTaskDelay(pdMS_TO_TICKS(1));
-        if (err == ESP_OK) err = command_write(mode_a, sizeof(mode_a));
-        if (err == ESP_OK) err = command_write(mode_b, sizeof(mode_b));
-        if (err == ESP_OK) err = command_write(mode_c, sizeof(mode_c));
-        if (err == ESP_OK) {
-            uint8_t data[CST3530_INFO_BYTES] = {0};
-            err = command_read(info, sizeof(info), data, sizeof(data));
-            memcpy(last_read, data, sizeof(last_read));
-            if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
-                *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
-                *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
-                return ESP_OK;
-            }
+        uint8_t data[CST3530_INFO_BYTES] = {0};
+        esp_err_t err = command_read(info, sizeof(info), data, sizeof(data));
+        memcpy(last_read, data, sizeof(last_read));
+        if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
+            *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
+            *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
+            return normal_mode_sequence();
         }
         vTaskDelay(pdMS_TO_TICKS(10));
         (void)command_write(disable_lp, sizeof(disable_lp));

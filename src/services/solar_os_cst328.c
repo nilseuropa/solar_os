@@ -43,6 +43,9 @@ typedef struct {
 
 static const char *TAG = "cst328";
 static solar_os_cst328_device_t touch;
+/* Attach attempts across the expansion service's retries: the first attach
+ * probes the chip as it is; retries reset it first (Phone-OS D-85). */
+static unsigned cst328_attach_attempts;
 
 static void cst328_worker(void *arg);
 
@@ -150,6 +153,7 @@ esp_err_t solar_os_cst328_attach(const char *name,
     ESP_RETURN_ON_ERROR(parse_bindings(bindings, binding_count, &candidate),
                         TAG,
                         "invalid bindings");
+    const unsigned attempt_number = cst328_attach_attempts++;
     solar_os_display_target_t target;
     if (!solar_os_display_find_target(SOLAR_OS_DISPLAY_PRIMARY_TARGET, &target) ||
         target.width == 0 || target.height == 0) {
@@ -166,19 +170,23 @@ esp_err_t solar_os_cst328_attach(const char *name,
         vTaskDelay(pdMS_TO_TICKS(20));
     }
     if (candidate.has_reset_line) {
+        /* Phone-OS D-85 on this hardware: the chip boots its firmware at
+         * power-on and a healthy chip answers identify as it is. The first
+         * attach therefore probes without touching reset; only a retry after
+         * a failed attach pulses the reset line and waits out the boot,
+         * because reset puts a running chip back into boot mode where the
+         * identify reads answer zeros. */
         ESP_RETURN_ON_ERROR(solar_os_gpio_line_configure(&candidate.reset_line,
             SOLAR_OS_GPIO_LINE_MODE_OUTPUT, SOLAR_OS_GPIO_LINE_PULL_NONE),
             TAG, "touch reset configure failed");
-        ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&candidate.reset_line, false),
-            TAG, "touch reset low failed");
-        vTaskDelay(pdMS_TO_TICKS(10));
-        ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&candidate.reset_line, true),
-            TAG, "touch reset high failed");
-        /* Probe while the chip firmware is freshly booted. The factory
-         * identifies ~60 ms after reset release; waiting longer lets the
-         * chip drop into its low-power I2C state, where the identify reads
-         * answer zeros. */
-        vTaskDelay(pdMS_TO_TICKS(60));
+        if (attempt_number > 0) {
+            ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&candidate.reset_line, false),
+                TAG, "touch reset low failed");
+            vTaskDelay(pdMS_TO_TICKS(20));
+            ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&candidate.reset_line, true),
+                TAG, "touch reset high failed");
+            vTaskDelay(pdMS_TO_TICKS(2000));
+        }
         candidate.reset_pin = -1;
     }
     ESP_RETURN_ON_ERROR(cst328_init(candidate.i2c_bus,
@@ -187,6 +195,7 @@ esp_err_t solar_os_cst328_attach(const char *name,
                                     candidate.irq_pin),
                         TAG,
                         "controller init failed");
+    cst328_attach_attempts = 0;
 
     strlcpy(candidate.name, name, sizeof(candidate.name));
     esp_err_t err = solar_os_input_touch_source_open(candidate.name,
@@ -197,6 +206,7 @@ esp_err_t solar_os_cst328_attach(const char *name,
     }
     candidate.active = true;
     touch = candidate;
+    cst328_attach_attempts = 0;
     if (solar_os_task_create_pinned_internal(cst328_worker,
                                              touch.name,
                                              CST328_TASK_STACK,
