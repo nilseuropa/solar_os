@@ -307,8 +307,9 @@ const char *solar_os_shell_masked_secret(int argc, const char *const *argv, cons
     for (int i = 0; i < argc; i++) {
         if (!shell_is_secret_option(argv[i], options)) continue;
         const char *equals = strchr(argv[i], '=');
-        const char *value = equals != NULL ? equals + 1 : ++i < argc ? argv[i] : "";
-        if (strcmp(value, SOLAR_OS_SHELL_SECRET_MASK) == 0) return argv[equals != NULL ? i : i - 1];
+        /* Check the value as an option too: it may be the real one. */
+        const char *value = equals != NULL ? equals + 1 : i + 1 < argc ? argv[i + 1] : "";
+        if (strcmp(value, SOLAR_OS_SHELL_SECRET_MASK) == 0) return argv[i];
     }
     return NULL;
 }
@@ -342,6 +343,9 @@ const char *solar_os_shell_history_line(const char *line,
         if (i >= first && shell_is_secret_option(argument, options)) {
             equals = strchr(argument, '=');
             mask_next = equals == NULL && i + 1 < argc;
+            /* In --user --pass --password x the first match is the value of
+             * another option, so two in a row do not tell where the secret is. */
+            if (mask_next && shell_is_secret_option(argv[i + 1], options)) return NULL;
             masked = masked || equals != NULL || mask_next;
         }
         if (equals != NULL) {

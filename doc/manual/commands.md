@@ -74,7 +74,8 @@ masked too. A value wholly in quotes is masked by itself, so
 the mask covers everything up to the next word that starts with `-`, because
 the password may contain spaces. Quote the whole password, not part of it: in
 `--password "my" secret`, the word `secret` is kept.
-A start with arguments is not kept when no job has that name.
+A start with arguments is not kept when no job has that name, or when two words
+in a row look like secret options, as in `--user --pass --password secret`.
 Values passed to an alias or written in a script are not recognized. Neither is
 a line whose `job start` is misspelled or quoted as one argument, as in
 `job strat telnetd --password secret`: it is kept as typed, password included.

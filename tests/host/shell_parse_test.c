@@ -53,7 +53,6 @@ static void test_job_secret_history(void)
     check_history("job start telnetd --password=hunter2 '2 3'", "job start telnetd --password=****");
     check_history("job start telnetd \"it's\" '|' 'a\"b' --password x",
                   "job start telnetd \"it's\" \"|\" \"a\\\"b\" --password ****");
-    check_history("job start telnetd --password --password", "job start telnetd --password ****");
     check_history("job start multi --pin 1234 token abc --password x -v",
                   "job start multi --pin **** token **** --password **** -v");
     check_history("session send 2 job start telnetd --password hunter2",
@@ -76,7 +75,6 @@ static void test_job_secret_history(void)
     check_history("job start telnetd --password=my hunter2 --user bob",
                   "job start telnetd --password=**** --user bob");
     check_history("job start telnetd --password -my hunter2", "job start telnetd --password ****");
-    check_history("job start telnetd --password --password hunter2", "job start telnetd --password ****");
     check_history("job start multi --pin 12 34 token a b --password x y",
                   "job start multi --pin **** token **** --password ****");
 
@@ -99,6 +97,25 @@ static void test_job_secret_history(void)
                   "job start multi --pin **** 34 --password **** z");
     check_history("job start multi --pin '12' 34 --password x y",
                   "job start multi --pin **** 34 --password ****");
+
+    /* When the value of another option looks like a secret option, either word
+     * may precede the secret, so nothing is kept. */
+    check_history("job start telnetd --user --pass \"--password\" hunter2", NULL);
+    check_history("job start telnetd --user --pass --password hunter2", NULL);
+    check_history("job start telnetd --user --password \"--password\" hunter2", NULL);
+    check_history("job start telnetd --user --password --password -hunter2", NULL);
+    check_history("job start telnetd --user \"-p\" '--password' \"hunter2\" 2323", NULL);
+    check_history("job start telnetd --user --passwrod --password=hunter2", NULL);
+    check_history("job start multi --user token \"--pin\" 1234", NULL);
+    check_history("session send 2 job start telnetd --user --pass \"--password\" hunter2", NULL);
+    check_history("job start telnetd --password --password", NULL);
+    check_history("job start telnetd --password --password hunter2", NULL);
+    check_history("job start telnetd --password \"hunter2\" --user --pass",
+                  "job start telnetd --password **** --user --pass");
+    check_history("job start telnetd --user --pass=x --password hunter2",
+                  "job start telnetd --user --pass=**** --password ****");
+    check_history("job start telnetd --user bob --password \"hunter2\" 2323",
+                  "job start telnetd --user bob --password **** 2323");
 
     /* Quotes around only part of it do not. */
     check_history("job start telnetd --password \"abc\"def ghi", "job start telnetd --password ****");
@@ -139,6 +156,10 @@ static void test_job_secret_history(void)
     assert(!solar_os_shell_masked_secret(3, recalled, ""));
     const char *followed[] = {"--password", "****", "2323"};
     assert(solar_os_shell_masked_secret(3, followed, "--password") == followed[0]);
+    const char *ambiguous[] = {"--user", "--pass", "--password", "****"};
+    assert(solar_os_shell_masked_secret(4, ambiguous, "--password") == ambiguous[2]);
+    const char *repeated[] = {"--user", "--password", "--password", "****"};
+    assert(solar_os_shell_masked_secret(4, repeated, "--password") == repeated[2]);
     const char *abbreviated[] = {"-p", "****", "2323"};
     assert(solar_os_shell_masked_secret(3, abbreviated, "--password") == abbreviated[0]);
     assert(solar_os_shell_masked_secret(3, abbreviated, "--password -p") == abbreviated[0]);

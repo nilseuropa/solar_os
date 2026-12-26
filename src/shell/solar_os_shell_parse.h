@@ -48,7 +48,8 @@ typedef bool (*solar_os_shell_job_secrets_fn)(const char *job, char *options, si
 /* Choose what the history keeps for a parsed line: the line itself, a copy in
  * redacted with the job's secret values masked, or NULL to keep nothing. The
  * mask replaces a quoted value, or everything up to the next option.
- * An unknown job has no declaration, so a start with arguments is not kept. */
+ * A line with two secret options in a row is ambiguous and is not kept. An
+ * unknown job has no declaration, so a start with arguments is not kept. */
 const char *solar_os_shell_history_line(const char *line,
                                         int argc,
                                         const char *const *argv,
