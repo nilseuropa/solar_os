@@ -175,13 +175,9 @@ static esp_err_t native_frame(epd_uc8253_t *d, const uint8_t *source, bool parti
     TRY(write_plane(d, UC8253_DTM2, source));
     TRY(command(d, UC8253_DRF, NULL, 0));
     TRY(wait_ready(d));
-    /* Partial sessions keep the controller powered and its RAM holding the
-     * presented frame, so the next update is a fast partial. Full refreshes
-     * power off; the idle relax path powers off partial sessions. */
-    if (!partial) {
-        TRY(power_off(d));
-        d->controller_ready = false;
-    }
+    /* The controller stays powered and ready after every frame: RAM holds the
+     * presented image, so the next partial chains without a full flash. The
+     * idle relax path and suspend power it down when typing stops. */
     if (d->shadow) {
         memcpy(d->shadow, source, EPD_UC8253_BUFFER_BYTES);
         d->shadow_valid = true;
