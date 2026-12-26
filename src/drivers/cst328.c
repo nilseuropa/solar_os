@@ -212,7 +212,16 @@ static esp_err_t probe_cst3xx(uint16_t *resolution_x, uint16_t *resolution_y,
 {
     const uint8_t mode_enter[2] = {0xD1, 0x01};
     const uint8_t info[2] = {0xD1, 0xF4};
+    const uint8_t soft_reset[2] = {0xD1, 0x0E};
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        /* The factory HynTouch dance restarts the chip firmware (soft reset,
+         * then the boot wait) before the tpinfo read; without it a chip
+         * wedged by other framing probes answers garbage. */
+        if (attempt > 0) {
+            esp_err_t reset_err = command_write(soft_reset, sizeof(soft_reset));
+            if (reset_err != ESP_OK) return reset_err;
+            vTaskDelay(pdMS_TO_TICKS(50));
+        }
         esp_err_t err = command_write(mode_enter, sizeof(mode_enter));
         vTaskDelay(pdMS_TO_TICKS(2));
         if (err == ESP_OK) {
@@ -331,16 +340,20 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
     ESP_RETURN_ON_ERROR(solar_os_bus_i2c_probe(i2c_bus, address), TAG,
                         "probe failed");
     uint16_t resolution_x = 0, resolution_y = 0, chip_type = 0;
-    esp_err_t err = probe_cst3530(&resolution_x, &resolution_y);
+    /* Probe order: the T-Deck Max part is a cst3xx-family Hynitron (vendor
+     * eng-test and Meck both run the HynTouch cst3xx core). The D0-framed
+     * CST3530/CST66xx probe writes leave-bootloader commands that wedge a
+     * cst3xx part, so it runs last as a fallback. */
+    esp_err_t err = probe_cst3xx(&resolution_x, &resolution_y, &chip_type);
     if (err == ESP_OK) {
-        cst328_protocol = CST328_PROTOCOL_CST3530;
+        cst328_protocol = CST328_PROTOCOL_CST3XX;
     } else {
-        err = probe_cst3xx(&resolution_x, &resolution_y, &chip_type);
+        err = probe_cst226(&resolution_x, &resolution_y, &chip_type);
         if (err == ESP_OK) {
-            cst328_protocol = CST328_PROTOCOL_CST3XX;
+            cst328_protocol = CST328_PROTOCOL_CST226;
         } else {
-            err = probe_cst226(&resolution_x, &resolution_y, &chip_type);
-            if (err == ESP_OK) cst328_protocol = CST328_PROTOCOL_CST226;
+            err = probe_cst3530(&resolution_x, &resolution_y);
+            if (err == ESP_OK) cst328_protocol = CST328_PROTOCOL_CST3530;
         }
     }
     if (err != ESP_OK) {
