@@ -156,18 +156,21 @@ name = "backlight0"
 bindings = { pwm = 41, frequency = 5000 }
 
 [[devices]]
-driver = "t-deck-max-keyboard"
-name = "keyboard0"
-bindings = { i2c = "i2c0", addr = 0x34, irq = 15, backlight = 42 }
-
-[[devices]]
 # The touch controller reset is XL9555 line 7, preloaded high by gpiox0.
 # Rotation 0 keeps the sensor frame aligned with the portrait display frame;
 # the attach-time rotation parameter maps sensor coordinates into the 240x320
 # controller frame. Verify on hardware once the touch attaches.
+# It attaches before the keyboard: the touch identify is a timing-sensitive
+# command sequence, and the keyboard worker's 10 ms bus polls must not
+# interleave with it.
 driver = "cst328"
 name = "touch0"
 bindings = { i2c = "i2c0", addr = 0x1a, reset = "gpiox0:7", irq = 12, rotation = 0 }
+
+[[devices]]
+driver = "t-deck-max-keyboard"
+name = "keyboard0"
+bindings = { i2c = "i2c0", addr = 0x34, irq = 15, backlight = 42 }
 
 [[devices]]
 driver = "bhi260ap"
