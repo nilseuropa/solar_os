@@ -2519,19 +2519,19 @@ solar_os_http_redirect_url = ["http.redirect_url"]
 
 [internal.solar_os_robot_model_get_joint_state]
 reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
-review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
+review = "79d70ea15c33b8a7743744228fdf2d656cf2e8ad91a708247850573d0932d7eb"
 [internal.solar_os_osc_query_packet]
 reason = "The OSC job handles registry discovery and correlated parameter reads and writes through existing services."
-review = "d7a20a1269136aed6391d98053dbd212e25b89332cff64fa128a9b76715396fe"
+review = "5191d1244998f5e10974e40725ea8e0e212e50ab1e6d47b5ab1f72effb8a5193"
 [internal.solar_os_osc_query_request]
 reason = "The shell discovery client encodes the SolarOS OSC registry query convention."
-review = "a99cec68c690eb0f86afa059772f1ee243d561deffb7119e086f28b518d8a203"
+review = "f847bbf0555ac045bf37d7e6b1ce1d161509c6297b907de955ccfee25554a9bb"
 [internal.solar_os_osc_query_reply]
 reason = "The shell discovery client validates and decodes registry reply messages."
-review = "296030f33f4066197994dcc66475003eaaba28e07847fd62e1efccd548f7a3cc"
+review = "b9f7a37583947c6a43900185554da2810374ca378792ec46b7ae21a1fe658df3"
 [internal.solar_os_osc_bindings_resend_scalars]
 reason = "The OSC TCP job republishes scalar state when its outbound connection is established."
-review = "b7a7adc24d0ad346ea9b5d638542cbe5d63d5a3257d30954c253185987d237c9"
+review = "1725dbd63c3783a921235967c5aabc3a07b2825ca57297f541e4216bc3d569a9"
 
 # Explicitly reviewed core routing hooks, not application ABI operations.
 
@@ -3069,11 +3069,11 @@ review = "735d660b34eb44482b03772ef0253fe870a170feaa75aeddaf5f03e05744a076"
 
 [internal.solar_os_expansion_init]
 reason = "Boot populates Core expansion resources and applies the board device configuration."
-review = "10d8adfc60dad323fb074cc5f1101b7b95bfe3562788198a32fec9c38dc0c109"
+review = "5f729bfc5247b445743ac1ce7a06db554d3e3156cc04c85126fe4580348189b5"
 
 [internal.solar_os_expansion_poll]
 reason = "The Core device loop refreshes expansion status and drains driver events."
-review = "053a8de3f96a898c53f4acb5c0973c89fa2dcecd0d9f46ff575272f87e4ebe0b"
+review = "f64e39f41c98aab107a143166b094c6ecdb03baf5d32ff341a25b5b043897dc3"
 
 [internal.solar_os_gpio_init]
 reason = "Boot initializes GPIO policy and ownership before exposing the I/O service."
@@ -3161,7 +3161,7 @@ review = "7c0d303ace7520cecdef38c6353f1f5707f37eac9a6b1fb172d7c170540e841c"
 
 [internal.solar_os_stream_init]
 reason = "Boot initializes the common endpoint registry before registering providers."
-review = "266f784838de158f0a32c28706c6c8b4b70c055a3a6511c0509c26f881e65f4b"
+review = "acde4c9024355159fd3ec5abfbabe48ebfc1c3ce15f081e0874115f47b5fc7ea"
 
 [internal.solar_os_time_init]
 reason = "Boot loads the persisted timezone before handling calendar operations."
@@ -3425,7 +3425,7 @@ review = "ac01412c406b063472dcb4459af247d3f0b78cfb686d33c8142250640fd1ac90"
 
 [internal.solar_os_expansion_init_early]
 reason = "Boot attaches controller-backed board defaults before it configures their input pins."
-review = "cbb088d4d2f952c0ec62af70f9bb0740f36e12aa17624288a723cd301b96d157"
+review = "0a7bdefcb397faab10ee4ca453b34fb4763c9b0bc8c7ceb2f5c19409fcc23a62"
 
 [internal.solar_os_messaging_class_detach_all]
 reason = "A native provider atomically closes dispatch before freeing its own instance contexts."
@@ -3565,35 +3565,35 @@ review = "833a1697b6d203536226006abfdd072ac98758c2affbc8b60ffe06b5f242cedb"
 
 [internal.solar_os_midi_worker_start]
 reason = "The Core MIDI job opens the bus and initializes its queues after it obtains ownership. Applications use the jobs lifecycle."
-review = "bc343d1a2ef3d3ff17ed3bbe856ae56c8621bb8f3bb2e50ea2d8c461c5b14ec0"
+review = "39582887b3cadac055bd7d05b893bca8dc0f47ef22407457416b5a2f03714640"
 
 [internal.solar_os_midi_worker_stop]
 reason = "The Core MIDI job stops polling its owned bus and clears pending messages on shutdown. Applications use the jobs lifecycle."
-review = "751fab44d9bac6790b0b67a527c8859f51ff92419df5e8150d77bddf48f4d0e6"
+review = "52e10d5903cf309f84e06074fc979e5517a7e98e2faa41f0f26596c6f0b4e7fc"
 
 [internal.solar_os_midi_worker_publish]
 reason = "The bus owner's MIDI parser delivers decoded bytes to the subscriber and controller queues. Applications read those queues through subscriptions or streams."
-review = "2677dee6b33045a351b447f49bc3b4c4c3c55567debebfbf1e9e9a3cbac6e929"
+review = "18570db18c3aef887dc8c2ed8e096cb4d58b64b06c34165df61fdf9523a66d98"
 
 [internal.solar_os_midi_worker_take_tx]
 reason = "The Core MIDI worker drains the transmit queue to the bus it owns. Applications submit messages to the service without draining other callers' output."
-review = "e7317d9386e5010358e369b67795967cb12ad25e38cdc81e6b32f8705768fc20"
+review = "305db092f710397541e74ae70ff243c7e8fb9dc1e975e2a43dc22edac04f45ec"
 
 [internal.solar_os_midi_worker_note_rx_bytes]
 reason = "The bus worker accounts for bytes actually read from its transport for the MIDI status record."
-review = "620f4b448057be5bdc7f302357a30ca0b6dff4441af3762a9be7699554a5632c"
+review = "6e63688c1ba44e262c25f1d0a2a77b9015ba95a284a74adce71b70497ad0d79c"
 
 [internal.solar_os_midi_worker_note_tx]
 reason = "The bus worker records completed writes from its owned transport for the MIDI status record."
-review = "0d5cab17c737ba4abb7c28a3a307a99595c7875859f2d5d30f70ba5138309990"
+review = "b19bece038ec5a48fa4c91599262223c211d19ca9f9803a358410c2c1a62d096"
 
 [internal.solar_os_midi_worker_note_unsupported]
 reason = "The Core MIDI parser updates the unsupported-message diagnostic for the bus it owns."
-review = "e9aaae618a3930e0a496f7452f55aa93434a36faf0b116555ded993ef8a91963"
+review = "8d487c951e9f7020e03eb7ff37fbaf1f8d90813bef67c30fdcf73d621a6a5871"
 
 [internal.solar_os_midi_worker_note_error]
 reason = "The bus worker records transport errors for the MIDI status record."
-review = "3f3491c642dc029cb260ae7983317ebafe4028da33607ca230ee40cf9854b451"
+review = "044161a0b42ec6a69439289e58bedea3afeb0f8ee80e50e611ae4f4b8243a91c"
 
 [internal.solar_os_manual_catalog_acquire]
 reason = "The manual service pins the active index through its metadata visits and text reads."
@@ -4001,7 +4001,7 @@ review = "5a4d6eb93d4a10a242eccf00e08c2e60e6f88f3b1899a4348d507e2d059ea023"
 
 [internal.solar_os_controllers_tick]
 reason = "The controllers job advances its registered feedback loops on the Core worker clock. Applications can step an individual controller through the shared table."
-review = "939647ed503041c425816e4975ac018d877ac2313772dc4604d42c62ed9b554f"
+review = "14e701c1e3898c2e6e1d2d293e4dc7e12a007c6ac5cc246a6aedd833e45ce887"
 
 [internal.solar_os_usb_serial_start]
 reason = "The USB role manager starts the host serial class workers and enables discoveries during host admission."
@@ -4089,15 +4089,15 @@ review = "62f40a2f20c322ccb7b2c970b1ae51ae60e6033f8931dbe6ee8cdcf50ead1577"
 
 [internal.solar_os_audio_register_streams]
 reason = "The built-in codec and DAC adapters publish their PCM endpoints together as part of hardware attachment. Consumers discover routes and open endpoints through the audio routes and stream tables."
-review = "8dd33bb5b051d438ff8925d9f03e28639a9dae97330057e73430d0c55083c02e"
+review = "6025f54b1ffd81ff356a81baac3c8c9914393dd711d8ad6489ac603bcc6aaf5b"
 
 [internal.solar_os_audio_unregister_streams]
 reason = "The built-in audio hardware adapters retire their endpoints during hardware detachment, with its claim and rollback rules. Public consumers close stream leases and use expansion lifecycle operations."
-review = "60bff327ff6b13e9374612bf4a2c2a484766689c981ff88212d3caa333eea9c1"
+review = "1bbdf198add918425a01b020d2d6a6545da4ee96ce1decf9dce2dad276a03628"
 
 [internal.solar_os_synth_voice_note_on_from]
 reason = "The built-in Synth arpeggiator supplies its previous pitch to preserve mono portamento across the step gate."
-review = "90e7ce7dc4aabcf355fbe15b5564f3a8d373f15e6f2d5c07eebda7c9459b82e5"
+review = "cb6f38ed63f1929d969a2b7fa075d11268cc2f4e91a60897be94cb04f17377d9"
 
 [internal.solar_os_display_link_create]
 reason = "The SPI DLP expansion driver owns GPIO reset and ready signals and the ESP-IDF SPI device. Attach that configured display driver through expansion.attach."
@@ -4229,7 +4229,7 @@ review = "c81b317fee3b01e4d039e0d1a754c3990a0be6369a8d4a8f57730a1e590e1d7c"
 
 [internal.solar_os_script_media_option_valid]
 reason = "The Python and Lua built-in adapters validate dictionary keys for their stream opening options. Native clients use structured stream options."
-review = "0a38236b4efb0bfb56ba8a1af6c2f92cdb4e71de4076c5659ffcdaa4dddc7890"
+review = "7dca7f0fc95da1a394430b45c59e1747ebea31c8dc52eaabd8be95eda6c7d113"
 
 [internal.solar_os_shell_io_with_fallback]
 reason = "The application host binds caller-owned terminal channel storage when it did not inherit a shell channel. Native code borrows the context channel through shell_io.current."
@@ -4257,7 +4257,7 @@ review = "d40f5795da75af98619d06cea82f6adc05ab9773ca4dc15fc7804d9cfbdb2aed"
 
 [internal.solar_os_expansion_unregister_driver]
 reason = "The native driver loader removes its exact private expansion descriptor during package retirement after attached devices and callbacks are gone."
-review = "a0a22f01b18f68bf97e11bae538d7fed3a0657f44a163f6204d90c3f80225343"
+review = "c29a5505271081be96582b6e4ef2f4b1ea2d7456066695f5e33e79968dd25eb3"
 
 [internal.solar_os_messaging_settings_clear]
 reason = "Core wipes its private temporary credential form before releasing storage. Public settings operations copy caller-owned records and mask persisted secret values."
@@ -4373,19 +4373,19 @@ review = "ffa33788fd086d9d02409e9103142dbbe0952db111eb8fba50ffd68bdfca374c"
 
 [internal.solar_os_script_media_open]
 reason = "The script adapter owns its local source IDs and applies its timeout and cancellation policy around the shared stream open operation."
-review = "0fb5d4342d1381491686644c96d9225ba22780224282646890f452ff0f9bbaf4"
+review = "8437e2aa56fe703096b9518290551cdcb76cacc350c9a17e6392bfdc4eb02839"
 
 [internal.solar_os_script_media_read]
 reason = "The script adapter polls its own cancellation function between bounded calls to the shared stream read operation."
-review = "b334c3d8232ec8b3a60dd25dfc0f05c09ae64374023716baa428b25afd1ee4ff"
+review = "69e45d74e65dbef7dc2b72a22ab603ab04913d410c12e2d4c365f2f6cb6750ec"
 
 [internal.solar_os_script_media_write]
 reason = "The script adapter resolves its local source ID and checks its transfer budget and cancellation before the shared stream write operation."
-review = "4c21462dfff561b8ee59ba0300289f247c0d31c572860372584a91b287367adc"
+review = "e68b4fe8f19a30d353eeb5ff6c2500a59f3047d77e43fb55f1f99389c40fbce4"
 
 [internal.solar_os_script_media_scalar]
 reason = "The script adapter resolves its local source ID and checks its interpreter wait budget before the shared scalar read operation."
-review = "fb9bb8cb398a4e96944369ff66cbc84688f968b6ccb3c35b991b1ed23722f6e0"
+review = "6caca565ea462ff09ec1463e3715422b48d7bd5cb5276960309f757929015602"
 
 [internal.solar_os_native_handle_acquire_exclusive]
 reason = "A Core ABI adapter reserves its typed state for one operation. Its public service reports busy when another operation or cleanup holds the same handle."
@@ -4417,7 +4417,7 @@ review = "30e327a030b51ee71afc98fe8f5f62dcf4d737619a44fb882baf7900ccefa043"
 
 [internal.solar_os_tca8418_attach_profile]
 reason = "Private board-driver entry for installing a factory matrix profile as part of TCA8418 startup. The expansion registry owns device attachment, and an independent keyboard driver supplies its own default profile through keymap.provider_open before activation."
-review = "8ca7a1883a240ae6c75825b8d74c096ab4301ee8748dd418fc7bdb9eac67e0c5"
+review = "c908e7a5abaa487271ec00461c68cfa318a3cc4b6833ac6282fc958881daafa8"
 
 [internal.solar_os_media_unit_valid]
 reason = "Value validator for the private borrowed media-unit record. It has no firmware caller. Independent RTP consumers validate tracks and parse packets through the shared protocol table."
@@ -4601,7 +4601,7 @@ review = "70f61273d1de2e440ba8dbc024878a41dbab3e4b119789ffe4d0c75648039ba7"
 
 [internal.solar_os_control_binding_note]
 reason = "Updates the mapper's pickup state and counters after evaluating its parameter or MIDI target. Shared binding passes own these transitions."
-review = "7f5de9ed23823e086ce3c0ab8785e7c9fcd7e1d8de53fd06287d625bdb2819fa"
+review = "bb544837d4492836c826ca051189a8b7280e52575ecedb1171700966a8321b95"
 
 [internal.solar_os_agent_init]
 reason = "Serializes the lazy load of persisted configuration and establishes the default registry state. Agent operations initialize the service as needed."
@@ -4769,27 +4769,27 @@ review = "3b3d30ff6f826161b3f643cb76c0f30ff715f547215d0595f4084d388423f3cb"
 
 [internal.solar_os_audio_set_boost]
 reason = "The audio shell command toggles the firmware-wide playback gain."
-review = "a573f4259688a55d428f26fcdb7b0c71d577654c4cd1ea8f5f97caa727261f5a"
+review = "5250463f477654fafc398fba348af6a839c5e746842d341f22b74be2a358ac27"
 
 [internal.solar_os_audio_boost_enabled]
 reason = "The audio shell command reports the active playback gain setting."
-review = "045fcf14ba7b40c1326a3a19392fb06365830b7d51f74c4a9a338881a764c4f3"
+review = "3c761b679aba2f04ea53a353f10f9f73b761e4d122e3c33419cfbc23c80f85c7"
 
 [internal.solar_os_audio_s16_boost]
 reason = "The playback filter applies fixed, saturating gain to its PCM buffer."
-review = "d25eceb234e203dca68db43bebaf08e6c1a24912e7ff93b7ae9bc7943be2a5fc"
+review = "418688ec8ff8eb42b895823469fb170b3ac4448004ed9e663bfcd4de5e36f140"
 
 [internal.solar_os_stream_set_audio_write_filter]
 reason = "The audio service installs its playback filter at stream sink dispatch."
-review = "e5c8ca8c158d30868de737a68ea2a656113f27bb24539ca2be212f62dbfae78b"
+review = "529289fe684600484e06dc4154a48af9b368ef0aa0831c5b46e45c259d71258d"
 
 [internal.solar_os_stream_get_audio_write_filter]
 reason = "The stream and audio services inspect the firmware-owned playback filter."
-review = "bb0219fffbf0c205b36ff07a1c96fa3cb39b1138ac1f304880023fa05075367a"
+review = "41fbb0c2e439cca663f74a47c2bbb8f46a5463b21830f2bea449f6367149bdd3"
 
 [internal.solar_os_stream_write_s16le]
 reason = "Stream sinks and direct board playback use the same PCM filter dispatch."
-review = "82e70dd8feafbe6c6c62bf35f52be15c29a2b64bf54a1f427ab57cf388065e74"
+review = "eb49188f7cd538febfcef52f2fee3065e0ee56b46811a34e29eea95092adb388"
 
 [internal.solar_os_terminal_profile_apply_canvas_defaults]
 reason = "Display registration resolves factory defaults from the logical canvas while preserving saved preferences. Modules access the resolved profile and explicit preferences through the terminal ABI."
@@ -5085,44 +5085,64 @@ review = "cdd00b43a059e56e12fab929cd3111a2253d5061a2ebd03ac20d25b72c67f3a7"
 
 [internal.solar_os_osc_sample_prepare]
 reason = "The OSC worker shares change and edge detection between local bindings and peer-owned subscriptions."
-review = "5611dbb86fe72f73a71cbf61420fb168e8562ed105f6ca4dd03693eadfd0393d"
+review = "2cfde8687adf74195f43f95183fe94b3639c83e64c9c44d9d4028b665a9e263f"
 
 [internal.solar_os_osc_message_encode]
 reason = "The OSC worker and shell encode bounded typed management protocol messages."
-review = "ad5c36c13b3099078b55896902b2538f98d0eb9e4420cc39fa25966dcd133d91"
+review = "f8ab7b0cb5595ff7b49288666b5646b596e538a2b3614616b6c12d2c430dfab5"
 
 [internal.solar_os_osc_message_decode]
 reason = "The OSC worker and shell decode typed management replies and diagnostic observations."
-review = "084a5c93fa02d859aab6c4a356f6b0f22fba0f8d96ecd5851bb181b3cd758e89"
+review = "610a9663235d8007000c3efdf5ac7b9f597932bafcb6f1c9b6a002408a9466c7"
 
 [internal.solar_os_osc_address_valid]
 reason = "The OSC job and shell validate exact addresses before accepting management requests."
-review = "1c4a323bf2053fd428e57a14c3dd5af95c10b07ef4c147e49b63e994a435555d"
+review = "c0c6b592d53f75b3e02db6dd1a0c73ca9b5cf5560cf7f9249f213d8617ff53e7"
 
 [internal.solar_os_osc_management_address]
 reason = "The OSC job reserves management protocol addresses from stream binding dispatch."
-review = "8a46537ec1ff4f9511639324b55f6f33aafdc940b1e1fb1fee523b5b98bfdf28"
+review = "9da9956e7b6e621b91192aeba8cc25f71670ab4eaecc1431dadbafd6a05b27cd"
 
 [internal.solar_os_osc_parameter_read]
 reason = "The OSC worker reads native or normalized parameter values through the parameter service."
-review = "e835f7fc6c868e67db09f951fac03699a3ea33c17d0a12a97c5de0f267fc129a"
+review = "af449540c605aa3ee8cadb77bfcfec3c56f030406c454c221dcabb483b041e1a"
 
 [internal.solar_os_osc_binding_find]
 reason = "The OSC worker resolves existing local binding names for discovery and subscriptions."
-review = "16be0cd96f6f651d0a76bdf4e79871cc2d3f3c81c9e33aa0924bc09de3b09a9b"
+review = "d6f5e06b8e1155905bc79a6cc378c5d3bff70763ec10163a363bafe20240de41"
 
 [internal.solar_os_osc_monitor_start]
 reason = "The shell owns the bounded diagnostic tap for incoming OSC traffic."
-review = "7ac014b8885a1df73c2478dc44759a7f3c6fd123ccef22bf43efbe1573063c6a"
+review = "8cef89844acf97298285125d2b241b2c1c005a0086e92c1200d42423921201ff"
 
 [internal.solar_os_osc_monitor_stop]
 reason = "The shell releases the diagnostic tap on completion or cancellation."
-review = "4b1d6ffed7a1210dd437c8c8543962d2c3689f728607a597d3fa0cef4410e8e5"
+review = "ac31d4e1fdd4ab044ca231d106d64737bb17fba1b0f869570b779ef5677d92b2"
 
 [internal.solar_os_osc_monitor_read]
 reason = "The diagnostic shell drains copied incoming packet observations without consuming dispatch input."
-review = "03b1b28243990cb1c469b0edef9fb2b6f9a0d7193f85062ef9c630b3105a3724"
+review = "a3f22f8f06eac1c0a314fd266e079264574c5b9d07a27bd0af9edd4e011ceee8"
 
 [internal.solar_os_osc_monitor_packet]
 reason = "The OSC worker copies accepted packets into an active diagnostic tap before dispatch."
-review = "fc919da3168ab5a976b70feec6f924474b02990874abbcbb1e63b60b6c2227c7"
+review = "0ff4d73dad2b0bc5133399673d98cb97f838a7b39aaa732a44dd84da7a1319f2"
+
+[internal.solar_os_stream_record_schema]
+reason = "Core record schema discovery for OSC and shell composition."
+review = "d66a241c01d0a4e4f31e4343ab4c300e214dcba3286cfdec8e7222141977dc4a"
+
+[internal.solar_os_stream_read_record]
+reason = "Core record snapshot read for the OSC job and stream providers."
+review = "6fcd6c5c2095ed99c2d227f0d727f9305cc2db00c3780753c3107a593478877e"
+
+[internal.solar_os_stream_write_record]
+reason = "Core typed record write under an existing stream writer claim."
+review = "f73836d3c89129188011f122039ace6d973a54bbe8c5173bfa62f09a33e1ddfe"
+
+[internal.solar_os_stream_compose]
+reason = "Core registry lifetime for user-defined scalar compositions."
+review = "549897d48aaf0b33531e555626fc3969c648a3c9a207ae45dfc9b63d2d78f66c"
+
+[internal.solar_os_stream_uncompose]
+reason = "Core registry removal of user-defined scalar compositions."
+review = "338f5854365032018811ea5863b14e62f5abdc5ed8bcb74643a265176bdc823e"

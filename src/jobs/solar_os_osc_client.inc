@@ -39,6 +39,7 @@ const char *solar_os_osc_remote_kind_name(solar_os_osc_remote_kind_t kind)
     case SOLAR_OS_OSC_REMOTE_STREAM: return "stream";
     case SOLAR_OS_OSC_REMOTE_PARAMETER: return "parameter";
     case SOLAR_OS_OSC_REMOTE_PARAMETER_NORMALIZED: return "parameter-normalized";
+    case SOLAR_OS_OSC_REMOTE_RECORD: return "record";
     default: return "?";
     }
 }
@@ -55,7 +56,7 @@ static bool osc_remote_same_config(const solar_os_osc_remote_config_t *a,
     return a->tcp == b->tcp && a->port == b->port && a->kind == b->kind &&
         !strcmp(a->ip, b->ip) && !strcmp(a->source, b->source) &&
         !strcmp(a->address, b->address) && a->interval_ms == b->interval_ms &&
-        a->delta == b->delta && a->send_always == b->send_always && a->edge == b->edge;
+        a->delta == b->delta && a->send_always == b->send_always && a->edge == b->edge && a->layout==b->layout;
 }
 
 esp_err_t solar_os_osc_job_subscribe(const solar_os_osc_remote_config_t *config, uint32_t *id)
@@ -64,14 +65,15 @@ esp_err_t solar_os_osc_job_subscribe(const solar_os_osc_remote_config_t *config,
     if (!config || !id || !config->port ||
         strnlen(config->ip, sizeof(config->ip)) == sizeof(config->ip) ||
         inet_pton(AF_INET, config->ip, &address) != 1 ||
-        (unsigned)config->kind > SOLAR_OS_OSC_REMOTE_PARAMETER_NORMALIZED ||
+        (unsigned)config->kind > SOLAR_OS_OSC_REMOTE_RECORD ||
         !config->source[0] || strnlen(config->source, sizeof(config->source)) == sizeof(config->source) ||
         strnlen(config->address, sizeof(config->address)) == sizeof(config->address) ||
         (config->kind != SOLAR_OS_OSC_REMOTE_BINDING &&
          (!solar_os_osc_address_valid(config->address) || solar_os_osc_management_address(config->address))) ||
         config->interval_ms < 10 || config->interval_ms > 10000 ||
         !isfinite(config->delta) || config->delta < 0 ||
-        config->edge < -1 || config->edge > (int32_t)SOLAR_OS_OSC_EDGE_BOTH)
+        config->edge < -1 || config->edge > (int32_t)SOLAR_OS_OSC_EDGE_BOTH ||
+        (config->layout & ~SOLAR_OS_OSC_RECORD_OPTIONS))
         return ESP_ERR_INVALID_ARG;
     if (!solar_os_lifecycle_enter(&osc_remote_guard)) return ESP_ERR_NO_MEM;
     esp_err_t err = ESP_ERR_INVALID_STATE;
@@ -278,8 +280,9 @@ static esp_err_t osc_remote_send_request(osc_remote_peer_t *peer, const osc_remo
             OSC_CLIENT_STRING(c->source), OSC_CLIENT_STRING(c->address), OSC_CLIENT_INT(c->interval_ms),
             OSC_CLIENT_FLOAT(c->delta), OSC_CLIENT_INT(c->send_always), OSC_CLIENT_INT(c->edge),
             OSC_CLIENT_INT(SOLAR_OS_OSC_LEASE_MS),
+            OSC_CLIENT_INT(c->layout),
         };
-        err = solar_os_osc_message_encode(SOLAR_OS_OSC_SUBSCRIBE, args, 9, packet, sizeof(packet), &bytes);
+        err = solar_os_osc_message_encode(SOLAR_OS_OSC_SUBSCRIBE, args, c->kind==SOLAR_OS_OSC_REMOTE_RECORD?10:9, packet, sizeof(packet), &bytes);
     }
     if (err != ESP_OK) return err;
     if (peer->tcp) {

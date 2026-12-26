@@ -87,12 +87,14 @@ static void osc_parameter_command(solar_os_context_t *ctx, int argc, char **argv
 
 #if SOLAR_OS_PACKAGE_JOB_OSC
 static bool osc_subscription_options(int argc, char **argv, uint32_t *interval,
-                                      float *delta, bool *always, int32_t *edge)
+                                      float *delta, bool *always, int32_t *edge, uint32_t *layout)
 {
     *interval = 20;
     *delta = 0;
-    *always = false;
+    bool record=argc>3 && !strcmp(argv[3],"record");
+    *always = record;
     *edge = -1;
+    *layout=record?(SOLAR_OS_OSC_RECORD_EXPLICIT|SOLAR_OS_OSC_RECORD_DEFAULT):0;
     for (int i = 6; i < argc; ++i) {
         if (!strncmp(argv[i], "rate=", 5)) {
             float rate;
@@ -105,6 +107,16 @@ static bool osc_subscription_options(int argc, char **argv, uint32_t *interval,
         else if (!strcmp(argv[i], "edge=rising")) *edge = SOLAR_OS_OSC_EDGE_RISING;
         else if (!strcmp(argv[i], "edge=falling")) *edge = SOLAR_OS_OSC_EDGE_FALLING;
         else if (!strcmp(argv[i], "edge=both")) *edge = SOLAR_OS_OSC_EDGE_BOTH;
+        else if(record && !strncmp(argv[i],"mask=",5)) {
+            size_t mask;if(!solar_os_shell_parse_size_arg(argv[i]+5,0,SOLAR_OS_OSC_RECORD_FIELDS,&mask))return false;
+            *layout=(*layout&~SOLAR_OS_OSC_RECORD_FIELDS)|(uint32_t)mask;
+        } else if(record && !strncmp(argv[i],"timestamp=",10)) {
+            const char *value=argv[i]+10;*layout&=~(SOLAR_OS_OSC_RECORD_TIME_ARG|SOLAR_OS_OSC_RECORD_TIMETAG);
+            if(!strcmp(value,"arg") || !strcmp(value,"both"))*layout|=SOLAR_OS_OSC_RECORD_TIME_ARG;
+            if(!strcmp(value,"bundle") || !strcmp(value,"both"))*layout|=SOLAR_OS_OSC_RECORD_TIMETAG;
+            if(strcmp(value,"none") && strcmp(value,"arg") && strcmp(value,"bundle") && strcmp(value,"both"))return false;
+        } else if(record && !strcmp(argv[i],"validity=off"))*layout&=~SOLAR_OS_OSC_RECORD_VALIDITY;
+        else if(record && !strcmp(argv[i],"validity=on"))*layout|=SOLAR_OS_OSC_RECORD_VALIDITY;
         else return false;
     }
     return true;
@@ -161,16 +173,17 @@ static void osc_subscribe_command(solar_os_context_t *ctx, int argc, char **argv
     solar_os_osc_remote_config_t config = {0};
     if (argc < 5 || (binding ? argc != 5 : argc < 6) ||
         !osc_parse_destination(argv[2], &destination) ||
-        (!binding && (strcmp(argv[3], "stream") && strcmp(argv[3], "parameter") &&
+        (!binding && (strcmp(argv[3], "stream") && strcmp(argv[3], "record") && strcmp(argv[3], "parameter") &&
                       strcmp(argv[3], "parameter-normalized"))) ||
         strlen(argv[4]) >= sizeof(config.source) ||
         (!binding && !solar_os_osc_address_valid(argv[5])) ||
         !osc_subscription_options(argc, argv, &config.interval_ms, &config.delta,
-            &config.send_always, &config.edge)) {
-        solar_os_shell_io_writeln(io, "osc subscribe <host:port> binding <name> | stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]");
+            &config.send_always, &config.edge,&config.layout)) {
+        solar_os_shell_io_writeln(io, "osc subscribe <host:port> binding <name> | stream|record|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]");
         return;
     }
     config.kind = binding ? SOLAR_OS_OSC_REMOTE_BINDING :
+        !strcmp(argv[3], "record") ? SOLAR_OS_OSC_REMOTE_RECORD :
         !strcmp(argv[3], "stream") ? SOLAR_OS_OSC_REMOTE_STREAM :
         !strcmp(argv[3], "parameter") ? SOLAR_OS_OSC_REMOTE_PARAMETER :
         SOLAR_OS_OSC_REMOTE_PARAMETER_NORMALIZED;

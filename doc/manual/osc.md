@@ -11,7 +11,7 @@ packages_any = ["service_osc", "job_osc"]
 
 SolarOS implements a bounded OSC 1.0 subset over IPv4 UDP or TCP. It accepts exact
 addresses for live native application parameters and explicitly bound scalar
-stream sinks. It sends named stream, event-stream, parameter or normalized-control
+stream sinks and complete typed record sinks. It sends named stream, record, event-stream, parameter or normalized-control
 bindings to one configured target and serves independent runtime subscriptions
 to requesting clients.
 
@@ -67,11 +67,55 @@ linear or logarithmic curve, and step quantization. Synth and Funcgen publish
 their parameters only while they are running, so a write to a closed
 application increments the `unknown` counter.
 
-Immediate OSC bundles are accepted with at most two bundle levels and eight
-messages or mapped updates per packet. Future timetags, address patterns, blobs, MIDI values,
-automatic echo, OSCQuery, and scheduled execution are unsupported.
+OSC bundles are accepted with at most two bundle levels and eight messages
+or mapped updates per packet. UTC timetags carry acquisition time for telemetry;
+commands are applied at local receipt without scheduled execution. Address patterns,
+blobs, MIDI values, automatic echo and OSCQuery are unsupported.
 Packets are limited to 512 bytes and accepted traffic is limited to 100 packets
 per second.
+
+## Composed records
+
+Record streams publish a schema of ordered named fields, each with a type and
+unit. A read produces one source timestamp and a validity mask, with bit zero
+corresponding to the first field. The robot and IMU providers expose records
+such as `diff_drive.base.odom`, `diff_drive.base.twist`, `robot.joints` and
+`imu.imu0`. The paired drive command sink is `diff_drive.base.cmd_vel`.
+
+```text
+stream schema diff_drive.base.odom
+osc query xiao:9000 records imu.imu0
+osc bind odometry publisher diff_drive.base.odom /base/odom rate=20
+osc subscribe xiao:9000 record diff_drive.base.odom /base/odom rate=20
+osc bind drive subscriber diff_drive.base.cmd_vel /base/cmd_vel
+```
+
+A record binding or subscription sends all schema fields in order by default,
+preceded by the source uptime in microseconds (`h`, signed int64) and a validity
+mask (`i`). Invalid fields carry zero with their validity bit clear. When the
+system UTC clock is available, a bundle NTP timetag marks the source sample time;
+otherwise the bundle timetag is immediate. `timestamp=none|arg|bundle|both`
+selects timestamp representation and `validity=off` omits the validity argument
+(only complete valid samples are emitted). `mask=N` selects the field bits in
+schema order; zero selects all. Validity bits in a projected layout correspond
+to the selected field order. `send=change` compares selected values and validity,
+excluding timestamps; the normal `rate=` and `delta=` options apply.
+
+Users can register their own scalar composition on the device:
+
+```text
+stream compose navigation x=diff_drive.base.odom.x y=diff_drive.base.odom.y yaw=diff_drive.base.odom.yaw
+stream schema navigation
+osc bind nav publisher navigation /nav timestamp=none validity=off rate=10
+stream uncompose navigation
+```
+
+Delete a binding with `osc unbind nav` when it is no longer needed. A user
+composition samples each source in sequence and timestamps the composition
+itself. Native default odometry and IMU records read one provider snapshot.
+The paired command sink accepts both values in one message and commits them
+under one local command timestamp. The legacy scalar leaves under `cmd_vel`
+remain independently writable.
 
 ## Incoming stream bindings
 
@@ -79,8 +123,8 @@ Map an exact OSC address and a zero-based argument index to a writable float32
 scalar stream:
 
 ```text
-osc bind base-linear receive diff_drive.base.cmd_linear /base/cmd_vel arg=0
-osc bind base-angular receive diff_drive.base.cmd_angular /base/cmd_vel arg=1
+osc bind base-linear subscriber diff_drive.base.cmd_vel.linear /base/cmd_vel arg=0
+osc bind base-angular subscriber diff_drive.base.cmd_vel.angular /base/cmd_vel arg=1
 job start osc listen=9000 peer=192.168.1.50
 ```
 
@@ -171,7 +215,7 @@ and retries UDP queries on timeout. Ctrl+C cancels the command.
 | `/solaros/query/subscriptions` | `,ii` or `,is` | request ID, index or decimal subscription ID string | `/solaros/reply/subscriptions` |
 
 The node reply has tags `,iisii` and contains the echoed request ID,
-registry query version (currently 2), hostname, stream count and parameter
+registry query version (currently 3), hostname, stream count and parameter
 count. All resource listing replies begin with three int32 values.
 These are the echoed request ID, the queried index (−1 for a named lookup)
 and the current registry count. A missing entry returns just these three
@@ -401,12 +445,12 @@ job start osc listen=9000 target=192.168.1.50:9001
 Bindings have stable semantic names and user-selected OSC addresses:
 
 ```text
-osc bind ambient stream temperature /room/temperature rate=2 delta=0.1
-osc bind voltage stream battery /device/battery rate=1 delta=0.01
+osc bind ambient publisher temperature /room/temperature rate=2 delta=0.1
+osc bind voltage publisher battery /device/battery rate=1 delta=0.01
 osc bind cutoff-out control cutoff /surface/cutoff
 osc bind cutoff-feedback parameter synth.filter.cutoff /synth/cutoff
 osc bind mix-feedback parameter-normalized synth.osc2.mix /synth/mix
-osc bind button stream gpio17 /surface/button edge=both
+osc bind button publisher gpio17 /surface/button edge=both
 ```
 
 Scalar streams and parameters send a float32 in their native unit. The
@@ -530,10 +574,10 @@ osc unsubscribe <subscription-id>
 osc monitor [address]
 osc hz <address> [window=seconds]
 osc bind <name> parameter|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change|always]
-osc bind <name> stream <stream> <address> [rate=hz] [delta=value] [send=change|always]
-osc bind <name> stream <event-stream> <address> edge=rising|falling|both [rate=hz]
+osc bind <name> publisher <stream> <address> [rate=hz] [delta=value] [send=change|always]
+osc bind <name> publisher <event-stream> <address> edge=rising|falling|both [rate=hz]
 osc bind <name> control <control> <address> [rate=hz] [send=change|always]
-osc bind <name> receive <scalar-sink> <address> [arg=0..7]
+osc bind <name> subscriber <scalar-sink> <address> [arg=0..7]
 osc unbind <name>
 osc clear
 ```

@@ -6,7 +6,7 @@
 
 #include "esp_err.h"
 
-#define SOLAR_OS_STREAM_MAX 40
+#define SOLAR_OS_STREAM_MAX 48
 #define SOLAR_OS_STREAM_ID_MAX 48
 #define SOLAR_OS_STREAM_PROVIDER_MAX 20
 #define SOLAR_OS_STREAM_DEVICE_MAX 16
@@ -17,6 +17,8 @@
 #define SOLAR_OS_STREAM_CSV_HEADER_MAX 96
 #define SOLAR_OS_STREAM_CSV_LINE_MAX 256
 #define SOLAR_OS_STREAM_CHANGE_KEY_MAX 96
+#define SOLAR_OS_STREAM_RECORD_FIELDS_MAX 16
+#define SOLAR_OS_STREAM_RECORD_FIELD_NAME_MAX 40
 
 typedef enum {
     SOLAR_OS_STREAM_TYPE_SCALAR,
@@ -24,6 +26,7 @@ typedef enum {
     SOLAR_OS_STREAM_TYPE_BYTES,
     SOLAR_OS_STREAM_TYPE_AUDIO,
     SOLAR_OS_STREAM_TYPE_VIDEO,
+    SOLAR_OS_STREAM_TYPE_RECORD,
 } solar_os_stream_type_t;
 
 typedef enum {
@@ -173,6 +176,28 @@ typedef struct {
     float value;
     uint64_t uptime_ms; /* Acquisition time, not time of reading a cached value. */
 } solar_os_stream_scalar_sample_t;
+
+/* A record has a stable schema and one timestamp for the provider snapshot.
+ * Optional fields are indicated by a validity bit per schema index. */
+typedef struct {
+    char name[SOLAR_OS_STREAM_RECORD_FIELD_NAME_MAX];
+    char unit[SOLAR_OS_STREAM_UNIT_MAX];
+    char type; /* f32 ('f') or i32 ('i') */
+} solar_os_stream_record_field_t;
+typedef struct {
+    uint32_t count;
+    solar_os_stream_record_field_t fields[SOLAR_OS_STREAM_RECORD_FIELDS_MAX];
+} solar_os_stream_record_schema_t;
+typedef union { float real; int32_t integer; } solar_os_stream_record_value_t;
+typedef struct {
+    uint64_t timestamp_us;
+    uint32_t valid;
+    solar_os_stream_record_value_t values[SOLAR_OS_STREAM_RECORD_FIELDS_MAX];
+} solar_os_stream_record_t;
+typedef esp_err_t (*solar_os_stream_read_record_fn)(void *user,
+    const solar_os_stream_read_options_t *options, solar_os_stream_record_t *record);
+typedef esp_err_t (*solar_os_stream_write_record_fn)(void *user,
+    solar_os_stream_handle_t *handle, const solar_os_stream_record_t *record);
 /* Optional local scalar-command envelope. A sink checks this monotonic
  * deadline after any blocking status acquisition and before actuation. */
 typedef struct {
@@ -211,6 +236,11 @@ typedef struct {
     /* Optional non-consuming observation alongside an exclusive owner.
      * Preserve the producer's acquisition time and estimator state. */
     solar_os_stream_read_scalar_sample_fn observe_scalar_sample;
+    /* Schema storage remains valid and immutable while registered. A record
+     * view may also supplement an existing typed byte stream. */
+    const solar_os_stream_record_schema_t *record_schema;
+    solar_os_stream_read_record_fn read_record;
+    solar_os_stream_write_record_fn write_record;
     void *user;
 } solar_os_stream_driver_t;
 
@@ -222,6 +252,12 @@ esp_err_t solar_os_stream_read_scalar_sample(solar_os_stream_handle_t *handle,
  * NOT_SUPPORTED means a normal source handle is required instead. */
 esp_err_t solar_os_stream_observe_scalar_sample(const char *id,
     const solar_os_stream_read_options_t *options, solar_os_stream_scalar_sample_t *sample);
+esp_err_t solar_os_stream_record_schema(const char *id, solar_os_stream_record_schema_t *schema);
+esp_err_t solar_os_stream_read_record(const char *id, const solar_os_stream_read_options_t *options,
+    solar_os_stream_record_t *record);
+esp_err_t solar_os_stream_write_record(solar_os_stream_handle_t *handle, const solar_os_stream_record_t *record);
+esp_err_t solar_os_stream_compose(const char *id, size_t count, const char *const *fields, const char *const *sources);
+esp_err_t solar_os_stream_uncompose(const char *id);
 esp_err_t solar_os_stream_register(const solar_os_stream_driver_t *driver);
 /* Publish the related endpoints together when every ID and slot is available. */
 esp_err_t solar_os_stream_register_many(const solar_os_stream_driver_t *drivers, size_t count);

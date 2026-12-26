@@ -1123,6 +1123,7 @@
     "SOLAR_OS_NATIVE_STREAM_MIXED": "3U",
     "SOLAR_OS_NATIVE_STREAM_PROVIDER_ABI": "1U",
     "SOLAR_OS_NATIVE_STREAM_PROVIDER_SERVICE": "\"stream.provider\"",
+    "SOLAR_OS_NATIVE_STREAM_RECORD": "5U",
     "SOLAR_OS_NATIVE_STREAM_SCALAR": "0U",
     "SOLAR_OS_NATIVE_STREAM_SERVICE": "\"stream\"",
     "SOLAR_OS_NATIVE_STREAM_SHARED": "0U",
@@ -1253,6 +1254,7 @@
     "SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED": "3U",
     "SOLAR_OS_OSC_SOURCE_STREAM": "0U",
     "SOLAR_OS_OSC_VALUE_EVENT": "1U",
+    "SOLAR_OS_OSC_VALUE_RECORD": "2U",
     "SOLAR_OS_OSC_VALUE_SCALAR": "0U",
     "SOLAR_OS_OTA_ARTIFACT_URL_MAX": "220",
     "SOLAR_OS_OTA_AVAILABLE_FLAVOR_MAX": "32",
@@ -1296,6 +1298,7 @@
     "SOLAR_OS_RADIO_SYNC_WORD_MAX": "8",
     "SOLAR_OS_ROBOT_ABI": "3U",
     "SOLAR_OS_ROBOT_JOINT_API_SIZE": "offsetof ( solar_os_robot_api_v3_t , model_load )",
+    "SOLAR_OS_ROBOT_JOINT_COMMAND_API_SIZE": "offsetof ( solar_os_robot_api_v3_t , joint_position_output )",
     "SOLAR_OS_ROBOT_JOINT_MAX": "8U",
     "SOLAR_OS_ROBOT_JOINT_NAME_MAX": "24U",
     "SOLAR_OS_ROBOT_LIBRARY": "\"robot\"",
@@ -8679,7 +8682,9 @@
         "int ( * diff_drive_close ) ( uint32_t )",
         "int ( * model_device ) ( uint32_t , uint32_t , solar_os_robot_model_device_t * )",
         "int ( * model_device_frame ) ( uint32_t , const char * , char * , size_t )",
-        "int ( * joint_command_input ) ( uint32_t , bool ( * ) ( void * , float * , uint64_t * ) , void * )"
+        "int ( * joint_command_input ) ( uint32_t , bool ( * ) ( void * , float * , uint64_t * ) , void * )",
+        "int ( * joint_position_output ) ( uint32_t , void ( * ) ( void * , float , uint64_t , uint64_t ) , void * )",
+        "int ( * joint_state_output ) ( uint32_t , void ( * ) ( void * , float , float , bool , uint64_t , uint64_t ) , void * )"
       ]
     },
     "solar_os_robot_diff_drive_command_t": {

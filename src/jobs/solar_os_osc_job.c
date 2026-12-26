@@ -219,26 +219,16 @@ static esp_err_t osc_read_source(const solar_os_osc_binding_info_t *binding,
     return err;
 }
 
-static void osc_send_binding(const solar_os_osc_binding_info_t *binding,
-                             uint64_t now_ms,
-                             float value,
-                             bool send_integer)
+static esp_err_t osc_send_binding_packet(const solar_os_osc_binding_info_t *binding,uint64_t now_ms,
+                                    const uint8_t *packet,size_t packet_len,esp_err_t err)
 {
-    uint8_t packet[128];
-    size_t packet_len = 0U;
-    esp_err_t err = send_integer ?
-        solar_os_osc_encode_int(binding->config.address,
-                                value != 0.0f ? 1 : 0,
-                                packet, sizeof(packet), &packet_len) :
-        solar_os_osc_encode_float(binding->config.address, value,
-                                  packet, sizeof(packet), &packet_len);
     if (err == ESP_OK && osc_job.target_host[0] == '\0') {
         err = ESP_ERR_INVALID_STATE;
     }
     if (err == ESP_OK && osc_job.tcp_mode) {
         err = osc_tcp_send_binding(binding->id, now_ms, packet, packet_len);
         /* Accepted frames report success or failure when the TCP send finishes. */
-        if (err == ESP_OK) return;
+        if (err == ESP_OK) return ESP_OK;
     }
     if (err == ESP_OK) {
         const struct sockaddr_in target = {
@@ -259,6 +249,71 @@ static void osc_send_binding(const solar_os_osc_binding_info_t *binding,
         osc_job.outbound_failures++;
         osc_job.last_error = err;
     }
+    return err;
+}
+
+static void osc_send_binding(const solar_os_osc_binding_info_t *binding,uint64_t now_ms,float value,bool send_integer)
+{
+    uint8_t packet[128];size_t bytes=0;
+    esp_err_t err=send_integer?solar_os_osc_encode_int(binding->config.address,value!=0,packet,sizeof(packet),&bytes):
+        solar_os_osc_encode_float(binding->config.address,value,packet,sizeof(packet),&bytes);
+    osc_send_binding_packet(binding,now_ms,packet,bytes,err);
+}
+
+typedef struct {
+    uint32_t id;
+    bool sent;
+    solar_os_stream_record_t last;
+} osc_record_cache_t;
+static EXT_RAM_BSS_ATTR osc_record_cache_t osc_record_bindings[SOLAR_OS_OSC_BINDING_MAX];
+
+static esp_err_t osc_record_packet(const solar_os_osc_binding_config_t *c,const char *source,
+    osc_record_cache_t *cache,uint8_t *packet,size_t *bytes,solar_os_stream_record_t *sample,bool *send)
+{
+    solar_os_stream_record_schema_t schema;
+    esp_err_t err=solar_os_stream_record_schema(source,&schema);
+    if(err!=ESP_OK)return err;
+    uint32_t flags=c->argument & SOLAR_OS_OSC_RECORD_EXPLICIT?c->argument:SOLAR_OS_OSC_RECORD_DEFAULT;
+    uint32_t all=(1u<<schema.count)-1u,selected=flags & SOLAR_OS_OSC_RECORD_FIELDS;
+    if(!selected)selected=all;
+    if(selected & ~all)return ESP_ERR_INVALID_ARG;
+    const solar_os_stream_read_options_t options={.window_ms=c->interval_ms,.timeout_ms=c->interval_ms};
+    err=solar_os_stream_read_record(source,&options,sample);if(err!=ESP_OK)return err;
+    *send=c->send_always || !cache->sent || ((sample->valid^cache->last.valid)&selected)!=0;
+    for(unsigned i=0;!(*send) && i<schema.count;++i) {
+        if(!(selected & sample->valid & (1u<<i)))continue;
+        if(schema.fields[i].type=='i') *send=sample->values[i].integer!=cache->last.values[i].integer;
+        else *send=fabsf(sample->values[i].real-cache->last.values[i].real)>c->delta;
+    }
+    if(!*send)return ESP_OK;
+    solar_os_osc_query_arg_t args[SOLAR_OS_STREAM_RECORD_FIELDS_MAX+2];unsigned count=0;
+    if(flags&SOLAR_OS_OSC_RECORD_TIME_ARG)args[count++]=(solar_os_osc_query_arg_t){.type='h',.integer64=(int64_t)sample->timestamp_us};
+    uint32_t valid=0;unsigned offset=0;
+    for(unsigned i=0;i<schema.count;++i)if(selected&(1u<<i)) {
+        if(sample->valid&(1u<<i))valid|=1u<<offset;
+        offset++;
+    }
+    if(flags&SOLAR_OS_OSC_RECORD_VALIDITY)args[count++]=(solar_os_osc_query_arg_t){.type='i',.integer=(int32_t)valid};
+    else if(valid!=((1u<<offset)-1u))return ESP_ERR_TIMEOUT;
+    for(unsigned i=0;i<schema.count;++i)if(selected&(1u<<i)) {
+        solar_os_osc_query_arg_t arg={.type=schema.fields[i].type};
+        if(sample->valid&(1u<<i)) {
+            if(arg.type=='i')arg.integer=sample->values[i].integer;else arg.real=sample->values[i].real;
+        }
+        args[count++]=arg;
+    }
+    unsigned prefix=flags&SOLAR_OS_OSC_RECORD_TIMETAG?20:0;
+    err=solar_os_osc_message_encode(c->address,args,count,packet+prefix,SOLAR_OS_OSC_PACKET_MAX-prefix,bytes);
+    if(err!=ESP_OK || !prefix)return err;
+    uint64_t epoch_ms,now=solar_os_time_uptime_ms(),stamp=sample->timestamp_us/1000;
+    uint64_t tag=1;
+    if(stamp<=now && solar_os_time_get_utc_epoch_ms(&epoch_ms)==ESP_OK && epoch_ms>=now-stamp) {
+        epoch_ms-=now-stamp;
+        tag=((epoch_ms/1000+2208988800ULL)<<32)|((epoch_ms%1000)<<32)/1000;
+    }
+    memcpy(packet,"#bundle\0",8);osc_write_u32(packet+8,(uint32_t)(tag>>32));osc_write_u32(packet+12,(uint32_t)tag);
+    osc_write_u32(packet+16,(uint32_t)*bytes);*bytes+=prefix;
+    return ESP_OK;
 }
 
 static void osc_sample_bindings(uint64_t now_ms)
@@ -269,6 +324,24 @@ static void osc_sample_bindings(uint64_t now_ms)
         solar_os_osc_binding_info_t binding;
         if (!solar_os_osc_binding_get(i, &binding) ||
             !solar_os_osc_binding_due(&binding, now_ms)) {
+            continue;
+        }
+        if(binding.config.value_type==SOLAR_OS_OSC_VALUE_RECORD) {
+            if(binding.config.direction!=SOLAR_OS_OSC_SEND)continue;
+            osc_record_cache_t *cache=&osc_record_bindings[i];
+            if(cache->id!=binding.id)*cache=(osc_record_cache_t){.id=binding.id};
+            uint8_t packet[SOLAR_OS_OSC_PACKET_MAX];size_t bytes=0;bool send=false;
+            solar_os_stream_record_t sample;
+            esp_err_t err=osc_record_packet(&binding.config,binding.config.source,cache,packet,&bytes,&sample,&send);
+            if(err!=ESP_OK) { cache->sent=false;solar_os_osc_binding_note_error(binding.id,now_ms,err,false);++osc_job.source_failures;continue; }
+            bool ignored,integer;
+            (void)solar_os_osc_binding_prepare(binding.id,now_ms,0,&ignored,&integer);
+            if(send) {
+                if(osc_send_binding_packet(&binding,now_ms,packet,bytes,ESP_OK)==ESP_OK) {
+                    cache->last=sample;cache->sent=true;
+                }
+            }
+            if(osc_tcp_target_pending())break;
             continue;
         }
         float value = 0.0f;

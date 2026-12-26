@@ -15,6 +15,7 @@ typedef enum {
     SOLAR_OS_OSC_REMOTE_STREAM,
     SOLAR_OS_OSC_REMOTE_PARAMETER,
     SOLAR_OS_OSC_REMOTE_PARAMETER_NORMALIZED,
+    SOLAR_OS_OSC_REMOTE_RECORD,
 } solar_os_osc_remote_kind_t;
 
 typedef struct {
@@ -28,6 +29,7 @@ typedef struct {
     float delta;
     bool send_always;
     int32_t edge;
+    uint32_t layout;
 } solar_os_osc_remote_config_t;
 
 typedef struct {

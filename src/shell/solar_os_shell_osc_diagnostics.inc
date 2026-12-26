@@ -68,6 +68,7 @@ static void osc_print_message(solar_os_shell_io_t *io, const char *peer, uint16_
         case 's': osc_print_string(io, a->string); break;
         case 'f': solar_os_shell_io_printf(io, " %.6g", (double)a->real); break;
         case 'i': solar_os_shell_io_printf(io, " %" PRId32, a->integer); break;
+        case 'h': solar_os_shell_io_printf(io, " %" PRId64, a->integer64); break;
         case 'T': solar_os_shell_io_printf(io, " true"); break;
         case 'F': solar_os_shell_io_printf(io, " false"); break;
         }
