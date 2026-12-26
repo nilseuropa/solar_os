@@ -15,7 +15,9 @@
 #include "solar_os_power.h"
 
 #define SY6970_DEVICE_MAX 2U
-#define SY6970_ADDRESS 0x6BU
+/* The SY6970 answers at 0x6A on this board; 0x6B is the BQ25896's address
+ * (confirmed by I2C probe on the T-Deck Max). */
+#define SY6970_ADDRESS 0x6AU
 
 typedef struct {
     bool active;
