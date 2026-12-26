@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "esp_err.h"
+#include "esp_wifi_types.h"
 #include "solar_os_keys.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
@@ -55,6 +56,7 @@ typedef struct {
     wifi_tui_view_t view;
     size_t selected;
     char status[WIFI_TUI_STATUS_MAX];
+    bool attempt; /* a station attempt whose failure the footer reports */
     solar_os_wifi_ap_t scan_aps[SOLAR_OS_WIFI_SCAN_MAX_RESULTS];
     size_t scan_count;
     bool scan_valid;
@@ -97,6 +99,50 @@ static size_t wifi_tui_visible_width(size_t cols, size_t start_col)
 static void wifi_tui_set_status(const char *status)
 {
     strlcpy(wifi_tui.status, status != NULL ? status : "", sizeof(wifi_tui.status));
+    wifi_tui.attempt = false;
+}
+
+/* The station row shows progress; the footer reports a failure from live
+ * status, so neither can go stale. */
+static void wifi_tui_follow_attempt(void)
+{
+    wifi_tui_set_status("");
+    wifi_tui.attempt = true;
+}
+
+static void wifi_tui_attempt_failure(const solar_os_wifi_status_t *status,
+                                     char *buffer,
+                                     size_t buffer_len)
+{
+    buffer[0] = '\0';
+    if (status->state == SOLAR_OS_WIFI_STATE_CONNECTED) {
+        wifi_tui.attempt = false;
+    } else if (status->state == SOLAR_OS_WIFI_STATE_FAILED) {
+        strlcpy(buffer, "connect failed", buffer_len);
+    } else if (status->state == SOLAR_OS_WIFI_STATE_DISCONNECTED) {
+        const char *reason;
+        switch (status->disconnect_reason) {
+        case WIFI_REASON_ASSOC_LEAVE: /* we left the network, nothing failed */
+            return;
+        case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+        case WIFI_REASON_AUTH_FAIL:
+        case WIFI_REASON_HANDSHAKE_TIMEOUT:
+            reason = "check the password";
+            break;
+        case WIFI_REASON_NO_AP_FOUND:
+            reason = "network not found";
+            break;
+        case WIFI_REASON_NO_AP_FOUND_W_COMPATIBLE_SECURITY:
+        case WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD:
+            reason = "security mismatch";
+            break;
+        default:
+            snprintf(buffer, buffer_len, "connect failed: reason %u",
+                     (unsigned)status->disconnect_reason);
+            return;
+        }
+        snprintf(buffer, buffer_len, "connect failed: %s", reason);
+    }
 }
 
 static void wifi_tui_repeater_value(const solar_os_wifi_status_t *status,
@@ -383,7 +429,12 @@ static void wifi_tui_draw_main(bool show_divider)
     }
 
     if (rows > 1) {
-        solar_os_tui_draw_footer(&wifi_tui.tui, wifi_tui.status,
+        char failure[WIFI_TUI_STATUS_MAX] = "";
+        if (wifi_tui.attempt) {
+            wifi_tui_attempt_failure(&status, failure, sizeof(failure));
+        }
+        solar_os_tui_draw_footer(&wifi_tui.tui,
+                                 failure[0] != '\0' ? failure : wifi_tui.status,
                                  "arrows select/change  enter apply  esc exits");
     }
 
@@ -693,9 +744,8 @@ static void wifi_tui_connect_selected(void)
     memset(&wifi_tui.password_input, 0, sizeof(wifi_tui.password_input));
 
     if (err == ESP_OK) {
-        /* The station row tracks the attempt; a fixed footer would go stale. */
         wifi_tui.view = WIFI_TUI_VIEW_MAIN;
-        wifi_tui_set_status("");
+        wifi_tui_follow_attempt();
     } else {
         char message[WIFI_TUI_STATUS_MAX];
         snprintf(message, sizeof(message), "connect failed: %s", solar_os_shell_error_text(err));
@@ -856,7 +906,7 @@ static void wifi_tui_start_radio(void)
 
     err = solar_os_wifi_connect_saved();
     if (err == ESP_OK) {
-        wifi_tui_set_status("");
+        wifi_tui_follow_attempt();
     } else if (err == ESP_ERR_NOT_FOUND) {
         wifi_tui_set_status("radio on");
     } else {
@@ -883,7 +933,7 @@ static void wifi_tui_apply_selected(void)
     case WIFI_TUI_STATION: {
         const esp_err_t err = solar_os_wifi_connect_saved();
         if (err == ESP_OK) {
-            wifi_tui_set_status("");
+            wifi_tui_follow_attempt();
         } else if (err == ESP_ERR_NOT_FOUND) {
             wifi_tui_set_status("no saved station");
         } else {

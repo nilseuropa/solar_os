@@ -1,5 +1,5 @@
-/* Drive the production Wi-Fi TUI and check that its footer never keeps a
- * progress message after the station has moved on. */
+/* Drive the production Wi-Fi TUI and check that its footer reports a failed
+ * attempt and never keeps a message after the station has moved on. */
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -181,9 +181,54 @@ static void check(const char *route, wifi_tui_item_t item, bool scans, bool conn
 
     wifi.connected = wifi.has_ip = connects;
     wifi.state = connects ? SOLAR_OS_WIFI_STATE_CONNECTED : SOLAR_OS_WIFI_STATE_DISCONNECTED;
+    wifi.disconnect_reason = connects ? 0U : WIFI_REASON_NO_AP_FOUND;
     strcpy(wifi.ip, connects ? "192.0.2.10" : "");
     tick();
-    expect(route, connects ? "home 192.0.2.10" : "disconnected", HELP);
+    expect(route, connects ? "home 192.0.2.10" : "disconnected",
+           connects ? HELP : "connect failed: network not found");
+}
+
+static void check_reason(solar_os_wifi_state_t state, uint8_t reason, const char *want_footer)
+{
+    wifi.state = state;
+    wifi.disconnect_reason = reason;
+    tick();
+    if (strcmp(footer, want_footer) != 0) {
+        fprintf(stderr, "reason %u: footer \"%s\" (want \"%s\")\n",
+                (unsigned)reason, footer, want_footer);
+        exit(1);
+    }
+}
+
+static void check_failures(void)
+{
+    const solar_os_wifi_state_t down = SOLAR_OS_WIFI_STATE_DISCONNECTED;
+    state_after_connect = SOLAR_OS_WIFI_STATE_CONNECTING;
+    begin(WIFI_TUI_STATION);
+    /* Leaving the previous network is not a failure of the new attempt. */
+    check_reason(down, WIFI_REASON_ASSOC_LEAVE, HELP);
+    check_reason(down, WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT, "connect failed: check the password");
+    check_reason(down, WIFI_REASON_AUTH_FAIL, "connect failed: check the password");
+    check_reason(down, WIFI_REASON_HANDSHAKE_TIMEOUT, "connect failed: check the password");
+    check_reason(down, WIFI_REASON_NO_AP_FOUND_IN_AUTHMODE_THRESHOLD,
+                 "connect failed: security mismatch");
+    check_reason(down, WIFI_REASON_ASSOC_TOOMANY, "connect failed: reason 5");
+    check_reason(SOLAR_OS_WIFI_STATE_FAILED, 0U, "connect failed");
+
+    /* An automatic retry replaces the message, also when it succeeds. */
+    check_reason(SOLAR_OS_WIFI_STATE_CONNECTING, WIFI_REASON_AUTH_FAIL, HELP);
+    check_reason(down, WIFI_REASON_AUTH_FAIL, "connect failed: check the password");
+    check_reason(SOLAR_OS_WIFI_STATE_CONNECTED, 0U, HELP);
+    /* The attempt is over, so losing the link later is not its failure. */
+    check_reason(down, WIFI_REASON_BEACON_TIMEOUT, HELP);
+
+    /* Moving to another row clears the message, like any other one. */
+    begin(WIFI_TUI_STATION);
+    check_reason(down, WIFI_REASON_AUTH_FAIL, "connect failed: check the password");
+    solar_os_event_t event = {.type = SOLAR_OS_EVENT_CHAR};
+    event.data.ch = SOLAR_OS_KEY_DOWN;
+    assert(wifi_tui_event(NULL, &event));
+    assert(!strcmp(footer, HELP));
 }
 
 int main(void)
@@ -197,6 +242,8 @@ int main(void)
             check("radio row", WIFI_TUI_RADIO, scans, connects);
         }
     }
+
+    check_failures();
 
     /* An attempt that cannot start is a result, so it stays on screen. */
     connect_result = ESP_FAIL;
