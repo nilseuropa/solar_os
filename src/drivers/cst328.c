@@ -187,22 +187,36 @@ static esp_err_t normal_mode_sequence(void)
 /* Probe order and framing follow LilyGO's production HynTouch driver. */
 static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
 {
-    /* Per Phone-OS on this board: identify by reading the info block while the
-     * chip is still in its bootloader, and only send the leave-bootloader
-     * sequence after the 0xCACA signature is confirmed. Sending it first
-     * breaks identification. */
+    /* Factory cst66xx identify, verbatim: every attempt first runs the full
+     * normal-mode entry (leave-bootloader twice, then the three mode
+     * commands), then reads the info block. A chip put into boot mode by the
+     * attach-time reset only answers the 0xCACA signature after the mode
+     * entry; identify-then-exit-boot (Phone-OS order) only works when the
+     * chip was never reset. */
+    const uint8_t disable_lp[4] = {0xD0, 0x00, 0x04, 0x00};
+    const uint8_t mode_a[4] = {0xD0, 0x00, 0x00, 0x00};
+    const uint8_t mode_b[4] = {0xD0, 0x00, 0x0C, 0x00};
+    const uint8_t mode_c[4] = {0xD0, 0x00, 0x01, 0x00};
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
-    const uint8_t leave_bootloader[4] = {0xD0, 0x00, 0x04, 0x00};
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
-        uint8_t data[CST3530_INFO_BYTES] = {0};
-        esp_err_t err = command_read(info, sizeof(info), data, sizeof(data));
-        if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
-            *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
-            *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
-            return normal_mode_sequence();
+        esp_err_t err = command_write(disable_lp, sizeof(disable_lp));
+        vTaskDelay(pdMS_TO_TICKS(1));
+        if (err == ESP_OK) err = command_write(disable_lp, sizeof(disable_lp));
+        vTaskDelay(pdMS_TO_TICKS(1));
+        if (err == ESP_OK) err = command_write(mode_a, sizeof(mode_a));
+        if (err == ESP_OK) err = command_write(mode_b, sizeof(mode_b));
+        if (err == ESP_OK) err = command_write(mode_c, sizeof(mode_c));
+        if (err == ESP_OK) {
+            uint8_t data[CST3530_INFO_BYTES] = {0};
+            err = command_read(info, sizeof(info), data, sizeof(data));
+            if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
+                *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
+                *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
+                return ESP_OK;
+            }
         }
         vTaskDelay(pdMS_TO_TICKS(10));
-        (void)command_write(leave_bootloader, sizeof(leave_bootloader));
+        (void)command_write(disable_lp, sizeof(disable_lp));
     }
     return ESP_ERR_NOT_FOUND;
 }
@@ -340,20 +354,19 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
     ESP_RETURN_ON_ERROR(solar_os_bus_i2c_probe(i2c_bus, address), TAG,
                         "probe failed");
     uint16_t resolution_x = 0, resolution_y = 0, chip_type = 0;
-    /* Probe order: the T-Deck Max part is a cst3xx-family Hynitron (vendor
-     * eng-test and Meck both run the HynTouch cst3xx core). The D0-framed
-     * CST3530/CST66xx probe writes leave-bootloader commands that wedge a
-     * cst3xx part, so it runs last as a fallback. */
-    esp_err_t err = probe_cst3xx(&resolution_x, &resolution_y, &chip_type);
+    /* Probe order mirrors the factory HynTouch driver: the T-Deck Max part is
+     * a CST66xx-family Hynitron (cst66xx is first in the vendor's probe list
+     * and its identify carries the full normal-mode entry). */
+    esp_err_t err = probe_cst3530(&resolution_x, &resolution_y);
     if (err == ESP_OK) {
-        cst328_protocol = CST328_PROTOCOL_CST3XX;
+        cst328_protocol = CST328_PROTOCOL_CST3530;
     } else {
-        err = probe_cst226(&resolution_x, &resolution_y, &chip_type);
+        err = probe_cst3xx(&resolution_x, &resolution_y, &chip_type);
         if (err == ESP_OK) {
-            cst328_protocol = CST328_PROTOCOL_CST226;
+            cst328_protocol = CST328_PROTOCOL_CST3XX;
         } else {
-            err = probe_cst3530(&resolution_x, &resolution_y);
-            if (err == ESP_OK) cst328_protocol = CST328_PROTOCOL_CST3530;
+            err = probe_cst226(&resolution_x, &resolution_y, &chip_type);
+            if (err == ESP_OK) cst328_protocol = CST328_PROTOCOL_CST226;
         }
     }
     if (err != ESP_OK) {
