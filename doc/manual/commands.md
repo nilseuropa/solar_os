@@ -987,6 +987,13 @@ Start the stream consumer before connecting the client. I/O is nonblocking;
 partial writes and backpressure are preserved. A disconnected peer causes an
 I/O error for the current owner. Release and reopen the stream before attaching
 a new peer; a new connection never continues the old owner's protocol session.
+One client can wait for the next owner while another is being served; further
+connection attempts are not answered until that place is free. A waiting client
+that resets its connection is passed over, and so is one that closes without
+sending anything when the owner reads first. An owner that writes first may
+still get an I/O error from it. A client that closes only its sending side can
+still receive. If a client sent data and then closed, the next owner still reads
+that data. Removing the endpoint drops waiting clients.
 
 ### BLE byte streams
 
