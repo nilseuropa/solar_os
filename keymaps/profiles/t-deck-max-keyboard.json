@@ -42,7 +42,7 @@
     {"physical": 31, "name": "Up", "usage": 82},
     {"physical": 32, "name": "Sym", "layer_tap": true},
     {"physical": 33, "name": "Space", "usage": 44},
-    {"physical": 34, "name": "Mic", "usage": 43},
+    {"physical": 34, "name": "Mic"},
     {"physical": 35, "name": "Shift", "usage": 225},
     {"physical": 36, "name": "R4C0"},
     {"physical": 37, "name": "R4C1"},
@@ -83,7 +83,7 @@
     {"physical": 30, "usage": 226},
     {"physical": 31, "usage": 82},
     {"physical": 33, "usage": 44},
-    {"physical": 34, "usage": 43},
+    {"physical": 34, "key": 48},
     {"physical": 35, "usage": 225}
   ]
 }
