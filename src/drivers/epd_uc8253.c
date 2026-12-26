@@ -144,6 +144,8 @@ static esp_err_t power_off(epd_uc8253_t *d)
 {
     TRY(command(d, UC8253_POF, NULL, 0));
     TRY(wait_ready(d));
+    /* POF ends any partial session: the next frame must re-init. */
+    d->controller_ready = false;
     return ESP_OK;
 }
 
@@ -173,8 +175,13 @@ static esp_err_t native_frame(epd_uc8253_t *d, const uint8_t *source, bool parti
     TRY(write_plane(d, UC8253_DTM2, source));
     TRY(command(d, UC8253_DRF, NULL, 0));
     TRY(wait_ready(d));
-    TRY(power_off(d));
-    d->controller_ready = false;
+    /* Partial sessions keep the controller powered and its RAM holding the
+     * presented frame, so the next update is a fast partial. Full refreshes
+     * power off; the idle relax path powers off partial sessions. */
+    if (!partial) {
+        TRY(power_off(d));
+        d->controller_ready = false;
+    }
     if (d->shadow) {
         memcpy(d->shadow, source, EPD_UC8253_BUFFER_BYTES);
         d->shadow_valid = true;
