@@ -178,6 +178,54 @@ static esp_err_t subscription_event(void *user, solar_os_stream_handle_t *handle
     return ESP_OK;
 }
 
+static esp_err_t subscription_record(void *user,const solar_os_stream_read_options_t *options,solar_os_stream_record_t *record)
+{
+    (void)options;record->timestamp_us=UINT64_C(12345678901);record->valid=3;
+    record->values[0].real=*(float *)user;record->values[1].integer=7;return ESP_OK;
+}
+
+static void test_record_subscription(void)
+{
+    memset(&osc_job,0,sizeof(osc_job));
+    struct sockaddr_in listener,client;osc_job.socket_fd=query_test_socket(&listener);
+    int fd=query_test_socket(&client);float value=2.5f;
+    static const solar_os_stream_record_schema_t schema={.count=2,.fields={{"x","m",'f'},{"state","",'i'}}};
+    const solar_os_stream_driver_t driver={.info={.id="pose",.provider="test",.format="record-v1",.type=SOLAR_OS_STREAM_TYPE_RECORD,
+        .direction=SOLAR_OS_STREAM_DIRECTION_SOURCE,.sharing=SOLAR_OS_STREAM_SHARING_SHARED},
+        .record_schema=&schema,.read_record=subscription_record,.user=&value};
+    assert(solar_os_stream_register(&driver)==ESP_OK);
+    uint8_t packet[SOLAR_OS_OSC_PACKET_MAX];size_t bytes;
+    assert(solar_os_osc_query_request(SOLAR_OS_OSC_QUERY_RECORDS,20,1,"pose",packet,sizeof(packet),&bytes)==ESP_OK);
+    assert(solar_os_osc_query_packet(packet,bytes,packet,sizeof(packet),&bytes)==ESP_OK);
+    solar_os_osc_query_reply_t reply;
+    assert(solar_os_osc_query_reply(SOLAR_OS_OSC_QUERY_RECORDS,20,packet,bytes,&reply)==ESP_OK);
+    assert(reply.count==7 && !strcmp(reply.args[4].string,"state") && !strcmp(reply.args[5].string,"i"));
+    now_ms=100;bytes=subscribe_packet(packet,21,"record","pose","/pose",1000);
+    uint32_t id=udp_subscription_request(fd,&client,packet,bytes,21,ESP_OK);assert(id);
+    osc_sample_subscriptions(now_ms);ssize_t received=recv(fd,packet,sizeof(packet),0);assert(received>20);
+    assert(!memcmp(packet,"#bundle\0",8) && osc_read_u32(packet+8)==0 && osc_read_u32(packet+12)==1);
+    const char *address,*types;
+    assert(solar_os_osc_message_decode(packet+20,(size_t)received-20,&address,&types,&reply)==ESP_OK);
+    assert(!strcmp(types,",hifi") && reply.args[0].integer64==INT64_C(12345678901) && reply.args[1].integer==3);
+    assert(reply.args[2].real==2.5f && reply.args[3].integer==7);
+    const solar_os_osc_query_arg_t remove[]={{.type='i',.integer=22},{.type='i',.integer=(int32_t)id}};
+    assert(solar_os_osc_message_encode(SOLAR_OS_OSC_UNSUBSCRIBE,remove,2,packet,sizeof(packet),&bytes)==ESP_OK);
+    assert(udp_subscription_request(fd,&client,packet,bytes,22,ESP_OK)==id);
+    const solar_os_osc_query_arg_t projected[]={
+        {.type='i',.integer=23},{.type='s',.string="record"},{.type='s',.string="pose"},{.type='s',.string="/x"},
+        {.type='i',.integer=100},{.type='f',.real=.01f},{.type='i',.integer=1},{.type='i',.integer=-1},
+        {.type='i',.integer=1000},{.type='i',.integer=SOLAR_OS_OSC_RECORD_EXPLICIT|1},
+    };
+    assert(solar_os_osc_message_encode(SOLAR_OS_OSC_SUBSCRIBE,projected,10,packet,sizeof(packet),&bytes)==ESP_OK);
+    assert(udp_subscription_request(fd,&client,packet,bytes,23,ESP_OK));
+    osc_sample_subscriptions(now_ms);received=recv(fd,packet,sizeof(packet),0);assert(received>0);
+    check_sample(packet,received,"/x",2.5f);
+    now_ms+=1001;osc_subscription_expire(now_ms);
+    assert(osc_subscription_count()==0 && solar_os_stream_unregister("pose")==ESP_OK);
+    close(fd);close(osc_job.socket_fd);
+    puts("OSC record subscription: one snapshot, int64 timestamp, validity and optional layout passed");
+}
+
 static void test_stream_subscription(void)
 {
     memset(&osc_job, 0, sizeof(osc_job));
@@ -654,6 +702,7 @@ int main(void)
     puts("OSC registry replies: actual UDP requester, peer filter, rate limit and malformed query passed");
     test_udp_subscriptions();
     test_stream_subscription();
+    test_record_subscription();
     test_tcp_queries();
     test_tcp_target();
     test_managed_subscriptions(false);

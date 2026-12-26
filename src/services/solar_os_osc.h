@@ -55,12 +55,14 @@ typedef enum {
     SOLAR_OS_OSC_QUERY_PARAMETERS,
     SOLAR_OS_OSC_QUERY_BINDINGS,
     SOLAR_OS_OSC_QUERY_SUBSCRIPTIONS,
+    SOLAR_OS_OSC_QUERY_RECORDS,
 } solar_os_osc_query_kind_t;
 
 typedef struct {
     char type;
     union {
         int32_t integer;
+        int64_t integer64;
         const char *string;
         float real;
     };
@@ -95,6 +97,15 @@ bool solar_os_osc_binding_find(const char *name, solar_os_osc_binding_info_t *in
 #define SOLAR_OS_OSC_REPLY_SUBSCRIPTION_PATH "/solaros/reply/subscriptions"
 #define SOLAR_OS_OSC_SUBSCRIPTION_MAX 16U
 #define SOLAR_OS_OSC_LEASE_MS 15000U
+/* Record layouts select schema fields in their declared order. An omitted
+ * layout defaults to all fields, source uptime, validity and UTC timetag. */
+#define SOLAR_OS_OSC_RECORD_FIELDS 0xffffu
+#define SOLAR_OS_OSC_RECORD_TIME_ARG (1u<<16)
+#define SOLAR_OS_OSC_RECORD_TIMETAG (1u<<17)
+#define SOLAR_OS_OSC_RECORD_VALIDITY (1u<<18)
+#define SOLAR_OS_OSC_RECORD_DEFAULT (SOLAR_OS_OSC_RECORD_TIME_ARG | SOLAR_OS_OSC_RECORD_TIMETAG | SOLAR_OS_OSC_RECORD_VALIDITY)
+#define SOLAR_OS_OSC_RECORD_EXPLICIT (1u<<30)
+#define SOLAR_OS_OSC_RECORD_OPTIONS (SOLAR_OS_OSC_RECORD_FIELDS | SOLAR_OS_OSC_RECORD_DEFAULT | SOLAR_OS_OSC_RECORD_EXPLICIT)
 
 typedef struct {
     uint64_t time_ms;

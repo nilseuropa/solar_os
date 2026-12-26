@@ -24,6 +24,10 @@ typedef struct {
     void *worker;
     bool (*take_command)(void *context, float *target, uint64_t *received_us);
     void *command_context;
+    void (*publish_position)(void *context, float position, uint64_t sample_us, uint64_t valid_until_us);
+    void (*publish_state)(void *context, float position, float velocity, bool velocity_valid,
+                             uint64_t sample_us, uint64_t valid_until_us);
+    void *position_context, *state_context;
     uint64_t last_step_us;
     char servo_name[16];
 } joint_t;
@@ -58,18 +62,24 @@ static void update_model_position(joint_t *a)
     solar_os_robot_model_t *m = a->model ? find_model(a->model) : NULL;
     if (!m) return;
     const solar_os_robot_joint_info_v3_t *s = &a->info;
-    if (s->config.kind == SOLAR_OS_ROBOT_SERVO_POSITION) {
-        (void)solar_os_robot_model_runtime_position(m, s->config.name, s->commanded_position,
-            a->servo_position_applied && !atomic_load(&a->stop), true);
-        return;
-    }
     uint64_t time = now();
-    bool fresh = s->sample_us && time >= s->sample_us &&
-        time - s->sample_us <= (uint64_t)s->config.feedback_timeout_ms * 1000;
-    bool valid = a->controller && !atomic_load(&a->stop) && fresh && s->velocity_valid &&
+    bool servo = s->config.kind == SOLAR_OS_ROBOT_SERVO_POSITION;
+    uint64_t sample_us = servo ? a->last_step_us : s->sample_us;
+    uint64_t valid_until_us = servo ? s->command_expires_us :
+        sample_us + (uint64_t)s->config.feedback_timeout_ms * 1000;
+    bool fresh = sample_us && time >= sample_us && time < valid_until_us;
+    bool valid = !atomic_load(&a->stop) && fresh;
+    if (servo) valid = valid && a->servo_position_applied;
+    else valid = valid && a->controller && s->velocity_valid &&
         (s->state == SOLAR_OS_ROBOT_ACTIVE || s->state == SOLAR_OS_ROBOT_WAITING);
-    (void)solar_os_robot_model_runtime_position(m, s->config.name, s->position, valid,
-        s->position_valid && s->referenced);
+    float position = servo ? s->commanded_position : s->position;
+    bool known = false;
+    (void)solar_os_robot_model_runtime_position(m, s->config.name, position, valid,
+        servo || (s->position_valid && s->referenced), &known);
+    if (a->publish_position)a->publish_position(a->position_context,position,sample_us,known?valid_until_us:0);
+    if (a->publish_state)
+        a->publish_state(a->state_context, position, s->velocity, !servo && s->velocity_valid,
+                            sample_us, known ? valid_until_us : 0);
 }
 static drive_t *find_drive(uint32_t id)
 { for(unsigned i=0;i<SOLAR_OS_ROBOT_MODEL_MAX;++i) if(id && drives[i].id==id) return &drives[i];return NULL; }
@@ -163,6 +173,33 @@ static int joint_command_input(uint32_t id,
     return ret;
 }
 
+static int joint_position_output(uint32_t id,
+    void (*publish)(void *context, float position, uint64_t sample_us, uint64_t valid_until_us), void *context)
+{
+    if (!publish) return ARG;
+    lock();joint_t *a=find(id);
+    int ret=!a?MISSING:!a->model || a->busy || a->publish_position?STATE:OK;
+    if(ret==OK) {a->publish_position=publish;a->position_context=context;update_model_position(a);}
+    unlock();return ret;
+}
+
+static int joint_state_output(uint32_t id,
+    void (*publish)(void *context, float position, float velocity, bool velocity_valid,
+                   uint64_t sample_us, uint64_t valid_until_us), void *context)
+{
+    if (!publish) return ARG;
+    lock();
+    joint_t *a = find(id);
+    int ret = !a ? MISSING : !a->model || a->busy || a->publish_state ? STATE : OK;
+    if (ret == OK) {
+        a->publish_state = publish;
+        a->state_context = context;
+        update_model_position(a);
+    }
+    unlock();
+    return ret;
+}
+
 /* Called with the provider mutex held. Cleanup is output-first: a failed stop
  * pins both devices and preserves the feedback reference for retry. */
 static int cleanup(joint_t *a)
@@ -205,7 +242,7 @@ static void expire_command(joint_t *a)
     a->info.target=a->info.setpoint=a->info.output=0;
     a->info.state=SOLAR_OS_ROBOT_WAITING;a->info.last_error=TIMEOUT;a->last_step_us=now();
 }
-static void cycle(joint_t *a)
+static void cycle_step(joint_t *a)
 {
     consume_command(a);
     const solar_os_robot_joint_config_v3_t *c=&a->info.config;
@@ -228,6 +265,12 @@ static void cycle(joint_t *a)
     a->servo_position_applied=true;
     a->info.commanded_position=a->info.target;a->info.output=shaft;
     a->info.steps++;a->last_step_us=time;
+}
+
+static void cycle(joint_t *a)
+{
+    cycle_step(a);
+    if (a->publish_position || a->publish_state) update_model_position(a);
 }
 
 static void worker(void *user)
@@ -515,6 +558,8 @@ static const solar_os_robot_api_v3_t api = {.abi_version = SOLAR_OS_ROBOT_ABI, .
     .model_lookup = model_lookup, .model_extension = model_extension,
     .model_device = model_device, .model_device_frame = model_device_frame,
     .joint_command_input = joint_command_input,
+    .joint_position_output = joint_position_output,
+    .joint_state_output = joint_state_output,
     .transform_from_rpy = solar_os_robot_transform_from_rpy, .transform_compose = solar_os_robot_transform_compose,
     .transform_inverse = solar_os_robot_transform_inverse, .transform_apply = solar_os_robot_transform_apply,
     .model_binding=model_binding, .model_create_joint=model_create_joint,

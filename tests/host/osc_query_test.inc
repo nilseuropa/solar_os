@@ -154,7 +154,7 @@ static void test_registry_queries(void)
     assert(strcmp(query_test_string(reply, reply_len, &offset), "/solaros/reply/node") == 0);
     assert(strcmp(query_test_string(reply, reply_len, &offset), ",iisii") == 0);
     assert(query_test_integer(reply, reply_len, &offset) == 42);
-    assert(query_test_integer(reply, reply_len, &offset) == 2);
+    assert(query_test_integer(reply, reply_len, &offset) == 3);
     assert(strcmp(query_test_string(reply, reply_len, &offset), "test-node") == 0);
     assert(query_test_integer(reply, reply_len, &offset) == 1);
     assert(query_test_integer(reply, reply_len, &offset) == 1);

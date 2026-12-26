@@ -114,7 +114,7 @@ static void osc_query_command(solar_os_context_t *ctx, int argc, char **argv)
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
     solar_os_osc_query_kind_t kind;
     if (argc < 4 || argc > 5) {
-        solar_os_shell_io_writeln(io, "osc query <host:port> node|streams|parameters|bindings|subscriptions [name]");
+        solar_os_shell_io_writeln(io, "osc query <host:port> node|streams|parameters|bindings|subscriptions [name] | records <stream>");
         return;
     }
     if (!strcmp(argv[3], "node") && argc == 4) kind = SOLAR_OS_OSC_QUERY_NODE;
@@ -122,8 +122,9 @@ static void osc_query_command(solar_os_context_t *ctx, int argc, char **argv)
     else if (!strcmp(argv[3], "parameters")) kind = SOLAR_OS_OSC_QUERY_PARAMETERS;
     else if (!strcmp(argv[3], "bindings")) kind = SOLAR_OS_OSC_QUERY_BINDINGS;
     else if (!strcmp(argv[3], "subscriptions")) kind = SOLAR_OS_OSC_QUERY_SUBSCRIPTIONS;
+    else if (!strcmp(argv[3], "records") && argc==5) kind = SOLAR_OS_OSC_QUERY_RECORDS;
     else {
-        solar_os_shell_io_writeln(io, "osc query: expected node, streams, parameters, bindings or subscriptions");
+        solar_os_shell_io_writeln(io, "osc query: expected node, streams, records, parameters, bindings or subscriptions");
         return;
     }
     osc_destination_t destination;
@@ -141,7 +142,7 @@ static void osc_query_command(solar_os_context_t *ctx, int argc, char **argv)
     uint8_t frame[SOLAR_OS_OSC_TCP_HEADER_BYTES + SOLAR_OS_OSC_PACKET_MAX];
     solar_os_osc_query_reply_t reply;
     if (err == ESP_OK) operation = "request registry";
-    for (int32_t index = name ? -1 : 0, request_id = 1; err == ESP_OK; ++index, ++request_id) {
+    for (int32_t index = name && kind!=SOLAR_OS_OSC_QUERY_RECORDS ? -1 : 0, request_id = 1; err == ESP_OK; ++index, ++request_id) {
         err = osc_query_exchange(session, handle, &destination, kind, request_id,
                                  index, name, frame, &reply);
         if (err != ESP_OK) break;
@@ -163,6 +164,7 @@ static void osc_query_command(solar_os_context_t *ctx, int argc, char **argv)
             break;
         }
         if (kind == SOLAR_OS_OSC_QUERY_STREAMS) osc_query_print_stream(io, a, name != NULL);
+        else if (kind == SOLAR_OS_OSC_QUERY_RECORDS) solar_os_shell_io_table_printf(io,"%" PRId32 " %s %s %s\n",a[1].integer,a[4].string,a[5].string,a[6].string);
         else if (kind == SOLAR_OS_OSC_QUERY_PARAMETERS) osc_query_print_parameter(io, a, name != NULL);
         else if (kind == SOLAR_OS_OSC_QUERY_BINDINGS && !strcmp(a[7].string, "receive")) {
             solar_os_shell_io_table_printf(io, "%s  receive %s arg=%" PRId32 " -> %s id=%" PRId32 "\n",
@@ -178,7 +180,7 @@ static void osc_query_command(solar_os_context_t *ctx, int argc, char **argv)
             else solar_os_shell_io_table_printf(io, " lease=%" PRId32 "ms sent=%" PRId32 " error=%s\n",
                 a[13].integer, a[14].integer, solar_os_shell_error_text(a[15].integer));
         }
-        if (name || index >= a[2].integer - 1) break;
+        if ((name && kind!=SOLAR_OS_OSC_QUERY_RECORDS) || index >= a[2].integer - 1) break;
     }
     solar_os_net_session_destroy(session);
     if (state.cancelled) solar_os_shell_io_writeln(io, "OSC query cancelled");

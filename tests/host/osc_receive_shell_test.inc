@@ -80,12 +80,12 @@ int main(void)
     osc_service_tests();memset(sinks,0,sizeof(sinks));
     solar_os_stream_driver_t a=sink_driver(0),b=sink_driver(1);
     assert(solar_os_stream_register(&a)==ESP_OK && solar_os_stream_register(&b)==ESP_OK);
-    assert(strstr(run("osc bind linear receive linear /base/cmd_vel"),"binding linear created"));
-    assert(strstr(run("osc bind angular receive angular /base/cmd_vel arg=1"),"binding angular created"));
+    assert(strstr(run("osc bind linear subscriber linear /base/cmd_vel"),"binding linear created"));
+    assert(strstr(run("osc bind angular subscriber angular /base/cmd_vel arg=1"),"binding angular created"));
     assert(!receive_info(0).target_claimed);
     const char *bad[]={"arg=8","arg=-1","arg=1 arg=0","rate=20","edge=both","arg=1.5"};
     for(unsigned i=0;i<sizeof(bad)/sizeof(bad[0]);++i) {
-        char line[256];snprintf(line,sizeof(line),"osc bind bad receive missing /cmd %s",bad[i]);
+        char line[256];snprintf(line,sizeof(line),"osc bind bad subscriber linear /cmd %s",bad[i]);
         assert(strstr(run(line),"invalid receive option"));
     }
     assert(solar_os_osc_binding_count()==2);
@@ -100,9 +100,13 @@ int main(void)
     assert(strstr(run("osc clear"),"clear; close failed or binding busy; retry failed"));
     assert(solar_os_osc_binding_count()==1 && receive_info(0).target_claimed);
     sinks[1].close_fail=false;assert(strstr(run("osc unbind angular"),"binding angular removed"));
-    assert(strstr(run("osc bind telemetry stream missing /telemetry rate=2"),"binding telemetry created"));
+    solar_os_stream_driver_t telemetry=a;strcpy(telemetry.info.id,"telemetry");
+    telemetry.info.direction=SOLAR_OS_STREAM_DIRECTION_SOURCE;telemetry.info.has_scalar_range=false;telemetry.read_scalar=sink_read;
+    assert(solar_os_stream_register(&telemetry)==ESP_OK);
+    assert(strstr(run("osc bind telemetry publisher telemetry /telemetry rate=2"),"binding telemetry created"));
     assert(receive_info(0).config.direction==SOLAR_OS_OSC_SEND && receive_info(0).config.interval_ms==500);
     assert(strstr(run("osc clear"),"bindings cleared"));
+    assert(solar_os_stream_unregister("telemetry")==ESP_OK);
     assert(solar_os_stream_unregister("linear")==ESP_OK && solar_os_stream_unregister("angular")==ESP_OK);
     send_tests();
     query_shell_tests();
