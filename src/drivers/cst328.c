@@ -8,6 +8,7 @@
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "i2c_bus.h"
 #include "solar_os_buses.h"
 
 #define CST3XX_HEADER_BYTES 7U
@@ -24,10 +25,12 @@ static char cst328_i2c_bus[SOLAR_OS_BUS_NAME_MAX];
 static uint8_t cst328_address;
 static cst328_protocol_t cst328_protocol;
 
+/* Chip I/O for the identify sequence, called with the I2C bus mutex held
+ * (cst328_init locks it): transactions run back-to-back, so a concurrent bus
+ * user cannot invalidate the chip's command context between commands. */
 static esp_err_t command_write(const uint8_t *data, size_t length)
 {
-    return solar_os_bus_i2c_transmit(cst328_i2c_bus, cst328_address,
-                                     data, length);
+    return i2c_bus_transmit_locked(cst328_address, data, length);
 }
 
 /* Chip I/O: Hynitron commands use a two- or four-byte register address
@@ -44,8 +47,7 @@ static esp_err_t command_read(const uint8_t *reg, size_t reg_length,
     esp_rom_delay_us(200);
     while (length) {
         const size_t chunk = length < 32U ? length : 32U;
-        ret = solar_os_bus_i2c_receive(cst328_i2c_bus, cst328_address,
-                                       data, chunk);
+        ret = i2c_bus_receive_locked(cst328_address, data, chunk);
         if (ret != ESP_OK) return ret;
         data += chunk;
         length -= chunk;
@@ -350,7 +352,12 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
     uint16_t resolution_x = 0, resolution_y = 0, chip_type = 0;
     /* Probe order mirrors the factory HynTouch driver: the T-Deck Max part is
      * a CST66xx-family Hynitron (cst66xx is first in the vendor's probe list
-     * and its identify carries the full normal-mode entry). */
+     * and its identify carries the full normal-mode entry). The whole
+     * identify holds the I2C bus mutex: the command sequence is
+     * timing-sensitive and a concurrent bus user (the IMU's firmware upload)
+     * interleaving between its commands invalidates the chip's command
+     * context. Single exit so the lock cannot leak. */
+    i2c_bus_lock();
     esp_err_t err = probe_cst3530(&resolution_x, &resolution_y);
     if (err == ESP_OK) {
         cst328_protocol = CST328_PROTOCOL_CST3530;
@@ -363,6 +370,7 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
             if (err == ESP_OK) cst328_protocol = CST328_PROTOCOL_CST226;
         }
     }
+    i2c_bus_unlock();
     if (err != ESP_OK) {
         return err;
     }
@@ -374,13 +382,38 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
     return ESP_OK;
 }
 
+/* Mutex-taking chip I/O for the polling worker: each transaction takes the
+ * I2C bus mutex like every other bus user. */
+static esp_err_t bus_command_write(const uint8_t *data, size_t length)
+{
+    return solar_os_bus_i2c_transmit(cst328_i2c_bus, cst328_address,
+                                     data, length);
+}
+
+static esp_err_t bus_command_read(const uint8_t *reg, size_t reg_length,
+                                  uint8_t *data, size_t length)
+{
+    esp_err_t ret = bus_command_write(reg, reg_length);
+    if (ret != ESP_OK) return ret;
+    esp_rom_delay_us(200);
+    while (length) {
+        const size_t chunk = length < 32U ? length : 32U;
+        ret = solar_os_bus_i2c_receive(cst328_i2c_bus, cst328_address,
+                                       data, chunk);
+        if (ret != ESP_OK) return ret;
+        data += chunk;
+        length -= chunk;
+    }
+    return ESP_OK;
+}
+
 static esp_err_t read_cst3530(cst328_sample_t *sample)
 {
     const uint8_t read_cmd[4] = {0xD0, 0x07, 0x00, 0x00};
     uint8_t frame[64] = {0};
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
-        esp_err_t err = command_read(read_cmd, sizeof(read_cmd),
-                                     frame, CST3530_HEADER_BYTES);
+        esp_err_t err = bus_command_read(read_cmd, sizeof(read_cmd),
+                                         frame, CST3530_HEADER_BYTES);
         if (err != ESP_OK) return err;
         const unsigned fingers = frame[3] & 0x0FU;
         const unsigned keys = (frame[3] >> 4) & 0x0FU;
@@ -395,7 +428,7 @@ static esp_err_t read_cst3530(cst328_sample_t *sample)
         const esp_err_t parsed = cst328_parse_cst3530_frame(frame,
             (size_t)CST3530_HEADER_BYTES + (total > 1 ? (size_t)(total - 1U) * 5U : 0),
             sample);
-        (void)command_write((uint8_t[4]){0xD0, 0x00, 0x02, 0xAB}, 4);
+        (void)bus_command_write((uint8_t[4]){0xD0, 0x00, 0x02, 0xAB}, 4);
         if (parsed != ESP_ERR_NOT_FOUND) return parsed;
     }
     return ESP_OK;
@@ -406,20 +439,20 @@ static esp_err_t read_cst3xx(cst328_sample_t *sample)
     const uint8_t status[2] = {0xD0, 0x00};
     const uint8_t points[2] = {0xD0, 0x07};
     uint8_t frame[CST3XX_HEADER_BYTES + 4U * 5U + 1U] = {0};
-    esp_err_t err = command_read(status, sizeof(status),
-                                 frame, CST3XX_HEADER_BYTES);
+    esp_err_t err = bus_command_read(status, sizeof(status),
+                                     frame, CST3XX_HEADER_BYTES);
     if (err != ESP_OK) return err;
     const unsigned fingers = frame[5] & 0x7FU;
     if (fingers > 1 && fingers <= CST3XX_MAX_POINTS) {
         uint8_t tail[4U * 5U + 1U];
-        err = command_read(points, sizeof(points), tail,
-                           (size_t)(fingers - 1U) * 5U + 1U);
+        err = bus_command_read(points, sizeof(points), tail,
+                               (size_t)(fingers - 1U) * 5U + 1U);
         if (err != ESP_OK) return err;
         memcpy(frame + 5U, tail, (size_t)(fingers - 1U) * 5U + 1U);
     }
     const esp_err_t parsed = cst328_parse_cst3xx_frame(frame, sizeof(frame), sample);
     /* The clear covers both idle and reported frames, matching the vendor. */
-    (void)command_write((uint8_t[3]){0xD0, 0x00, 0xAB}, 3);
+    (void)bus_command_write((uint8_t[3]){0xD0, 0x00, 0xAB}, 3);
     return parsed == ESP_OK || parsed == ESP_ERR_NOT_FOUND ? ESP_OK : parsed;
 }
 

@@ -38,6 +38,11 @@ esp_err_t i2c_bus_start_default_config(const i2c_bus_config_t *config,
                                        bool *initialized_here);
 void i2c_bus_lock(void);
 void i2c_bus_unlock(void);
+/* Mutex-free variants for callers that already hold i2c_bus_lock() and need
+ * several transactions to run back-to-back. */
+esp_err_t i2c_bus_transmit_locked(uint8_t address, const uint8_t *data, size_t len);
+esp_err_t i2c_bus_receive_locked(uint8_t address, uint8_t *data, size_t len);
+void i2c_bus_unlock(void);
 uint32_t i2c_bus_get_speed_hz(void);
 gpio_num_t i2c_bus_get_sda_pin(void);
 gpio_num_t i2c_bus_get_scl_pin(void);
