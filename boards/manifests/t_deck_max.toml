@@ -40,16 +40,15 @@ includes = ["solar_os_buttons.h", "solar_os_keys.h"]
 
 [defines]
 SOLAR_OS_BOARD_POWEROFF_PROVIDER = '"charger0"'
-# The 3.1-inch GDEQ031T10 e-paper mounts landscape: the controller RAM is
-# 240 sources by 320 gates, rotated into a 320x240 canvas. If the rendered
-# image appears mirrored or upside down on hardware, swap this with U8G2_R1.
+# The 3.1-inch GDEQ031T10 e-paper is mounted portrait: 240x320 glass, no
+# rotation between the canvas and the controller RAM (sources x gates).
 SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"UC8253"'
 SOLAR_OS_BOARD_DISPLAY_DRIVER_NAME = '"uc8253"'
-SOLAR_OS_BOARD_DISPLAY_WIDTH = "320"
-SOLAR_OS_BOARD_DISPLAY_HEIGHT = "240"
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "240"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "320"
 SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH = "240"
 SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT = "320"
-SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R3"
+SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R0"
 SOLAR_OS_BOARD_DISPLAY_SPI_CLOCK_HZ = "10000000"
 SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY = "1"
 SOLAR_OS_BOARD_SPI_HOST = "SPI2_HOST"
@@ -143,9 +142,12 @@ name = "gpiox0"
 bindings = { i2c = "i2c0", addr = 0x20, output = 0x029A, direction = 0xE000 }
 
 [[devices]]
+# The panel is mounted portrait: 240x320 glass, no rotation. The driver's
+# native buffer is already 240x320 (sources x gates), so rotation 0 maps
+# the canvas straight onto controller RAM.
 driver = "uc8253"
 name = "display0"
-bindings = { spi = "spi0", cs = 34, dc = 35, reset = 9, busy = 37, clock = 10000, rotation = 3, panel = 1 }
+bindings = { spi = "spi0", cs = 34, dc = 35, reset = 9, busy = 37, clock = 10000, rotation = 0, panel = 1 }
 
 [[devices]]
 driver = "pwm-backlight"
@@ -159,12 +161,12 @@ bindings = { i2c = "i2c0", addr = 0x34, irq = 15, backlight = 42 }
 
 [[devices]]
 # The touch controller reset is XL9555 line 7, preloaded high by gpiox0.
-# Rotation 3 matches the landscape-mounted panel; the sensor reports
-# coordinates in the glass orientation, which the attach-time rotation
-# parameter maps into the 240x320 controller frame. Verify on hardware.
+# Rotation 0 keeps the sensor frame aligned with the portrait display frame;
+# the attach-time rotation parameter maps sensor coordinates into the 240x320
+# controller frame. Verify on hardware once the touch attaches.
 driver = "cst328"
 name = "touch0"
-bindings = { i2c = "i2c0", addr = 0x1a, reset = "gpiox0:7", irq = 12, rotation = 3 }
+bindings = { i2c = "i2c0", addr = 0x1a, reset = "gpiox0:7", irq = 12, rotation = 0 }
 
 [[devices]]
 driver = "bhi260ap"
