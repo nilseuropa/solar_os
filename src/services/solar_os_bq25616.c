@@ -126,16 +126,10 @@ static esp_err_t read_status(void *ctx, solar_os_charger_status_t *status)
     *status = (solar_os_charger_status_t){
         .enabled = enabled,
         .input_present = input,
-        /* /PG is not routed. Mirroring input presence keeps the field
-         * from reading as a confirmed power-good failure. */
-        .power_good = input,
         .state = state,
-        .input_current_limit_ma = 0U,
-        .charge_current_ma = 0U,
-        .charge_voltage_mv = 0U,
-        /* No fault register is routed and a 1 Hz STAT blink cannot be resolved
-         * by on-demand reads, so no fault is claimed either way. */
-        .fault = 0U,
+        /* /PG is not routed, resistors set the limits, and a 1 Hz STAT blink
+         * cannot be resolved by on-demand reads. */
+        .telemetry_unavailable = true,
     };
     return ESP_OK;
 }

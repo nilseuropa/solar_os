@@ -32,6 +32,9 @@ typedef struct {
     uint16_t charge_current_ma;
     uint16_t charge_voltage_mv;
     uint8_t fault;
+    /* The charger exposes no status registers: power_good, the three limits
+     * and fault were not measured and hold no information. */
+    bool telemetry_unavailable;
 } solar_os_charger_status_t;
 
 typedef struct {

@@ -1284,6 +1284,15 @@ bq25616_service_test: bq25616_service_test.c $(ROOT)/src/services/solar_os_bq256
 		$(ROOT)/src/services/solar_os_bq25616.c -o $@
 all: bq25616_service_test
 
+TARGETS += charger_command_test
+charger_command_test: charger_command_test.c $(ROOT)/src/shell/solar_os_shell_charger.c \
+		$(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_CHARGER=1 \
+		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
+		-I$(ROOT)/src/shell -I$(ROOT)/src/apps -I$(ROOT)/components/u8g2/src/clib \
+		$(filter %.c,$^) -o $@
+all: charger_command_test
+
 # Runtime descriptor validation and attachment for the Sticky power wiring.
 TARGETS += sticky_power_wiring_test
 

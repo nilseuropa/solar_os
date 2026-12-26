@@ -248,14 +248,14 @@ int main(void)
     power_level = 1;
     solar_os_charger_status_t status;
     assert(solar_os_charger_read_status("charger0", &status) == ESP_OK);
-    assert(status.enabled && status.input_present && status.power_good);
+    assert(status.enabled && status.input_present && status.telemetry_unavailable);
     /* A single STAT sample cannot prove a phase, so the state stays unknown. */
     assert(status.state == SOLAR_OS_CHARGER_STATE_UNKNOWN);
 
     /* Unplugged: not charging is provable from the input line alone. */
     power_level = 0;
     assert(solar_os_charger_read_status("charger0", &status) == ESP_OK);
-    assert(!status.input_present && !status.power_good);
+    assert(!status.input_present && status.telemetry_unavailable);
     assert(status.state == SOLAR_OS_CHARGER_STATE_NOT_CHARGING);
 
     /* Disabled with the cable plugged stays not charging. */

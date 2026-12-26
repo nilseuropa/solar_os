@@ -1813,16 +1813,19 @@ unimplemented for this target.
 Battery voltage and percentage come from the BQ27220 gauge. Charge direction
 comes from the sign of its `Current()` reading and is reported only beyond the
 gauge's own charge and discharge thresholds; between them, as with a full
-battery on USB, it stays unknown. External power comes from the charger.
+battery on USB, it stays unknown. External power comes from the charger while
+`charger0` is the only one registered; with a second charger it is unknown.
 
-The BQ25616 is registered as `charger0`. `input` and `power-good` in `charger
-status` both follow GPIO9, because the charger's /PG output is not connected.
+The BQ25616 is registered as `charger0`. `input` in `charger status` follows
+GPIO9. `power-good`, the limits and `fault` show `n/a`, because the charger's /PG
+output is not connected and it has no registers to read. Native modules cannot
+tell an unmeasured field apart and read these as zero.
 `state` is `not-charging` when charging is disabled or USB is absent, and
 `unknown` otherwise: the charger's STAT output (GPIO40) also drives the red
 charge LED, but a single reading cannot separate a finished charge from a fault,
-so the driver does not use it. `fault` is always zero. Resistors on the board
-fix the charge current (555 mA), the charge voltage (4.2 V), and the input limit
-(937 mA); software cannot change them.
+so the driver does not use it. Resistors on the board fix the charge
+current (555 mA), the charge voltage (4.2 V), and the input limit (937 mA);
+software cannot change them.
 
 `charger enable off` stops charging without disconnecting the battery: the board
 runs from USB and falls back to the battery when the cable is removed. The

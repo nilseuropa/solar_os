@@ -256,16 +256,15 @@ int main(void)
     /* USB present with charging enabled: input is provable, the phase is not. */
     power_level = 1;
     solar_os_charger_status_t status = read_status("charger0");
-    assert(status.enabled && status.input_present && status.power_good);
+    assert(status.enabled && status.input_present);
     assert(status.state == SOLAR_OS_CHARGER_STATE_UNKNOWN);
-    assert(status.fault == 0U);
-    assert(status.input_current_limit_ma == 0U);
-    assert(status.charge_current_ma == 0U && status.charge_voltage_mv == 0U);
+    /* /PG is not routed: an input must not be reported as a good one. */
+    assert(status.telemetry_unavailable && !status.power_good);
 
     /* USB absent: not charging is provable from the input line alone. */
     power_level = 0;
     status = read_status("charger0");
-    assert(!status.input_present && !status.power_good);
+    assert(!status.input_present && status.telemetry_unavailable);
     assert(status.state == SOLAR_OS_CHARGER_STATE_NOT_CHARGING);
 
     /* USB present with charging disabled: the request wins. */

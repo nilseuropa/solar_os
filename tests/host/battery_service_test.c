@@ -850,6 +850,15 @@ static void test_charger_external_power(void)
     assert(status.external_power_known && status.external_power);
     assert(overlapping_status.external_power_known && overlapping_status.external_power);
 
+    /* With two chargers nothing says which one feeds the battery. */
+    solar_os_charger_registration_t second = registration;
+    second.name = "charger-second";
+    assert(solar_os_charger_register(&second) == ESP_OK);
+    assert(!read_status().external_power_known);
+    assert(solar_os_charger_unregister("charger-second") == ESP_OK);
+    status = read_status();
+    assert(status.external_power_known && status.external_power);
+
     /* A missing charger must not turn into a definitive reading. */
     assert(solar_os_charger_unregister("charger-test") == ESP_OK);
     status = read_status();
