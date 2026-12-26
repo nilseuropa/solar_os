@@ -187,20 +187,19 @@ static esp_err_t normal_mode_sequence(void)
 /* Probe order and framing follow LilyGO's production HynTouch driver. */
 static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
 {
-    const uint8_t leave_bootloader[4] = {0xD0, 0x00, 0x04, 0x00};
+    /* Per Phone-OS on this board: identify by reading the info block while the
+     * chip is still in its bootloader, and only send the leave-bootloader
+     * sequence after the 0xCACA signature is confirmed. Sending it first
+     * breaks identification. */
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
+    const uint8_t leave_bootloader[4] = {0xD0, 0x00, 0x04, 0x00};
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
-        esp_err_t err = command_write(leave_bootloader, sizeof(leave_bootloader));
-        vTaskDelay(pdMS_TO_TICKS(1));
-        if (err == ESP_OK) err = command_write(leave_bootloader, sizeof(leave_bootloader));
-        if (err == ESP_OK) {
-            uint8_t data[CST3530_INFO_BYTES] = {0};
-            err = command_read(info, sizeof(info), data, sizeof(data));
-            if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
-                *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
-                *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
-                return normal_mode_sequence();
-            }
+        uint8_t data[CST3530_INFO_BYTES] = {0};
+        esp_err_t err = command_read(info, sizeof(info), data, sizeof(data));
+        if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
+            *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
+            *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
+            return normal_mode_sequence();
         }
         vTaskDelay(pdMS_TO_TICKS(10));
         (void)command_write(leave_bootloader, sizeof(leave_bootloader));
