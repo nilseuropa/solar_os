@@ -31,7 +31,11 @@
 #define UC8253_TIMING_PARTIAL 0x79U
 #define UC8253_PTM 0x91U
 #define UC8253_IPC 0x90U
+#define UC8253_PTO 0x92U
 #define UC8253_DSLP_CHECK 0xA5U
+/* Panel timings per GxEPD2's GDEQ031T10; the timeout only guards a wedged
+ * BUSY line, not normal refresh time. */
+#define UC8253_BUSY_TIMEOUT_US 15000000LL
 
 static void delay_ms(unsigned ms)
 {
@@ -154,10 +158,10 @@ static esp_err_t power_off(epd_uc8253_t *d)
  * state at the cost of extra reset time per partial update. */
 static esp_err_t native_frame(epd_uc8253_t *d, const uint8_t *source, bool partial)
 {
-    if (!d->controller_ready) {
-        TRY(controller_init(d));
-        partial = false;
-    }
+    /* Vendor-faithful re-sync before every frame: hardware reset, panel
+     * setting and power-on. Controller RAM survives the reset, which is what
+     * lets partial updates chain (GxEPD2 does the same on this panel). */
+    TRY(controller_init(d));
     if (partial) {
         TRY(command(d, UC8253_CASCADE, (uint8_t[]){0x02}, 1));
         TRY(command(d, UC8253_TIMING, (uint8_t[]){UC8253_TIMING_PARTIAL}, 1));
@@ -168,16 +172,14 @@ static esp_err_t native_frame(epd_uc8253_t *d, const uint8_t *source, bool parti
                         (uint8_t)((EPD_UC8253_HEIGHT - 1U) >> 8U),
                         (uint8_t)(EPD_UC8253_HEIGHT - 1U),
                         0x01}, 7));
-    } else {
-        TRY(controller_init(d));
     }
     TRY(write_plane(d, UC8253_DTM1, partial ? d->shadow : source));
     TRY(write_plane(d, UC8253_DTM2, source));
     TRY(command(d, UC8253_DRF, NULL, 0));
     TRY(wait_ready(d));
-    /* The controller stays powered and ready after every frame: RAM holds the
-     * presented image, so the next partial chains without a full flash. The
-     * idle relax path and suspend power it down when typing stops. */
+    if (partial) TRY(command(d, UC8253_PTO, NULL, 0));
+    /* The controller stays powered between frames; the idle relax path and
+     * suspend power it down. */
     if (d->shadow) {
         memcpy(d->shadow, source, EPD_UC8253_BUFFER_BYTES);
         d->shadow_valid = true;
