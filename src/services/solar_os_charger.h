@@ -32,9 +32,14 @@ typedef struct {
     uint16_t charge_current_ma;
     uint16_t charge_voltage_mv;
     uint8_t fault;
+    /* The charger exposes no status registers: power_good, the three limits
+     * and fault were not measured and hold no information. */
+    bool telemetry_unavailable;
 } solar_os_charger_status_t;
 
 typedef struct {
+    /* The battery service calls this for external power, so an implementation
+     * must not read the battery service back. */
     esp_err_t (*read_status)(void *ctx, solar_os_charger_status_t *status);
     esp_err_t (*set_enabled)(void *ctx, bool enabled);
     esp_err_t (*set_input_current_limit)(void *ctx, uint16_t current_ma);

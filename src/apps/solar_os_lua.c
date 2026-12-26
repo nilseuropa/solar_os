@@ -4121,8 +4121,9 @@ static int solua_charger_status(lua_State *L)
     solua_set_str(L, -1, "name", name);
     solua_set_bool(L, -1, "enabled", status.enabled);
     solua_set_bool(L, -1, "input_present", status.input_present);
-    solua_set_bool(L, -1, "power_good", status.power_good);
     solua_set_str(L, -1, "state", solar_os_charger_state_name(status.state));
+    if (status.telemetry_unavailable) return 1; /* absent fields read as nil */
+    solua_set_bool(L, -1, "power_good", status.power_good);
     solua_set_int(L, -1, "input_current_limit_ma", status.input_current_limit_ma);
     solua_set_int(L, -1, "charge_current_ma", status.charge_current_ma);
     solua_set_int(L, -1, "charge_voltage_mv", status.charge_voltage_mv);

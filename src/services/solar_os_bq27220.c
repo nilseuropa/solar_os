@@ -9,15 +9,21 @@
 #include "solar_os_battery.h"
 #include "solar_os_buses.h"
 
-/* TI BQ27220 standard commands, SLUUBD4A. DSG cannot distinguish charging
- * from a full battery or relaxation; charger state remains inferred. */
+/* TI BQ27220 standard commands, SLUUBD4A.
+ *
+ * BatteryStatus()[DSG] is clear in both CHARGE and RELAXATION mode, so it cannot
+ * tell charging from a full or resting battery. The sign of Current() can. The
+ * gauge does not measure external power; the charger service reports it. */
 
 #define BQ27220_REG_VOLTAGE 0x08U /* mV, uint16 LE */
-#define BQ27220_REG_BATTERY_STATUS 0x0AU /* bitmap, uint16 LE */
+#define BQ27220_REG_CURRENT 0x0CU /* int16 LE, positive while charging */
 #define BQ27220_REG_STATE_OF_CHARGE 0x2CU /* percent, uint16 LE */
-#define BQ27220_READ_LEN 4U /* covers REG_VOLTAGE and REG_BATTERY_STATUS in one transfer */
 
-#define BQ27220_STATUS_DSG_BIT 0x0001U /* LSB bit0: set while discharging */
+/* Default Chg and Dsg Current Threshold (SLUUBD4A 4.9.56, 4.9.57). They are in
+ * the gauge's own current scale, which depends on the board's sense resistor, so
+ * they compare with the raw reading. */
+#define BQ27220_CHARGE_THRESHOLD 75
+#define BQ27220_DISCHARGE_THRESHOLD (-60)
 
 typedef struct {
     bool active;
@@ -72,6 +78,17 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
         : ESP_ERR_INVALID_ARG;
 }
 
+static esp_err_t read_word(const solar_os_bq27220_device_t *device, uint8_t reg,
+                           uint16_t *value)
+{
+    uint8_t data[2] = {0};
+    ESP_RETURN_ON_ERROR(
+        solar_os_bus_i2c_read_reg(device->i2c_bus, device->address, reg, data, sizeof(data)),
+        TAG, "register read failed");
+    *value = (uint16_t)(data[0] | (data[1] << 8));
+    return ESP_OK;
+}
+
 static esp_err_t battery_read(void *user, solar_os_battery_sample_t *sample)
 {
     solar_os_bq27220_device_t *device = user;
@@ -79,31 +96,29 @@ static esp_err_t battery_read(void *user, solar_os_battery_sample_t *sample)
         return ESP_ERR_INVALID_STATE;
     }
 
-    uint8_t data[BQ27220_READ_LEN] = {0};
-    ESP_RETURN_ON_ERROR(
-        solar_os_bus_i2c_read_reg(device->i2c_bus, device->address, BQ27220_REG_VOLTAGE, data, sizeof(data)),
-        TAG, "read failed");
-
-    const uint16_t voltage_mv = (uint16_t)(data[0] | (data[1] << 8));
-    const uint16_t status = (uint16_t)(data[2] | (data[3] << 8));
-    const bool discharging = (status & BQ27220_STATUS_DSG_BIT) != 0U;
-    uint8_t soc_data[2];
-    ESP_RETURN_ON_ERROR(
-        solar_os_bus_i2c_read_reg(device->i2c_bus, device->address,
-                                  BQ27220_REG_STATE_OF_CHARGE, soc_data, sizeof(soc_data)),
-        TAG, "state of charge read failed");
-    const uint16_t percent = (uint16_t)(soc_data[0] | (soc_data[1] << 8));
+    uint16_t voltage_mv = 0;
+    ESP_RETURN_ON_ERROR(read_word(device, BQ27220_REG_VOLTAGE, &voltage_mv),
+                        TAG, "voltage read failed");
+    uint16_t percent = 0;
+    ESP_RETURN_ON_ERROR(read_word(device, BQ27220_REG_STATE_OF_CHARGE, &percent),
+                        TAG, "state of charge read failed");
     if (percent > 100U) return ESP_ERR_INVALID_RESPONSE;
+
+    /* Between the thresholds, or without a current reading, the direction is
+     * unknown rather than "not charging". */
+    uint16_t raw = 0;
+    const bool current_valid = read_word(device, BQ27220_REG_CURRENT, &raw) == ESP_OK;
+    const int16_t current = (int16_t)raw;
+    const bool charging = current_valid && current > BQ27220_CHARGE_THRESHOLD;
+    const bool discharging = current_valid && current < BQ27220_DISCHARGE_THRESHOLD;
 
     *sample = (solar_os_battery_sample_t) {
         .battery_mv = voltage_mv,
         .calibrated = true,
         .percent_valid = true,
         .percent = (uint8_t)percent,
-        .external_power_valid = true,
-        .external_power = !discharging,
-        .charging_valid = true,
-        .charging = !discharging,
+        .charging_valid = charging || discharging,
+        .charging = charging,
     };
     return ESP_OK;
 }

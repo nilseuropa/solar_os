@@ -98,7 +98,8 @@ solaros.haptic.play(15)
 
 - `list()`: return registered chargers, concrete drivers, and supported ranges.
 - `status([name])`: return charger state, input flags, configured values, and
-  the raw fault byte.
+  the raw fault byte. The power-good flag, configured values and fault are
+  `nil` when the charger does not report them.
 - `enable(enabled[, name])`: enable or disable charging.
 - `set_input_limit(mA[, name])`, `set_current(mA[, name])`, and
   `set_voltage(mV[, name])`: set an exact value in the advertised range.
