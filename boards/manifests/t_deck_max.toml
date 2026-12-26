@@ -198,9 +198,11 @@ name = "charger0"
 bindings = { i2c = "i2c0", addr = 0x6a, charge_current = 704, charge_voltage = 4208 }
 
 [[devices]]
+# I2S din/dout follow the ESP32 side: dout feeds the codec's DSDIN (GPIO 40,
+# speaker path) and din reads the codec's ASDOUT (GPIO 17, mic path).
 driver = "es8311-duplex"
 name = "audio0"
-bindings = { i2c = "i2c0", i2s = 0, mclk = 38, bck = 39, ws = 18, din = 40, dout = 17, pa_line = "gpiox0:6" }
+bindings = { i2c = "i2c0", i2s = 0, mclk = 38, bck = 39, ws = 18, din = 17, dout = 40, pa_line = "gpiox0:6" }
 
 [[devices]]
 driver = "drv2605"
