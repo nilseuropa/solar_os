@@ -174,7 +174,11 @@ esp_err_t solar_os_cst328_attach(const char *name,
         vTaskDelay(pdMS_TO_TICKS(10));
         ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&candidate.reset_line, true),
             TAG, "touch reset high failed");
-        vTaskDelay(pdMS_TO_TICKS(500));
+        /* Probe while the chip firmware is freshly booted. The factory
+         * identifies ~60 ms after reset release; waiting longer lets the
+         * chip drop into its low-power I2C state, where the identify reads
+         * answer zeros. */
+        vTaskDelay(pdMS_TO_TICKS(60));
         candidate.reset_pin = -1;
     }
     ESP_RETURN_ON_ERROR(cst328_init(candidate.i2c_bus,
