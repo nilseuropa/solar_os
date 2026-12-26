@@ -189,30 +189,40 @@ static esp_err_t normal_mode_sequence(void)
 /* Probe order and framing follow LilyGO's production HynTouch driver. */
 static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
 {
-    /* Phone-OS identify order: read the info block as the chip is — its
-     * firmware boots at power-on — and only send the exit-boot sequence
-     * after a failed read. The attach-time reset pulses put the chip back
-     * into boot mode, which is why this pairs with probing the running
-     * chip first. */
+    /* Factory order: the exit-boot prefix is REQUIRED before the info read —
+     * without it the chip answers zeros (confirmed by raw transfers on the
+     * device). The identify itself still gates the success. */
     const uint8_t disable_lp[4] = {0xD0, 0x00, 0x04, 0x00};
     const uint8_t mode_a[4] = {0xD0, 0x00, 0x00, 0x00};
     const uint8_t mode_b[4] = {0xD0, 0x00, 0x0C, 0x00};
     const uint8_t mode_c[4] = {0xD0, 0x00, 0x01, 0x00};
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
     uint8_t last_read[6] = {0};
+    esp_err_t last_err = ESP_OK;
     for (unsigned attempt = 0; attempt < 5; ++attempt) {
-        uint8_t data[CST3530_INFO_BYTES] = {0};
-        esp_err_t err = command_read(info, sizeof(info), data, sizeof(data));
-        memcpy(last_read, data, sizeof(last_read));
-        if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
-            *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
-            *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
-            return normal_mode_sequence();
+        esp_err_t err = command_write(disable_lp, sizeof(disable_lp));
+        vTaskDelay(pdMS_TO_TICKS(1));
+        if (err == ESP_OK) err = command_write(disable_lp, sizeof(disable_lp));
+        vTaskDelay(pdMS_TO_TICKS(1));
+        if (err == ESP_OK) err = command_write(mode_a, sizeof(mode_a));
+        if (err == ESP_OK) err = command_write(mode_b, sizeof(mode_b));
+        if (err == ESP_OK) err = command_write(mode_c, sizeof(mode_c));
+        if (err == ESP_OK) {
+            uint8_t data[CST3530_INFO_BYTES] = {0};
+            err = command_read(info, sizeof(info), data, sizeof(data));
+            last_err = err;
+            if (err == ESP_OK) memcpy(last_read, data, sizeof(last_read));
+            if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
+                *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
+                *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
+                return ESP_OK;
+            }
         }
         vTaskDelay(pdMS_TO_TICKS(10));
         (void)command_write(disable_lp, sizeof(disable_lp));
     }
-    ESP_LOGW(TAG, "cst66xx identify failed, last info read: %02x %02x %02x %02x %02x %02x",
+    ESP_LOGW(TAG, "cst66xx identify failed (last err %s), last info read: %02x %02x %02x %02x %02x %02x",
+             esp_err_to_name(last_err),
              last_read[0], last_read[1], last_read[2], last_read[3], last_read[4], last_read[5]);
     return ESP_ERR_NOT_FOUND;
 }
@@ -223,6 +233,7 @@ static esp_err_t probe_cst3xx(uint16_t *resolution_x, uint16_t *resolution_y,
     const uint8_t mode_enter[2] = {0xD1, 0x01};
     const uint8_t info[2] = {0xD1, 0xF4};
     const uint8_t soft_reset[2] = {0xD1, 0x0E};
+    uint8_t last_read[8] = {0};
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
         /* The factory HynTouch dance restarts the chip firmware (soft reset,
          * then the boot wait) before the tpinfo read; without it a chip
@@ -238,6 +249,11 @@ static esp_err_t probe_cst3xx(uint16_t *resolution_x, uint16_t *resolution_y,
             uint8_t data[CST226_FRAME_BYTES] = {0};
             err = command_read(info, sizeof(info), data, sizeof(data));
             if (err == ESP_OK) {
+                memcpy(last_read, data, 6);
+                last_read[6] = data[18];
+                last_read[7] = data[19];
+            }
+            if (err == ESP_OK) {
                 const uint16_t x = (uint16_t)(((uint16_t)data[5] << 8) | data[4]);
                 const uint16_t y = (uint16_t)(((uint16_t)data[7] << 8) | data[6]);
                 const uint16_t type = (uint16_t)(((uint16_t)data[19] << 8) | data[18]);
@@ -252,6 +268,8 @@ static esp_err_t probe_cst3xx(uint16_t *resolution_x, uint16_t *resolution_y,
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    ESP_LOGW(TAG, "cst3xx identify failed, tpinfo: %02x %02x %02x %02x %02x %02x .. %02x %02x",
+             last_read[0], last_read[1], last_read[2], last_read[3], last_read[4], last_read[5], last_read[6], last_read[7]);
     return ESP_ERR_NOT_FOUND;
 }
 
@@ -262,12 +280,14 @@ static esp_err_t probe_cst226(uint16_t *resolution_x, uint16_t *resolution_y,
     const uint8_t checkcode[2] = {0xD1, 0xFC};
     const uint8_t type_cmd[2] = {0xD2, 0x04};
     const uint8_t mode_exit[2] = {0xD1, 0x09};
+    uint8_t last_read[4] = {0};
     for (unsigned attempt = 0; attempt < 3; ++attempt) {
         esp_err_t err = command_write(mode_enter, sizeof(mode_enter));
         if (err == ESP_OK) vTaskDelay(pdMS_TO_TICKS(10));
         uint8_t data[4] = {0};
         if (err == ESP_OK) err = command_read(checkcode, sizeof(checkcode),
                                               data, sizeof(data));
+        if (err == ESP_OK) memcpy(last_read, data, sizeof(last_read));
         if (err == ESP_OK) {
             const uint32_t code = ((uint32_t)data[3] << 24) |
                 ((uint32_t)data[2] << 16) | ((uint32_t)data[1] << 8) | data[0];
@@ -300,6 +320,8 @@ static esp_err_t probe_cst226(uint16_t *resolution_x, uint16_t *resolution_y,
         }
         vTaskDelay(pdMS_TO_TICKS(10));
     }
+    ESP_LOGW(TAG, "cst226se identify failed, checkcode: %02x %02x %02x %02x",
+             last_read[0], last_read[1], last_read[2], last_read[3]);
     return ESP_ERR_NOT_FOUND;
 }
 
