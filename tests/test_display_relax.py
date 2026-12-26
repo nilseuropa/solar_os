@@ -3,6 +3,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,7 +174,7 @@ int main(void) {
             for has_display in (0, 1):
                 with self.subTest(has_display=has_display):
                     compiled = subprocess.run([
-                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                         f"-DSOLAR_OS_BOARD_HAS_DISPLAY={has_display}",
                         "-I", str(ROOT / "src/services"), "-I", str(ROOT / "include"),
                         str(path / "test.c"),

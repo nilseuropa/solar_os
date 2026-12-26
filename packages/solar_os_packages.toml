@@ -19,6 +19,11 @@ label = "Hardware shell commands"
 category = "System"
 members = ["system_shell", "service_usb_cdc", "service_usb_host", "service_usb_storage", "service_usb_serial"]
 
+[groups.plumb]
+label = "Plumb application routing"
+category = "System"
+members = ["job_plumb"]
+
 [groups.filesystem]
 label = "Filesystem commands"
 category = "System"
@@ -1403,6 +1408,15 @@ sources = ["shell/solar_os_shell_hardware.c"]
 label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
+
+[packages.job_plumb]
+label = "job.plumb"
+sources = [
+  "services/solar_os_plumb.c",
+  "services/solar_os_plumb_service.c",
+  "shell/solar_os_shell_plumb.c",
+]
+requires = ["esp_hw_support", "esp_timer", "heap"]
 
 [packages.service_contacts]
 label = "service.contacts"

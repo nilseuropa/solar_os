@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ class WifiLatencyTest(unittest.TestCase):
             (tmp / "wifi_latency_production.h").write_text(constants + "\n" + state + "\n" + policy + lifecycle)
             binary = tmp / "wifi_latency_test"
             subprocess.run([
-                "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 f"-I{tmp}", str(ROOT / "tests/host/wifi_latency_test.c"), "-o", str(binary),
             ], check=True)

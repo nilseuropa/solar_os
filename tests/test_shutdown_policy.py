@@ -3,6 +3,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +21,7 @@ def run_c(source, *flags):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory)
         (path / "test.c").write_text(source)
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-I", str(ROOT / "tests/host"), "-idirafter", str(ROOT / "include"), *flags,
                         str(path / "test.c"), "-o", str(path / "test")],
                        check=True, capture_output=True, text=True)

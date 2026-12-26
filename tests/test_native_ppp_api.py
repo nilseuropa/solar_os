@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,8 +21,8 @@ class NativePppApiTest(unittest.TestCase):
             )))
             binary = work / 'ppp'
             subprocess.run([
-                'cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror',
-                '-pthread', '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                'cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror',
+                '-pthread', '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-DSOLAR_OS_PACKAGE_SERVICE_PPP=1', '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', directory, '-I', str(ROOT / 'tests/host/native_abi_stubs'),
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'),

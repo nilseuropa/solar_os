@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from test_foreground_presenter import production_functions
 from test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -537,7 +538,7 @@ int main(void) {
               "-include", str(ROOT / "tests/host/compat.h"),
               str(ROOT / "src/services/solar_os_native_display.c"),
               str(ROOT / "src/services/solar_os_native_handles.c"),
-              "-fsanitize=address,undefined", "-no-pie")
+              "-fsanitize=address,undefined", *host_sanitizer_flags())
 
     def test_runtime_command_validation_reset_and_no_persistence(self):
         commands = production_functions((ROOT / "src/services/solar_os_sessions.c").read_text(),
@@ -629,7 +630,7 @@ int main(void) {
     assert(mutations==8 && reflows==8 && io.errors==6 && geometry.native_canvas.width==291);
 }
 ''', "-I", str(ROOT / "src/services"), "-I", str(ROOT / "components/u8g2/src/clib"),
-              str(ROOT / "src/services/solar_os_display_geometry.c"), "-fsanitize=address,undefined", "-no-pie")
+              str(ROOT / "src/services/solar_os_display_geometry.c"), "-fsanitize=address,undefined", *host_sanitizer_flags())
 
     def test_geometry_and_pixels_with_real_gfx_and_u8g2(self):
         subprocess.run([sys.executable, str(ROOT / "scripts/pack_icon_fonts.py"), "--check"], check=True)
@@ -644,12 +645,12 @@ int main(void) {
                 (ROOT / "src/services/solar_os_fonts.c").read_text(), ("solar_os_utf8_next",)))
             binary = Path(directory) / "canvas"
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-ffunction-sections", "-fdata-sections",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-ffunction-sections", "-fdata-sections",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "src"), "-idirafter", str(ROOT / "include"),
                 "-I", str(component / "src/clib"),
                 str(ROOT / "tests/host/display_canvas_test.c"), str(decoder), *map(str, sources),
-                "-Wl,--gc-sections", "-o", str(binary),
+                *host_section_gc_flags(), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True)

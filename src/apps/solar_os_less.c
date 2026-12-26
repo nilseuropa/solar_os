@@ -13,6 +13,8 @@
 #include "solar_os_keys.h"
 #include "solar_os_manual.h"
 #include "solar_os_memory.h"
+#include "solar_os_plumb.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_storage.h"
 #include "solar_os_native_client_ui_utf8.h"
@@ -641,6 +643,28 @@ static void less_stop(solar_os_context_t *ctx)
     memset(&less_state, 0, sizeof(less_state));
 }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+static void less_plumb_current(solar_os_context_t *ctx)
+{
+    if (!less_state.display_name || strcmp(less_app_name(), "man") == 0) {
+        less_set_message("plumb: no file");
+        return;
+    }
+    char path[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    if (solar_os_storage_resolve_path(less_state.display_name, path, sizeof(path)) != ESP_OK) {
+        less_set_message("plumb: invalid path");
+        return;
+    }
+    char position[32];
+    snprintf(position, sizeof(position), "+%u", (unsigned)less_state.top_offset);
+    const solar_os_plumb_request_v1_t request = {.path = path, .position = position, .focus = true};
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_service_dispatch(&request, &result);
+    less_set_message(solar_os_plumb_service_message(status, &result));
+    less_render(ctx);
+}
+#endif
+
 static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
     if (event == NULL) return false;
@@ -656,6 +680,12 @@ static bool less_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         return less_handle_search_input(ctx, ch, event);
     }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (key && solar_os_plumb_service_key(ch)) {
+        less_plumb_current(ctx);
+        return true;
+    }
+#endif
     switch (ch) {
     case SOLAR_OS_KEY_ESCAPE:
     case 'q':

@@ -12,6 +12,11 @@
 
 #include "solar_os_controls.h"
 #include "solar_os_osc.h"
+#if SOLAR_OS_PACKAGE_JOB_OSC
+#include "jobs/solar_os_osc_client.h"
+#include "solar_os_jobs.h"
+#endif
+#include "solar_os_parameters.h"
 #include "solar_os_osc_framing.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_shell_io.h"
@@ -29,7 +34,16 @@
 static const char *const osc_usage =
     "osc bindings\n"
     "  osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]\n"
-    "  osc query <[tcp://]host:port> node|streams|parameters [name]\n"
+    "  osc query <[tcp://]host:port> node|streams|parameters|bindings|subscriptions [name]\n"
+    "  osc get <[tcp://]host:port> <parameter> [--normalized]\n"
+    "  osc set <[tcp://]host:port> <parameter> <value> [--normalized]\n"
+    "  osc subscribe <[tcp://]host:port> binding <name>\n"
+    "  osc subscribe <[tcp://]host:port> stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]\n"
+    "  osc subscriptions\n"
+    "  osc unsubscribe <subscription-id>\n"
+    "  osc monitor [address]\n"
+    "  osc hz <address> [window=seconds]\n"
+    "  osc bind <name> parameter|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change|always]\n"
     "  osc bind <name> stream <stream> <address> [rate=hz] [delta=value] "
     "[send=change|always]\n"
     "  osc bind <name> receive <scalar-sink> <address> [arg=0..7]\n"
@@ -57,6 +71,8 @@ static bool osc_parse_float(const char *text, float *value)
 
 #include "solar_os_shell_osc_send.inc"
 #include "solar_os_shell_osc_query.inc"
+#include "solar_os_shell_osc_diagnostics.inc"
+#include "solar_os_shell_osc_remote.inc"
 
 static void osc_print_error(solar_os_shell_io_t *io,
                             const char *operation,
@@ -66,13 +82,9 @@ static void osc_print_error(solar_os_shell_io_t *io,
                              solar_os_shell_error_text(err));
 }
 
-static void osc_list_bindings(solar_os_shell_io_t *io)
+static bool osc_list_bindings(solar_os_shell_io_t *io)
 {
     const size_t count = solar_os_osc_binding_count();
-    if (count == 0U) {
-        solar_os_shell_io_table_writeln(io, "No OSC bindings configured");
-        return;
-    }
     for (size_t i = 0; i < count; i++) {
         solar_os_osc_binding_info_t binding;
         if (!solar_os_osc_binding_get(i, &binding)) {
@@ -120,19 +132,23 @@ static void osc_list_bindings(solar_os_shell_io_t *io)
                 solar_os_shell_error_text(binding.last_error));
         }
     }
+    return count != 0;
 }
 
 static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
 {
     if (argc < 6 ||
-        (strcmp(argv[3], "stream") != 0 && strcmp(argv[3], "control") != 0 && strcmp(argv[3],"receive") != 0)) {
+        (strcmp(argv[3], "stream") != 0 && strcmp(argv[3], "control") != 0 && strcmp(argv[3],"receive") != 0 &&
+         strcmp(argv[3], "parameter") != 0 && strcmp(argv[3], "parameter-normalized") != 0)) {
         solar_os_shell_diag_problem(io, "osc bind", "invalid binding", osc_usage,
                                     NULL);
         return;
     }
     solar_os_osc_binding_config_t config = {
         .source_type = strcmp(argv[3], "control") == 0 ?
-            SOLAR_OS_OSC_SOURCE_CONTROL : SOLAR_OS_OSC_SOURCE_STREAM,
+            SOLAR_OS_OSC_SOURCE_CONTROL : !strcmp(argv[3], "parameter") ?
+            SOLAR_OS_OSC_SOURCE_PARAMETER : !strcmp(argv[3], "parameter-normalized") ?
+            SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED : SOLAR_OS_OSC_SOURCE_STREAM,
         .value_type = SOLAR_OS_OSC_VALUE_SCALAR,
         .interval_ms = (uint32_t)lroundf(1000.0f / OSC_DEFAULT_RATE_HZ),
         .edge = SOLAR_OS_OSC_EDGE_BOTH,
@@ -199,9 +215,9 @@ static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
             return;
         }
     }
-    if (config.source_type == SOLAR_OS_OSC_SOURCE_CONTROL && edge_option) {
+    if (config.source_type != SOLAR_OS_OSC_SOURCE_STREAM && edge_option) {
         solar_os_shell_diag_problem(io, "osc bind",
-                                    "control sources cannot use edge=", osc_usage,
+                                    "only stream sources can use edge=", osc_usage,
                                     NULL);
         return;
     }
@@ -242,11 +258,34 @@ void solar_os_shell_cmd_osc(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
     if (argc == 2 && strcmp(argv[1], "bindings") == 0) {
-        osc_list_bindings(io);
+        bool found = osc_list_bindings(io);
+#if SOLAR_OS_PACKAGE_JOB_OSC
+        found = osc_list_remote_subscriptions(io) || found;
+        found = osc_list_served_subscriptions(io) || found;
+#endif
+        if (!found) solar_os_shell_io_table_writeln(io, "No OSC bindings or subscriptions");
     } else if (argc >= 2 && strcmp(argv[1], "send") == 0) {
         osc_send_command(ctx, argc, argv);
     } else if (argc >= 2 && strcmp(argv[1], "query") == 0) {
         osc_query_command(ctx, argc, argv);
+    } else if (argc >= 2 && (!strcmp(argv[1], "get") || !strcmp(argv[1], "set"))) {
+        osc_parameter_command(ctx, argc, argv);
+    } else if (argc >= 2 && (!strcmp(argv[1], "subscribe") ||
+               !strcmp(argv[1], "subscriptions") || !strcmp(argv[1], "unsubscribe"))) {
+#if SOLAR_OS_PACKAGE_JOB_OSC
+        if (!strcmp(argv[1], "subscribe")) osc_subscribe_command(ctx, argc, argv);
+        else if (!strcmp(argv[1], "unsubscribe")) osc_unsubscribe_command(ctx, argc, argv);
+        else if (argc == 2) {
+            const bool receiving = osc_list_remote_subscriptions(io);
+            const bool sending = osc_list_served_subscriptions(io);
+            if (!receiving && !sending) solar_os_shell_io_table_writeln(io, "No OSC subscriptions");
+        }
+        else solar_os_shell_io_writeln(io, "osc subscriptions");
+#else
+        solar_os_shell_io_writeln(io, "osc: subscription commands require the OSC job package");
+#endif
+    } else if (argc >= 2 && (!strcmp(argv[1], "monitor") || !strcmp(argv[1], "hz"))) {
+        osc_diagnostics_command(ctx, argc, argv);
     } else if (argc >= 2 && strcmp(argv[1], "bind") == 0) {
         osc_bind_command(io, argc, argv);
     } else if (argc == 3 && strcmp(argv[1], "unbind") == 0) {

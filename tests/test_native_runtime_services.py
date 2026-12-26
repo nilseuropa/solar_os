@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -88,7 +89,7 @@ int main(void)
 '''
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'runtime'
-            subprocess.run(['cc','-x','c','-std=c11','-include','stdbool.h',
+            subprocess.run(['cc', *host_sanitizer_flags(),'-x','c','-std=c11','-include','stdbool.h',
                             '-Wall','-Wextra','-Werror','-pthread','-o',str(binary),'-'],
                            input=harness,text=True,check=True)
             subprocess.run([str(binary)],check=True,timeout=10)

@@ -18,6 +18,7 @@ api = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(api)
 sys.path.insert(0, str(ROOT/'scripts'))
 import audit_native_system as audit
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 class NativeApiContractTest(unittest.TestCase):
@@ -59,7 +60,7 @@ class NativeApiContractTest(unittest.TestCase):
                 'static const void *lookup(const char *name,uint32_t abi,uint32_t minimum){\n'
                 '#include "generated/native_root_providers.inc"\nreturn NULL;}\n'
                 'int main(void){return lookup("fixture",1,8)==NULL;}\n')
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-c', str(source),
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-c', str(source),
                 '-I', str(root / 'src/services'), '-I', str(ROOT / 'include'),
                 '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 '-I', str(ROOT / 'tests/host'), '-o', str(root / 'providers.o')], check=True)
@@ -387,8 +388,8 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp)/'client'
-            subprocess.run(['cc','-x','c','-std=c11','-Wall','-Wextra','-Werror',
-                            '-fsanitize=address,undefined','-fno-pie','-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(),'-x','c','-std=c11','-Wall','-Wextra','-Werror',
+                            '-fsanitize=address,undefined',*host_sanitizer_flags(),
                             '-I',str(ROOT/'include'),'-o',str(binary),'-'],
                            input=source,text=True,check=True)
             subprocess.run([str(binary)],check=True)
@@ -397,7 +398,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             module = Path(tmp)/'probe.so'
             host = Path(tmp)/'host'
-            subprocess.run(['cc','-shared','-nostdlib','-fPIC','-std=c11','-O2',
+            subprocess.run(['cc', *host_sanitizer_flags(),'-shared','-nostdlib','-fPIC','-std=c11','-O2',
                             '-I',str(ROOT/'include'),
                             str(ROOT/'modules/examples/native-api-probe/main/native_api_probe.c'),
                             '-o',str(module)],check=True)
@@ -406,7 +407,7 @@ int main(void) {
             allowed = {'solar_os_native_host_v1','memcpy','memmove','memset','memcmp','strlen','setjmp','longjmp'}
             self.assertIn('solar_os_native_host_v1', symbols)
             self.assertFalse(symbols - allowed)
-            subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror','-rdynamic',
+            subprocess.run(['cc', *host_sanitizer_flags(),'-std=c11','-Wall','-Wextra','-Werror','-rdynamic',
                             '-I',str(ROOT/'include'),str(ROOT/'tests/host/native_api_probe_host.c'),
                             '-ldl','-o',str(host)],check=True)
             original = module.read_bytes()

@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -63,8 +64,8 @@ class GatewayReplayProtocolTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "gateway_sync_manager.inc").write_text(manager[start:end] + routines)
             binary = Path(directory, "gateway_sync")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_GATEWAY_SYNC=1",
                 "-I", directory, "-I", str(host), "-I", str(REPOSITORY / "include"),
                 "-I", str(REPOSITORY / "src"), "-I", str(services),

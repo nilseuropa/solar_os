@@ -1,4 +1,5 @@
 #include "solar_os_shell.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_shell_vocabulary.h"
 
 #include "solar_os_shell_commands.h"
@@ -645,6 +646,9 @@ static const shell_command_t shell_builtin_commands[] = {
 #if SOLAR_OS_PACKAGE_APP_INBOX
     {"inbox", "read incoming messages", solar_os_shell_cmd_inbox},
 #endif
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    {"plumb", "send an open request to an app", solar_os_shell_cmd_plumb},
+#endif
 #if SOLAR_OS_PACKAGE_APP_CONTACTS
     {"contacts", "browse and manage contacts", solar_os_shell_cmd_contacts},
 #endif
@@ -734,7 +738,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"robot", "access the external robot library", solar_os_shell_cmd_robot},
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
-    {"osc", "configure OSC bindings", solar_os_shell_cmd_osc},
+    {"osc", "discover, control and monitor OSC", solar_os_shell_cmd_osc},
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_I2C
     {"i2c", "I2C bus tools", solar_os_shell_cmd_i2c},
@@ -1266,10 +1270,11 @@ static const char * const encoder_keys[] = {"ppr","gear_ratio","polarity","encod
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_OSC
 static const char * const osc_subcommands[] = {
-    "bindings", "bind", "unbind", "clear", "send", "query",
+    "bindings", "bind", "unbind", "clear", "send", "query", "get", "set", "subscribe", "subscriptions", "unsubscribe", "monitor", "hz",
 };
-static const char * const osc_query_types[] = {"node", "streams", "parameters"};
-static const char * const osc_source_types[] = {"stream", "control", "receive"};
+static const char * const osc_query_types[] = {"node", "streams", "parameters", "bindings", "subscriptions"};
+static const char * const osc_source_types[] = {"stream", "control", "receive", "parameter", "parameter-normalized"};
+static const char * const osc_subscription_types[] = {"binding", "stream", "parameter", "parameter-normalized"};
 static const char * const osc_receive_options[] = {"arg=0","arg=1","arg=2","arg=3","arg=4","arg=5","arg=6","arg=7"};
 #endif
 
@@ -2868,6 +2873,9 @@ static const char * const path_osc_bind_stream[] = {
 static const char * const path_osc_bind_control[] = {
     "osc", "bind", SHELL_COMPLETION_ANY, "control"
 };
+static const char * const path_osc_subscribe_type[] = {"osc", "subscribe", SHELL_COMPLETION_ANY};
+static const char * const path_osc_bind_parameter[] = {"osc", "bind", SHELL_COMPLETION_ANY, "parameter"};
+static const char * const path_osc_bind_parameter_normalized[] = {"osc", "bind", SHELL_COMPLETION_ANY, "parameter-normalized"};
 static const char * const path_osc_bind_receive[] = {"osc","bind",SHELL_COMPLETION_ANY,"receive"};
 static const char * const path_osc_receive_options[] = {"osc","bind",SHELL_COMPLETION_ANY,"receive",SHELL_COMPLETION_ANY,SHELL_COMPLETION_ANY};
 #endif
@@ -4188,6 +4196,9 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_osc_bind_type, osc_source_types),
     SHELL_COMPLETION_STREAMS(path_osc_bind_stream),
     SHELL_COMPLETION_CONTROLS(path_osc_bind_control),
+    SHELL_COMPLETION_STATIC(path_osc_subscribe_type, osc_subscription_types),
+    SHELL_COMPLETION_PARAMETERS(path_osc_bind_parameter),
+    SHELL_COMPLETION_PARAMETERS(path_osc_bind_parameter_normalized),
     SHELL_COMPLETION_SCALAR_SINKS(path_osc_bind_receive),
     SHELL_COMPLETION_STATIC(path_osc_receive_options,osc_receive_options),
 #endif
@@ -4654,6 +4665,16 @@ esp_err_t solar_os_shell_set_cwd(solar_os_context_t *ctx, const char *path)
     solar_os_memory_free(session->cwd);
     session->cwd = copy;
     return ESP_OK;
+}
+
+const char *solar_os_shell_get_cwd(solar_os_context_t *ctx)
+{
+    if (ctx == NULL) {
+        return NULL;
+    }
+    solar_os_shell_session_t *session = shell_session(ctx);
+    return session != NULL && session->cwd != NULL && session->cwd[0] != '\0'
+        ? session->cwd : NULL;
 }
 
 static void shell_format_display_path(const char *path,
@@ -11685,6 +11706,26 @@ static void shell_handle_char(solar_os_context_t *ctx, char ch)
     const bool repeated_tab = ch == '\t' && shell_session(ctx)->previous_key_was_tab;
 
     shell_session(ctx)->previous_key_was_tab = ch == '\t';
+
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (solar_os_plumb_service_key((uint8_t)ch)) {
+        solar_os_plumb_request_v1_t request;
+        solar_os_shell_io_t *io = shell_io(ctx);
+        solar_os_shell_io_newline(io);
+        char cwd[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+        const char *directory = solar_os_shell_resolve_path(ctx, NULL, cwd, sizeof(cwd)) == ESP_OK ? cwd : NULL;
+        if (solar_os_plumb_text_request(shell_session(ctx)->input, directory, &request)) {
+            solar_os_plumb_result_v1_t result;
+            const int status = solar_os_plumb_service_dispatch(&request, &result);
+            solar_os_shell_io_printf(io, "plumb: %s (%s)\n", solar_os_plumb_service_message(status, &result), result.target);
+        } else {
+            solar_os_shell_io_writeln(io, "plumb: type a path or URL");
+        }
+        shell_write_prompt(ctx);
+        shell_render_input(ctx);
+        return;
+    }
+#endif
 
 #ifdef SOLAR_OS_BOARD_SHELL_KEY_ACTIONS
     /* Board keys with a fixed action run it from an empty display-shell

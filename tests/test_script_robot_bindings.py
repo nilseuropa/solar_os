@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -32,7 +33,7 @@ class RobotBindingsTest(unittest.TestCase):
                 fixture = Path(directory) / "shell.c"
                 fixture.write_text((ROOT / "tests/host/robot_shell_bindings_test.inc").read_text()
                                    .replace("/* SHELL_COMMAND */", code))
-            cmd = ["cc", "-x", "c", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+            cmd = ["cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                    '-DROBOT_MODEL_FIXTURE="' + str(ROOT / "tests/fixtures/solbot.urdf") + '"',
                    "-Wno-unused-function", "-include", str(ROOT / "tests/host/compat.h")]
             for path in (ROOT / "tests/host/robot_stubs", ROOT / "tests/host/pwm_stubs",

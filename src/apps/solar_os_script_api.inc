@@ -426,6 +426,7 @@ SOLAR_OS_SCRIPT_API_FUNCTION(osc, bind_stream, bind_stream);
 SOLAR_OS_SCRIPT_API_FUNCTION(osc, bind_receive, bind_receive);
 SOLAR_OS_SCRIPT_API_FUNCTION(osc, bind_event, bind_event);
 SOLAR_OS_SCRIPT_API_FUNCTION(osc, bind_control, bind_control);
+SOLAR_OS_SCRIPT_API_FUNCTION(osc, bind_parameter, bind_parameter);
 SOLAR_OS_SCRIPT_API_FUNCTION(osc, unbind, unbind);
 SOLAR_OS_SCRIPT_API_FUNCTION(osc, clear, clear);
 SOLAR_OS_SCRIPT_API_FUNCTION(osc, encode_float, encode_float);

@@ -6,6 +6,7 @@ import unittest
 
 from tests.test_foreground_presenter import production_functions
 from test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -200,7 +201,7 @@ int main(void)
 ''', '-include', str(ROOT / 'tests/host/compat.h'),
               '-I', str(ROOT / 'tests/host/pwm_stubs'), '-I', str(ROOT / 'tests/host/expansion_stubs'),
               '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'), '-I', str(ROOT / 'src/drivers'),
-              '-fsanitize=address,undefined', '-no-pie',
+              '-fsanitize=address,undefined', *host_sanitizer_flags(),
               str(ROOT / 'src/services/solar_os_backlight.c'),
               str(ROOT / 'src/services/solar_os_pwm_backlight.c'))
 
@@ -284,7 +285,7 @@ int main(void) {
             path.write_text(source)
             binary = Path(tmp, "power")
             for enabled in (0, 1):
-                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                                 f"-DSOLAR_OS_BOARD_BACKLIGHT_ENABLED_ON_BOOT={enabled}",
                                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                                 str(path), str(ROOT / "src/services/solar_os_backlight.c"),
@@ -361,7 +362,7 @@ int main(void) {
             path = Path(tmp, "command.c")
             path.write_text(source)
             binary = Path(tmp, "command")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                             str(path), str(ROOT / "src/services/solar_os_backlight.c"),
                             "-o", str(binary)], check=True)
@@ -379,7 +380,7 @@ int main(void) {
                     flags = [] if enabled is None else [
                         f"-DSOLAR_OS_BOARD_BACKLIGHT_ENABLED_ON_BOOT={enabled}"]
                     subprocess.run([
-                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
+                        "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                         "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                         str(ROOT / "tests/host/backlight_test.c"),
                         str(ROOT / "src/services/solar_os_backlight.c"), "-o", str(binary),
@@ -452,7 +453,7 @@ int main(void) {
             path = Path(tmp, "transactions.c")
             path.write_text(source)
             binary = Path(tmp, "transactions")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT / "tests/host"), str(path),
                             "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

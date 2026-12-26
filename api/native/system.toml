@@ -1,12 +1,13 @@
 # Scope is the OS's service interfaces, independently of consumers.
 [scope]
-packages = ["core_runtime", "service_*"]
+packages = ["core_runtime", "service_*", "job_plumb"]
 exclude_packages = ["service_native_modules", "service_system_api"]
 exclude_paths = ["src/vendor/**"]
 extra_headers = ["src/shell/solar_os_shell_io.h", "src/services/solar_os_module_packages.h", "src/services/solar_os_gateway_instances.h", "src/services/solar_os_chat_transport_gateway.h", "src/services/solar_os_email_sync_internal.h", "src/services/solar_os_audio_output.h", "src/services/solar_os_meshcore.h", "src/services/solar_os_meshcore_ble.h", "src/services/solar_os_meshcore_instances.h", "src/services/solar_os_meshcore_stream.h", "src/services/solar_os_messaging_lifecycle.h"]
 
 # These public operation(s) provide the named OS capability.
 [operation]
+solar_os_plumb_service_dispatch = ["plumb.dispatch"]
 solar_os_sc2_sync_start = ["sc2_relay.start"]
 solar_os_sc2_sync_stop = ["sc2_relay.stop"]
 solar_os_sc2_sync_stop_checked = ["sc2_relay.stop"]
@@ -2516,6 +2517,22 @@ solar_os_http_same_origin = ["http.same_origin"]
 solar_os_http_redirect_status = ["http.redirect_status"]
 solar_os_http_redirect_url = ["http.redirect_url"]
 
+[internal.solar_os_robot_model_get_joint_state]
+reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
+review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
+[internal.solar_os_osc_query_packet]
+reason = "The OSC job handles registry discovery and correlated parameter reads and writes through existing services."
+review = "d7a20a1269136aed6391d98053dbd212e25b89332cff64fa128a9b76715396fe"
+[internal.solar_os_osc_query_request]
+reason = "The shell discovery client encodes the SolarOS OSC registry query convention."
+review = "a99cec68c690eb0f86afa059772f1ee243d561deffb7119e086f28b518d8a203"
+[internal.solar_os_osc_query_reply]
+reason = "The shell discovery client validates and decodes registry reply messages."
+review = "296030f33f4066197994dcc66475003eaaba28e07847fd62e1efccd548f7a3cc"
+[internal.solar_os_osc_bindings_resend_scalars]
+reason = "The OSC TCP job republishes scalar state when its outbound connection is established."
+review = "b7a7adc24d0ad346ea9b5d638542cbe5d63d5a3257d30954c253185987d237c9"
+
 # Explicitly reviewed core routing hooks, not application ABI operations.
 
 [internal.solar_os_input_init]
@@ -4962,22 +4979,150 @@ review = "63626dec04cf3a912e99395c8fccf351d0e0b29f79152ea2216999b3aa12b7d5"
 reason = "The OS exposes the current launch working directory through the existing application service."
 review = "168af99dd2d33b51b52d45a0693abaa8100a58c384e7e3af6fa89ddb240c7308"
 
-[internal.solar_os_robot_model_get_joint_state]
-reason = "Shell and script model inspection displays position provenance alongside the existing native joint record."
-review = "8bf9edd2dd7f11a8aafd1c4b8337fe5db99afb38e9e8aa28bcedce2defe9924a"
+[internal.solar_os_plumb_verdict_name]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "27a3193ffa514a914173a9a4e5f1409493a4b89d22e40438205b606ec15a42de"
 
-[internal.solar_os_osc_query_packet]
-reason = "The OSC job encodes discovery responses from the existing stream, parameter and identity services."
-review = "a45f9741ddb2586396cdbd4173b264df7818fbb5490bf29212b598311c55483a"
+[internal.solar_os_plumb_parse]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "a77f63405e94a241fd6cf28f2d6b7240ba8def762121213bc390afca3697101b"
 
-[internal.solar_os_osc_query_request]
-reason = "The shell discovery client encodes the SolarOS OSC registry query convention."
-review = "be771ca088af06e1fb10f759b3e13c017357dfd116bbd8afefcee181c4959e2c"
+[internal.solar_os_plumb_find]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "3bfa7bcda24a2f4bdcdf78d0708fde036dd207fb090d71643f25922496f89764"
 
-[internal.solar_os_osc_query_reply]
-reason = "The shell discovery client validates and decodes registry reply messages."
-review = "c5394cc870e0f645ee8bb6e310534cb7e996a48b51198e79426563f265a510b2"
+[internal.solar_os_plumb_key_is_transport]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "f7f02a4979369b64e2b9731e7680e4823c73294418ef343181faeab7b21e1962"
 
-[internal.solar_os_osc_bindings_resend_scalars]
-reason = "The OSC TCP job republishes scalar state when its outbound connection is established."
-review = "f4b8850e25588465c00f0aa32326aae5f978c4fdae1fd9a976664dc89702b757"
+[internal.solar_os_plumb_key_is_reserved]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "fec879542276469c152b8ec178f72d3b6f99a0948255bc46cb237b84ee980df4"
+
+[internal.solar_os_plumb_sender_valid]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "9926bfb660002c764e138193c6a9e7d957f31122908fb8270b291be6f76ca7c5"
+
+[internal.solar_os_plumb_target_valid]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "6d3b7e0f11f49ee0ce4bfa119a9c9ff676de3bd9e38755fab9425a85a4a70bd2"
+
+[internal.solar_os_plumb_nonce_valid]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "0ae401f961f62f992b88c97e15d995efdb2f173e965dced2bfaa866b78373d2a"
+
+[internal.solar_os_plumb_resolve_path]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "fe7e18c7681658dd29f2499575947d946117ad9589c03e086327fcb586e9621f"
+
+[internal.solar_os_plumb_serialize_open]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "48a15a0a5c884dd63204180088911b15038ff246bfe85513a7ea05ce171f6324"
+
+[internal.solar_os_plumb_build_argv]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "4ecfda919e7c3bf0a07d5cb6d327106ac19351bc77463863936a2742b08a4ae3"
+
+[internal.solar_os_plumb_parse_position]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "1b805d6d29ceedf2d3baf74bbc8bf38bf480aa994a5bc31f2935e8849c5a9b1f"
+
+[internal.solar_os_plumb_parse_routes]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "c0e45d9ce83d2a23e8d97921951d9e2de86c3929976bca2c08c41842baa1838b"
+
+[internal.solar_os_plumb_parse_targets]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "39b8d44410488bd2628e0fde90dd7e62a047b68611c4a899e406f1ddceb1257c"
+
+[internal.solar_os_plumb_find_target]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "4340551c4ee552e233743710209efb6d9866cab3fbed4e3487b8734ef7f75b80"
+
+[internal.solar_os_plumb_route_scheme]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "77b1765f65c42d0ed376833451ce7a47bf5b2470b79dff65d24ee89d9156f5b2"
+
+[internal.solar_os_plumb_route_extension]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "d1813ac29d5b82757f393b629624b303585c5e42fc4b3b566dc6447af2acc302"
+
+[internal.solar_os_plumb_resolve]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "b4b23fa9d6f4a84bd32c18259f79a942568e178078f5d91c529b3029553ea20c"
+
+[internal.solar_os_plumb_configure]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "fe7073d980b89edc981c2be25b5279ec0cc1ff7c4e144d48c1bd940f8eaffe1e"
+
+[internal.solar_os_plumb_text_request]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "29d775a062b53ae0ad91c9d59244aba4729858e37a8fae1330813ff3bf48491d"
+
+[internal.solar_os_plumb_dispatch]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "d5dbdd3d25cbc8135297c4b9c0148bd9d22daabe0394e467b910946cef20892b"
+
+[internal.solar_os_plumb_parse_command]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "e5fc3605f2360133aef46fee1d98c44e3c483ba5b6114de14b6e061747a114a6"
+
+[internal.solar_os_plumb_service_active]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "ef20497f7db070e2d30e084469af5a1a018cd22467cb63ff77a5df1b5b567484"
+
+[internal.solar_os_plumb_service_key]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "ccdeb3d98d7cc6ccf09cd6c54186e38de8f7b9d8d65e690a839823660029c1c4"
+
+[internal.solar_os_plumb_service_message]
+reason = "Internal Plumb parser, job lifecycle helper or request adapter; module clients use the native plumb service."
+review = "abb1d71d8822173ae6aa5e0e4882e5218bcae9a9adb386d0580ac70d215554c7"
+
+[internal.solar_os_plumb_service_take_open]
+reason = "Internal Plumb job consumer; recipients claim a configured staged request on the session owner."
+review = "cdd00b43a059e56e12fab929cd3111a2253d5061a2ebd03ac20d25b72c67f3a7"
+
+[internal.solar_os_osc_sample_prepare]
+reason = "The OSC worker shares change and edge detection between local bindings and peer-owned subscriptions."
+review = "5611dbb86fe72f73a71cbf61420fb168e8562ed105f6ca4dd03693eadfd0393d"
+
+[internal.solar_os_osc_message_encode]
+reason = "The OSC worker and shell encode bounded typed management protocol messages."
+review = "ad5c36c13b3099078b55896902b2538f98d0eb9e4420cc39fa25966dcd133d91"
+
+[internal.solar_os_osc_message_decode]
+reason = "The OSC worker and shell decode typed management replies and diagnostic observations."
+review = "084a5c93fa02d859aab6c4a356f6b0f22fba0f8d96ecd5851bb181b3cd758e89"
+
+[internal.solar_os_osc_address_valid]
+reason = "The OSC job and shell validate exact addresses before accepting management requests."
+review = "1c4a323bf2053fd428e57a14c3dd5af95c10b07ef4c147e49b63e994a435555d"
+
+[internal.solar_os_osc_management_address]
+reason = "The OSC job reserves management protocol addresses from stream binding dispatch."
+review = "8a46537ec1ff4f9511639324b55f6f33aafdc940b1e1fb1fee523b5b98bfdf28"
+
+[internal.solar_os_osc_parameter_read]
+reason = "The OSC worker reads native or normalized parameter values through the parameter service."
+review = "e835f7fc6c868e67db09f951fac03699a3ea33c17d0a12a97c5de0f267fc129a"
+
+[internal.solar_os_osc_binding_find]
+reason = "The OSC worker resolves existing local binding names for discovery and subscriptions."
+review = "16be0cd96f6f651d0a76bdf4e79871cc2d3f3c81c9e33aa0924bc09de3b09a9b"
+
+[internal.solar_os_osc_monitor_start]
+reason = "The shell owns the bounded diagnostic tap for incoming OSC traffic."
+review = "7ac014b8885a1df73c2478dc44759a7f3c6fd123ccef22bf43efbe1573063c6a"
+
+[internal.solar_os_osc_monitor_stop]
+reason = "The shell releases the diagnostic tap on completion or cancellation."
+review = "4b1d6ffed7a1210dd437c8c8543962d2c3689f728607a597d3fa0cef4410e8e5"
+
+[internal.solar_os_osc_monitor_read]
+reason = "The diagnostic shell drains copied incoming packet observations without consuming dispatch input."
+review = "03b1b28243990cb1c469b0edef9fb2b6f9a0d7193f85062ef9c630b3105a3724"
+
+[internal.solar_os_osc_monitor_packet]
+reason = "The OSC worker copies accepted packets into an active diagnostic tap before dispatch."
+review = "fc919da3168ab5a976b70feec6f924474b02990874abbcbb1e63b60b6c2227c7"

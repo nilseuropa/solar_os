@@ -58,7 +58,7 @@ static esp_err_t osc_parse_packet(const uint8_t *data,size_t bytes,unsigned dept
     osc_message_t *message=&packet->messages[packet->count];
     size_t offset=0,types_len=0;
     esp_err_t err=osc_read_string(data,bytes,&offset,&message->address,&message->address_len);
-    if(err!=ESP_OK || !osc_address_valid(message->address))return ESP_ERR_INVALID_RESPONSE;
+    if(err!=ESP_OK || !solar_os_osc_address_valid(message->address))return ESP_ERR_INVALID_RESPONSE;
     err=osc_read_string(data,bytes,&offset,&message->types,&types_len);
     if(err!=ESP_OK || types_len<2 || types_len>SOLAR_OS_OSC_ARGUMENT_MAX+1 || message->types[0]!=',')return ESP_ERR_INVALID_RESPONSE;
     message->count=types_len-1;

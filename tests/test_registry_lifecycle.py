@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,7 +12,7 @@ class RegistryLifecycleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, "display")
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-pthread", "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host/registry_stubs"),
                 "-I" + str(ROOT / "tests/host/epd_stubs"),
@@ -28,7 +29,7 @@ class RegistryLifecycleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, "parameters")
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-pthread", "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host/registry_stubs"),
@@ -42,7 +43,7 @@ class RegistryLifecycleTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, "sync")
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-pthread", "-I" + str(ROOT / "tests/host/registry_stubs"),
                 "-I" + str(ROOT / "src/services"),
                 str(ROOT / "tests/host/sync_test.c"), "-o", str(binary),

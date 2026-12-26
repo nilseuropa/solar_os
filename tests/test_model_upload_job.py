@@ -49,6 +49,7 @@ static bool deny, fail_operation;
 static void (*pending_task)(void *);
 static void *pending_user;
 static char output[1024];
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *out,const char *in,size_t n)
 {size_t len=strlen(in);if(n){size_t k=len<n-1?len:n-1;memcpy(out,in,k);out[k]=0;}return len;}
 static bool solar_os_processor_kind_valid(const char *s){return s&&*s&&strlen(s)<12;}

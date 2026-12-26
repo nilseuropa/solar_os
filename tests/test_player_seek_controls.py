@@ -3,6 +3,7 @@ import re
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ class PlayerSeekControlsTest(unittest.TestCase):
             tmp = Path(directory)
             (tmp / "player_seek_controls.inc").write_text("\n".join(bodies))
             binary = tmp / "player_seek_controls_test"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 f"-I{tmp}", f"-I{ROOT / 'tests/host'}",
                 f"-I{ROOT / 'src/services'}", f"-I{ROOT / 'src'}",

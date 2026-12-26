@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,14 +13,14 @@ ROOT = Path(__file__).resolve().parents[1]
 class OscReceiveTest(unittest.TestCase):
     def test_registry_queries_reply_to_requester(self):
         source = (ROOT / "src/jobs/solar_os_osc_job.c").read_text()
-        receive = production_functions(source, ("osc_receive_packet", "osc_udp_receive"))
+        receive = production_functions(source, ("osc_read_source",)) + "\n#include \"solar_os_osc_subscriptions.inc\"\n" + production_functions(source, ("osc_receive_packet", "osc_udp_receive"))
         fixture = (ROOT / "tests/host/osc_query_udp_test.inc").read_text().replace("/* RECEIVE */", receive)
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(fixture)
             subprocess.run([
                 "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
-                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1",
+                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1", "-DSOLAR_OS_PACKAGE_JOB_OSC=1",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"),
                 "-I" + str(ROOT / "src"), "-I" + str(ROOT / "src/jobs"),
@@ -37,6 +38,9 @@ class OscReceiveTest(unittest.TestCase):
             (ROOT / "src/shell/solar_os_shell_osc_send.inc").read_text())
         source = source.replace('#include "solar_os_shell_osc_query.inc"',
             (ROOT / "src/shell/solar_os_shell_osc_query.inc").read_text())
+        for name in ("diagnostics", "remote"):
+            include = f"solar_os_shell_osc_{name}.inc"
+            source = source.replace(f'#include "{include}"', (ROOT / "src/shell" / include).read_text())
         source = "\n".join(line for line in source.splitlines() if not line.startswith("#include"))
         common = (ROOT / "src/shell/solar_os_shell_common.c").read_text()
         source = production_functions(common, ("solar_os_shell_parse_size_arg",)) + "\n" + source
@@ -45,8 +49,8 @@ class OscReceiveTest(unittest.TestCase):
             path = Path(directory)
             (path / "test.c").write_text(fixture)
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
-                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "-DSOLAR_OS_PACKAGE_SERVICE_OSC=1", "-DSOLAR_OS_PACKAGE_JOB_OSC=1",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src/services"),
                 "-I" + str(ROOT / "src"),
@@ -117,9 +121,9 @@ static void check(const char *line,const char *expected){
     if(strcmp(state.values,expected)){fprintf(stderr,"%s: %s\n",line,state.values);assert(false);}
 }
 int main(void){
-    check("osc query bot:9000 ","node|streams|parameters");
+    check("osc query bot:9000 ","node|streams|parameters|bindings|subscriptions");
     check("osc query tcp://bot:9000 p","parameters");
-    check("osc bind base ","stream|control|receive");
+    check("osc bind base ","stream|control|receive|parameter|parameter-normalized");
     check("osc bind base re","receive");
     check("osc bind base receive ","drive.linear|motor");
     check("osc bind base receive dr","drive.linear");
@@ -135,9 +139,9 @@ int main(void){
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "completion"
             subprocess.run([
-                "cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
-                "-I", str(ROOT / "src/shell"), "-",
+                "-I", str(ROOT / "src/shell"), "-I", str(ROOT / "include"), "-",
                 str(ROOT / "src/shell/solar_os_shell_completion.c"), "-o", str(binary),
             ], input=harness, text=True, check=True)
             subprocess.run([str(binary)], check=True)
