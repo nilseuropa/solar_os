@@ -27,7 +27,9 @@ static cst328_protocol_t cst328_protocol;
 
 /* Chip I/O for the identify sequence, called with the I2C bus mutex held
  * (cst328_init locks it): transactions run back-to-back, so a concurrent bus
- * user cannot invalidate the chip's command context between commands. */
+ * user cannot invalidate the chip's command context between commands. Reads
+ * run as ONE transaction: splitting a streaming read into chunks at the bus
+ * layer breaks the chip's answer (verified on the device). */
 static esp_err_t command_write(const uint8_t *data, size_t length)
 {
     return i2c_bus_transmit_locked(cst328_address, data, length);
@@ -45,14 +47,7 @@ static esp_err_t command_read(const uint8_t *reg, size_t reg_length,
     esp_err_t ret = command_write(reg, reg_length);
     if (ret != ESP_OK) return ret;
     esp_rom_delay_us(200);
-    while (length) {
-        const size_t chunk = length < 32U ? length : 32U;
-        ret = i2c_bus_receive_locked(cst328_address, data, chunk);
-        if (ret != ESP_OK) return ret;
-        data += chunk;
-        length -= chunk;
-    }
-    return ESP_OK;
+    return i2c_bus_receive_locked(cst328_address, data, length);
 }
 
 
@@ -189,13 +184,11 @@ static esp_err_t normal_mode_sequence(void)
 /* Probe order and framing follow LilyGO's production HynTouch driver. */
 static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
 {
-    /* Factory order: the exit-boot prefix is REQUIRED before the info read —
-     * without it the chip answers zeros (confirmed by raw transfers on the
-     * device). The identify itself still gates the success. */
+    /* Manual-exact identify (verified on the device): the exit-boot prefix
+     * twice, then the info read as one transaction. The three normal-mode
+     * commands only run AFTER the signature; sent before the read they
+     * break it. */
     const uint8_t disable_lp[4] = {0xD0, 0x00, 0x04, 0x00};
-    const uint8_t mode_a[4] = {0xD0, 0x00, 0x00, 0x00};
-    const uint8_t mode_b[4] = {0xD0, 0x00, 0x0C, 0x00};
-    const uint8_t mode_c[4] = {0xD0, 0x00, 0x01, 0x00};
     const uint8_t info[4] = {0xD0, 0x03, 0x00, 0x00};
     uint8_t last_read[6] = {0};
     esp_err_t last_err = ESP_OK;
@@ -204,9 +197,6 @@ static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
         vTaskDelay(pdMS_TO_TICKS(1));
         if (err == ESP_OK) err = command_write(disable_lp, sizeof(disable_lp));
         vTaskDelay(pdMS_TO_TICKS(1));
-        if (err == ESP_OK) err = command_write(mode_a, sizeof(mode_a));
-        if (err == ESP_OK) err = command_write(mode_b, sizeof(mode_b));
-        if (err == ESP_OK) err = command_write(mode_c, sizeof(mode_c));
         if (err == ESP_OK) {
             uint8_t data[CST3530_INFO_BYTES] = {0};
             err = command_read(info, sizeof(info), data, sizeof(data));
@@ -215,7 +205,7 @@ static esp_err_t probe_cst3530(uint16_t *resolution_x, uint16_t *resolution_y)
             if (err == ESP_OK && data[2] == 0xCA && data[3] == 0xCA) {
                 *resolution_x = (uint16_t)(((uint16_t)data[29] << 8) | data[28]);
                 *resolution_y = (uint16_t)(((uint16_t)data[31] << 8) | data[30]);
-                return ESP_OK;
+                return normal_mode_sequence();
             }
         }
         vTaskDelay(pdMS_TO_TICKS(10));
