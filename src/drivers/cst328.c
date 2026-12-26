@@ -330,6 +330,11 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
             ? ESP_OK
             : ESP_ERR_INVALID_STATE;
     }
+    /* Bind the target bus and address BEFORE probing: the probe helpers
+     * address the chip through these globals, and leaving them unset until
+     * the successful attach sent every identify command to address 0. */
+    strlcpy(cst328_i2c_bus, i2c_bus, sizeof(cst328_i2c_bus));
+    cst328_address = address;
 
     if (reset_pin >= 0) {
         const gpio_config_t output = {
@@ -388,8 +393,6 @@ esp_err_t cst328_init(const char *i2c_bus, uint8_t address, int reset_pin,
     }
     ESP_LOGI(TAG, "Hynitron touch ready (protocol %d): chip type 0x%02x, sensor %" PRIu16 "x%" PRIu16,
              (int)cst328_protocol, chip_type, resolution_x, resolution_y);
-    strlcpy(cst328_i2c_bus, i2c_bus, sizeof(cst328_i2c_bus));
-    cst328_address = address;
     cst328_ready = true;
     return ESP_OK;
 }
