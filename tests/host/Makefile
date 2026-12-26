@@ -127,6 +127,7 @@ TARGETS += epd_sticky_identify_test sticky_display_test
 TARGETS += epd_it8951_test
 TARGETS += sy6974_test
 TARGETS += sy6974_service_test
+TARGETS += sy6970_test
 
 sy6974_service_test: sy6974_service_test.c $(ROOT)/src/drivers/sy6974.c $(ROOT)/src/services/solar_os_sy6974.c
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -Iepd_stubs -Iexpansion_stubs -I. \
@@ -134,6 +135,9 @@ sy6974_service_test: sy6974_service_test.c $(ROOT)/src/drivers/sy6974.c $(ROOT)/
 
 sy6974_test: sy6974_test.c $(ROOT)/src/drivers/sy6974.c $(ROOT)/src/drivers/sy6974.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/drivers sy6974_test.c $(ROOT)/src/drivers/sy6974.c -o $@
+
+sy6970_test: sy6970_test.c $(ROOT)/src/drivers/sy6970.c $(ROOT)/src/drivers/sy6970.h
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/drivers sy6970_test.c $(ROOT)/src/drivers/sy6970.c -o $@
 TARGETS += cl32_display_identify_test cl32_display_test
 TARGETS += frontlight_pwm_test epd_xteink_identify_test x4pro_expansion_test
 TARGETS += pwm_servo_test pwm_provider_test
@@ -1808,6 +1812,7 @@ test: $(TARGETS)
 	./qmi8658_test
 	./drv2605_test
 	./bq25896_test
+	./sy6970_test
 	./axp2101_test
 	./epd_ssd1677_test
 	./epd_ssd2677_test

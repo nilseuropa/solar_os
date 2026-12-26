@@ -132,8 +132,9 @@ static esp_err_t discard_fifo(tca8418_device_t *device)
     for (size_t i = 0; i < TCA8418_DRAIN_MAX; i++) {
         uint8_t count = 0, discard = 0;
         ESP_RETURN_ON_ERROR(read_reg(device, REG_KEY_COUNT, &count), TAG, "FIFO count");
-        if ((count & 0x0fU) > TCA8418_FIFO_MAX) return ESP_ERR_INVALID_RESPONSE;
-        if ((count & 0x0fU) == 0U) return ESP_OK;
+        count &= 0x0fU;
+        /* 11..15 marks an overflowed FIFO: drain it fully. */
+        if (count == 0U) return ESP_OK;
         ESP_RETURN_ON_ERROR(read_reg(device, REG_KEY_EVENT, &discard), TAG, "FIFO drain");
     }
     return ESP_ERR_TIMEOUT;
@@ -218,7 +219,9 @@ static esp_err_t poll_once(tca8418_device_t *device)
         uint8_t count = 0;
         ESP_RETURN_ON_ERROR(read_reg(device, REG_KEY_COUNT, &count), TAG, "key count");
         count &= 0x0fU;
-        if (count > TCA8418_FIFO_MAX) return ESP_ERR_INVALID_RESPONSE;
+        /* 11..15 is the FIFO-overflow marker, not a corrupt bus: recover
+         * instead of flagging an input outage. */
+        if (count > TCA8418_FIFO_MAX) return recover_overflow(device);
         if (count == 0U) break;
         ESP_RETURN_ON_ERROR(read_reg(device, REG_KEY_EVENT, &events[event_count]), TAG, "key event");
         event_count++;

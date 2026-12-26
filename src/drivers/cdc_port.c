@@ -29,6 +29,15 @@ esp_err_t cdc_port_init(const cdc_port_config_t *config)
         const usb_serial_jtag_pull_override_vals_t pulls = {.dp_pu = true};
         usb_serial_jtag_ll_phy_enable_pull_override(&pulls);
         usb_serial_jtag_ll_phy_disable_pull_override();
+        /* The SDK install enables the RX mask before esp_intr_alloc routes the
+         * CPU interrupt, and leaves stale raw statuses set. With a host already
+         * polling, the freshly routed interrupt storms on early S3 silicon
+         * (interrupt WDT inside the allocator). Silence the peripheral first,
+         * like Arduino's HWCDC::begin does; install re-enables the RX mask.
+         * OUT_RECV_PKT stays pending so buffered host data is not NAKed. */
+        usb_serial_jtag_ll_disable_intr_mask(USB_SERIAL_JTAG_LL_INTR_MASK);
+        usb_serial_jtag_ll_clr_intsts_mask(
+            USB_SERIAL_JTAG_LL_INTR_MASK & ~USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT);
         usb_serial_jtag_driver_config_t driver_config = {
             .tx_buffer_size = (uint32_t)config->tx_buffer_size,
             .rx_buffer_size = (uint32_t)config->rx_buffer_size,

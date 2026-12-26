@@ -10,7 +10,8 @@ from solaros_keymap import PROFILE_DIR, PROFILE_IDS, load_profile, merge, read_j
 from solaros_keymap_build import dependencies, resolve_selection
 
 STEMS = {"tca8418": "tca8418", "inputronic-keyboard": "inputronic",
-         "lilygo-pager-keyboard": "pager"}
+         "lilygo-pager-keyboard": "pager",
+         "t-deck-max-keyboard": "tdeck_max"}
 
 
 def header(profile, layers) -> str:
@@ -68,7 +69,8 @@ def main(argv=None):
             paths = dependencies(args.root, args.profile, args.file, args.index)
             selected = resolve_selection(args.root, args.profile, args.file, args.index)
             packages = {"tca8418": "TCA8418", "inputronic-keyboard": "INPUTRONIC_KEYBOARD",
-                        "lilygo-pager-keyboard": "LILYGO_PAGER_KEYBOARD"}
+                        "lilygo-pager-keyboard": "LILYGO_PAGER_KEYBOARD",
+                        "t-deck-max-keyboard": "TDECK_MAX_KEYBOARD"}
             def cmake_quote(value):
                 marker = "="
                 while f"]{marker}]" in value:

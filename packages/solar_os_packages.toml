@@ -990,6 +990,24 @@ label = "GT911 touch controller"
 category = "Expansion hardware"
 members = ["driver_gt911"]
 
+[groups.cst328]
+label = "CST328 touch controller"
+category = "Expansion hardware"
+members = ["driver_cst328"]
+
+[packages.driver_cst328]
+label = "driver.cst328"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_cst328_expansion_driver"]
+depends = ["service_expansion"]
+sources = [
+  "drivers/cst328.c",
+  "services/solar_os_cst328.c",
+  "services/solar_os_cst328_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["i2c", "gpio"]
+
 [groups.mgc3130]
 label = "MGC3130 3D gesture sensor"
 category = "Expansion hardware"
@@ -1046,6 +1064,41 @@ members = ["expansion_lilygo_pager_keyboard"]
 label = "Generic TCA8418 keyboard"
 category = "Expansion hardware"
 members = ["tca8418"]
+
+[groups.tdeck_max_keyboard]
+label = "LilyGO T-Deck Max keyboard"
+category = "Expansion hardware"
+members = ["expansion_tdeck_max_keyboard"]
+
+[packages.expansion_tdeck_max_keyboard]
+label = "expansion.tdeck-max-keyboard"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_tdeck_max_keyboard_expansion_driver"]
+depends = ["service_tca8418", "driver_pwm_port"]
+sources = [
+  "services/solar_os_tdeck_max_keyboard.c",
+  "services/solar_os_tdeck_max_keyboard_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["expansion_i2c"]
+
+[groups.sy6970]
+label = "SY6970 battery charger"
+category = "Expansion hardware"
+members = ["sy6970"]
+
+[packages.sy6970]
+label = "expansion.sy6970"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_sy6970_expansion_driver"]
+depends = ["service_charger", "service_expansion", "service_i2c"]
+sources = [
+  "drivers/sy6970.c",
+  "services/solar_os_sy6970.c",
+  "services/solar_os_sy6970_driver.c",
+]
+requires = ["esp_driver_i2c"]
+capabilities = ["expansion_i2c"]
 
 [groups.sx1262]
 label = "SX1262 LoRa radio"
@@ -4196,6 +4249,25 @@ sources = [
   "drivers/epd_uc8279.c",
   "services/solar_os_uc8279.c",
   "services/solar_os_uc8279_driver.c",
+]
+requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
+capabilities = ["gfx", "expansion_gpio"]
+
+[groups.uc8253]
+label = "UC8253 e-paper expansion"
+description = "GDEQ031T10 320x240 monochrome panels"
+members = ["expansion_uc8253"]
+
+[packages.expansion_uc8253]
+label = "expansion.uc8253"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_uc8253_expansion_driver"]
+depends = ["service_expansion", "service_spi", "service_epd"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/epd_uc8253.c",
+  "services/solar_os_uc8253.c",
+  "services/solar_os_uc8253_driver.c",
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
 capabilities = ["gfx", "expansion_gpio"]
