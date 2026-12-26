@@ -39,6 +39,27 @@ typedef struct {
     esp_err_t last_error;
 } solar_os_osc_remote_info_t;
 
+/* Snapshot of a runtime outgoing subscription served by the local job. */
+typedef struct {
+    uint32_t id;
+    char ip[16];
+    uint16_t port;
+    bool tcp;
+    solar_os_osc_source_t source_type;
+    solar_os_osc_value_t value_type;
+    char source[SOLAR_OS_PARAMETER_PATH_MAX];
+    char address[SOLAR_OS_OSC_ADDRESS_MAX];
+    uint32_t interval_ms;
+    float delta;
+    bool send_always;
+    solar_os_osc_edge_t edge;
+    uint32_t sent;
+    bool source_available;
+    esp_err_t last_error;
+} solar_os_osc_served_info_t;
+
+bool solar_os_osc_job_served_subscription_at(size_t index, solar_os_osc_served_info_t *info);
+
 /* The running OSC job owns the subscription and its socket until removal
  * or job stop. Requests are queued for the worker and may be pending. */
 esp_err_t solar_os_osc_job_subscribe(const solar_os_osc_remote_config_t *config, uint32_t *id);

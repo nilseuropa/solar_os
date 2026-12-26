@@ -94,7 +94,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [ntp command](commands.md) — Sync the wall clock from NTP (default server pool.ntp.org). Waits up to 40 s, so lwIP can retry one lost packet, then prints ntp: sync timed out.
 - [nvs command](commands.md) — Show the default NVS partition size, entry usage, and namespace count.
 - [onewire command](commands.hardware.md) — Show every registered named 1-Wire bus, or one selected bus.
-- [osc command](commands.hardware.md) — Inspect configured OSC bindings and their live source, value, send, receive and error state.
+- [osc command](commands.hardware.md) — Inspect configured OSC bindings and served and requested runtime subscriptions.
 - [ota command](commands.md) — Show running and configured OTA state.
 - [outbox command](commands.md) — List pending outbound messages. Sent and failed messages remain in conversation history, not Outbox.
 - [ping command](commands.md) — Send ICMP echo requests. Without count, ping runs until Esc, Ctrl+C, or app-exit.

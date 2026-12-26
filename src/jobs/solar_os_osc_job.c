@@ -413,6 +413,7 @@ static void osc_job_close_transport(void)
     osc_remote_shutdown();
     osc_tcp_destroy();
     memset(osc_subscriptions, 0, sizeof(osc_subscriptions));
+    osc_subscription_publish();
     osc_job.subscription_count = 0;
     if (osc_job.socket_fd >= 0) close(osc_job.socket_fd);
     osc_job.socket_fd = -1;
@@ -431,6 +432,7 @@ static void osc_job_worker(void *arg)
             osc_remote_step(now, &window_second, &window_packets);
             osc_sample_bindings(now);
             osc_sample_subscriptions(now);
+            osc_subscription_publish();
             osc_job.subscription_count = osc_subscription_count();
         }
     }

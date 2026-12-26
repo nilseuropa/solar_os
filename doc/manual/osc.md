@@ -243,8 +243,10 @@ continuous control.
 
 A client can discover configured outgoing bindings and subscribe to their
 existing addresses and sampling settings, or request additional data using
-a resource from the registry. Start the OSC job on both devices. On the
-receiver, subscribe with the existing job running.
+a resource from the registry. Start the OSC job on the source device.
+On the receiver, `osc subscribe` starts the local OSC job with its default
+settings when stopped. Start it explicitly first to choose its listening
+transport, port or peer restriction.
 
 ```text
 job start osc listen=9000
@@ -272,7 +274,11 @@ osc unsubscribe 1
 ```
 
 The local ID displayed by `osc subscribe` is used with `osc unsubscribe`.
-Inspect the active source-side bindings with `osc query xiao:9000 subscriptions`.
+`osc bindings` shows configured bindings and active runtime subscriptions
+on both the source and receiver. `osc subscriptions` lists the runtime
+subscriptions only, distinguishing subscriptions served by the source from
+those requested by the receiver. Inspect source-side subscriptions remotely
+with `osc query xiao:9000 subscriptions`.
 Stopping a diagnostic command leaves subscriptions running. Unsubscribe
 requests are retried; stopping the job cancels its subscriptions and closes
 their sockets. If removal cannot reach the source, the lease expires.
@@ -504,7 +510,7 @@ packet/application/error counters, outbound sends and failures, source errors,
 binding count and served and requested subscription counts. `osc bindings`
 shows outgoing source state and send counters, incoming argument mappings,
 target claims, receive/write-error counters, last receive time and last
-error, and job-managed remote subscription status.
+error, and the status of both served and requested runtime subscriptions.
 
 ## Quick reference
 

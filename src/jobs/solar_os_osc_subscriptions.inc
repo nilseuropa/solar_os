@@ -18,6 +18,45 @@ typedef struct {
 
 static EXT_RAM_BSS_ATTR osc_subscription_t osc_subscriptions[SOLAR_OS_OSC_SUBSCRIPTION_MAX];
 static uint32_t osc_subscription_next_id;
+/* The worker publishes a copy for shell inspection. A shell never holds
+ * the server table lock across stream reads or socket operations. */
+static EXT_RAM_BSS_ATTR solar_os_osc_served_info_t osc_served_snapshot[SOLAR_OS_OSC_SUBSCRIPTION_MAX];
+static solar_os_lifecycle_t osc_served_guard;
+static size_t osc_served_count;
+
+bool solar_os_osc_job_served_subscription_at(size_t index, solar_os_osc_served_info_t *info)
+{
+    if (!info || !solar_os_lifecycle_enter(&osc_served_guard)) return false;
+    const bool found = index < osc_served_count;
+    if (found) *info = osc_served_snapshot[index];
+    solar_os_lifecycle_leave(&osc_served_guard);
+    return found;
+}
+
+static void osc_subscription_publish(void)
+{
+    if (!solar_os_lifecycle_enter(&osc_served_guard)) return;
+    osc_served_count = 0;
+    for (size_t i = 0; i < SOLAR_OS_OSC_SUBSCRIPTION_MAX; ++i) {
+        const osc_subscription_t *sub = &osc_subscriptions[i];
+        if (!sub->id) continue;
+        const solar_os_osc_binding_config_t *c = &sub->binding.config;
+        solar_os_osc_served_info_t *info = &osc_served_snapshot[osc_served_count++];
+        *info = (solar_os_osc_served_info_t){
+            .id = sub->id, .port = sub->peer.port, .tcp = sub->peer.fd >= 0,
+            .source_type = c->source_type, .value_type = c->value_type,
+            .interval_ms = c->interval_ms, .delta = c->delta, .send_always = c->send_always,
+            .edge = c->edge, .sent = sub->binding.sent,
+            .source_available = sub->binding.source_available, .last_error = sub->binding.last_error,
+        };
+        struct in_addr address = {.s_addr = sub->peer.ipv4};
+        if (!inet_ntop(AF_INET, &address, info->ip, sizeof(info->ip))) strcpy(info->ip, "?");
+        strcpy(info->source, sub->source);
+        strcpy(info->address, c->address);
+    }
+    solar_os_lifecycle_leave(&osc_served_guard);
+}
+
 static bool osc_tcp_subscription_ready(int fd);
 static esp_err_t osc_tcp_send_subscription(int fd, uint64_t now_ms,
                                             const uint8_t *packet, size_t bytes);

@@ -14,6 +14,7 @@
 #include "solar_os_osc.h"
 #if SOLAR_OS_PACKAGE_JOB_OSC
 #include "jobs/solar_os_osc_client.h"
+#include "solar_os_jobs.h"
 #endif
 #include "solar_os_parameters.h"
 #include "solar_os_osc_framing.h"
@@ -81,13 +82,9 @@ static void osc_print_error(solar_os_shell_io_t *io,
                              solar_os_shell_error_text(err));
 }
 
-static void osc_list_bindings(solar_os_shell_io_t *io)
+static bool osc_list_bindings(solar_os_shell_io_t *io)
 {
     const size_t count = solar_os_osc_binding_count();
-    if (count == 0U) {
-        solar_os_shell_io_table_writeln(io, "No OSC bindings configured");
-        return;
-    }
     for (size_t i = 0; i < count; i++) {
         solar_os_osc_binding_info_t binding;
         if (!solar_os_osc_binding_get(i, &binding)) {
@@ -135,6 +132,7 @@ static void osc_list_bindings(solar_os_shell_io_t *io)
                 solar_os_shell_error_text(binding.last_error));
         }
     }
+    return count != 0;
 }
 
 static void osc_bind_command(solar_os_shell_io_t *io, int argc, char **argv)
@@ -260,10 +258,12 @@ void solar_os_shell_cmd_osc(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
     if (argc == 2 && strcmp(argv[1], "bindings") == 0) {
-        osc_list_bindings(io);
+        bool found = osc_list_bindings(io);
 #if SOLAR_OS_PACKAGE_JOB_OSC
-        osc_list_remote_subscriptions(io, false);
+        found = osc_list_remote_subscriptions(io) || found;
+        found = osc_list_served_subscriptions(io) || found;
 #endif
+        if (!found) solar_os_shell_io_table_writeln(io, "No OSC bindings or subscriptions");
     } else if (argc >= 2 && strcmp(argv[1], "send") == 0) {
         osc_send_command(ctx, argc, argv);
     } else if (argc >= 2 && strcmp(argv[1], "query") == 0) {
@@ -275,7 +275,11 @@ void solar_os_shell_cmd_osc(solar_os_context_t *ctx, int argc, char **argv)
 #if SOLAR_OS_PACKAGE_JOB_OSC
         if (!strcmp(argv[1], "subscribe")) osc_subscribe_command(ctx, argc, argv);
         else if (!strcmp(argv[1], "unsubscribe")) osc_unsubscribe_command(ctx, argc, argv);
-        else if (argc == 2) osc_list_remote_subscriptions(io, true);
+        else if (argc == 2) {
+            const bool receiving = osc_list_remote_subscriptions(io);
+            const bool sending = osc_list_served_subscriptions(io);
+            if (!receiving && !sending) solar_os_shell_io_table_writeln(io, "No OSC subscriptions");
+        }
         else solar_os_shell_io_writeln(io, "osc subscriptions");
 #else
         solar_os_shell_io_writeln(io, "osc: subscription commands require the OSC job package");

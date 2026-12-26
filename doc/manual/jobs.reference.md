@@ -620,8 +620,8 @@ subscription counts.
 Clients can query the node and enumerate or look up the live stream and
 parameter registries, bindings and active subscriptions on the same transport
 and port. The job serves parameter get/set requests and peer-owned subscriptions.
-On a receiver, `osc subscribe` creates a runtime binding that the job renews
-until unsubscribe or stop. The shell can monitor incoming topics and measure
+On a receiver, `osc subscribe` starts the local job if stopped and creates a
+runtime binding that the job renews until unsubscribe or stop. The shell can monitor incoming topics and measure
 received message frequency after subscribing.
 See [Registry discovery](osc.md#registry-discovery).
 

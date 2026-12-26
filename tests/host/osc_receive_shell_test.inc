@@ -9,6 +9,8 @@
 #include "solar_os_net_session.h"
 #include "solar_os_osc_framing.h"
 #include "jobs/solar_os_osc_client.h"
+#include "solar_os_native_jobs_abi.h"
+typedef solar_os_job_status_v1_t solar_os_job_status_t;
 #include "freertos/task.h"
 typedef struct {char text[8192];size_t used;int port;} solar_os_shell_io_t;
 typedef struct {solar_os_shell_io_t io;bool exit_requested,sleep_requested,deep_sleep_requested;} solar_os_context_t;

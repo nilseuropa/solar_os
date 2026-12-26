@@ -536,6 +536,13 @@ static void test_managed_subscriptions(bool tcp)
     const uint32_t original_remote_id=info.remote_id;
     assert(solar_os_osc_job_subscription_get(other,&info) && info.active && info.remote_id!=original_remote_id);
     assert(osc_subscription_count()==2 && osc_remote_peers[0].used && !osc_remote_peers[1].used);
+    osc_subscription_publish();
+    solar_os_osc_served_info_t served;
+    assert(solar_os_osc_job_served_subscription_at(0,&served) && served.id &&
+        served.tcp==tcp && !strcmp(served.source,"test.gain") && served.interval_ms==100 &&
+        served.source_available && served.sent>0);
+    assert(solar_os_osc_job_served_subscription_at(1,&served) &&
+        !solar_os_osc_job_served_subscription_at(2,&served));
     if (tcp) assert(osc_job.tcp_clients==1);
     assert(sinks[0].writes && sinks[0].value==.25f);
     /* The diagnostic can attach after the subscribe command has completed.
@@ -585,6 +592,8 @@ static void test_managed_subscriptions(bool tcp)
     if (tcp) osc_tcp_step(&second,&packets);
     else managed_udp_source_step(&second,&packets);
     assert(osc_subscription_count()==0);
+    osc_subscription_publish();
+    assert(!solar_os_osc_job_served_subscription_at(0,&served));
     osc_tcp_destroy();
     close(osc_job.socket_fd);
     assert(solar_os_osc_clear()==ESP_OK);

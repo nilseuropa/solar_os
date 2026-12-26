@@ -115,7 +115,7 @@ static const char *osc_remote_state(const solar_os_osc_remote_info_t *info)
     return info->removing ? "removing" : info->active ? "active" : "pending";
 }
 
-static void osc_list_remote_subscriptions(solar_os_shell_io_t *io, bool show_empty)
+static bool osc_list_remote_subscriptions(solar_os_shell_io_t *io)
 {
     solar_os_osc_remote_info_t info;
     size_t index = 0;
@@ -129,7 +129,28 @@ static void osc_list_remote_subscriptions(solar_os_shell_io_t *io, bool show_emp
         solar_os_shell_io_table_printf(io, " state=%s remote-id=%" PRIu32 " error=%s\n",
             osc_remote_state(&info), info.remote_id, solar_os_shell_error_text(info.last_error));
     }
-    if (index == 1 && show_empty) solar_os_shell_io_table_writeln(io, "No remote OSC subscriptions");
+    return index > 1;
+}
+
+static bool osc_list_served_subscriptions(solar_os_shell_io_t *io)
+{
+    solar_os_osc_served_info_t info;
+    size_t index = 0;
+    while (solar_os_osc_job_served_subscription_at(index++, &info)) {
+        solar_os_shell_io_table_printf(io,
+            "served subscription %" PRIu32 ": send %s %s -> %s peer=%s%s:%u rate=%.3gHz",
+            info.id, solar_os_osc_source_name(info.source_type), info.source, info.address,
+            info.tcp ? "tcp://" : "", info.ip, (unsigned)info.port,
+            1000.0 / info.interval_ms);
+        if (info.value_type == SOLAR_OS_OSC_VALUE_EVENT)
+            solar_os_shell_io_table_printf(io, " edge=%s", solar_os_osc_edge_name(info.edge));
+        else solar_os_shell_io_table_printf(io, " delta=%.6g send=%s",
+            (double)info.delta, info.send_always ? "always" : "change");
+        solar_os_shell_io_table_printf(io, " state=%s sent=%" PRIu32 " error=%s\n",
+            info.source_available ? "ready" : "missing", info.sent,
+            solar_os_shell_error_text(info.last_error));
+    }
+    return index > 1;
 }
 
 static void osc_subscribe_command(solar_os_context_t *ctx, int argc, char **argv)
@@ -159,10 +180,19 @@ static void osc_subscribe_command(solar_os_context_t *ctx, int argc, char **argv
     if (!binding) strcpy(config.address, argv[5]);
     esp_err_t err = solar_os_net_resolve_host(destination.host, config.ip, sizeof(config.ip));
     uint32_t id = 0;
+    /* Subscribing requires a receiver job. Start it with the normal defaults
+     * only when stopped; an existing job retains its transport and peer. */
+    if (err == ESP_OK) {
+        solar_os_job_status_t status;
+        if (solar_os_jobs_get_by_name("osc", &status) && status.state == SOLAR_OS_JOB_STOPPED) {
+            char *job_argv[] = {"osc"};
+            err = solar_os_jobs_start(ctx, "osc", 1, job_argv);
+        }
+    }
     if (err == ESP_OK) err = solar_os_osc_job_subscribe(&config, &id);
     if (err != ESP_OK) {
         solar_os_shell_io_printf(io, "osc subscribe: %s%s\n", solar_os_shell_error_text(err),
-            err == ESP_ERR_INVALID_STATE ? "; start the OSC job and check peer= restriction" : "");
+            err == ESP_ERR_INVALID_STATE ? "; check the local OSC job status and peer= restriction" : "");
         return;
     }
     /* Leave the binding with the job even if the remote has not yet replied.
