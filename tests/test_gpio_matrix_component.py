@@ -8,6 +8,7 @@ import unittest
 
 from patch_keyboard_button import patch
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / "managed_components/espressif__keyboard_button"
@@ -35,8 +36,8 @@ class MatrixComponentTest(unittest.TestCase):
             path = directory / "test.c"
             path.write_text(harness)
             binary = directory / "test"
-            command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare",
-                       "-fsanitize=address,undefined", "-fno-pie", "-no-pie"]
+            command = ["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-sign-compare",
+                       "-fsanitize=address,undefined", *host_sanitizer_flags()]
             for include in (component / "include", ROOT / "tests/host/inputronic_stubs", ROOT / "tests/host"):
                 command += ["-I", str(include)]
             result = subprocess.run(command + [str(path), "-o", str(binary)], capture_output=True, text=True)

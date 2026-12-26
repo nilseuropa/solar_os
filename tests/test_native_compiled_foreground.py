@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -49,9 +50,9 @@ class NativeCompiledForegroundTest(unittest.TestCase):
             stage = Path(directory)
             (stage / 'compiled_foreground.inc').write_text(slot + '\n' + functions)
             binary = stage / 'foreground'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
                 '-DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES=0', '-g', '-O1',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-I', str(stage), '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'),
                 '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/apps'), '-I', str(ROOT / 'src/services'),
                 str(ROOT / 'tests/host/native_compiled_foreground_test.c'), '-o', str(binary)], check=True)

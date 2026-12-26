@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 ROOT=Path(__file__).resolve().parents[1]
 
 class NativeHttpLifecycleTest(unittest.TestCase):
@@ -57,7 +58,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as tmp:
             binary=Path(tmp)/'close'
-            subprocess.run(['cc','-x','c','-std=c11','-Wall','-Wextra','-Werror',
-                '-fsanitize=address,undefined','-fno-pie','-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(),'-x','c','-std=c11','-Wall','-Wextra','-Werror',
+                '-fsanitize=address,undefined',*host_sanitizer_flags(),
                 '-I',str(ROOT/'tests/host'),'-o',str(binary),'-'],input=harness,text=True,check=True)
             subprocess.run([str(binary)],check=True)

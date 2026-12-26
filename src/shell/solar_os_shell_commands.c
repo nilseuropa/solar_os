@@ -2832,6 +2832,9 @@ static void stream_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "usage:");
     solar_os_shell_io_writeln(term, "  stream list");
     solar_os_shell_io_writeln(term, "  stream status <id>");
+    solar_os_shell_io_writeln(term, "  stream compose <id> <field>=<scalar-stream> ...");
+    solar_os_shell_io_writeln(term, "  stream uncompose <id>");
+    solar_os_shell_io_writeln(term, "  stream schema <id>");
 #if SOLAR_OS_PACKAGE_SERVICE_BLE_STREAM
     solar_os_shell_io_writeln(term, "  stream ble listen <name>");
     solar_os_shell_io_writeln(term, "  stream ble connect <name> <address> <public|random|rpa_public|rpa_random>");
@@ -2868,6 +2871,31 @@ static void stream_print_list(solar_os_shell_io_t *term)
 void solar_os_shell_cmd_stream(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
+    if(argc>=4 && !strcmp(argv[1],"compose")) {
+        const char *fields[SOLAR_OS_STREAM_RECORD_FIELDS_MAX],*sources[SOLAR_OS_STREAM_RECORD_FIELDS_MAX];
+        char names[SOLAR_OS_STREAM_RECORD_FIELDS_MAX][SOLAR_OS_STREAM_RECORD_FIELD_NAME_MAX];
+        size_t count=argc-3;esp_err_t err=ESP_ERR_INVALID_ARG;
+        if(count<=SOLAR_OS_STREAM_RECORD_FIELDS_MAX) {
+            err=ESP_OK;
+            for(unsigned i=0;i<count;++i) {
+                char *equals=strchr(argv[i+3],'=');size_t len=equals?(size_t)(equals-argv[i+3]):0;
+                if(!len || len>=sizeof(names[i]) || !equals[1]) {err=ESP_ERR_INVALID_ARG;break;}
+                memcpy(names[i],argv[i+3],len);names[i][len]=0;fields[i]=names[i];sources[i]=equals+1;
+            }
+            if(err==ESP_OK)err=solar_os_stream_compose(argv[2],count,fields,sources);
+        }
+        solar_os_shell_io_printf(term,"stream compose %s: %s\n",argv[2],err==ESP_OK?"created":solar_os_shell_error_text(err));return;
+    }
+    if(argc==3 && !strcmp(argv[1],"uncompose")) {
+        esp_err_t err=solar_os_stream_uncompose(argv[2]);
+        solar_os_shell_io_printf(term,"stream uncompose %s: %s\n",argv[2],err==ESP_OK?"removed":solar_os_shell_error_text(err));return;
+    }
+    if(argc==3 && !strcmp(argv[1],"schema")) {
+        solar_os_stream_record_schema_t schema;esp_err_t err=solar_os_stream_record_schema(argv[2],&schema);
+        if(err!=ESP_OK)solar_os_shell_io_printf(term,"stream schema: %s\n",solar_os_shell_error_text(err));
+        else for(unsigned i=0;i<schema.count;++i)solar_os_shell_io_printf(term,"%u %s %c %s\n",i,schema.fields[i].name,schema.fields[i].type,schema.fields[i].unit);
+        return;
+    }
     if(argc>=2 && !strcmp(argv[1],"echo")) {
         solar_os_shell_cmd_stream_echo(ctx,argc,argv);return;
     }

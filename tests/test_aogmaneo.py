@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "modules/aogmaneo"
@@ -24,7 +25,7 @@ class AOgmaNeoTest(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 f"-I{root}", f"-I{ROOT / 'include'}", "-c", str(MODULE / "examples/predict.c"),
                 "-o", str(root / "predict.o")], check=True)
 

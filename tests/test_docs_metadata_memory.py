@@ -89,6 +89,7 @@ static uint64_t docs_generation;
 static docs_manual_index_t *docs_manual_index, *docs_manual_retired_index;
 static unsigned live;
 static void solar_os_memory_free(void *pointer) { if (pointer) live--; free(pointer); }
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *out, const char *source, size_t size)
 {
     const size_t length = strlen(source);

@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,7 +12,7 @@ class GpioIsrTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp, "gpio_isr")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", str(ROOT / "tests/host/gpio_controller_stubs"),
                 "-I", str(ROOT / "tests/host"),

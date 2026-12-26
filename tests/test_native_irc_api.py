@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,8 +27,8 @@ class NativeIrcApiTest(unittest.TestCase):
             (tmp / "irc_core.inc").write_text(production_functions(source, functions))
             binary = tmp / "irc"
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_IRC=1", "-include", str(HOST / "compat.h"),
                 "-I", directory, "-I", str(HOST / "native_abi_stubs"), "-I", str(HOST),
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "src"), "-I", str(SERVICES),

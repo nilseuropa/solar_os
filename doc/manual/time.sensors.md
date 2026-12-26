@@ -86,7 +86,7 @@ acceleration, bit 1 angular velocity, and bit 2 orientation. IRQ-free MPU6050
 timestamps mark host sample read completion, without a hardware clock or FIFO
 history. Other IMU providers retain their own sample timestamps.
 
-Native byte reads return one complete 52-byte `imu-v1-le` record. It contains
+The `imu.<name>` typed record exposes acceleration, angular velocity and orientation fields with individual validity bits and a source timestamp. Native byte reads return one complete 52-byte `imu-v1-le` record. It contains
 little-endian `uint64 timestamp_us`, `uint32 valid`, then ten IEEE float32
 values: acceleration x/y/z, gyro x/y/z, and orientation w/x/y/z. There is no
 padding. Buffers smaller than 52 bytes fail without acquiring a sample. Open

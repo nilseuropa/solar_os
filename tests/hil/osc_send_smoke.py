@@ -160,7 +160,7 @@ def main():
         running = passed = False
         try:
             for name, axis, index in (("cli-linear", "linear", 0), ("cli-angular", "angular", 1)):
-                assert "created" in run("osc bind %s receive diff_drive.base.cmd_%s /test/base_vel arg=%d" % (name, axis, index))
+                assert "created" in run("osc bind %s subscriber diff_drive.base.cmd_vel.%s /test/base_vel arg=%d" % (name, axis, index))
                 bindings.append(name)
             assert "job started" in run("job start osc listen=19000")
             running = True

@@ -22,6 +22,7 @@ class ScriptOscBindingsTest(unittest.TestCase):
             "bind_receive",
             "bind_event",
             "bind_control",
+            "bind_parameter",
             "unbind",
             "clear",
             "encode_float",

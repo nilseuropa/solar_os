@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,7 +49,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             path, binary = Path(tmp, "probe.c"), Path(tmp, "probe")
             path.write_text(source)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", str(ROOT / "tests/host"), str(path), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
@@ -134,7 +135,7 @@ int main(void) {
             path.write_text(source)
             for legacy, runtime in ((0, 1), (1, 0), (1, 1)):
                 with self.subTest(legacy=legacy, runtime=runtime):
-                    subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                                     f"-DSOLAR_OS_BOARD_STORAGE_SDSPI={legacy}",
                                     f"-DSOLAR_OS_PACKAGE_EXPANSION_SDSPI={runtime}",
                                     "-I", str(ROOT / "tests/host"), str(path), "-o", str(binary)], check=True)

@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,7 +44,7 @@ class TcpStreamTest(unittest.TestCase):
             tcp_headers(path)
             binary = path / "test"
             subprocess.run([
-                "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-pthread",
                 "-DSOLAR_OS_PACKAGE_SERVICE_TCP_STREAM=1",
                 "-include", str(ROOT / "tests/host/compat.h"),

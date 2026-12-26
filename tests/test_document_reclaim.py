@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +19,7 @@ class DocumentReclaimTest(unittest.TestCase):
                          f"{app}_suspend", f"{app}_resume", f"{app}_stop")
                 Path(tmp, f"{app}_cache.inc").write_text(production_functions(source, names))
             binary = Path(tmp, "document-cache")
-            subprocess.run(["cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                             "-Wno-unused-function", "-Wno-unused-variable", "-ffunction-sections", "-fdata-sections",
                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                             "-include", str(ROOT / "tests/host/compat.h"),
@@ -29,5 +30,5 @@ class DocumentReclaimTest(unittest.TestCase):
                             str(ROOT / "tests/host/doc_test_support.c"),
                             str(ROOT / "src/services/solar_os_doc.c"),
                             str(ROOT / "src/services/solar_os_paged_array.c"),
-                            "-Wl,--gc-sections", "-o", str(binary)], check=True)
+                            *host_section_gc_flags(), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

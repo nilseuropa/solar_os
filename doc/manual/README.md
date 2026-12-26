@@ -94,7 +94,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [ntp command](commands.md) — Sync the wall clock from NTP (default server pool.ntp.org). Waits up to 40 s, so lwIP can retry one lost packet, then prints ntp: sync timed out.
 - [nvs command](commands.md) — Show the default NVS partition size, entry usage, and namespace count.
 - [onewire command](commands.hardware.md) — Show every registered named 1-Wire bus, or one selected bus.
-- [osc command](commands.hardware.md) — Inspect named outbound OSC bindings and their live source, value, send, and error state.
+- [osc command](commands.hardware.md) — Inspect configured OSC bindings and served and requested runtime subscriptions.
 - [ota command](commands.md) — Show running and configured OTA state.
 - [outbox command](commands.md) — List pending outbound messages. Sent and failed messages remain in conversation history, not Outbox.
 - [ping command](commands.md) — Send ICMP echo requests. Without count, ping runs until Esc, Ctrl+C, or app-exit.
@@ -236,7 +236,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [meshcore-ble job](jobs.reference.md#meshcore-ble) — MeshCore companion-protocol client for a separate BLE radio device. The job connects to one explicit peer, synchronizes its contacts and channels, drains queued messages, and carries Chat messages through the standard MeshCore messaging provider. Install the MeshCore module with pkg install meshcore before starting the job.
 - [midi job](jobs.reference.md#midi) — Bidirectional MIDI transport on an exclusive named MIDI bus. The bus selects an available UART controller internally; users supply only its MIDI name, TX and RX pins, and an optional baud rate.
 - [ntp-sync job](jobs.reference.md#ntp-sync) — Network time synchronization job. It updates the SolarOS wall clock from NTP and also updates the hardware RTC when the board provides one.
-- [osc job](jobs.reference.md#osc) — OSC 1.0 IPv4 UDP or TCP adapter for native-parameter writes, scalar stream commands, outbound stream or control bindings, and read-only node and registry queries.
+- [osc job](jobs.reference.md#osc) — OSC 1.0 IPv4 UDP or TCP adapter for native parameter reads and writes, scalar stream commands, outbound stream, parameter and control bindings, discovery and runtime subscriptions.
 - [pocsag job](jobs.reference.md#pocsag) — POCSAG pager receiver job. It configures a registered packet radio for a continuous POCSAG byte stream, frames successive 64-byte batches, filters pages to one receiver identity code (RIC), decodes alphanumeric or numeric payloads, and publishes completed messages to the universal inbox.
 - [pointer-arrows job](jobs.reference.md#pointer-arrows) — Consume one named pointer source and hold arrow keys while it moves:
 - [pppd job](jobs.reference.md#pppd) — PPP over any bidirectional SolarOS byte-stream port. A physical UART, USB CDC, or a virtual port carried by a packet-radio link can provide the bytes; the PPP negotiation mode and the interface's routing role are configured separately.
@@ -254,7 +254,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 
 - [Git version control](git.md) — Version small projects locally and synchronize Git repositories over SSH or anonymous HTTPS
 - [Network interfaces, routing, Wi-Fi, WireGuard, and APIs](network.md) — Connect, inspect, and communicate over installed network services
-- [Open Sound Control](osc.md) — Discover streams and parameters, receive commands and publish named OSC bindings over UDP or TCP
+- [Open Sound Control](osc.md) — Discover resources and bindings, control parameters, subscribe to live values and monitor OSC over UDP or TCP
 - [SSH identity keys](ssh_keys.md) — Inspect, share, generate, and remove the default SSH key pair
 
 ## Hardware and expansion

@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SHELL = (ROOT / "src/apps/solar_os_shell.c").read_text()
@@ -120,7 +121,7 @@ int main(void) {
             (path / "test.c").write_text(harness)
             for job, provider in ((0, 0), (1, 0), (1, 1)):
                 result = subprocess.run([
-                    "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-misleading-indentation",
+                    "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-misleading-indentation",
                     f"-DSOLAR_OS_PACKAGE_JOB_SC2_SYNC={job}", f"-DSOLAR_OS_PACKAGE_SERVICE_SC2_PROVIDER={provider}",
                     "-I" + str(ROOT / "src/shell"), str(path / "test.c"),
                     str(ROOT / "src/shell/solar_os_shell_completion.c"), "-o", str(path / "test"),
