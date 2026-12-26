@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 from test_dlp_image import Clock
 import dlp_image as dlp
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,7 +87,7 @@ class WindowInteropTest(unittest.TestCase):
     def setUpClass(cls):
         cls.directory = tempfile.TemporaryDirectory()
         library = Path(cls.directory.name) / "receiver.so"
-        subprocess.run(["cc", "-shared", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-shared", "-fPIC", "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-fsanitize=undefined", "-I" + str(ROOT / "src/services"),
                         "-I" + str(ROOT / "protocol/display_link/include"),
                         str(ROOT / "tests/host/dlp_window_bridge.c"),

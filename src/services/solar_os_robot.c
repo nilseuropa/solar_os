@@ -15,7 +15,7 @@ typedef struct {
     uint32_t lease, joint;
     const solar_os_robot_api_v3_t *api;
     char name[SOLAR_OS_ROBOT_JOINT_NAME_MAX], owner[16];
-    bool model_owned, closing, command_registered;
+    bool model_owned, closing, command_registered, position_registered;
     uint8_t kind;
     struct {
         solar_os_robot_joint_config_v3_t config;
@@ -23,6 +23,11 @@ typedef struct {
         float target;
         uint64_t received_us;
     } command;
+    struct {
+        bool accepting, velocity_valid;
+        float value, velocity;
+        uint64_t sample_us, valid_until_us;
+    } position;
 } entry_t;
 static EXT_RAM_BSS_ATTR entry_t entries[SOLAR_OS_ROBOT_JOINT_MAX];
 static struct { uint32_t lease, id; const solar_os_robot_api_v3_t *api; bool started; } model;
@@ -151,7 +156,7 @@ static void refresh_joint_command_config(entry_t *entry)
 
 static esp_err_t publish_joint_command_stream(entry_t *entry)
 {
-    if (entry->api->struct_size < sizeof(*entry->api) || !entry->api->joint_command_input) return ESP_OK;
+    if (entry->api->struct_size < SOLAR_OS_ROBOT_JOINT_COMMAND_API_SIZE || !entry->api->joint_command_input) return ESP_OK;
     esp_err_t err = result(entry->api->joint_command_input(entry->joint, joint_command_take, entry));
     if (err != ESP_OK) return err;
     refresh_joint_command_config(entry);
@@ -181,15 +186,136 @@ static esp_err_t publish_joint_command_stream(entry_t *entry)
     return err;
 }
 
+/* Cache positions from the library worker. Readers can run under controller
+ * locks, so they must never acquire the frontend or library mutex. */
+static portMUX_TYPE joint_position_lock = portMUX_INITIALIZER_UNLOCKED;
+
+static void joint_position_publish(void *user, float value, float velocity, bool velocity_valid,
+                                   uint64_t sample_us, uint64_t valid_until_us)
+{
+    entry_t *entry = user;
+    portENTER_CRITICAL(&joint_position_lock);
+    entry->position.value = value;
+    entry->position.velocity = velocity;
+    entry->position.velocity_valid = velocity_valid;
+    entry->position.sample_us = sample_us;
+    entry->position.valid_until_us = valid_until_us;
+    portEXIT_CRITICAL(&joint_position_lock);
+}
+
+static EXT_RAM_BSS_ATTR solar_os_stream_record_schema_t joint_state_schema;
+static entry_t *joint_state_entries[SOLAR_OS_STREAM_RECORD_FIELDS_MAX];
+static bool joint_state_velocity[SOLAR_OS_STREAM_RECORD_FIELDS_MAX];
+static bool joint_state_registered, joint_state_accepting;
+
+static esp_err_t joint_state_read(void *user,const solar_os_stream_read_options_t *options,solar_os_stream_record_t *record)
+{
+    (void)user;(void)options;
+    portENTER_CRITICAL(&joint_position_lock);
+    if(!joint_state_accepting) { portEXIT_CRITICAL(&joint_position_lock);return ESP_ERR_TIMEOUT; }
+    uint64_t now=(uint64_t)esp_timer_get_time();
+    record->timestamp_us=now;
+    for(unsigned i=0;i<joint_state_schema.count;++i) {
+        const entry_t *entry=joint_state_entries[i];
+        if(!entry->position.accepting || entry->position.sample_us>now || now>=entry->position.valid_until_us ||
+           (joint_state_velocity[i] && !entry->position.velocity_valid)) continue;
+        record->valid|=1u<<i;
+        record->values[i].real=joint_state_velocity[i]?entry->position.velocity:entry->position.value;
+    }
+    portEXIT_CRITICAL(&joint_position_lock);return ESP_OK;
+}
+
+static esp_err_t publish_joint_state_record(void)
+{
+    memset(&joint_state_schema,0,sizeof(joint_state_schema));
+    for(unsigned i=0;i<SOLAR_OS_ROBOT_JOINT_MAX;++i) {
+        entry_t *entry=&entries[i];
+        if(!entry->model_owned || !entry->position_registered) continue;
+        unsigned count=entry->kind==SOLAR_OS_ROBOT_SERVO_POSITION?1:2;
+        for(unsigned j=0;j<count;++j) {
+            unsigned index=joint_state_schema.count++;
+            solar_os_stream_record_field_t *field=&joint_state_schema.fields[index];
+            snprintf(field->name,sizeof(field->name),"%s.%s",entry->name,j?"velocity":"position");
+            strlcpy(field->unit,j?"rad/s":"rad",sizeof(field->unit));field->type='f';
+            joint_state_entries[index]=entry;joint_state_velocity[index]=j!=0;
+        }
+    }
+    if(!joint_state_schema.count)return ESP_OK;
+    const solar_os_stream_driver_t driver={.info={.id="robot.joints",.provider="robot",.format="record-v1",
+        .summary="joint positions and measured velocities",.type=SOLAR_OS_STREAM_TYPE_RECORD,
+        .direction=SOLAR_OS_STREAM_DIRECTION_SOURCE,.sharing=SOLAR_OS_STREAM_SHARING_SHARED},
+        .record_schema=&joint_state_schema,.read_record=joint_state_read};
+    esp_err_t e=solar_os_stream_register(&driver);if(e==ESP_OK)joint_state_registered=true;return e;
+}
+
+static void joint_position_accept(entry_t *entry, bool accepting)
+{
+    portENTER_CRITICAL(&joint_position_lock);
+    entry->position.accepting = accepting;
+    portEXIT_CRITICAL(&joint_position_lock);
+}
+
+static esp_err_t joint_position_sample(void *user, const solar_os_stream_read_options_t *options,
+    solar_os_stream_scalar_sample_t *sample)
+{
+    (void)options;
+    entry_t *entry = user;
+    portENTER_CRITICAL(&joint_position_lock);
+    const uint64_t now = (uint64_t)esp_timer_get_time();
+    const bool valid = entry->position.accepting && entry->position.sample_us <= now &&
+        now < entry->position.valid_until_us;
+    if (valid) *sample = (solar_os_stream_scalar_sample_t){
+        .value = entry->position.value, .uptime_ms = entry->position.sample_us / 1000};
+    portEXIT_CRITICAL(&joint_position_lock);
+    return valid ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+static void joint_position_stream_id(const entry_t *entry, char *id, size_t bytes)
+{
+    snprintf(id, bytes, "robot.joint.%s.position", entry->name);
+}
+
+static esp_err_t publish_joint_position_stream(entry_t *entry)
+{
+    if (entry->api->struct_size < sizeof(*entry->api) || !entry->api->joint_state_output) return ESP_OK;
+    esp_err_t err = result(entry->api->joint_state_output(entry->joint, joint_position_publish, entry));
+    if (err != ESP_OK) return err;
+    solar_os_stream_driver_t driver = {
+        .info = {
+            .provider = "robot", .type = SOLAR_OS_STREAM_TYPE_SCALAR,
+            .direction = SOLAR_OS_STREAM_DIRECTION_SOURCE,
+            .sharing = SOLAR_OS_STREAM_SHARING_SHARED, .format = "f32", .unit = "rad",
+        },
+        .read_scalar_sample = joint_position_sample, .observe_scalar_sample = joint_position_sample,
+        .user = entry,
+    };
+    joint_position_stream_id(entry, driver.info.id, sizeof(driver.info.id));
+    strlcpy(driver.info.device, entry->name, sizeof(driver.info.device));
+    strlcpy(driver.info.summary, entry->kind == SOLAR_OS_ROBOT_SERVO_POSITION ?
+        "commanded model joint position; no measured feedback" : "measured model joint position",
+        sizeof(driver.info.summary));
+    err = solar_os_stream_register(&driver);
+    if (err == ESP_OK) entry->position_registered = true;
+    return err;
+}
+
 static esp_err_t close_entry(entry_t *entry)
 {
     entry->closing = true;
     joint_command_accept(entry, false);
+    joint_position_accept(entry, false);
     esp_err_t err = entry->joint ? result(entry->api->close(entry->joint)) : ESP_OK;
     if (err != ESP_OK) return err;
     entry->joint = 0;
 
     /* Stop hardware even if an open stream handle delays endpoint removal. */
+    if (entry->position_registered) {
+        char id[SOLAR_OS_STREAM_ID_MAX];
+        joint_position_stream_id(entry, id, sizeof(id));
+        err = solar_os_stream_unregister(id);
+        if (err != ESP_OK) return err;
+        entry->position_registered = false;
+    }
     if (entry->command_registered) {
         char id[SOLAR_OS_STREAM_ID_MAX];
         joint_command_stream_id(entry, id, sizeof(id));
@@ -204,7 +330,7 @@ static esp_err_t close_entry(entry_t *entry)
 
 static bool model_controllers(void)
 {
-    if(drive_front.id) return true;
+    if(drive_front.id || joint_state_registered) return true;
     for(unsigned i=0;i<SOLAR_OS_ROBOT_JOINT_MAX;++i) if(entries[i].model_owned) return true;
     return false;
 }
@@ -399,10 +525,17 @@ static esp_err_t stop_model_controllers(void)
 {
     model.started=false;
     drive_front_accept(false);
+    portENTER_CRITICAL(&joint_position_lock);joint_state_accepting=false;portEXIT_CRITICAL(&joint_position_lock);
     for (unsigned i = 0; i < SOLAR_OS_ROBOT_JOINT_MAX; ++i)
-        if (entries[i].model_owned) joint_command_accept(&entries[i], false);
+        if (entries[i].model_owned) {
+            joint_command_accept(&entries[i], false);
+            joint_position_accept(&entries[i], false);
+        }
     if(drive_front.id) (void)model.api->diff_drive_disable(drive_front.id);
     esp_err_t err=ESP_OK;
+    if(joint_state_registered) {
+        err=solar_os_stream_unregister("robot.joints");if(err==ESP_OK)joint_state_registered=false;
+    }
     for(unsigned i=SOLAR_OS_ROBOT_JOINT_MAX;i>0;--i) if(entries[i-1].model_owned) {
         esp_err_t one=close_entry(&entries[i-1]);
         if(err==ESP_OK) err=one;
@@ -458,15 +591,21 @@ esp_err_t solar_os_robot_start(void)
     for (unsigned i = 0; err == ESP_OK && i < SOLAR_OS_ROBOT_JOINT_MAX; ++i) {
         entry_t *entry = &entries[i];
         if (!entry->model_owned) continue;
+        err = publish_joint_position_stream(entry);
+        if (err != ESP_OK) break;
         if (drive_front.id && (!strcmp(entry->name, drive_front.config.left_joint) ||
                               !strcmp(entry->name, drive_front.config.right_joint))) continue;
         err = publish_joint_command_stream(entry);
     }
+    if(err==ESP_OK)err=publish_joint_state_record();
     if(err==ESP_OK) {
         model.started=true;
         drive_front_accept(true);
-        for (unsigned i = 0; i < SOLAR_OS_ROBOT_JOINT_MAX; ++i)
+        for (unsigned i = 0; i < SOLAR_OS_ROBOT_JOINT_MAX; ++i) {
             if (entries[i].model_owned && entries[i].command_registered) joint_command_accept(&entries[i], true);
+            if (entries[i].model_owned && entries[i].position_registered) joint_position_accept(&entries[i], true);
+        }
+        portENTER_CRITICAL(&joint_position_lock);joint_state_accepting=joint_state_registered;portEXIT_CRITICAL(&joint_position_lock);
     }
     else {
         esp_err_t cleanup_error=stop_model_controllers();

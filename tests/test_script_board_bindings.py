@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -143,7 +144,7 @@ class ScriptBoardBindingsTest(unittest.TestCase):
             folder = Path(directory)
             (folder / "solar_os_board.h").write_text(BOARD_HEADER)
             (folder / "test.c").write_text(harness)
-            command = ["cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+            command = ["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                        "-I", directory, "-I", str(SERVICES), "-I", str(LUA)]
             if psram:
                 command.append("-DTEST_PSRAM")

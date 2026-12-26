@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("native_elf_patch", ROOT / "scripts/patch_native_elf.py")
@@ -65,7 +66,7 @@ int main(void) {
 '''
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp, "bounds")
-            subprocess.run(["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-o", str(binary), "-"], input=code, text=True, check=True)
             subprocess.run([str(binary)], check=True)
 

@@ -5,13 +5,14 @@ import tempfile
 import unittest
 
 from test_native_sdk import pack,fixture
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT=Path(__file__).resolve().parents[1]
 HERE=ROOT/'modules/experimental/tinycc'
 
 
 def build_browser(binary, builtin_index=None):
-    subprocess.run(['cc','-std=c11','-D_POSIX_C_SOURCE=200809L','-O1','-g','-Wall','-Wextra','-Werror',
+    subprocess.run(['cc', *host_sanitizer_flags(),'-std=c11','-D_POSIX_C_SOURCE=200809L','-O1','-g','-Wall','-Wextra','-Werror',
         '-Wno-format-truncation','-fsanitize=address,undefined','-fno-omit-frame-pointer',
         *(['-DSOLAR_OS_TEST_BUILTIN_SDK', '-I'+str(builtin_index.parent)] if builtin_index else []),
         '-I'+str(ROOT/'include'),'-I'+str(HERE),'-I'+str(HERE/'include'),

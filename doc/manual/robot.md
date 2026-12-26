@@ -142,7 +142,7 @@ owned by a differential drive use the drive's linear and angular command streams
 
 ```text
 stream write robot.joint.pan.command 0.25 --rate 20 --duration 2
-osc bind pan receive robot.joint.pan.command /arm/pan
+osc bind pan subscriber robot.joint.pan.command /arm/pan
 ```
 
 The joint worker takes the newest target and applies the joint's limits,

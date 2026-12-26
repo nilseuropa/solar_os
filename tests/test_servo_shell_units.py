@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,7 +81,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(fixture)
-            command = ["cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+            command = ["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                        "-DESP_ERR_NOT_ALLOWED=0x10b", "-DSOLAR_OS_PACKAGE_DRIVER_PWM_NATIVE=0", "-DSOLAR_OS_PACKAGE_SERVICE_SERVO=1",
                        "-DSOLAR_OS_PACKAGE_SERVICE_MOTOR=0", "-DSOLAR_OS_PACKAGE_SERVICE_ENCODER=0",
                        "-include", str(ROOT / "tests/host/compat.h")]

@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -10,8 +11,8 @@ class NativeRemoteApiTest(unittest.TestCase):
     def test_ssh_transfer_values_handles_and_sftp_callback_lifetimes(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'remote'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-DSOLAR_OS_PACKAGE_SERVICE_SSH=1', '-DSOLAR_OS_PACKAGE_SERVICE_SFTP=1', '-DSOLAR_OS_PACKAGE_SERVICE_SFTPSYNC=1',
                 '-DSOLAR_OS_PACKAGE_SERVICE_REMOTE_FILES=1',
                 '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),
@@ -25,9 +26,9 @@ class NativeRemoteApiTest(unittest.TestCase):
     def test_ssh_command_channel_binary_io_and_cleanup(self):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / 'ssh-exec'
-            subprocess.run(['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_POSIX_C_SOURCE=200809L',
                 '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-DSOLAR_OS_PACKAGE_SERVICE_SSH=1',
                 '-I', str(ROOT / 'tests/host/native_abi_stubs'),
                 '-I', str(ROOT / 'tests/host/ssh_exec_stubs'), '-I', str(ROOT / 'tests/host'),
@@ -64,7 +65,7 @@ int main(void) {
 '''.replace('NAME', name)
             with self.subTest(service=name), tempfile.TemporaryDirectory() as tmp:
                 binary = Path(tmp) / name
-                subprocess.run(['cc', '-x', 'c', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                    '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-I', str(ROOT / 'tests/host'),
+                subprocess.run(['cc', *host_sanitizer_flags(), '-x', 'c', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                    '-fsanitize=address,undefined', *host_sanitizer_flags(), '-I', str(ROOT / 'tests/host'),
                     '-o', str(binary), '-'], input=harness, text=True, check=True)
                 subprocess.run([str(binary)], check=True)

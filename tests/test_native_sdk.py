@@ -5,6 +5,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT=Path(__file__).resolve().parents[1]
 HERE=ROOT/'modules/experimental/tinycc'
@@ -102,8 +103,8 @@ int main(int argc,char **argv)
  free(data);return 0;
 }
 '''
-        subprocess.run(['cc','-x','c','-std=c11','-Wall','-Wextra','-Werror',
-                        '-fsanitize=address,undefined','-fno-omit-frame-pointer','-fno-pie','-no-pie',
+        subprocess.run(['cc', *host_sanitizer_flags(),'-x','c','-std=c11','-Wall','-Wextra','-Werror',
+                        '-fsanitize=address,undefined','-fno-omit-frame-pointer',*host_sanitizer_flags(),
                         '-I',str(ROOT/'include'),'-I',str(HERE),'-',str(HERE/'sdk_reader.c'),'-o',str(cls.binary)],
                        input=harness,text=True,check=True)
 

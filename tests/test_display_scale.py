@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,7 +63,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             path, binary = Path(tmp, "resize.c"), Path(tmp, "resize")
             path.write_text(source)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/services"), "-I", str(ROOT / "src"),
                 "-idirafter", str(ROOT / "include"),
@@ -77,12 +78,12 @@ int main(void) {
             sources += [ROOT / "components/u8g2/src/clib" / (name + ".c") for name in (
                 "u8g2_setup", "u8g2_buffer", "u8g2_font", "u8g2_ll_hvline", "u8g2_hvline",
                 "u8g2_intersection", "u8x8_setup", "u8x8_display")]
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-Wno-unused-parameter", "-Wno-sign-compare", "-ffunction-sections", "-fdata-sections",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "src"),
                 "-idirafter", str(ROOT / "include"),
                 "-I", str(ROOT / "components/u8g2/src/clib"), *map(str, sources),
-                "-Wl,--gc-sections", "-o", str(binary)], check=True)
+                *host_section_gc_flags(), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

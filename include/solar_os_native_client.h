@@ -107,6 +107,7 @@
 #include "solar_os_native_packages_abi.h"
 #include "solar_os_native_parameters_abi.h"
 #include "solar_os_native_playground_abi.h"
+#include "solar_os_native_plumb_abi.h"
 #include "solar_os_native_port_provider_abi.h"
 #include "solar_os_native_ports_abi.h"
 #include "solar_os_native_power_abi.h"

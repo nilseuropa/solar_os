@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,8 +26,8 @@ BaseType_t xQueueReset(QueueHandle_t);
 UBaseType_t uxQueueMessagesWaiting(QueueHandle_t);
 ''')
             binary = folder / "queue"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
-                "-fsanitize=address,undefined", "-no-pie", "-DconfigTICK_RATE_HZ=100",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(), "-DconfigTICK_RATE_HZ=100",
                 "-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1", f"-I{folder}", f"-I{host / 'hid_stubs'}",
                 f"-I{host}", f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}", f"-I{services}",
                 str(services / "solar_os_native_queue.c"), str(services / "solar_os_native_handles.c"),

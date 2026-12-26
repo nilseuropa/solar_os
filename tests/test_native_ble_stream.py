@@ -2,15 +2,16 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeBleStreamTest(unittest.TestCase):
     def run_fixture(self, enabled):
-        command = ['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-DSOLAR_OS_PACKAGE_SERVICE_BLE_STREAM=' + str(int(enabled)),
+        command = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-DSOLAR_OS_PACKAGE_SERVICE_BLE_STREAM=' + str(int(enabled)),
                    '-Wall', '-Wextra', '-Werror', '-pthread', '-O1', '-g', '-fsanitize=address,undefined',
-                   '-fno-pie', '-no-pie', '-include', str(ROOT / 'tests/host/compat.h')]
+                   *host_sanitizer_flags(), '-include', str(ROOT / 'tests/host/compat.h')]
         for path in ('tests/host/ble_stubs', 'tests/host', 'include', 'src', 'src/services'):
             command += ['-I', str(ROOT / path)]
         sources = [ROOT / 'src/services/solar_os_native_ble_stream.c']

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -30,7 +31,7 @@ class Ili9488Test(unittest.TestCase):
                 'typedef void *esp_lcd_panel_io_handle_t;\n'
             )
             subprocess.run([
-                'cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
+                'cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
                 '-DSOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80=1', '-I' + temp,
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                 '-I' + str(ROOT / 'tests/host/epd_stubs'),

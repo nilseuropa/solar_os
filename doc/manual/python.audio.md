@@ -111,6 +111,8 @@ peer filtering, or rate limiting.
   edges. `edge` is `"rising"`, `"falling"`, or `"both"`.
 - `bind_control(name, control, address[, rate_hz, send_always])`: publish a
   normalized named control and return its binding ID.
+- `bind_parameter(name, path, address[, rate_hz, delta, send_always, normalized])`:
+  publish the live parameter and return its ID. Native units are the default.
 - `unbind(name)` and `clear()`: remove one or all bindings. `clear()` returns
   the number removed.
 - `encode_float(address, value)` and `encode_int(address, value)`: return a

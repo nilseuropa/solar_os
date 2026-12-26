@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT=Path(__file__).resolve().parents[1]
 
@@ -13,7 +14,7 @@ class InferenceProviderTest(unittest.TestCase):
             model.write_bytes(bytes(16))
             for builtin in (0,1):
                 binary=Path(tmp)/f'provider-{builtin}'
-                subprocess.run(['cc','-std=c11','-Wall','-Wextra','-Werror',
+                subprocess.run(['cc', *host_sanitizer_flags(),'-std=c11','-Wall','-Wextra','-Werror',
                     '-fsanitize=address,undefined','-fno-omit-frame-pointer',
                     f'-DSOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL={builtin}',
                     '-I'+str(ROOT/'tests/host'),'-I'+str(ROOT/'include'),

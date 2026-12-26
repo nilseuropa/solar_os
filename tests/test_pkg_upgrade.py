@@ -5,6 +5,7 @@ import unittest
 
 from test_foreground_presenter import production_functions
 from host_cjson import CJSON
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +16,7 @@ class PackageUpgradeTest(unittest.TestCase):
             cfile, binary = Path(tmp, 'upgrade.c'), Path(tmp, 'upgrade')
             cfile.write_text(code)
             subprocess.run([
-                'cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror',
+                'cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror',
                 '-Wno-unused-function', '-g', '-O1', '-fsanitize=address,undefined',
                 '-fno-omit-frame-pointer', '-I' + str(CJSON),
                 '-I' + str(ROOT / 'include'), '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'src/services'),
