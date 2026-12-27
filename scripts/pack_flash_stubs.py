@@ -92,8 +92,8 @@ def pack_stub(source):
 
 
 def write_changed(path, content):
-    if not path.exists() or path.read_text() != content:
-        path.write_text(content)
+    if not path.exists() or path.read_text(encoding='utf-8') != content:
+        path.write_text(content, encoding='utf-8')
 
 
 def pack_component(component, output):
@@ -103,10 +103,10 @@ def pack_component(component, output):
         raise ValueError('serial flasher has no stub sources')
     output.mkdir(parents=True, exist_ok=True)
     for path in stubs:
-        write_changed(output / path.name, pack_stub(path.read_text()))
+        write_changed(output / path.name, pack_stub(path.read_text(encoding='utf-8')))
     for name, old, new in (('esp_loader.c', SERIAL_ORIGINAL, SERIAL_PACKED),
                            ('protocol_sdio.c', SDIO_ORIGINAL, SDIO_PACKED)):
-        source = replace_once((source_dir / name).read_text(), old, new)
+        source = replace_once((source_dir / name).read_text(encoding='utf-8'), old, new)
         source = replace_once(source, INCLUDE, INCLUDE + '\n#include "solar_os_flash_stub.h"')
         if re.search(r'->segments\[[^]]+\]\.data', source.replace(new, '')):
             raise ValueError(f'unreviewed stub transfer in {name}')

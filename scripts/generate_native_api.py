@@ -170,8 +170,8 @@ def compatibility_errors(old, current):
 
 def load(root):
     base = root / 'api/native'
-    services = tomllib.loads((base / 'services.toml').read_text())['service']
-    headers = {p.name: p.read_text() for p in sorted((base / 'definitions').glob('*.h'))}
+    services = tomllib.loads((base / 'services.toml').read_text(encoding='utf-8'))['service']
+    headers = {p.name: p.read_text(encoding='utf-8') for p in sorted((base / 'definitions').glob('*.h'))}
     # Follow only the public include closure. Private/SDK types cannot slip in.
     pending = list(headers)
     allowed = {'stdbool.h', 'stddef.h', 'stdint.h', 'stdarg.h'}
@@ -192,7 +192,7 @@ def load(root):
             path = root / 'include' / dependency
             if not path.is_file():
                 raise ValueError(f'{name}: missing public dependency {dependency}')
-            headers[dependency] = path.read_text()
+            headers[dependency] = path.read_text(encoding='utf-8')
             pending.append(dependency)
     names, ids = set(), set()
     types = snapshot(headers, [])['types']
@@ -227,7 +227,7 @@ def load(root):
 def outputs(root, headers, services):
     result = {}
     for path in sorted((root / 'api/native/definitions').glob('*.h')):
-        result[Path('include') / path.name] = BANNER + path.read_text()
+        result[Path('include') / path.name] = BANNER + path.read_text(encoding='utf-8')
     client = [BANNER, '#pragma once\n', '#include "solar_os_native_abi.h"\n',
               '#include <stdbool.h>\n#include <string.h>\n']
     for header in sorted({s['header'] for s in services}):
@@ -299,7 +299,7 @@ static inline bool solar_os_native_##id##_has_##method(const type *api) \
         client_headers[group_by_namespace.get(namespace, 'core')].extend(declarations)
         if service.get('provider'):
             groups.setdefault(service['provider'], []).append(service)
-    sdk_header = (root / 'include/solar_os_native_sdk.h').read_text()
+    sdk_header = (root / 'include/solar_os_native_sdk.h').read_text(encoding='utf-8')
     limit = int(re.search(r'^#define SOLAR_OS_NATIVE_SDK_FILE_MAX (\d+)U$', sdk_header, re.M)[1])
     for group, declarations in client_headers.items():
         if not declarations:
@@ -329,7 +329,7 @@ static inline bool solar_os_native_##id##_has_##method(const type *api) \
         descriptors.append(f'{{"{service["name"]}", {service["abi"]}U, '
                            f'{"SOLAR_OS_NATIVE_SYSTEM_SCOPED" if service["scoped"] else "0U"}}},\n')
     result[Path('src/services/generated/native_service_descriptors.inc')] = ''.join(descriptors)
-    providers = tomllib.loads((root/'api/native/services.toml').read_text()).get('provider', [])
+    providers = tomllib.loads((root/'api/native/services.toml').read_text(encoding='utf-8')).get('provider', [])
     parents = {'root': []}
     for provider in providers:
         if not re.fullmatch(r'[a-z][a-z0-9_]*', provider['parent']) or \
@@ -371,8 +371,8 @@ def main(argv=None):
     parser.add_argument('--baseline', type=Path, help='Also check a prior release/base-branch ABI lock')
     args = parser.parse_args(argv)
     root = args.root.resolve()
-    metadata = tomllib.loads((root / 'api/native/services.toml').read_text())
-    packages = tomllib.loads((root / 'packages/solar_os_packages.toml').read_text())['packages']
+    metadata = tomllib.loads((root / 'api/native/services.toml').read_text(encoding='utf-8'))
+    packages = tomllib.loads((root / 'packages/solar_os_packages.toml').read_text(encoding='utf-8'))['packages']
     gates = {'SOLAR_OS_PACKAGE_' + name.upper() for name in packages}
     for entry in metadata['service'] + metadata.get('provider', []):
         if entry.get('gate') and entry['gate'] not in gates:
@@ -380,12 +380,12 @@ def main(argv=None):
     headers, services = load(root)
     current = snapshot(headers, services)
     if args.baseline:
-        errors = compatibility_errors(json.loads(args.baseline.read_text()), current)
+        errors = compatibility_errors(json.loads(args.baseline.read_text(encoding='utf-8')), current)
         if errors:
             raise ValueError('\n'.join(errors))
     lock = root / 'api/native/abi-lock.json'
     if lock.exists():
-        errors = compatibility_errors(json.loads(lock.read_text()), current)
+        errors = compatibility_errors(json.loads(lock.read_text(encoding='utf-8')), current)
         if errors:
             raise ValueError('\n'.join(errors))
     elif not args.update_lock:
@@ -396,24 +396,24 @@ def main(argv=None):
     generated = outputs(root, headers, services)
     for path in (root / 'include').glob('solar_os_native_client_*.h'):
         relative = path.relative_to(root)
-        if relative not in generated and path.read_text().startswith(BANNER):
+        if relative not in generated and path.read_text(encoding='utf-8').startswith(BANNER):
             if args.check:
                 stale.append(str(relative))
             else:
                 path.unlink()
     for relative, source in generated.items():
         path = root / relative
-        if path.is_file() and path.read_text() == source:
+        if path.is_file() and path.read_text(encoding='utf-8') == source:
             continue
         if args.check:
             stale.append(str(relative))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(source)
+            path.write_text(source, encoding='utf-8')
     if stale:
         raise ValueError('regenerate native API: ' + ', '.join(stale))
     if args.update_lock:
-        lock.write_text(json.dumps(current, indent=2, sort_keys=True) + '\n')
+        lock.write_text(json.dumps(current, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     print(f'native API: {len(services)} services; SDK and ABI baseline checked')
 
 

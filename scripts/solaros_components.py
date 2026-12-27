@@ -27,7 +27,7 @@ def load_builtin_components(root: Path, packages) -> tuple[BuiltinComponent, ...
     components = []
     ids = set()
     for path in sorted((root / "modules").rglob("module.toml")):
-        data = tomllib.loads(path.read_text())
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
         if "builtin" not in data:
             continue
         builtin = data["builtin"]

@@ -18,7 +18,7 @@ def configure_components():
     from build_native_component import load_spec, inputs
     # Only the resolved configuration decides which manifests become code.
     enabled = {name.lower(): value == '1' for name, value in re.findall(
-        r'^#define SOLAR_OS_PACKAGE_(\w+) ([01])$', config.read_text(), re.M)}
+        r'^#define SOLAR_OS_PACKAGE_(\w+) ([01])$', config.read_text(encoding='utf-8'), re.M)}
     for component in load_builtin_components(root, enabled):
         if not component.build or not enabled[component.package]:
             continue

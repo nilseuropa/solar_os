@@ -30,8 +30,8 @@ def main():
     for offset in range(0, len(packed), 16):
         header.append("    " + ", ".join(f"0x{byte:02x}" for byte in packed[offset:offset + 16]) + ",")
     content = "\n".join([*header, "};", ""])
-    if not args.header.exists() or args.header.read_text() != content:
-        args.header.write_text(content)
+    if not args.header.exists() or args.header.read_text(encoding="utf-8") != content:
+        args.header.write_text(content, encoding="utf-8")
 
 
 if __name__ == "__main__":

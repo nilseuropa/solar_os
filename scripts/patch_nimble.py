@@ -35,7 +35,7 @@ def transform(name, original):
     if name == "ble_gatts.c":
         start = source.index("static struct ble_gatts_clt_cfg * ble_gatts_get_last_cfg(")
         end = source.index("\nstatic int\nble_gatts_deregister_svc", start)
-        source = source[:start] + (PATCH_DIR / "dynamic_services.inc").read_text() + source[end:]
+        source = source[:start] + (PATCH_DIR / "dynamic_services.inc").read_text(encoding="utf-8") + source[end:]
         # IDF 6.1.1 already has the connection admission and deletion fixes.
         if version == "5.5.5":
             source = replace_once(source,
@@ -58,7 +58,7 @@ def transform(name, original):
             "        return BLE_HS_ENOMEM;\n    }\n"
             "    entry = ble_att_svr_entry_alloc();\n")
         source = replace_once(source, "\nuint16_t\nble_att_svr_prev_handle(void)",
-            "\n" + (PATCH_DIR / "att_rollback.inc").read_text() +
+            "\n" + (PATCH_DIR / "att_rollback.inc").read_text(encoding="utf-8") +
             "\nuint16_t\nble_att_svr_prev_handle(void)")
     return source
 
@@ -79,7 +79,7 @@ def generate(idf, output):
     output.mkdir(parents=True, exist_ok=True)
     for name, content in rendered.items():
         path = output / name
-        if not path.exists() or path.read_text() != content:
+        if not path.exists() or path.read_text(encoding="utf-8") != content:
             path.write_text(content, encoding="utf-8")
 
 
