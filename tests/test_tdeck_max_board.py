@@ -149,6 +149,7 @@ typedef int esp_err_t;
 #define ESP_OK 0
 #define ESP_ERR_INVALID_ARG 0x102
 #define ESP_ERR_NOT_FOUND 0x105
+#define ESP_ERR_INVALID_RESPONSE 0x108
 typedef struct {
     bool touched;
     uint16_t x, y;
@@ -162,6 +163,31 @@ typedef struct {
 '''
         source += function("src/drivers/cst328.c", "cst328_parse_cst3530_frame")
         source += function("src/drivers/cst328.c", "cst328_parse_cst226_frame")
+        source += r'''
+static unsigned cleared_frames;
+static const char *cst328_i2c_bus = "i2c0";
+static uint8_t cst328_address = 0x1a;
+static esp_err_t bus_command_read(const uint8_t *reg, size_t reg_length,
+                                  uint8_t *data, size_t length) {
+    (void)reg;
+    (void)reg_length;
+    memset(data, 0, length);
+    data[3] = 6;
+    return ESP_OK;
+}
+static esp_err_t bus_command_write(const uint8_t *data, size_t length) {
+    assert(length == 4 && data[3] == 0xAB);
+    cleared_frames++;
+    return ESP_OK;
+}
+static esp_err_t solar_os_bus_i2c_receive(const char *bus, uint8_t address,
+                                        uint8_t *data, size_t length) {
+    (void)bus; (void)address; (void)data; (void)length;
+    assert(false);
+    return ESP_ERR_INVALID_RESPONSE;
+}
+'''
+        source += function("src/drivers/cst328.c", "read_cst3530")
         source += r'''
 /* CST3530/CST66xx frame: nine-byte header, one finger record. The checksum
  * covers the record bytes with the 0x55 seed. */
@@ -215,6 +241,8 @@ int main(void) {
            ESP_ERR_INVALID_ARG);
     assert(cst328_parse_cst226_frame(contact_226, 8, &sample) ==
            ESP_ERR_INVALID_ARG);
+    assert(read_cst3530(&sample) == ESP_ERR_INVALID_RESPONSE);
+    assert(cleared_frames == 1);
     return 0;
 }
 '''

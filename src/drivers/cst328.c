@@ -433,7 +433,10 @@ static esp_err_t read_cst3530(cst328_sample_t *sample)
         const unsigned fingers = frame[3] & 0x0FU;
         const unsigned keys = (frame[3] >> 4) & 0x0FU;
         const unsigned total = fingers + keys;
-        if (total > CST3530_MAX_POINTS) break;
+        if (total > CST3530_MAX_POINTS) {
+            (void)bus_command_write((uint8_t[4]){0xD0, 0x00, 0x02, 0xAB}, 4);
+            return ESP_ERR_INVALID_RESPONSE;
+        }
         if (total > 1) {
             err = solar_os_bus_i2c_receive(cst328_i2c_bus, cst328_address,
                                            frame + CST3530_HEADER_BYTES,
@@ -498,6 +501,7 @@ esp_err_t cst328_read(cst328_sample_t *sample)
     if (!cst328_ready) {
         return ESP_ERR_INVALID_STATE;
     }
+    memset(sample, 0, sizeof(*sample));
     switch (cst328_protocol) {
     case CST328_PROTOCOL_CST3530: return read_cst3530(sample);
     case CST328_PROTOCOL_CST3XX: return read_cst3xx(sample);
