@@ -1,4 +1,6 @@
 # ESP32-S3-RLCD-4.2 baseline from Waveshare's ESP-IDF examples.
+# Native modules use the Newlib C ABI.
+CONFIG_LIBC_NEWLIB=y
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_USB_HOST_HUBS_SUPPORTED=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
@@ -64,7 +66,7 @@ CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
 # boards without PSRAM continue to use internal RAM.
 CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
 CONFIG_FREERTOS_HZ=1000
 CONFIG_PM_ENABLE=y
 # The ESP32-S3 is rated for 240 MHz. Power profiles may scale below this, but
@@ -118,3 +120,8 @@ CONFIG_BT_CTRL_MODEM_SLEEP=y
 CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
 CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
 CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+# The qemu input device owns the last RTC RAM page (0x600ff000..0x60100000)
+# as its MMIO register window; the bootloader also touches the RTC reserved
+# segment on top of it. Keep the RTC fast memory out of the heap entirely so
+# heap blocks never alias the virtual device registers.
+CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n

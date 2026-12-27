@@ -84,12 +84,14 @@ static inline void solar_os_ui_input_reconcile(const char *text,
     state->view = view;
 }
 
-static inline solar_os_ui_input_action_t solar_os_ui_input_key(
+static inline solar_os_ui_input_action_t solar_os_ui_input_key_with_boundaries(
     char *text,
     size_t capacity,
     solar_os_ui_input_state_t *state,
     uint32_t key,
-    size_t visible_cells)
+    size_t visible_cells,
+    size_t (*previous)(const char *, size_t),
+    size_t (*next)(const char *, size_t, size_t))
 {
     if (text == NULL || capacity == 0 || state == NULL) return SOLAR_OS_UI_INPUT_NONE;
     const size_t len = solar_os_ui_input_length(text, capacity);
@@ -98,37 +100,37 @@ static inline solar_os_ui_input_action_t solar_os_ui_input_key(
     solar_os_ui_input_action_t action = SOLAR_OS_UI_INPUT_NONE;
     if (key == SOLAR_OS_KEY_ENTER || key == '\r') return SOLAR_OS_UI_INPUT_SUBMIT;
     if (key == SOLAR_OS_KEY_ESCAPE) return SOLAR_OS_UI_INPUT_CANCEL;
-    if (key == SOLAR_OS_KEY_LEFT) state->cursor = solar_os_ui_utf8_previous(text, state->cursor);
-    else if (key == SOLAR_OS_KEY_RIGHT) state->cursor = solar_os_ui_utf8_next(text, state->cursor);
+    if (key == SOLAR_OS_KEY_LEFT) state->cursor = previous(text, state->cursor);
+    else if (key == SOLAR_OS_KEY_RIGHT) state->cursor = next(text, len, state->cursor);
     else if (key == SOLAR_OS_KEY_CTRL_LEFT) {
         while (state->cursor > 0 && solar_os_ui_input_space((unsigned char)text[state->cursor - 1U])) {
-            state->cursor = solar_os_ui_utf8_previous(text, state->cursor);
+            state->cursor = previous(text, state->cursor);
         }
         while (state->cursor > 0 &&
                !solar_os_ui_input_space((unsigned char)text[state->cursor - 1U])) {
-            state->cursor = solar_os_ui_utf8_previous(text, state->cursor);
+            state->cursor = previous(text, state->cursor);
         }
     } else if (key == SOLAR_OS_KEY_CTRL_RIGHT) {
         while (state->cursor < len &&
                !solar_os_ui_input_space((unsigned char)text[state->cursor])) {
-            state->cursor = solar_os_ui_utf8_next(text, state->cursor);
+            state->cursor = next(text, len, state->cursor);
         }
         while (state->cursor < len && solar_os_ui_input_space((unsigned char)text[state->cursor])) {
-            state->cursor = solar_os_ui_utf8_next(text, state->cursor);
+            state->cursor = next(text, len, state->cursor);
         }
     } else if (key == SOLAR_OS_KEY_HOME) state->cursor = 0;
     else if (key == SOLAR_OS_KEY_END) state->cursor = len;
     else if (key == '\b' || key == 0x7fU) {
-        const size_t previous = solar_os_ui_utf8_previous(text, state->cursor);
-        if (previous != state->cursor) {
-            memmove(text + previous, text + state->cursor, len - state->cursor + 1U);
-            state->cursor = previous;
+        const size_t start = previous(text, state->cursor);
+        if (start != state->cursor) {
+            memmove(text + start, text + state->cursor, len - state->cursor + 1U);
+            state->cursor = start;
             action = SOLAR_OS_UI_INPUT_CHANGED;
         }
     } else if (key == SOLAR_OS_KEY_DELETE) {
-        const size_t next = solar_os_ui_utf8_next(text, state->cursor);
-        if (next != state->cursor) {
-            memmove(text + state->cursor, text + next, len - next + 1U);
+        const size_t end = next(text, len, state->cursor);
+        if (end != state->cursor) {
+            memmove(text + state->cursor, text + end, len - end + 1U);
             action = SOLAR_OS_UI_INPUT_CHANGED;
         }
     } else if (key >= 0x20U && key != 0x7fU && key < SOLAR_OS_KEY_UP) {
@@ -146,6 +148,20 @@ static inline solar_os_ui_input_action_t solar_os_ui_input_key(
     return action;
 }
 
+static inline size_t solar_os_ui_utf8_next_bounded(const char *text, size_t len, size_t offset)
+{
+    if (offset >= len) return len;
+    uint32_t codepoint;
+    return offset + solar_os_ui_utf8_decode_n(text + offset, len - offset, &codepoint);
+}
+
+static inline solar_os_ui_input_action_t solar_os_ui_input_key(char *text, size_t capacity,
+    solar_os_ui_input_state_t *state, uint32_t key, size_t visible_cells)
+{
+    return solar_os_ui_input_key_with_boundaries(text, capacity, state, key, visible_cells,
+        solar_os_ui_utf8_previous, solar_os_ui_utf8_next_bounded);
+}
+
 /* Insert a complete UTF-8 span at the cursor. Validate the whole span and
  * capacity before changing text or state. Source and destination must not
  * overlap; controls and malformed/incomplete codepoints are rejected. */
@@ -161,9 +177,8 @@ static inline solar_os_ui_input_action_t solar_os_ui_input_text(char *text,
         return SOLAR_OS_UI_INPUT_NONE;
     for (size_t offset = 0; offset < length; ) {
         uint32_t codepoint;
-        const size_t bytes = solar_os_ui_utf8_decode_n(input + offset, length - offset, &codepoint);
-        if (!bytes || codepoint < 0x20U || codepoint == 0x7fU ||
-            (bytes == 1 && (unsigned char)input[offset] >= 0x80U)) return SOLAR_OS_UI_INPUT_NONE;
+        const size_t bytes = solar_os_ui_utf8_decode_checked(input + offset, length - offset, &codepoint);
+        if (!bytes || codepoint < 0x20U || codepoint == 0x7fU) return SOLAR_OS_UI_INPUT_NONE;
         offset += bytes;
     }
     size_t cursor = state->cursor < used ? state->cursor : used;

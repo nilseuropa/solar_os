@@ -92,6 +92,7 @@ esp_err_t solar_os_port_get_info(const char *name, solar_os_port_info_t *info) {
     *info = (solar_os_port_info_t){.claimed = claimed, .owner = "lease"};
     return ESP_OK;
 }
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *to, const char *from, size_t capacity) {
     size_t bytes = strlen(from); assert(bytes < capacity);
     memcpy(to, from, bytes + 1);

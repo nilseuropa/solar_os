@@ -4,6 +4,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -47,7 +48,7 @@ class TinyCCModuleWriterTest(unittest.TestCase):
             folder = Path(temporary)
             binary = folder / "writer"
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-DSOLAR_TCC_MODULE_TOOL",
                 str(ROOT / "modules/experimental/tinycc/module.c"), "-o", str(binary),
             ], check=True)

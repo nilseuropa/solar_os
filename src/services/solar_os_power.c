@@ -7,7 +7,10 @@
 
 #include <string.h>
 
+#include "sdkconfig.h"
+#if CONFIG_BT_ENABLED && CONFIG_BT_CTRL_MODEM_SLEEP
 #include "esp_bt.h"
+#endif
 #include "esp_timer.h"
 #include "esp_pm.h"
 #include "nvs.h"
@@ -168,11 +171,12 @@ static void profile_pm_config(solar_os_power_profile_t profile,
         break;
     }
 
-    if (min_value < SOLAR_OS_BOARD_CPU_FLOOR_MHZ) {
-        min_value = SOLAR_OS_BOARD_CPU_FLOOR_MHZ;
+    const uint32_t cpu_floor_mhz = SOLAR_OS_BOARD_CPU_FLOOR_MHZ;
+    if (min_value < cpu_floor_mhz) {
+        min_value = cpu_floor_mhz;
     }
-    if (max_value < SOLAR_OS_BOARD_CPU_FLOOR_MHZ) {
-        max_value = SOLAR_OS_BOARD_CPU_FLOOR_MHZ;
+    if (max_value < cpu_floor_mhz) {
+        max_value = cpu_floor_mhz;
     }
 
     if (min_mhz != NULL) {

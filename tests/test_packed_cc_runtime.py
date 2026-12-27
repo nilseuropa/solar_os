@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 TINYCC = ROOT / 'modules/experimental/tinycc'
 sys.path.insert(0, str(TINYCC))
 from native_build import BANNER, embedded_header, pack_sdk_headers, pack_standard_runtime
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 class PackedCcRuntimeTest(unittest.TestCase):
@@ -18,8 +19,8 @@ class PackedCcRuntimeTest(unittest.TestCase):
             directory = Path(tmp)
             (directory / 'sdk_packed.inc').write_text(pack_sdk_headers(headers))
             binary = directory / 'check'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                '-fsanitize=address,undefined', '-no-pie', '-I', str(TINYCC), '-I', tmp,
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(), '-I', str(TINYCC), '-I', tmp,
                 '-x', 'c', '-', '-o', str(binary)], input=r'''
 #include <assert.h>
 #include <stdio.h>
@@ -73,7 +74,7 @@ const int multiline = SDK_MULTILINE;
             self.assertIn('an inline comment remains', compact_text)
             self.assertIn('/* a literal remains */', compact_text)
             self.assertIn('a non-standalone preprocessor comment', compact_text)
-            command = ['cc', '-E', '-P', '-x', 'c']
+            command = ['cc', *host_sanitizer_flags(), '-E', '-P', '-x', 'c']
             self.assertEqual(subprocess.check_output([*command, str(header)]),
                              subprocess.check_output([*command, str(compact)]))
 
@@ -102,7 +103,7 @@ int main(void)
 }
 ''')
             binary = directory / 'unpack'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-I', str(ROOT / 'protocol/display_link/include'), str(source),
                 '-o', str(binary)], check=True)
             self.assertEqual(subprocess.check_output([str(binary)]), original.read_bytes())

@@ -22,6 +22,9 @@ esp_err_t solar_os_sim7670_attach(
     const solar_os_expansion_binding_t *bindings,
     size_t binding_count);
 esp_err_t solar_os_sim7670_detach(const char *name);
+esp_err_t solar_os_a7682e_attach(const char *name,
+                                 const solar_os_expansion_binding_t *bindings,
+                                 size_t binding_count);
 
 size_t solar_os_sim7670_count(void);
 bool solar_os_sim7670_get(size_t index, solar_os_sim7670_info_t *info);
@@ -34,3 +37,4 @@ esp_err_t solar_os_sim7670_command(const char *name,
                                    size_t response_size);
 
 extern const solar_os_expansion_driver_t solar_os_sim7670_expansion_driver;
+extern const solar_os_expansion_driver_t solar_os_a7682e_expansion_driver;

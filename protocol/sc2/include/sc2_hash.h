@@ -1,9 +1,8 @@
 /*
  * SC2 portable core: SHA-256, HMAC-SHA-256 and HKDF-SHA-256 (RFC 5869).
  *
- * Backends: the portable C implementation (default, used for host builds)
- * or mbedTLS (define SC2_USE_MBEDTLS=1; used in ESP-IDF firmware, where
- * MBEDTLS_HKDF_C is disabled, so HKDF is always implemented here).
+ * Backends: portable C (default), Mbed TLS (SC2_USE_MBEDTLS=1), or PSA Crypto
+ * (SC2_USE_PSA=1). HKDF is implemented here for every backend.
  * SPDX-License-Identifier: MIT
  */
 #ifndef SC2_HASH_H
@@ -11,7 +10,9 @@
 
 #include "sc2_common.h"
 
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SC2_USE_PSA) && SC2_USE_PSA
+#include "psa/crypto.h"
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
 #include "mbedtls/md.h"
 #include "mbedtls/sha256.h"
 #endif
@@ -25,7 +26,9 @@ extern "C" {
 #define SC2_HKDF_MAX_OUT (255u * SC2_SHA256_LEN)
 
 typedef struct {
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SC2_USE_PSA) && SC2_USE_PSA
+    psa_hash_operation_t ctx;
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
     mbedtls_sha256_context ctx;
 #else
     uint32_t state[8];
@@ -36,7 +39,10 @@ typedef struct {
 } sc2_sha256_ctx;
 
 typedef struct {
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SC2_USE_PSA) && SC2_USE_PSA
+    psa_mac_operation_t mac;
+    mbedtls_svc_key_id_t key;
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
     mbedtls_md_context_t md;
 #else
     sc2_sha256_ctx inner;
@@ -44,7 +50,7 @@ typedef struct {
 #endif
 } sc2_hmac_ctx;
 
-/* Name of the compiled backend: "portable" or "mbedtls". */
+/* Name of the compiled backend: "portable", "mbedtls" or "psa". */
 const char *sc2_hash_backend(void);
 
 int sc2_sha256_init(sc2_sha256_ctx *ctx);

@@ -1,0 +1,2 @@
+# Foreground apps and messaging provider setup run on the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288

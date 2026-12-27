@@ -9,16 +9,20 @@
 
 #include "mbedtls/base64.h"
 #include "mbedtls/pk.h"
-#include "mbedtls/rsa.h"
+#include "mbedtls/platform_util.h"
 #include "solar_os_crypto.h"
 #include "solar_os_identity.h"
 #include "solar_os_memory.h"
 #include "solar_os_storage.h"
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "mbedtls/asn1.h"
+#else
+#include "mbedtls/rsa.h"
+#endif
 
 #define SSH_KEYS_DIR ".ssh"
 #define SSH_KEYS_PRIVATE "id_rsa"
 #define SSH_KEYS_PUBLIC "id_rsa.pub"
-#define SSH_KEYS_EXPONENT 65537
 #define SSH_KEYS_PRIVATE_PEM_MAX 8192
 #define SSH_KEYS_PUBLIC_BLOB_MAX 768
 #define SSH_KEYS_PUBLIC_B64_MAX 1024
@@ -29,8 +33,14 @@ typedef struct {
     uint8_t b64[SSH_KEYS_PUBLIC_B64_MAX];
     char comment[SOLAR_OS_IDENTITY_USER_MAX + SOLAR_OS_IDENTITY_HOSTNAME_MAX + 2];
     char line[SSH_KEYS_PUBLIC_LINE_MAX];
-    uint8_t mpint_tmp[512];
+    uint8_t public_tmp[SSH_KEYS_PUBLIC_BLOB_MAX];
 } ssh_keys_public_write_work_t;
+
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+typedef mbedtls_svc_key_id_t ssh_rsa_public_key_t;
+#else
+typedef const mbedtls_pk_context *ssh_rsa_public_key_t;
+#endif
 
 static void *ssh_keys_calloc(size_t size)
 {
@@ -235,6 +245,7 @@ static bool put_ssh_string(uint8_t *buffer,
         put_bytes(buffer, buffer_len, offset, (const uint8_t *)value, value_len);
 }
 
+#if !defined(SOLAR_OS_SDK_PSA_CRYPTO)
 static bool put_ssh_mpint(uint8_t *buffer,
                           size_t buffer_len,
                           size_t *offset,
@@ -263,6 +274,7 @@ static bool put_ssh_mpint(uint8_t *buffer,
     }
     return put_bytes(buffer, buffer_len, offset, tmp, value_len);
 }
+#endif
 
 static esp_err_t write_file(const char *path, const void *data, size_t len)
 {
@@ -276,51 +288,84 @@ static esp_err_t write_file(const char *path, const void *data, size_t len)
     return written == len && close_ret == 0 ? ESP_OK : ESP_FAIL;
 }
 
-static esp_err_t write_public_key_file(const char *path, const mbedtls_pk_context *pk)
+static bool put_rsa_public_fields(ssh_keys_public_write_work_t *work,
+                                  size_t *blob_len,
+                                  ssh_rsa_public_key_t key)
 {
-    ssh_keys_public_write_work_t *work = ssh_keys_calloc(sizeof(*work));
-    if (work == NULL) {
-        return ESP_ERR_NO_MEM;
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    size_t der_len = 0;
+    if (psa_export_public_key(key, work->public_tmp, sizeof(work->public_tmp),
+                               &der_len) != PSA_SUCCESS) {
+        return false;
     }
+
+    // PKCS#1 DER encodes the modulus first. SSH uses the same positive
+    // integer encoding with a 32-bit length and places the exponent first.
+    unsigned char *cursor = work->public_tmp;
+    const unsigned char *end = cursor + der_len;
+    size_t n_len = 0;
+    size_t e_len = 0;
+    size_t seq_len = 0;
+    if (mbedtls_asn1_get_tag(&cursor, end, &seq_len,
+                            MBEDTLS_ASN1_CONSTRUCTED | MBEDTLS_ASN1_SEQUENCE) != 0 ||
+        seq_len != (size_t)(end - cursor) ||
+        mbedtls_asn1_get_tag(&cursor, end, &n_len, MBEDTLS_ASN1_INTEGER) != 0) {
+        return false;
+    }
+    const unsigned char *n = cursor;
+    cursor += n_len;
+    if (mbedtls_asn1_get_tag(&cursor, end, &e_len, MBEDTLS_ASN1_INTEGER) != 0 ||
+        e_len != (size_t)(end - cursor)) {
+        return false;
+    }
+    return put_u32(work->blob, sizeof(work->blob), blob_len, (uint32_t)e_len) &&
+        put_bytes(work->blob, sizeof(work->blob), blob_len, cursor, e_len) &&
+        put_u32(work->blob, sizeof(work->blob), blob_len, (uint32_t)n_len) &&
+        put_bytes(work->blob, sizeof(work->blob), blob_len, n, n_len);
+#else
 
     mbedtls_mpi n;
     mbedtls_mpi e;
     mbedtls_mpi_init(&n);
     mbedtls_mpi_init(&e);
 
-    const mbedtls_rsa_context *rsa = mbedtls_pk_rsa(*pk);
-    int rc = mbedtls_rsa_export(rsa, &n, NULL, NULL, NULL, &e);
-    if (rc != 0) {
-        mbedtls_mpi_free(&n);
-        mbedtls_mpi_free(&e);
-        solar_os_memory_free(work);
-        return ESP_FAIL;
-    }
-
-    size_t blob_len = 0;
-    bool ok = put_ssh_string(work->blob, sizeof(work->blob), &blob_len, "ssh-rsa") &&
+    const mbedtls_rsa_context *rsa = mbedtls_pk_rsa(*key);
+    bool ok = mbedtls_rsa_export(rsa, &n, NULL, NULL, NULL, &e) == 0 &&
         put_ssh_mpint(work->blob,
                       sizeof(work->blob),
-                      &blob_len,
+                      blob_len,
                       &e,
-                      work->mpint_tmp,
-                      sizeof(work->mpint_tmp)) &&
+                      work->public_tmp,
+                      sizeof(work->public_tmp)) &&
         put_ssh_mpint(work->blob,
                       sizeof(work->blob),
-                      &blob_len,
+                      blob_len,
                       &n,
-                      work->mpint_tmp,
-                      sizeof(work->mpint_tmp));
+                      work->public_tmp,
+                      sizeof(work->public_tmp));
 
     mbedtls_mpi_free(&n);
     mbedtls_mpi_free(&e);
-    if (!ok) {
+    return ok;
+#endif
+}
+
+static esp_err_t write_public_key_file(const char *path, ssh_rsa_public_key_t key)
+{
+    ssh_keys_public_write_work_t *work = ssh_keys_calloc(sizeof(*work));
+    if (work == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+
+    size_t blob_len = 0;
+    if (!put_ssh_string(work->blob, sizeof(work->blob), &blob_len, "ssh-rsa") ||
+        !put_rsa_public_fields(work, &blob_len, key)) {
         solar_os_memory_free(work);
         return ESP_ERR_INVALID_SIZE;
     }
 
     size_t b64_len = 0;
-    rc = mbedtls_base64_encode(work->b64,
+    int rc = mbedtls_base64_encode(work->b64,
                                sizeof(work->b64),
                                &b64_len,
                                work->blob,
@@ -377,30 +422,39 @@ esp_err_t solar_os_ssh_keys_generate_rsa(uint32_t bits, bool overwrite)
         return ESP_ERR_INVALID_STATE;
     }
 
-    solar_os_crypto_rng_t rng = {0};
     mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
 
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    mbedtls_svc_key_id_t key = MBEDTLS_SVC_KEY_ID_INIT;
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_RSA_KEY_PAIR);
+    psa_set_key_bits(&attributes, bits);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_EXPORT);
+    if (psa_crypto_init() != PSA_SUCCESS ||
+        psa_generate_key(&attributes, &key) != PSA_SUCCESS ||
+        mbedtls_pk_copy_from_psa(key, &pk) != 0) {
+        ret = ESP_FAIL;
+        goto cleanup;
+    }
+#else
+    solar_os_crypto_rng_t rng = {0};
+    ssh_rsa_public_key_t key = &pk;
     ret = solar_os_crypto_rng_init(&rng, "SolarOS sshkey");
     if (ret != ESP_OK) {
         goto cleanup;
     }
 
-    int rc = mbedtls_pk_setup(&pk, mbedtls_pk_info_from_type(MBEDTLS_PK_RSA));
-    if (rc != 0) {
-        ret = ESP_FAIL;
-        goto cleanup;
-    }
-
-    rc = mbedtls_rsa_gen_key(mbedtls_pk_rsa(pk),
+    if (mbedtls_pk_setup(&pk, mbedtls_pk_info_from_type(MBEDTLS_PK_RSA)) != 0 ||
+        mbedtls_rsa_gen_key(mbedtls_pk_rsa(pk),
                              solar_os_crypto_rng_mbedtls,
                              &rng,
                              bits,
-                             SSH_KEYS_EXPONENT);
-    if (rc != 0) {
+                             65537) != 0) {
         ret = ESP_FAIL;
         goto cleanup;
     }
+#endif
 
     unsigned char *private_pem = ssh_keys_calloc(SSH_KEYS_PRIVATE_PEM_MAX);
     if (private_pem == NULL) {
@@ -408,14 +462,16 @@ esp_err_t solar_os_ssh_keys_generate_rsa(uint32_t bits, bool overwrite)
         goto cleanup;
     }
 
-    rc = mbedtls_pk_write_key_pem(&pk, private_pem, SSH_KEYS_PRIVATE_PEM_MAX);
+    const int rc = mbedtls_pk_write_key_pem(&pk, private_pem, SSH_KEYS_PRIVATE_PEM_MAX);
     if (rc != 0) {
+        mbedtls_platform_zeroize(private_pem, SSH_KEYS_PRIVATE_PEM_MAX);
         solar_os_memory_free(private_pem);
         ret = ESP_FAIL;
         goto cleanup;
     }
 
     ret = write_file(private_key_path, private_pem, strlen((const char *)private_pem));
+    mbedtls_platform_zeroize(private_pem, SSH_KEYS_PRIVATE_PEM_MAX);
     solar_os_memory_free(private_pem);
     if (ret != ESP_OK) {
         (void)unlink(private_key_path);
@@ -423,7 +479,7 @@ esp_err_t solar_os_ssh_keys_generate_rsa(uint32_t bits, bool overwrite)
         goto cleanup;
     }
 
-    ret = write_public_key_file(public_key_path, &pk);
+    ret = write_public_key_file(public_key_path, key);
     if (ret != ESP_OK) {
         (void)unlink(private_key_path);
         (void)unlink(public_key_path);
@@ -432,7 +488,11 @@ esp_err_t solar_os_ssh_keys_generate_rsa(uint32_t bits, bool overwrite)
 
 cleanup:
     mbedtls_pk_free(&pk);
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    psa_destroy_key(key);
+#else
     solar_os_crypto_rng_free(&rng);
+#endif
     return ret;
 }
 

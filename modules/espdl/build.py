@@ -93,6 +93,7 @@ def load_sdk_commands(cached):
 
 def build(environment, output, sdk_build_dir=None):
     sys.path.insert(0, str(ROOT / 'scripts'))
+    from build_sdk import check_private_cxx_runtime
     from pack_native_sdk import pack_elf
     output.mkdir(parents=True, exist_ok=True)
     cached = sdk_build_dir if sdk_build_dir is not None else prepare_sdk(environment)
@@ -101,8 +102,7 @@ def build(environment, output, sdk_build_dir=None):
     prefix = compiler[:-3]  # g++
     if 'xtensa-esp32s3-elf-g++' not in compiler:
         raise ValueError('This prototype requires an ESP32-S3 build')
-    version=subprocess.check_output([compiler,'-dumpfullversion'],text=True).strip()
-    if version!='14.2.0':raise ValueError('Review the private C++ runtime for compiler '+version)
+    check_private_cxx_runtime(compiler)
 
     def run(tool, *arguments, **kwargs):
         return subprocess.run([prefix + tool, *map(str, arguments)], check=True, **kwargs)

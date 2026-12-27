@@ -91,9 +91,7 @@ DERIVED_ALIAS_OWNERS = {
     ("command.job", "job"): "jobs",
     ("command.jobs", "jobs"): "jobs",
     ("command.link", "link"): "link",
-    ("command.meshcore", "meshcore"): "meshcore",
     ("command.motor", "motor"): "motor",
-    ("command.reticulum", "reticulum"): "reticulum",
     ("command.mqtt", "mqtt"): "network",
     ("command.network", "network"): "network",
     ("command.neopixel", "neopixel"): "expansion",
@@ -128,6 +126,8 @@ DERIVED_ALIAS_OWNERS = {
     ("job.midi", "midi"): "command.midi",
     ("job.osc", "osc"): "osc",
     ("job.pocsag", "pocsag"): "command.pocsag",
+    ("command.plumb", "plumb"): "plumb",
+    ("job.plumb", "plumb"): "plumb",
     ("job.radio-link", "radio-link"): "link",
     ("job.reticulum", "reticulum"): "reticulum",
 }

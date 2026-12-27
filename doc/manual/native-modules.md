@@ -23,10 +23,11 @@ boards with PSRAM. Paths use the calling shell's directory. It reads at most
 the image, and calls its entry with the supplied arguments. Native code shares
 the firmware address space.
 
-Modules import only `solar_os_native_host_v1`. Its table supplies ABI, target
-and firmware versions, UTF-8 shell output, and optional versioned services;
-see [Native media and inference](native-media.md). The original output-only
-prefix remains compatible; arbitrary firmware internals are not exported.
+Native applications obtain the host table through `solar_os_native_host_v1`.
+Jobs, drivers, and libraries use their corresponding host entry points.
+The published ABI supplies version information, UTF-8 output and optional
+versioned services, along with a small set of standard runtime helper imports.
+See [Native media and inference](native-media.md).
 
 On ESP32-S3 builds with native-module support, the `code` service ABI 1
 publishes machine code from a caller-owned, pinned PSRAM buffer. Its
@@ -44,8 +45,8 @@ Synchronous commands must stop workers and release callbacks and resources
 before returning, when their code and data are unloaded. Installed jobs,
 drivers, and libraries use resident lifecycles instead.
 
-The standalone `modules/examples/hello` ESP-IDF project builds a small acceptance
-module.
+The standalone `modules/examples/hello` ESP-IDF project builds an example
+module. Use the firmware's ESP-IDF 6.1.1 and GCC 15 toolchain for cross-builds.
 
 `pkg` verifies the catalog's ECDSA signature, SolarOS version, ESP target and
 host ABI. Each ELF must match its signed size and SHA-256 and pass `load`'s
@@ -55,7 +56,13 @@ API size. Signed types select `/modules/apps/<module>.elf`, `/modules/jobs`,
 
 Application lifecycle ABI 1 runs synchronous `main(argc, argv)` and unloads on
 return. Job ABI 1 registers start/stop/tick callbacks; its ELF remains until
-the stopped job is removed. Driver ABI 1 supports utility drivers and bound
+the stopped job is removed. A native job may supply a separate scheduler name
+using `solar_os_native_named_job_descriptor_v1_t`. The loader still manages
+the ELF under its installed module ID. A job whose start options include
+passwords or keys lists them in `solar_os_native_secret_job_descriptor_v1_t`,
+and the shell keeps their values out of its history. List every form the job
+accepts, for example `.secret_options = "--password -p"`. Older firmware accepts the longer descriptor and
+ignores the list. Driver ABI 1 supports utility drivers and bound
 hardware drivers. Drivers remain loaded until their devices are detached and
 their providers and resource handles are closed.
 Library ABI 1 supplies a versioned API protected by consumer leases. Libraries
@@ -96,6 +103,26 @@ Command completion lists installed applications. `load` remains available for
 explicit paths and diagnostics. Reinstalling an application from the schema-v1
 layout moves it into `/modules/apps`; `pkg remove` also recognizes the legacy
 flat application path during this transition.
+
+### Bundled modules
+
+An application or other package can declare `bundle_members` in its manifest.
+Each member names a distinct app, job, or driver artifact by ID and exact
+version. Declare shared libraries as ordinary `dependencies`. The catalog
+records bundles with schema 4. For example, an app named `example` can include
+a job artifact named `example-worker` that registers the scheduler name
+`example`.
+
+```toml
+bundle_members = [{ id = "example-worker", version = "1.0.0" }]
+```
+
+`pkg install example` stages the files and receipts for the package, its
+members, and missing dependencies before publishing them together. Requests to
+install or upgrade a member select its owning package. `pkg remove example`
+removes the package and its owned members using their installed receipts.
+Shared library dependencies remain installed. Stop or close active members
+before replacing the bundle.
 
 The job and driver acceptance modules exercise their resident paths. Use `pkg install hello-job`,
 then `job start hello-job`, `job status hello-job`, and `job stop hello-job`.
@@ -216,11 +243,13 @@ signed catalog entry whose requirements the running firmware meets. A different
 or missing entry leaves installed compatibility unverified. An exact match to
 an incompatible entry is reported as incompatible.
 
-`pkg upgrade` uses the saved catalog, shows the changes and download size, and
-asks `Apply these changes? [y/N]`. Enter cancels. Use `pkg upgrade ID` to select
-one installed module and its required dependencies. Add `-y` to accept the shown
-plan without a prompt, including in shell scripts. Run `pkg update` to obtain
-the catalog for the running firmware before upgrading modules.
+`pkg upgrade` uses the saved catalog. It lists the modules, version changes,
+and total download size before asking `Apply these changes? [y/N]`. Press Enter
+to cancel. After confirmation, the command names each module and shows its
+download progress in a bar. Use `pkg upgrade ID` to select one installed module
+and its required dependencies. Add `-y` to accept the shown plan without a
+prompt, including in shell scripts. Run `pkg update` to obtain the catalog for
+the running firmware before upgrading modules.
 
 Versions and exact library dependencies are saved beside installed ELF files.
 Older installations and manually changed files may show `unknown` as their

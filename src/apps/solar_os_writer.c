@@ -20,6 +20,8 @@
 #include "solar_os_memory.h"
 #include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_storage.h"
+#include "solar_os_shell.h"
+#include "solar_os_utf8.h"
 #include "solar_os_text_search.h"
 #include "solar_os_writer_buffer.h"
 #include "solar_os_writer_files.h"
@@ -31,7 +33,7 @@
 #define WRITER_IDLE_RECOVERY_MS 2000U
 #define WRITER_CURSOR_BLINK_MS 500U
 #define WRITER_MESSAGE_MAX 96
-#define WRITER_DIALOG_INPUT_MAX SOLAR_OS_STORAGE_PATH_MAX
+#define WRITER_DIALOG_INPUT_MAX SOLAR_OS_STORAGE_LONG_PATH_MAX
 #define WRITER_STATE_DIR ".writer"
 #define WRITER_META_SUFFIX ".meta"
 #define WRITER_RECOVERY_SUFFIX ".recovery"
@@ -52,8 +54,8 @@ typedef struct {
     solar_os_doc_t doc;
     solar_os_doc_layout_t layout;
     solar_os_memory_reclaimer_t layout_reclaimer;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    char display_name[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char display_name[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char state_dir[SOLAR_OS_STORAGE_PATH_MAX];
     char metadata_path[SOLAR_OS_STORAGE_PATH_MAX];
     char recovery_path[SOLAR_OS_STORAGE_PATH_MAX];
@@ -233,26 +235,25 @@ static size_t writer_scroll_anchor(void)
     return anchor;
 }
 
-static void writer_save_metadata(void)
+static void writer_store_metadata(unsigned cursor, unsigned anchor, int zoom)
 {
     if (writer.metadata_path[0] == '\0') {
         return;
     }
-    char text[512];
-    const int written = snprintf(text,
-                                 sizeof(text),
-                                 "%u %u %d\n%s\n",
-                                 (unsigned)writer.cursor,
-                                 (unsigned)writer_scroll_anchor(),
-                                 writer.zoom,
-                                 writer.path);
-    if (written <= 0 || (size_t)written >= sizeof(text)) {
-        return;
-    }
-    (void)solar_os_writer_safe_replace(writer.metadata_path,
-                                       text,
-                                       (size_t)written,
-                                       SOLAR_OS_WRITER_FILE_FAULT_NONE);
+    const size_t capacity = strlen(writer.path) + 48U;
+    char *text = solar_os_memory_alloc(capacity, SOLAR_OS_MEMORY_TRANSIENT, "writer.metadata");
+    if (!text) return;
+    const int written = snprintf(text, capacity, "%u %u %d\n%s\n",
+                                 cursor, anchor, zoom, writer.path);
+    if (written > 0 && (size_t)written < capacity)
+        (void)solar_os_writer_safe_replace(writer.metadata_path, text, (size_t)written,
+                                          SOLAR_OS_WRITER_FILE_FAULT_NONE);
+    solar_os_memory_free(text);
+}
+
+static void writer_save_metadata(void)
+{
+    writer_store_metadata((unsigned)writer.cursor, (unsigned)writer_scroll_anchor(), writer.zoom);
 }
 
 /* The file or recovery snapshot may have changed since this byte offset was saved. */
@@ -262,26 +263,59 @@ static size_t writer_restore_offset(size_t offset)
     return offset >= len ? len : solar_os_writer_utf8_prev(&writer.buffer, offset + 1U);
 }
 
+static bool writer_read_metadata(const char *file_path, const char *expected,
+                                 unsigned *cursor, unsigned *anchor, int *zoom)
+{
+    FILE *file = fopen(file_path, "rb");
+    if (!file) return false;
+    bool valid = fscanf(file, "%u %u %d\n", cursor, anchor, zoom) == 3;
+    for (const unsigned char *p = (const unsigned char *)expected; valid && *p; p++)
+        valid = fgetc(file) == *p;
+    const int tail = fgetc(file);
+    fclose(file);
+    return valid && (tail == '\n' || tail == '\r' || tail == EOF) &&
+        *zoom >= 0 && *zoom <= WRITER_MAX_ZOOM;
+}
+
+static void writer_migrate_legacy_state(void)
+{
+    char legacy_path[SOLAR_OS_STORAGE_PATH_MAX];
+    if (!solar_os_storage_fat_legacy_path(writer.path, legacy_path, sizeof(legacy_path))) return;
+
+    struct stat st;
+    if (stat(writer.metadata_path, &st) == 0 || errno != ENOENT) return;
+
+    const uint32_t hash = writer_path_hash(legacy_path);
+    char old_path[SOLAR_OS_STORAGE_PATH_MAX];
+    int bytes = snprintf(old_path, sizeof(old_path), "%s/%08" PRIx32 WRITER_META_SUFFIX,
+                         writer.state_dir, hash);
+    unsigned cursor = 0, anchor = 0;
+    int zoom = 1;
+    if (bytes < 0 || (size_t)bytes >= sizeof(old_path) ||
+        !writer_read_metadata(old_path, legacy_path, &cursor, &anchor, &zoom)) return;
+
+    bytes = snprintf(old_path, sizeof(old_path), "%s/%08" PRIx32 WRITER_RECOVERY_SUFFIX,
+                     writer.state_dir, hash);
+    if (bytes < 0 || (size_t)bytes >= sizeof(old_path)) return;
+    if (stat(writer.recovery_path, &st) != 0 && errno == ENOENT) {
+        char *snapshot = NULL;
+        size_t length = 0;
+        esp_err_t result = writer_read_file(old_path, &snapshot, &length);
+        if (result == ESP_OK) {
+            result = solar_os_writer_safe_replace(writer.recovery_path, snapshot, length,
+                                                   SOLAR_OS_WRITER_FILE_FAULT_NONE);
+        }
+        solar_os_memory_free(snapshot);
+        if (result != ESP_OK && result != ESP_ERR_NOT_FOUND) return;
+    }
+    writer_store_metadata(cursor, anchor, zoom);
+}
+
 static void writer_load_metadata(void)
 {
-    FILE *file = fopen(writer.metadata_path, "rb");
-    if (file == NULL) {
-        return;
-    }
-    unsigned cursor = 0;
-    unsigned anchor = 0;
+    unsigned cursor = 0, anchor = 0;
     int zoom = 1;
-    char path[SOLAR_OS_STORAGE_PATH_MAX] = {0};
-    bool valid = fscanf(file, "%u %u %d\n", &cursor, &anchor, &zoom) == 3 &&
-        fgets(path, sizeof(path), file) != NULL;
-    fclose(file);
-    if (!valid) {
-        return;
-    }
-    path[strcspn(path, "\r\n")] = '\0';
-    if (strcmp(path, writer.path) != 0 || zoom < 0 || zoom > WRITER_MAX_ZOOM) {
-        return;
-    }
+    if (!writer_read_metadata(writer.metadata_path, writer.path, &cursor, &anchor, &zoom)) return;
     writer.cursor = writer_restore_offset(cursor);
     writer.saved_scroll_anchor = anchor <= solar_os_writer_buffer_length(&writer.buffer) ?
         writer_restore_offset(anchor) : writer.cursor;
@@ -802,7 +836,7 @@ static void writer_submit_find(const char *query)
 
 static esp_err_t writer_save_to(const char *target)
 {
-    char resolved[SOLAR_OS_STORAGE_PATH_MAX];
+    char resolved[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t ret = solar_os_storage_resolve_path(target, resolved, sizeof(resolved));
     if (ret != ESP_OK) {
         writer_set_message(ret == ESP_ERR_INVALID_SIZE ? "path too long" : "invalid path");
@@ -939,7 +973,7 @@ static bool writer_handle_dialog(solar_os_context_t *ctx, uint8_t ch)
     }
     if (ch == '\b' || ch == 0x7fU) {
         if (writer.dialog_len > 0) {
-            writer.dialog_len = solar_os_ui_utf8_previous(writer.dialog_input, writer.dialog_len);
+            writer.dialog_len = solar_os_utf8_grapheme_previous(writer.dialog_input, writer.dialog_len);
             writer.dialog_input[writer.dialog_len] = '\0';
         }
         writer.render_pending = true;
@@ -1507,7 +1541,7 @@ static esp_err_t writer_start(solar_os_context_t *ctx)
     size_t source_len = 0;
     if (argc == 2) {
         const char *arg = solar_os_context_argv(ctx, 1);
-        esp_err_t ret = solar_os_storage_resolve_path(arg, writer.path, sizeof(writer.path));
+        esp_err_t ret = solar_os_shell_resolve_path(ctx, arg, writer.path, sizeof(writer.path));
         if (ret != ESP_OK) {
             solar_os_context_finish(
                 ctx,
@@ -1543,6 +1577,7 @@ static esp_err_t writer_start(solar_os_context_t *ctx)
     if (ret != ESP_OK) {
         return ret;
     }
+    writer_migrate_legacy_state();
     writer_load_metadata();
     writer.loaded = true;
     writer.parse_pending = true;

@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SDK = Path(os.environ.get("IDF_PATH", str(Path.home() / ".platformio/packages/framework-espidf")))
@@ -18,7 +19,7 @@ class HttpPolicyTest(unittest.TestCase):
                 ("solar_os_http_follow_redirect",)))
             binary = Path(directory, "redirect")
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I" + directory, "-I" + str(ROOT / "tests/host"),
                 "-I" + str(SDK / "components/http_parser"), "-I" + str(ROOT / "src/services"),
@@ -33,7 +34,7 @@ class HttpPolicyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, "policy")
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I" + str(SDK / "components/http_parser"),
                 "-I" + str(ROOT / "src/services"),

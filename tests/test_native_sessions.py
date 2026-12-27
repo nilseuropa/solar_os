@@ -201,8 +201,10 @@ bool solar_os_sessions_context_uses_display(solar_os_context_t *ctx, const char 
 static const solar_os_app_t registered_app = {.name = "editor"};
 static unsigned direct_launches, deferred_launches, launch_allocations;
 static bool fail_launch_allocation;
+static char caller_argument[300];
+static bool long_argument;
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t cls, const char *tag) {
-    assert(size == 2 * SOLAR_OS_APP_ARG_LEN && cls == SOLAR_OS_MEMORY_TRANSIENT && !strcmp(tag, "session.launch.args"));
+    assert(size > SOLAR_OS_APP_ARG_LEN && cls == SOLAR_OS_MEMORY_EXTERNAL_PREFERRED && !strcmp(tag, "arguments"));
     if (fail_launch_allocation) return NULL;
     void *ptr = malloc(size);
     if (ptr) ++launch_allocations;
@@ -224,18 +226,21 @@ esp_err_t solar_os_storage_resolve_path_at(const char *base, const char *path, c
     strlcpy(out, "/flash", capacity);
     return ESP_OK;
 }
-esp_err_t solar_os_app_registry_request_launch(solar_os_context_t *caller, const char *name,
-    size_t count, const char *const args[]) {
-    assert(caller == &app_context && !strcmp(name, "editor") && count == 1 && !strcmp(args[0], "notes.txt"));
-    caller->launch_cwd[0] = 0;
+esp_err_t solar_os_context_request_launch_at(solar_os_context_t *caller, const solar_os_app_t *app,
+    int argc, char **args, solar_os_launch_policy_t policy, const char *cwd) {
+    assert(caller == &app_context && app == &registered_app && argc == 2);
+    assert(!strcmp(args[0], "editor") && !strcmp(args[1], "notes.txt"));
+    assert(policy == SOLAR_OS_LAUNCH_CHILD_RETURN && !strcmp(cwd, "/explicit"));
     ++deferred_launches;
     return ESP_OK;
 }
 esp_err_t solar_os_sessions_create_display_app_at(const solar_os_app_t *app, const char *target,
     int argc, char **argv, const char *cwd, uint8_t *id, char *busy, size_t capacity) {
-    assert(app == &registered_app && argc == 2 && launch_allocations == 1);
-    app_context.argv[1][0] = 0;
-    assert(!strcmp(argv[0], "editor") && !strcmp(argv[1], "notes.txt"));
+    assert(app == &registered_app && argc == 2 && launch_allocations == (unsigned)long_argument);
+    caller_argument[0] = 0;
+    assert(!strcmp(argv[0], "editor"));
+    if (long_argument) assert(strlen(argv[1]) == sizeof(caller_argument) - 1U && argv[1][0] == 'n');
+    else assert(!strcmp(argv[1], "notes.txt"));
     ++direct_launches;
     if (!strcmp(target, "busy")) {
         strlcpy(busy, "other-session", capacity);
@@ -373,28 +378,33 @@ int main(void) {
     app_scope = false;
     using_port = false;
     assert(api->set_terminal_preference(SOLAR_OS_NATIVE_TERMINAL_PREFERENCE_PALETTE, 1) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
-    const char *args[] = {app_context.argv[1]};
+    const char *args[] = {caller_argument};
     solar_os_native_display_app_request_v1_t launch = {.name = "editor", .display = "display0", .arguments = args, .argument_count = 1};
     solar_os_native_display_app_result_v1_t launched;
-    strlcpy(app_context.argv[1], "notes.txt", sizeof(app_context.argv[1]));
+    strlcpy(caller_argument, "notes.txt", sizeof(caller_argument));
     assert(!api->open_display_app(&launch, &launched) && launched.id == 4 && !launched.deferred && !launch_allocations);
-    strlcpy(app_context.argv[1], "notes.txt", sizeof(app_context.argv[1]));
+    strlcpy(caller_argument, "notes.txt", sizeof(caller_argument));
+    memset(caller_argument, 'n', sizeof(caller_argument) - 1U);
+    long_argument = true;
     fail_launch_allocation = true;
     assert(api->open_display_app(&launch, &launched) == SOLAR_OS_NATIVE_ERROR_NO_MEMORY && !launch_allocations);
     fail_launch_allocation = false;
+    assert(!api->open_display_app(&launch, &launched) && !launch_allocations);
+    long_argument = false;
+    strcpy(caller_argument, "notes.txt");
     launch.display = "busy";
     assert(api->open_display_app(&launch, &launched) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE && !launched.id);
     assert(!strcmp(launched.busy_owner, "other-session"));
     app_scope = true;
-    strlcpy(app_context.argv[1], "notes.txt", sizeof(app_context.argv[1]));
+    strlcpy(caller_argument, "notes.txt", sizeof(caller_argument));
     launch.display = "display0";
     assert(!api->open_display_app(&launch, &launched) && launched.id == 4);
     launch.display = "display1";
-    strlcpy(app_context.argv[1], "notes.txt", sizeof(app_context.argv[1]));
-    strlcpy(app_context.launch_cwd, "/explicit", sizeof(app_context.launch_cwd));
-    launch.cwd = app_context.launch_cwd;
+    strlcpy(caller_argument, "notes.txt", sizeof(caller_argument));
+    strlcpy(app_context.launch_arguments.small, "/explicit", sizeof(app_context.launch_arguments.small));
+    launch.cwd = app_context.launch_arguments.small;
     assert(!api->open_display_app(&launch, &launched) && launched.deferred && !launched.id);
-    assert(!strcmp(app_context.launch_cwd, "/explicit") && direct_launches == 3 && deferred_launches == 1);
+    assert(!strcmp(app_context.launch_arguments.small, "/explicit") && direct_launches == 4 && deferred_launches == 1);
     launch.argument_count = 0;
     assert(api->open_display_app(&launch, &launched) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT && !launched.deferred);
     solar_os_event_t text = {.type = SOLAR_OS_EVENT_TEXT, .data.text = "é"};
@@ -430,4 +440,4 @@ int main(void) {
 }
 ''', "-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1", "-I", str(ROOT / "src"), "-I", str(source),
               "-I", str(ROOT / "src/shell"), "-I", str(ROOT / "src/apps"), "-I", str(ROOT / "components/u8g2/src/clib"),
-              str(source / "solar_os_native_sessions.c"), "-fsanitize=address,undefined", "-no-pie")
+              str(source / "solar_os_native_sessions.c"), str(ROOT / "src/solar_os_arguments.c"), "-fsanitize=address,undefined", "-no-pie")

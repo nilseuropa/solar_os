@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ class BatteryCommandTest(unittest.TestCase):
             (stage / "battery_command.inc").write_text(production_functions(source, functions))
             binary = stage / "battery_command"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", str(stage), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/services"),
@@ -71,7 +72,7 @@ int main(void) {
             (stage / "average.c").write_text(harness)
             binary = stage / "average"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
                 "-fsanitize=address,undefined", str(stage / "average.c"), "-o", str(binary),
             ], check=True)
             subprocess.run([str(binary)], check=True, timeout=20)

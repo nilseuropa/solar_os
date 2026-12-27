@@ -12,7 +12,7 @@ packages_any = ["service_contacts", "service_credentials"]
 Run `messages` without arguments to open the tabbed instance, connection, and
 message manager. It supports provider settings forms, connection diagnostics,
 conversation and unread browsing, pending-send cancellation, and deletion of
-individual local messages. `c` opens the existing Chat as a child and returns
+individual local messages or entire conversations. `c` opens the existing Chat as a child and returns
 to the browser when Chat closes. See [Application controls](apps.md#messages).
 
 To start a direct conversation by name, open `contacts`, select the person,
@@ -34,6 +34,26 @@ Local messages, conversations, and associated Inbox notifications are deleted.
 Gateway, MeshCore, and Link support removing their default instances too.
 Removal requires writable mounted storage.
 
+## Optional messaging providers
+
+On supported ESP32-S3 devices, install [MeshCore](meshcore.md) for LoRa
+radio or BLE companion messaging, or [Reticulum](reticulum.md) for LXMF
+over TCP or LoRa:
+
+```text
+pkg install meshcore
+pkg install reticulum
+```
+
+Choose the package for the network you intend to use. Each guide describes
+the required hardware, transport setup, and connection options.
+
+`Messages → Add instance` shows built-in and installed provider forms,
+including providers with a stopped worker. Use **Start worker** in
+**Connections** to supply any transport settings required by the provider.
+
+## Configure provider instances
+
 `messages classes` lists provider classes; `messages instances` lists configured
 connections. `messages add gateway NAME URL [TOKEN]` creates a Gateway connection.
 `messages add link NAME TRANSPORT` creates a Link projection. Enable it with
@@ -48,6 +68,7 @@ MeshCore settings are `messages add meshcore NAME radio RADIO PROFILE` or
 | `irc` | `HOST PORT NICK` | `irc-sync` |
 | `meshcore` | `radio RADIO PROFILE` or `ble ADDRESS TYPE [PIN]` | `meshcore` or `meshcore-ble` |
 | `link` | `TRANSPORT` | Its `radio-link` or `espnow-link` transport with `chat=on` |
+| `lxmf` | `[DISPLAY_NAME]` | `reticulum` |
 | `sc2` | `DOMAIN [ADMIT] [key=B64]`, or `chats://HOST:PORT[#pin=sha256/B64] [ADMIT] [key=B64]` or `chat://HOST:PORT [ADMIT] [key=B64]` | `sc2-sync` |
 
 New instances start disabled. Use `messages connect NAME` and start the worker.
@@ -305,6 +326,7 @@ messages list CONVERSATION_ID
 messages send CONVERSATION_ID TEXT [--allow-untrusted]
 messages read CONVERSATION_ID
 messages delete MESSAGE_ID
+messages delete-conversation CONVERSATION_ID
 messages remove INSTANCE
 messages clear INSTANCE|INSTANCE_ID|all
 messages outbox
@@ -315,6 +337,11 @@ outbox cancel MESSAGE_ID
 
 Conversations hold message history. Inbox shows incoming notifications from
 messaging and other apps. Outbox holds pending sends.
+
+Use `messages delete-conversation CONVERSATION_ID` to remove one conversation
+and its local history. Cancel any pending sends for that conversation first.
+The provider instance stays configured, and the command has no effect on
+remote copies or room membership.
 
 `messages clear` also removes the selected provider's Inbox projections,
 including stale projections whose retained ring slot has already wrapped. It

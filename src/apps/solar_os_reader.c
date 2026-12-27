@@ -1,3 +1,4 @@
+#include "solar_os_tui_widgets.h"
 #include "solar_os_reader.h"
 
 #include <ctype.h>
@@ -31,7 +32,7 @@
 #define READER_STATE_DIR ".reader"
 #define READER_POSITIONS_FILE "positions"
 #define READER_POSITIONS_TMP_FILE "positions.tmp"
-#define READER_POSITION_LINE_MAX (SOLAR_OS_STORAGE_PATH_MAX + 64)
+#define READER_POSITION_LINE_MAX (SOLAR_OS_STORAGE_LONG_PATH_MAX + 64)
 #define READER_ASSET_MAX_BYTES (1024U * 1024U)
 
 typedef struct {
@@ -63,11 +64,10 @@ typedef struct {
     bool search_input;
     bool search_status;
     char search[READER_SEARCH_MAX];
-    size_t search_len;
     char last_search[READER_SEARCH_MAX];
     size_t last_search_len;
     reader_search_match_t match;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char display_name[SOLAR_OS_STORAGE_PATH_MAX];
     char message[READER_MESSAGE_MAX];
 } reader_state_t;
@@ -178,7 +178,7 @@ static bool reader_document_is_epub(const char *document_path)
     }
     const char *pipe = strchr(document_path, '|');
     if (pipe != NULL) {
-        char archive[SOLAR_OS_STORAGE_PATH_MAX];
+        char archive[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         const size_t len = (size_t)(pipe - document_path);
         if (len == 0 || len >= sizeof(archive)) {
             return false;
@@ -224,7 +224,7 @@ static esp_err_t reader_resolve_asset_path(const char *document_path,
         return ESP_ERR_NOT_SUPPORTED;
     }
 
-    char clean_target[SOLAR_OS_STORAGE_PATH_MAX];
+    char clean_target[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t ret = reader_normalize_asset_target(target, clean_target, sizeof(clean_target));
     if (ret != ESP_OK) {
         return ret;
@@ -239,7 +239,7 @@ static esp_err_t reader_resolve_asset_path(const char *document_path,
         return solar_os_storage_resolve_path(clean_target, out, out_len);
     }
 
-    char raw[SOLAR_OS_STORAGE_PATH_MAX];
+    char raw[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const size_t dir_len = (size_t)(slash - document_path);
     if (dir_len + 1U + strlen(clean_target) + 1U > sizeof(raw)) {
         return ESP_ERR_INVALID_SIZE;
@@ -268,7 +268,7 @@ static esp_err_t reader_doc_asset_read(void *user,
         return solar_os_epub_asset_read(user, document_path, target, out_data, out_len);
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t ret = reader_resolve_asset_path(document_path, target, path, sizeof(path));
     if (ret != ESP_OK) {
         return ret;
@@ -368,11 +368,6 @@ static void reader_draw_text_clipped(solar_os_gfx_t *gfx,
     }
     clipped[n] = '\0';
     solar_os_gfx_text(gfx, x, baseline_y, clipped);
-}
-
-static bool reader_is_printable(uint8_t ch)
-{
-    return ch >= 32U && ch < 127U;
 }
 
 static bool reader_text_match_at(const char *text,
@@ -810,7 +805,7 @@ static void reader_load_position(solar_os_context_t *ctx)
 static void reader_save_position(solar_os_context_t *ctx)
 {
     char positions_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char tmp_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char tmp_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char line[READER_POSITION_LINE_MAX];
 
     if (ctx == NULL ||
@@ -1210,30 +1205,28 @@ static void reader_start_search(void)
     reader.search_input = true;
     reader.search_status = false;
     strlcpy(reader.search, reader.last_search, sizeof(reader.search));
-    reader.search_len = strlen(reader.search);
     reader.message[0] = '\0';
 }
 
 static void reader_cancel_search(void)
 {
     reader.search_input = false;
-    reader.search_len = 0;
     reader.search[0] = '\0';
 }
 
 static void reader_submit_search(solar_os_context_t *ctx)
 {
     reader.search_input = false;
-    if (reader.search_len > 0) {
+    if (reader.search[0]) {
         strlcpy(reader.last_search, reader.search, sizeof(reader.last_search));
         reader.last_search_len = strlen(reader.last_search);
     }
-    reader.search_len = 0;
     reader.search[0] = '\0';
     (void)reader_run_search(ctx, true, false);
 }
 
-static bool reader_handle_search_input(solar_os_context_t *ctx, uint8_t ch)
+static bool reader_handle_search_input(solar_os_context_t *ctx, uint8_t ch,
+                                       const solar_os_event_t *event)
 {
     switch (ch) {
     case SOLAR_OS_KEY_APP_EXIT:
@@ -1246,17 +1239,8 @@ static bool reader_handle_search_input(solar_os_context_t *ctx, uint8_t ch)
     case '\n':
         reader_submit_search(ctx);
         break;
-    case '\b':
-    case 0x7f:
-        if (reader.search_len > 0) {
-            reader.search[--reader.search_len] = '\0';
-        }
-        break;
     default:
-        if (reader_is_printable(ch) && reader.search_len + 1U < sizeof(reader.search)) {
-            reader.search[reader.search_len++] = (char)ch;
-            reader.search[reader.search_len] = '\0';
-        }
+        (void)solar_os_tui_input_tail_event(reader.search, sizeof(reader.search), event);
         break;
     }
     return true;
@@ -1633,10 +1617,6 @@ static bool reader_handle_char(solar_os_context_t *ctx, char raw_ch)
 {
     const uint8_t ch = (uint8_t)raw_ch;
 
-    if (reader.search_input) {
-        return reader_handle_search_input(ctx, ch);
-    }
-
     if (ch == SOLAR_OS_KEY_APP_EXIT || ch == 'q' || ch == 'Q') {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
@@ -1713,11 +1693,11 @@ static bool reader_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         return true;
     }
     if (reader.suspended) return false;
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return true;
-    }
-
-    const bool handled = reader_handle_char(ctx, event->data.ch);
+    uint8_t ch;
+    const bool key = solar_os_tui_event_key(event, &ch);
+    if (!key && (event->type != SOLAR_OS_EVENT_TEXT || !reader.search_input)) return false;
+    const bool handled = reader.search_input ? reader_handle_search_input(ctx, ch, event) :
+        reader_handle_char(ctx, (char)ch);
     if (handled) {
         reader_render(ctx);
     }
@@ -1728,7 +1708,7 @@ const solar_os_app_t solar_os_reader_app = {
     .name = "reader",
     .summary = "graphics Markdown/text reader",
     .app_class = SOLAR_OS_APP_CLASS_GUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = reader_start,
     .suspend = reader_suspend,
     .resume = reader_resume,

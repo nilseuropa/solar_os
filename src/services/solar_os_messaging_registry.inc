@@ -128,7 +128,10 @@ bool solar_os_messaging_class_next(const char *after, solar_os_messaging_class_s
     }
     if (found) {
         strlcpy(status->name, found->name, sizeof(status->name));
-        status->capabilities = found->capabilities; status->creatable = found->create != NULL || found->create_owned != NULL;
+        status->capabilities = found->capabilities;
+        status->creatable = found->create || found->create_owned ||
+            ((found->settings_read || found->settings_read_owned) &&
+             (found->settings_write || found->settings_write_owned));
     }
     messaging_unlock(); return found != NULL;
 }
@@ -544,7 +547,7 @@ void solar_os_messaging_settings_value(solar_os_messaging_settings_t *settings,
         strlcpy(settings->data.values[field], value ? value : "", sizeof(settings->data.values[field]));
 }
 
-static esp_err_t messaging_settings_acquire(const char *class_name,
+static esp_err_t messaging_settings_acquire_loaded(const char *class_name,
     solar_os_messaging_provider_id_t id, messaging_provider_node_t **node,
     messaging_class_node_t **class, const solar_os_messaging_provider_class_t **type, void **context)
 {
@@ -563,6 +566,19 @@ static esp_err_t messaging_settings_acquire(const char *class_name,
     if (!*class) return ESP_ERR_NOT_FOUND;
     *type = (*class)->type;
     return ESP_OK;
+}
+
+static esp_err_t messaging_settings_acquire(const char *class_name,
+    solar_os_messaging_provider_id_t id, messaging_provider_node_t **node,
+    messaging_class_node_t **class, const solar_os_messaging_provider_class_t **type, void **context)
+{
+    esp_err_t error = messaging_settings_acquire_loaded(class_name, id, node, class, type, context);
+    if (error == ESP_ERR_NOT_FOUND) {
+        /* A provider may have been reclaimed while the form was open. */
+        (void)solar_os_messaging_discover();
+        error = messaging_settings_acquire_loaded(class_name, id, node, class, type, context);
+    }
+    return error;
 }
 
 static esp_err_t messaging_settings_read_leased(
@@ -592,6 +608,7 @@ esp_err_t solar_os_messaging_settings_read(const char *class_name,
 {
     if (!settings) return ESP_ERR_INVALID_ARG;
     solar_os_messaging_settings_clear(settings);
+    if (!id && form == SOLAR_OS_MESSAGING_WORKER_FORM) return ESP_ERR_NOT_FOUND;
     messaging_provider_node_t *node;
     messaging_class_node_t *class;
     const solar_os_messaging_provider_class_t *type;
@@ -607,6 +624,7 @@ esp_err_t solar_os_messaging_settings_write_values(const char *class_name,
     solar_os_messaging_provider_id_t id, unsigned form, const char *name,
     const solar_os_message_setting_values_v1_t *settings, solar_os_messaging_provider_id_t *result)
 {
+    if (!id && form == SOLAR_OS_MESSAGING_WORKER_FORM) return ESP_ERR_NOT_FOUND;
     if (!settings || !result || (!id && !messaging_text_valid(name, SOLAR_OS_MESSAGING_LABEL_MAX, false))) return ESP_ERR_INVALID_ARG;
     messaging_provider_node_t *node;
     messaging_class_node_t *class;
@@ -662,6 +680,10 @@ esp_err_t solar_os_messaging_instance_add(const char *class_name, const char *na
     if (!class_name || !name || !id || argc < 0 || (argc && !argv)) return ESP_ERR_INVALID_ARG;
     esp_err_t error = solar_os_messaging_init(); if (error != ESP_OK) return error;
     messaging_class_node_t *class = messaging_class_acquire(class_name);
+    if (!class) {
+        (void)solar_os_messaging_discover();
+        class = messaging_class_acquire(class_name);
+    }
     if (!class) return ESP_ERR_NOT_SUPPORTED;
     const solar_os_messaging_provider_class_t *type = class->type;
     error = ESP_ERR_NOT_SUPPORTED;

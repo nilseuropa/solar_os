@@ -64,7 +64,7 @@ typedef struct {
     bool direct_presented;
     int pan_x;
     int pan_y;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char error_detail[96];
 } view_state_t;
 

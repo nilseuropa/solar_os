@@ -39,6 +39,7 @@ The current tree includes these board targets:
 | `freenove_esp32_wrover_v3` | `freenove_esp32_wrover_v3` | Freenove ESP32-WROVER v3.0 (FNK0060) | Classic ESP32 target with 8 MB PSRAM, CH340/UART console, one-bit SDMMC, Wi-Fi, BLE, a GPIO0 BOOT/KEY button, and a 384x288 monochrome PAL composite display on GPIO25. |
 | `ttgo_vga32_v14` | `ttgo_vga32_v14` | LilyGO TTGO VGA32 v1.4 | ESP32-PICO-D4 desktop target with 8 MB external PSRAM, build-selectable 320x200@70Hz, 320x240@60Hz, 640x400@70Hz, or 640x480@60Hz VGA output through the onboard RGB222 resistor DAC, GPIO25 mono DAC audio, a default-attached PS/2 keyboard, v1.4 microSD wiring over HSPI, USB-UART, Wi-Fi, BLE disabled by default, and two input-only expansion GPIOs. |
 | `esp32_s3_devkitc1_n16r8` | `esp32_s3_devkitc1_n16r8` | Espressif ESP32-S3-DevKitC-1-N16R8 | Headless ESP32-S3 target with CDC, UART, Wi-Fi, BLE, a GPIO0 BOOT/KEY button, expansion I2C/SPI/UART/GPIO/ADC/PWM, graphics through attachable display targets, and no primary display or onboard sensors. |
+| `seeed_xiao_robot` | `seeed_xiao_robot` | [Seeed Studio XIAO Robot Board V1.0](https://wiki.seeedstudio.com/xiao_robot_kit_getting_started/#resources) | Headless XIAO ESP32-S3 Plus with 16 MB flash, 8 MB PSRAM, USB Serial/JTAG console, two GC9112 motor outputs, two quadrature encoder inputs, four servo outputs, LSM6DS3TR-C IMU with manual heater PWM, Grove I2C/UART/RGB, Wi-Fi, and BLE. |
 | `qemu_esp32s3` | `qemu_esp32s3` | QEMU ESP32-S3 (DevKitC-1-N16R8 layout) | Headless ESP32-S3 target for Espressif's QEMU `esp32s3` machine, with a UART0 shell exposed as a host serial device, shared host-directory storage at `/host`, and audio playback through `audio0`. No display, networking, BLE, microphone, battery or SD card. Host storage and audio default on for Linux and macOS; native Windows requires WSL or an extended emulator for these features. Build and launch: [Running SolarOS in QEMU](qemu.md). |
 | `qemu_esp32s3_mono` | `qemu_esp32s3_mono` | QEMU ESP32-S3 with 300x400 monochrome display | A 1bpp `display0`, native HID keyboard, absolute touch or relative mouse input through `input0`, and host networking through `eth0`, reported as Wi-Fi. Includes host storage, audio playback, and a separate UART0 console. The desktop window defaults to 600x800 at 2x zoom. [Running SolarOS in QEMU](qemu.md). |
 | `qemu_esp32s3_mono_120x32` | `qemu_esp32s3_mono_120x32` | QEMU ESP32-S3 with 120x32 monochrome display (temporary) | A 1bpp `display0` for small-screen testing. The desktop window defaults to 480x128 at 4x zoom. [Running SolarOS in QEMU](qemu.md). |
@@ -48,8 +49,10 @@ The current tree includes these board targets:
 | `esp32_devkitc_v4_wrover` | `esp32_devkitc_v4_wrover` | Espressif ESP32-DevKitC V4 with ESP32-WROVER-E | Headless classic ESP32 target with PSRAM, UART, Wi-Fi, BLE, a GPIO0 BOOT/KEY button, expansion I2C/SPI/UART/GPIO/ADC/PWM/I2S, graphics through attachable display targets, and no built-in peripherals. |
 | `devkitc1_epaper_workbench` | `esp32_s3_devkitc1_n16r8` with `SOLAR_OS_BOARD=devkitc1_epaper_workbench` | ESP32-S3 DevKitC-1 E-paper Workbench | Manifest-generated development target with fixed CardKB, 400x300 SSD1683 display, and SDSPI storage attachments. |
 | `t_lora_pager` | `t_lora_pager` | LilyGO T-LoRa-Pager (SX1262) | ESP32-S3-WROOM-1-N16R8 target with a 480x222 ST7796 display, a TCA8418 4x10 matrix keyboard, an SX1262 LoRa radio, PCF85063 RTC, microSD over SDSPI, ES8311 audio, a BQ27220 battery gauge, a BQ25896 charger, a rotary encoder, an XL9555 I2C GPIO controller for integrated power rails, a MIA-M10Q GNSS receiver, an ST25R3916 NFC-A reader, a BHI260AP IMU, a DRV2605 haptic controller, native USB CDC, Wi-Fi, BLE, and expansion I2C/SPI/UART/GPIO/ADC/PWM. SD power and its external pull-up start enabled; GNSS and NFC power start disabled and are enabled with `gnss power on` and `nfc power on`. Use `haptic play EFFECT` for DRV2605 ROM effects 1 through 117. The Pager fixes BQ25896 fast-charge current at 704 mA during attachment; inspect or explicitly change charger settings with `charger`. |
-| `thinknode_m9` | `thinknode_m9` | [Elecrow ThinkNode M9](https://www.elecrow.com/wiki/ThinkNode_M9_Meshtastic_Communication_Terminal_with_Full_Keyboard.html) | ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 ST7789 display, a 37-key STC8H-scanned QWERTY keypad with backlight, microSD over SDSPI, PCF8563 RTC, ATGM336H or BM72A GNSS over NMEA, battery ADC, passive buzzer, CH340C-class (CH340K) USB/UART console, Wi-Fi, and BLE. The keypad I2C address identifies the board revision (0x6c is v1.0, 0x6d is v1.1). The GNSS enable rail is active-low on v1.0, which the manifest declares; a v1.1 board, active-high, sets `active = 1` on `gnss0`. GNSS power starts disabled and is enabled with `gnss power on`. The keypad's Home key exits the foreground app, Back is escape, Messages/Maps/Pin are F1/F2/F3, long-press Pin is F4, and from an empty display-shell prompt Home opens the launcher, Messages the chat, Maps the manual, and Pin the contacts (fixed board key actions). The Message key arms the one-shot compose layer that supplies tab, pipe, backslash, brackets, and the other characters the keypad cannot type directly, and Ctrl+A/C/F/O/S/V/X/Y/Z from those letters. Composed up and down page through the scrollback, composed right is tab, and composed backspace is delete (see the `stc8h-keyboard` driver reference). The onboard LR1110 LoRa radio is driven by the `lr11xx` driver as `radio0` on the shared SPI bus, declared at 915 MHz with a 3.3 V TCXO and the board's own DIO5/DIO6 antenna-switch table; an 868 MHz unit changes the `freq` binding. It has exchanged LoRa packets with an RNode on the bench; 2.4 GHz, GNSS scanning, and Wi-Fi scanning are out of scope (the board has a separate ATGM336H GNSS receiver). |
+| `thinknode_m9` | `thinknode_m9` | [Elecrow ThinkNode M9](https://www.elecrow.com/wiki/ThinkNode_M9_Meshtastic_Communication_Terminal_with_Full_Keyboard.html) | ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, a 320x240 ST7789 display, a 37-key STC8H-scanned QWERTY keypad with backlight, microSD over SDSPI, PCF8563 RTC, ATGM336H or BM72A GNSS over NMEA, battery ADC, passive buzzer, CH340C-class (CH340K) USB/UART console, Wi-Fi, and BLE. The keypad I2C address identifies the board revision (0x6c is v1.0, 0x6d is v1.1). The GNSS enable rail is active-low on v1.0, which the manifest declares; a v1.1 board, active-high, sets `active = 1` on `gnss0`. GNSS power starts disabled and is enabled with `gnss power on`. The keypad's Home key exits the foreground app, Back is escape, Messages/Maps/Pin are F1/F2/F3, long-press Pin is F4, and from an empty display-shell prompt Home opens the launcher, Messages the chat, Maps the manual, and Pin the contacts (fixed board key actions). The Message key arms the one-shot compose layer that supplies tab, pipe, backslash, brackets, and the other characters the keypad cannot type directly, and Ctrl+A/C/F/O/S/V/X/Y/Z from those letters. Composed up and down page through the scrollback, composed right is tab, and composed backspace is delete (see the `stc8h-keyboard` driver reference). The onboard LR1110 LoRa radio is driven by the `lr11xx` driver as `radio0` on the shared SPI bus, declared at 915 MHz with a 3.3 V TCXO and the board's own DIO5/DIO6 antenna-switch table; an 868 MHz unit changes the `freq` binding. The radio supports LoRa; positioning uses the separate onboard GNSS receiver. |
 | `t_deck_plus` | `t_deck_plus` | LilyGO T-Deck Plus | ESP32-S3FN16R8 target with a 320x240 ST7789 display, GT911 touch, I2C keyboard, five-way trackball, separate I2S speaker output and ES7210 microphone capture, SX1262 LoRa radio, microSD over SDSPI, battery ADC, internal GPS UART, native USB CDC, Wi-Fi, and BLE. |
+| `t_deck_max` | `t_deck_max` | [LilyGO T-Deck Max](https://github.com/Xinyuan-LilyGO/T-Deck-MAX) | ESP32-S3 with 16 MB flash, 8 MB quad PSRAM, a portrait 240x320 UC8253 e-paper panel with PWM frontlight, TCA8418 4x10 backlit keyboard, SX1262 LoRa, microSD, ES8311 duplex audio, BQ27220 fuel gauge, SY6970 charger with software power-off, DRV2605 haptics, MIA-M10Q GNSS, CST66xx-family capacitive touch, and BHI260AP IMU. XL9555 controls peripheral power, reset and audio routing. Native USB CDC, Wi-Fi and BLE. A7682E LTE with AT and IPv4 PPP, powered off at boot. Alt+H/J/K/L provide arrows, Alt+C escapes and Alt+Q exits apps. The side rocker connects to the charger; wake uses BOOT on GPIO0. |
+| `lilygo_t_hmi` | `lilygo_t_hmi` | [LilyGO T-HMI](https://github.com/Xinyuan-LilyGO/T-HMI) | ESP32-S3R8 with 16 MB flash, 8 MB PSRAM, a 320x240 parallel ST7789 LCD with PWM brightness, XPT2046 resistive touch, microSD over one-bit SDMMC, battery voltage, USB Serial/JTAG, Wi-Fi, and BLE. Grove1 and Grove2 expose GPIO15–18. Grove3 exposes UART0. The ON/OFF button requests shutdown on a short press. |
 | `waveshare_esp32_s3_sim7670g_4g` | `waveshare_esp32_s3_sim7670g_4g` | [Waveshare ESP32-S3-SIM7670G-4G V2.0](https://www.waveshare.com/esp32-s3-sim7670g-4g.htm) | Headless ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, CH343/UART console, SIM7670G AT, GNSS, and IPv4 PPP access over UART1, MAX17048 battery gauge, one-bit SDMMC, one WS2812B, Wi-Fi, BLE, and expansion GPIO/ADC/PWM/SPI/I2S. Set the DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. With CAM off, the unused camera signal pins are available as expansion GPIOs and can form runtime SPI or I2S buses; GPIO15/GPIO16 remain the shared MAX17048 I2C bus and GPIO46 remains blocked as an input-only strapping pin. SolarOS drives GPIO21 active-high to control the modem VBAT rail; leave the 4G switch OFF to avoid contention and permit software power-off/reset. The modem UART belongs exclusively to PPP while connected; disconnect it before AT or GNSS use. Camera support is not included. |
 | `waveshare_esp32_s3_sim7670g_4g_epaper` | `solar_term_lte` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2, M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14, and a quadrature encoder on GPIO41 and GPIO40 with its KEY switch on GPIO39. |
 
@@ -124,22 +127,11 @@ build capabilities, buses, pins, connector metadata, and automatic fixed
 expansion devices. CMake generates its private board configuration and C header
 from that file. Do not edit generated files in `.pio/build/.../generated`.
 
-`boards/expansion_drivers.toml` is the desktop configuration catalog. It states
-which MCU families, packages, board capabilities, and wiring bindings each
-expansion driver supports. The same catalog is used by the board compiler and
-the configuration TUI.
+`boards/expansion_drivers.toml` lists the available hardware drivers and
+their wiring parameters. The desktop configurator uses this catalog to
+offer drivers that match the selected board.
 
-All built-in boards use manifests. A compatibility loader remains for
-out-of-tree legacy `boards/<target>.cmake` profiles, but new and maintained
-profiles must use TOML. Runtime capability bits remain derived from the
-generated `SOLAR_OS_BOARD_HAS_*` defines.
-
-`scripts/validate_board_metadata.py` checks every board during CMake
-configuration. It verifies board registration and identity, capability registry
-coverage and dependencies, pin masks against their named lists and free-pin
-slots, static bus protocol gates, and the GPIO/bus tables in
-`expansion.reference.md`.
-Run it directly after changing board metadata:
+Validate the profile after changing board metadata:
 
 ```sh
 python3 scripts/validate_board_metadata.py
@@ -147,7 +139,7 @@ python3 scripts/validate_board_metadata.py
 
 ## File Layout
 
-The source and generated paths are:
+The board configuration files and tools are:
 
 ```text
 boards/manifests/<target>.toml                 source board profile
@@ -156,7 +148,6 @@ boards/expansion_drivers.toml                  selectable driver catalog
 scripts/board_config.py                        desktop TUI
 scripts/os_builder.py                          flavor build/flash TUI
 scripts/generate_board_profile.py              manifest validator/compiler
-.pio/build/<env>/generated/solar_os/            generated CMake and C metadata
 ```
 
 Public profiles can use `extends` to share a template from
@@ -174,12 +165,6 @@ esp32_devkitc_v4_wrover    classic ESP32 with PSRAM
 It does not need a new CMake file, C header, selector branch, or PlatformIO
 environment. Use the base profile's PlatformIO environment and select the
 custom manifest with `SOLAR_OS_BOARD`.
-
-Reusable CMake fragments in `boards/drivers/` remain the package adapters for
-concrete board services. The manifest compiler selects them from driver-catalog
-metadata. Driver implementation and resource ownership stay in the packaged
-expansion driver, so the profile does not introduce driver-specific `#ifdef`
-branches.
 
 ## Creating A Custom Board With The TUI
 
@@ -345,18 +330,6 @@ A successful manifest validation and build do not prove wiring, polarity,
 power control, or peripheral behavior. Test the generated profile on its
 physical target.
 
-## Generated Build Interface
-
-The manifest compiler converts `build.drivers` into reusable CMake driver
-fragments and converts `build.capabilities` into
-`SOLAR_OS_BOARD_HAS_*` definitions. Fixed devices add their driver packages and
-board-service capabilities through `boards/expansion_drivers.toml`. Packages
-whose requirements are not satisfied are pruned.
-
-The generated CMake and header files are private build artifacts. Inspect them
-when diagnosing a profile, but make source changes in the TOML manifest or the
-driver catalog.
-
 ## Capability Flags
 
 The current capability flags are:
@@ -403,194 +376,17 @@ The current capability flags are:
 | `TEMPERATURE` | Temperature sensor service. |
 | `HUMIDITY` | Humidity sensor service. |
 
-`src/CMakeLists.txt` validates that every enabled driver-backed capability has a
-matching selector, then consumes direct board sources and required packages. It
-does not know which concrete source files belong to ST7305, SDMMC, PCF85063, or
-any future driver.
+The expansion capability flags describe resources available for external
+hardware. Internal peripherals may use the same protocols without exposing
+an expansion connector. See [Expansion Ports](expansion.md).
 
-Expansion capabilities are compile-time gates for external hardware packages.
-Use them when a package needs connector resources rather than an internal board
-peripheral. A driver that can use either a static expansion SPI descriptor or a
-runtime-routed bus may accept either `expansion_spi` or `expansion_gpio`; a
-driver that also requires independent control pins must still require
-`expansion_gpio`. Do not gate these packages on plain `spi` and `gpio`, because
-those capabilities can refer only to internal display or storage hardware.
-Use `expansion_i2s` for external I2S packages; it is intentionally stricter
-than `expansion_gpio` and prevents unusable drivers from entering a board build.
-The user-facing connector tables and attachment workflow live in
-[Expansion Ports](expansion.md).
+## Pin and bus availability
 
-## Generated Board Metadata
-
-The manifest compiler emits the C-visible identity, pin, bus, connector, and
-fixed-device tables. The examples below describe that generated runtime
-contract. Do not create or edit `include/boards/<target>.h` for a manifest
-profile.
-
-```c
-#pragma once
-
-#define SOLAR_OS_BOARD_ID "my_board"
-#define SOLAR_OS_BOARD_NAME "My SolarOS Board"
-#define SOLAR_OS_BOARD_VENDOR "Vendor"
-#define SOLAR_OS_BOARD_MODULE_NAME "ESP32-S3-WROOM-1-N16R8"
-```
-
-Add board-specific compatibility macros to `[defines]` only when existing code
-requires them. Normal identity, capability, bus, connector, pin, and device
-metadata comes from dedicated manifest fields.
-
-UART example:
-
-```c
-#include "driver/gpio.h"
-#include "driver/uart.h"
-
-#define SOLAR_OS_BOARD_UART_PORT UART_NUM_0
-#define SOLAR_OS_BOARD_PIN_UART_TX GPIO_NUM_43
-#define SOLAR_OS_BOARD_PIN_UART_RX GPIO_NUM_44
-```
-
-Key example:
-
-```c
-#include "driver/gpio.h"
-
-#define SOLAR_OS_BOARD_PIN_KEY GPIO_NUM_18
-#define SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL 0
-#define SOLAR_OS_BOARD_KEY_PULL_UP 1
-#define SOLAR_OS_BOARD_KEY_PULL_DOWN 0
-```
-
-Runtime GPIO example:
-
-```c
-#define SOLAR_OS_BOARD_EXPANSION_GPIO_MASK ((1ULL << GPIO_NUM_1) | \
-                                            (1ULL << GPIO_NUM_2))
-#define SOLAR_OS_BOARD_USER_GPIO_MASK ((1ULL << GPIO_NUM_1) | \
-                                       (1ULL << GPIO_NUM_2))
-#define SOLAR_OS_BOARD_EXPANSION_GPIO_LIST "1 2"
-#define SOLAR_OS_BOARD_USER_GPIO_LIST "1 2"
-#define SOLAR_OS_BOARD_GPIO_SLOTS { \
-    {.pin = 1, .policy = SOLAR_OS_PIN_POLICY_FREE, .role = "expansion"}, \
-    {.pin = 2, .policy = SOLAR_OS_PIN_POLICY_FREE, .role = "expansion"}, \
-}
-```
-
-Pin policy is separate from physical connector membership:
-
-- `SOLAR_OS_PIN_POLICY_FREE`: available for direct GPIO and future routed buses.
-- `SOLAR_OS_PIN_POLICY_RELEASABLE`: has a default board role but may be routed
-  after its current service releases it. The board bus descriptor remains
-  registered; releasing the service only stops the hardware and frees its pins.
-- `SOLAR_OS_PIN_POLICY_FIXED`: never available to runtime pin routing.
-
-Keep the user GPIO list conservative. Do not mark boot strapping, flash/PSRAM,
-display, SD, system I2C, or key pins free. A releasable pin remains unavailable
-to direct GPIO until a resource-aware service explicitly takes ownership.
-
-Describe the physical placement of every exposed connector contact separately.
-The `io` app and `expansion layout [connector]` render this metadata and combine
-GPIO contacts with the live pin policy and claim registry:
-
-```c
-#define SOLAR_OS_BOARD_CONNECTOR_LAYOUT_TITLE "J1 / J3 pin headers"
-#define SOLAR_OS_BOARD_CONNECTOR_LAYOUT_VIEW \
-    "component side; antenna at top, USB connectors at bottom"
-#define SOLAR_OS_BOARD_CONNECTOR_LAYOUT_ROWS 22
-#define SOLAR_OS_BOARD_CONNECTOR_LAYOUT_COLUMNS 2
-#define SOLAR_OS_BOARD_CONNECTOR_PIN_COUNT 44
-#define SOLAR_OS_BOARD_CONNECTOR_PINS { \
-    {.connector = "J1", .position = 1, .row = 0, .column = 0, \
-     .pin = -1, .kind = SOLAR_OS_CONNECTOR_PIN_POWER, .label = "3V3"}, \
-    {.connector = "J3", .position = 1, .row = 0, .column = 1, \
-     .pin = -1, .kind = SOLAR_OS_CONNECTOR_PIN_GROUND, .label = "GND"}, \
-}
-```
-
-`row` and `column` are zero-based display coordinates. `position` is the
-connector manufacturer's pin number and need not increase in screen order.
-Use GPIO, power, ground, control, and NC kinds as appropriate; only GPIO entries
-participate in live resource lookup. Keep the view description explicit about
-which board side is shown and its orientation. A board without this metadata
-still builds, but reports that no physical connector map is available.
-
-Static board bus example:
-
-```c
-#include "solar_os_bus_types.h"
-
-#define SOLAR_OS_BOARD_BUSES { \
-    { \
-        .name = "i2c0", \
-        .protocol = SOLAR_OS_BUS_PROTOCOL_I2C, \
-        .origin = SOLAR_OS_BUS_ORIGIN_BOARD, \
-        .sharing = SOLAR_OS_BUS_SHARED, \
-        .config.i2c = { \
-            .port = I2C_NUM_0, \
-            .sda_pin = GPIO_NUM_8, \
-            .scl_pin = GPIO_NUM_9, \
-            .speed_hz = SOLAR_OS_BUS_I2C_DEFAULT_SPEED_HZ, \
-        }, \
-    }, \
-    { \
-        .name = "spi0", \
-        .protocol = SOLAR_OS_BUS_PROTOCOL_SPI, \
-        .origin = SOLAR_OS_BUS_ORIGIN_BOARD, \
-        .sharing = SOLAR_OS_BUS_SHARED, \
-        .config.spi = { \
-            .host = SPI2_HOST, \
-            .sclk_pin = GPIO_NUM_12, \
-            .miso_pin = GPIO_NUM_13, \
-            .mosi_pin = GPIO_NUM_11, \
-            .max_transfer_size = 4096, \
-            .cs_count = 2, \
-            .cs = { \
-                {.name = "gpio10", .pin = GPIO_NUM_10}, \
-                {.name = "gpio5", .pin = GPIO_NUM_5}, \
-            }, \
-        }, \
-    }, \
-}
-#define SOLAR_OS_BOARD_RUNTIME_SPI_HOST_MASK (1U << SPI3_HOST)
-#define SOLAR_OS_BOARD_EXPANSION_ADC_MASK ((1ULL << GPIO_NUM_1) | \
-                                           (1ULL << GPIO_NUM_2))
-#define SOLAR_OS_BOARD_EXPANSION_PWM_MASK SOLAR_OS_BOARD_USER_GPIO_MASK
-```
-
-`SOLAR_OS_BOARD_BUSES` is the canonical static-bus table consumed directly by
-the protocol-neutral named bus registry. It includes board buses exposed to OS
-services and expansion management, such as the Waveshare `i2c0`. Bus names are
-unique across protocols. I2C and SPI buses accept shared logical leases; UART
-and 1-Wire bus instances are exclusive.
-Attaching an expansion device acquires a lease under the device name and
-detaching it releases that lease.
-
-Protocol capabilities describe whether the service can exist; they do not
-imply a static bus. A board may therefore enable `UART`, `SPI`, or `I2C` with no
-matching entry in `SOLAR_OS_BOARD_BUSES` when it supports only runtime-created
-buses. Expansion capability flags authorize that runtime-facing path, while
-the runtime controller masks and pin policy constrain the instances that may
-be created. Configuration checks reject expansion capabilities without their
-base protocol and non-empty SPI/UART runtime masks without matching base and
-expansion capabilities. `SOLAR_OS_BOARD_RUNTIME_I2S_PORT_MASK` similarly names
-the controller reserved for attachable I2S hardware and must accompany
-`EXPANSION_I2S`.
-
-The registry distinguishes immutable board descriptors from runtime-created
-buses. Board buses cannot be unregistered. Every protocol uses the same named
-bus attach/detach lifecycle. Runtime descriptors are detachable and removable;
-board descriptors are detachable only when all signal pins are marked
-releasable, and otherwise remain fixed. Detachment releases the hardware
-endpoint and signal pins while preserving the name and configuration. Runtime I2C uses an unregistered hardware
-controller plus approved SDA/SCL pins. Runtime 1-Wire uses one approved pin.
-Runtime SPI is supported on hosts explicitly allowed by
-`SOLAR_OS_BOARD_RUNTIME_SPI_HOST_MASK`; CS entries are bus-owned GPIO slots,
-while their logical chip-select use is claimed per device. Runtime bus signal pins and hardware endpoints are
-claimed atomically and released when an idle bus is detached or removed. Runtime UART
-controllers are limited by `SOLAR_OS_BOARD_RUNTIME_UART_PORT_MASK`. An attached
-UART reserves its controller and pins, while its driver starts on first lease
-and stops on final release.
+Use `io`, `expansion layout`, and `expansion bus list` to inspect available
+pins, connectors, and named buses on the running board. A fixed internal
+peripheral reserves its wiring. A detachable device or bus can release its
+pins for another use when the board declares them releasable. Detach users
+of a bus before detaching the bus itself.
 
 ## PlatformIO Environment
 
@@ -1651,6 +1447,77 @@ partition and creates FAT; `disk mount flash` mounts it. This does not format
 the SD card. If the factory RTC date is invalid, set `date YYYY-MM-DD` before
 `time HH:MM:SS`; `setterm timezone Europe/Berlin` selects local time.
 
+## LilyGO T-Deck Max
+
+Build with `pio run -e t_deck_max`. The 240×320 portrait e-paper display
+supports touch and a PWM frontlight. Use `setterm brightness` for the
+frontlight and `setterm backlight` for the keyboard lighting.
+
+Use Alt+H/J/K/L for arrows, Alt+C for escape, Alt+Q to close an app, Alt+S
+to save in editors, and Alt+Mic to cycle sessions. See
+[Navigation](navigation.md#lilygo-t-deck-max) for the full keyboard map.
+The BOOT button wakes the device from sleep.
+
+The A7682E LTE modem starts powered off. To connect, enable it, enter the
+APN from your SIM provider, and start PPP. See [Cellular modem setup](sim7670.md).
+The separate GNSS receiver uses `gnss power on`. The SX1262 LoRa radio,
+SD card, duplex audio, battery gauge and IMU are board peripherals.
+
+## LilyGO T-HMI
+
+Build with `pio run -e lilygo_t_hmi`. The 320×240 color display uses an
+XPT2046 resistive touch controller. Use the on-screen keyboard or connect
+an external keyboard. Check touch position with `input test touch0` and
+adjust its saved calibration as described in [XPT2046](xpt2046.md).
+
+Grove1 exposes GPIO15 and GPIO16, Grove2 exposes GPIO17 and GPIO18, and
+Grove3 exposes UART0 (TX GPIO43, RX GPIO44). The native USB Serial/JTAG
+interface provides a serial port. A short press of ON/OFF requests shutdown.
+
+## Seeed Studio XIAO Robot Board V1.0
+
+Build with `pio run -e seeed_xiao_robot`. The primary shell uses `cdc0` over
+USB Serial/JTAG. The active-low `KEY` on GPIO38 runs SolarOS system key actions.
+By default, tap to suspend or resume and hold to start BLE keyboard pairing.
+After shutdown, use RESET or cycle power to start the board again.
+
+| Silkscreen | ESP32-S3 signal GPIOs | SolarOS default | Detachable |
+| --- | --- | --- | --- |
+| SERVO1 | 42 | `servo1` | Yes |
+| SERVO2 | 8 | `servo2` | Yes |
+| SERVO3 | 1 | `servo3` | Yes |
+| SERVO4 | 7 | `servo4` | Yes |
+| IIC1, IIC2 | SDA 5, SCL 6 | `i2c0` shared with `imu0` at `0x6a` | Fixed |
+| UART | TX 43, RX 44 | `uart0` | Yes |
+| RGB | 40 | `rgb`, one WS2812 pixel by default | Yes |
+| M1 ENC | A 4, B 41 | `m1-enc`, quadrature ×4 | Yes |
+| M2 ENC | A 13, B 9 | `m2-enc`, quadrature ×4 | Yes |
+
+IIC1 and IIC2 are wired in parallel. Attach external I2C devices to `i2c0`
+using addresses distinct from the onboard LSM6DS3TR-C. The M1 and M2 output
+pairs use the fixed GC9112 endpoints `m1` and `m2`, respectively. They start
+coasting. The encoders report raw counts. The kit's 101:1 N20 motors produce
+4,848 counts per output revolution with ×4 decoding.
+
+The servo endpoints use 50 Hz and 500–2500 µs for the kit servos. They start
+with the signal disabled. Use `servo pulse servo1 1500` to command a center
+pulse. For a different servo or a restricted mechanism,
+detach its default endpoint and attach it with the appropriate pulse limits.
+`expansion attach servo1` restores the board default after detachment.
+`expansion bus detach uart0` releases the Grove UART pins, and
+`expansion bus attach uart0` restores the bus.
+
+RGB is a buffered digital output. For a longer strip, run
+`expansion detach rgb` and attach it with its pixel count, for example
+`expansion attach neopixel rgb data=40 count=8`.
+
+The fixed active-high IMU heater on GPIO39 starts off. It has a dedicated
+PWM timer and can be driven manually while the servos are active. Use
+`pwm set 39 1000 10` for 10% duty at 1 kHz and `pwm off 39` to stop heating.
+
+Connector positions and power connections are shown in the
+[Seeed V1.0 schematic and PCB files](https://wiki.seeedstudio.com/xiao_robot_kit_getting_started/#resources).
+
 ## Seeed Studio reTerminal Sticky
 
 The `seeed_reterminal_sticky` target uses an ESP32-S3R8 with 32 MB flash and
@@ -2013,235 +1880,26 @@ The runtime GPIO/PWM set is GPIO1-GPIO3, GPIO14, GPIO21, GPIO41, GPIO42 and
 GPIO45-GPIO47. ADC is available on GPIO1-GPIO3 and GPIO14. Camera, USB, PSRAM,
 SDMMC, console UART, BOOT/KEY and WS2812 pin assignments remain reserved.
 
-## Display Boards
+## Verify a custom board
 
-For a board-integrated primary display, enable both `DISPLAY` and `GFX`, include
-the display fragment, and declare the packaged driver as an immutable early
-`display0` attachment in the board header:
-
-```cmake
-include("${CMAKE_CURRENT_LIST_DIR}/drivers/display_st7305.cmake")
-set(SOLAR_OS_BOARD_HAS_DISPLAY ON)
-set(SOLAR_OS_BOARD_HAS_GFX ON)
-```
-
-A headless board that supports attachable graphical displays enables `GFX`
-without enabling `DISPLAY`. Its graphics applications are compiled, but they
-require a ready named display target at runtime.
-
-The board header then provides metadata and pins. The built-in Waveshare target
-uses the ST7305 reflective LCD driver:
-
-`SOLAR_OS_BOARD_DISPLAY_WIDTH` and `SOLAR_OS_BOARD_DISPLAY_HEIGHT` always
-describe the logical SolarOS drawing area after rotation. A controller driver
-that needs the unrotated panel address space uses
-`SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH` and
-`SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT` separately. Display targets register
-the dimensions of their initialized U8g2 logical coordinate space; registration
-rejects a target whose advertised dimensions disagree with that space.
-
-```c
-#define SOLAR_OS_BOARD_DISPLAY_CONTROLLER "ST7305"
-#define SOLAR_OS_BOARD_DISPLAY_WIDTH 400
-#define SOLAR_OS_BOARD_DISPLAY_HEIGHT 300
-
-#define SOLAR_OS_BOARD_PIN_LCD_DC GPIO_NUM_5
-#define SOLAR_OS_BOARD_PIN_LCD_CS GPIO_NUM_40
-#define SOLAR_OS_BOARD_PIN_LCD_SCK GPIO_NUM_11
-#define SOLAR_OS_BOARD_PIN_LCD_MOSI GPIO_NUM_12
-#define SOLAR_OS_BOARD_PIN_LCD_RST GPIO_NUM_41
-#define SOLAR_OS_BOARD_PIN_LCD_TE GPIO_NUM_6
-```
-
-The built-in ODROID-GO target uses the ILI9341 TFT driver on the board VSPI bus:
-
-```c
-#define SOLAR_OS_BOARD_DISPLAY_CONTROLLER "ILI9341"
-#define SOLAR_OS_BOARD_DISPLAY_WIDTH 320
-#define SOLAR_OS_BOARD_DISPLAY_HEIGHT 240
-#define SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH 240
-#define SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT 320
-
-#define SOLAR_OS_BOARD_PIN_LCD_DC GPIO_NUM_21
-#define SOLAR_OS_BOARD_PIN_LCD_CS GPIO_NUM_5
-#define SOLAR_OS_BOARD_PIN_LCD_SCK GPIO_NUM_18
-#define SOLAR_OS_BOARD_PIN_LCD_MOSI GPIO_NUM_23
-#define SOLAR_OS_BOARD_PIN_LCD_MISO GPIO_NUM_19
-#define SOLAR_OS_BOARD_PIN_LCD_BL GPIO_NUM_14
-```
-
-The Elecrow CrowPanel target exposes its SSD1683 e-paper controller as a fixed
-early `display0` expansion attachment on the board-defined `spi0` bus:
-
-```c
-#define SOLAR_OS_BOARD_DEFAULT_EXPANSION_DEVICES { \
-    { \
-        .driver = "ssd1683", \
-        .name = "display0", \
-        .binding_count = 8, \
-        .bindings = { \
-            {SOLAR_OS_EXPANSION_BINDING_SPI_BUS, .target = "spi0"}, \
-            {SOLAR_OS_EXPANSION_BINDING_SPI_CS, .target = "spi0", .value = 45}, \
-            {SOLAR_OS_EXPANSION_BINDING_GPIO, "dc", .value = 46}, \
-            {SOLAR_OS_EXPANSION_BINDING_GPIO, "reset", .value = 47}, \
-            {SOLAR_OS_EXPANSION_BINDING_GPIO, "busy", .value = 48}, \
-            {SOLAR_OS_EXPANSION_BINDING_GPIO, "power", .value = 7}, \
-            {SOLAR_OS_EXPANSION_BINDING_PARAMETER, "clock", .value = 10000}, \
-            {SOLAR_OS_EXPANSION_BINDING_PARAMETER, "panel", .value = 0}, \
-        }, \
-    }, \
-}
-```
-
-The fixed bindings select GPIO12 SCK, GPIO11 MOSI, GPIO45 CS, GPIO46 D/C,
-GPIO47 reset, GPIO48 BUSY, GPIO7 display power, a 10 MHz SPI clock, and the
-automatic Elecrow panel profile. That profile detects the original or
-green-sticker revision from BUSY behavior and defaults to rotation 2. Runtime
-Waveshare V2 attachments use panel profile 3, rotation 0, and 2 MHz by default.
-
-Its `refresh=auto` default performs fast updates, skips unchanged frames, and
-inserts a full waveform on the first update and after every 19 fast updates to
-limit ghosting. `display mode display0 refresh=fast` forces fast updates and
-`display mode display0 refresh=full` forces the full waveform.
-
-Different display controllers should get a separate driver and board display
-binding instead of overloading the ST7305 or ILI9341 macros.
-
-The runtime path is:
+Build and upload using the selected PlatformIO environment, then inspect the
+running board from its display or serial console:
 
 ```text
-main.c
-  -> early fixed expansion attachments
-    -> services/solar_os_<controller>_display.c
-      -> drivers/<concrete_display_driver>.c
-      -> generic board-display backend for display0
-  -> solar_os_display target display0
+board
+status
+port list
+expansion devices
+expansion bus list
+pkg system
 ```
 
-`main.c`, terminal, and graphics services do not include concrete display
-driver headers. A board panel is listed as a fixed expansion device and is
-registered with the display service as `display0`, `source=board`, and
-`role=primary`. When that controller driver is not already attached, a runtime
-attachment uses another name and registers an auxiliary target with
-`source=expansion`. Each of these controller drivers supports one attached
-instance at a time.
-
-## Storage, I2C, Sensors, RTC, And Audio
-
-Declare built-in peripherals as fixed devices using the same catalog entries as
-runtime expansions. Add the protocol backends that their static buses need and
-use `storage_expansion` for either SDMMC or SDSPI:
-
-```toml
-[build]
-drivers = ["storage_expansion", "i2c_esp_idf", "spi_esp_idf"]
-capabilities = ["sd", "i2c", "spi", "expansion_i2c", "expansion_spi"]
-
-[[buses]]
-name = "i2c0"
-protocol = "i2c"
-sharing = "shared"
-port = "I2C_NUM_0"
-sda = 13
-scl = 14
-
-[[devices]]
-driver = "sdmmc"
-name = "storage0"
-bindings = { clk = 38, cmd = 21, d0 = 39 }
-```
-
-SDSPI uses a named SPI bus and `bindings = { spi = "spi0", cs = 22 }` instead.
-The package driver consumes the fixed-device bindings and is not selected
-through board-pin `#ifdef` branches. Boards with a switched card supply can
-additionally define
-`SOLAR_OS_BOARD_PIN_SD_POWER` and `SOLAR_OS_BOARD_SD_POWER_ACTIVE_LEVEL`; the
-shared storage adapter enables that rail before probing or mounting the card.
-
-RTC, sensor, battery, and audio devices follow the same rule. See the Waveshare
-manifest for PCF85063, SHTC3, battery ADC, and ES8311/ES7210 examples. See the
-ODROID-GO manifest for ESP32 DAC output and amplifier-enable bindings.
-The Waveshare PCF85063 interrupt is a fixed optional device binding on GPIO15;
-other PCF85063 attachments can omit it when the interrupt output is not wired.
-
-RTC chip adapters register with the generic RTC service. That service presents
-their clock/calendar operations to the shared time service and retains generic
-RTC topology such as an optional interrupt GPIO. Providers advertise optional
-alarm, countdown, and interrupt-status operations; an RTC that only keeps time
-remains a valid provider. The PCF85063 adapter implements all three optional
-operations. Countdown periods from 1 to 255 seconds are supported directly;
-longer exact-minute periods are supported through 4 hours 15 minutes. Power,
-alarm, shell, and script features must use the RTC service rather than including
-a concrete RTC driver.
-
-The runtime path follows the same pattern as display:
-
-```text
-services/solar_os_<service>.c
-  -> solar_os_board_<class>_*
-    -> board/solar_os_board_<class>_<driver>.c
-      -> drivers/<concrete_driver>.c
-```
-
-Services and applications should include the board abstraction headers, not
-concrete driver headers such as `sd_card.h`, `rtc_pcf85063.h`,
-`audio_codec_board.h`, `shtc3.h`, or `battery_adc.h`.
-
-## Validation Checklist
-
-Before committing a new board target:
-
-1. Build the new environment:
-
-   ```sh
-   pio run -e my_board
-   ```
-
-2. Rebuild the Waveshare environment to catch shared regressions:
-
-   ```sh
-   pio run -e solar_term
-   ```
-
-   For changes touching ESP32 classic support, ILI9341 display, SD-SPI,
-   ESP32-DAC audio, buttons, or ADC D-pad input, also build ODROID-GO:
-
-   ```sh
-   pio run -e odroid_go
-   ```
-
-3. Check the compile log for low-level drivers. A headless board should not
-   compile display, SD, audio, battery, sensor, or GPIO drivers unless those
-   capabilities were explicitly enabled.
-
-4. Flash and verify boot:
-
-   ```sh
-   pio run -e my_board -t upload
-   ```
-
-5. On the device, run:
-
-   ```text
-   status
-   port list
-   pkg
-   ```
-
-6. Try unsupported hardware commands and confirm they fail cleanly, for example:
-
-   ```text
-   disk status
-   audio status
-   battery status
-   ```
-
-7. If the board has no display, confirm the primary shell starts on `uart0` and
-   that `cdc0` can still be claimed by a job when needed.
+Check the actual display, input, storage, power and other attached devices
+before using the profile in a permanent installation.
 
 ## Quick reference
 
 Select the PlatformIO environment matching the physical target. Board profiles
 declare capabilities and drivers; flavors select packages within those
 capabilities. The built-in target table, pin rules, display/storage/audio
-details, porting procedure, and validation checklist are maintained here.
+details, and custom-board setup are maintained here.

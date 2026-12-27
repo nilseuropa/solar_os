@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('tinycc_isolate',
@@ -28,7 +29,7 @@ int app_main(int argc, char **argv) {
 }
 ''')
             raw = root / 'raw.o'
-            subprocess.run(['cc', '-fno-builtin', '-c', str(source), '-o', str(raw)], check=True)
+            subprocess.run(['cc', *host_sanitizer_flags(), '-fno-builtin', '-c', str(source), '-o', str(raw)], check=True)
             objects = []
             for prefix in ('solar_os_tinycc_', 'solar_os_cc_'):
                 output = root / (prefix + '.o')
@@ -55,14 +56,14 @@ int main(void) {
 }
 ''')
             binary = root / 'host'
-            subprocess.run(['cc', '-fno-builtin', str(host), *map(str, objects),
+            subprocess.run(['cc', *host_sanitizer_flags(), '-fno-builtin', str(host), *map(str, objects),
                             '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
     def test_missing_entry_and_invalid_namespace_are_rejected(self):
         with tempfile.TemporaryDirectory() as temporary:
             source, output = Path(temporary) / 'input.o', Path(temporary) / 'output.o'
-            subprocess.run(['cc', '-x', 'c', '-c', '-o', str(source), '-'],
+            subprocess.run(['cc', *host_sanitizer_flags(), '-x', 'c', '-c', '-o', str(source), '-'],
                 input='int example(void) { return 0; }', text=True, check=True)
             for prefix in ('', 'malloc_', 'solar_os_bad prefix_', 'solar_os_ok_'):
                 with self.subTest(prefix=prefix), self.assertRaises(ValueError):

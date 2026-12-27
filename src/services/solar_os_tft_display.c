@@ -276,6 +276,65 @@ static esp_err_t register_auxiliary(tft_device_t *attached)
     return solar_os_display_register_target(&target);
 }
 
+static esp_err_t install_tft(const char *name, tft_ili9341_config_t config,
+    const char *driver_name, const char *controller, uint16_t preferred_fps,
+    uint32_t pixels_per_second)
+{
+    tft_device_t *device = heap_caps_calloc(1, sizeof(*device), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (device == NULL) return ESP_ERR_NO_MEM;
+    if (config.spi_bus != NULL) {
+        strlcpy(device->spi_bus, config.spi_bus, sizeof(device->spi_bus));
+        config.spi_bus = device->spi_bus;
+    }
+
+    esp_err_t ret = tft_ili9341_init(&device->driver, &config);
+    if (ret != ESP_OK) {
+        heap_caps_free(device);
+        return ret;
+    }
+    strlcpy(device->name, name, sizeof(device->name));
+    u8g2_t *const u8g2 = tft_ili9341_get_u8g2(&device->driver);
+    device->display = (solar_os_board_display_t) {
+        .ops = &display_ops,
+        .driver = &device->driver,
+        .driver_name = driver_name,
+        .u8g2 = u8g2,
+        .controller = controller,
+        .width = u8g2_GetDisplayWidth(u8g2),
+        .height = u8g2_GetDisplayHeight(u8g2),
+        .round = config.gc9a01,
+        .surface_formats = SOLAR_OS_DISPLAY_FORMAT_INDEX8_BIT,
+        .frame_formats = SOLAR_OS_DISPLAY_FORMAT_INDEX2_BIT |
+            SOLAR_OS_DISPLAY_FORMAT_INDEX8_BIT | SOLAR_OS_DISPLAY_FORMAT_RGB565_BIT,
+        .preferred_stream_fps = preferred_fps,
+        .max_stream_pixels_per_second = pixels_per_second,
+        .ready = true,
+    };
+    device->primary = solar_os_display_target_is_board_primary(name);
+    ret = device->primary ?
+        solar_os_board_display_register_primary(&device->display) :
+        register_auxiliary(device);
+    if (ret != ESP_OK) {
+        tft_ili9341_deinit(&device->driver);
+        heap_caps_free(device);
+        return ret;
+    }
+    device->active = true;
+    device->next = devices;
+    devices = device;
+    return ESP_OK;
+}
+
+static esp_err_t check_attach_name(const char *name)
+{
+    if (name == NULL || name[0] == '\0' ||
+        strnlen(name, SOLAR_OS_EXPANSION_DEVICE_NAME_MAX) >= SOLAR_OS_EXPANSION_DEVICE_NAME_MAX)
+        return ESP_ERR_INVALID_ARG;
+    for (tft_device_t *device = devices; device != NULL; device = device->next)
+        if (strcmp(device->name, name) == 0) return ESP_ERR_INVALID_STATE;
+    return ESP_OK;
+}
+
 static esp_err_t attach_tft_locked(const char *name,
                             const solar_os_expansion_binding_t *bindings,
                             size_t binding_count,
@@ -284,10 +343,6 @@ static esp_err_t attach_tft_locked(const char *name,
                             bool gc9a01,
                             bool ili9488)
 {
-    tft_device_t *const previous = devices;
-    for (tft_device_t *d = devices; d != NULL; d = d->next)
-        if (name != NULL && !strcmp(d->name, name)) return ESP_ERR_INVALID_STATE;
-    tft_device_t *device = NULL;
     char spi_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     int cs = -1;
     int dc = -1;
@@ -302,8 +357,7 @@ static esp_err_t attach_tft_locked(const char *name,
         .bgr = true,
         .invert = gc9a01,
     };
-    if (name == NULL || name[0] == '\0' || strnlen(name, SOLAR_OS_EXPANSION_DEVICE_NAME_MAX) >= SOLAR_OS_EXPANSION_DEVICE_NAME_MAX)
-        return ESP_ERR_INVALID_ARG;
+    ESP_RETURN_ON_ERROR(check_attach_name(name), "tft", "invalid display name");
     ESP_RETURN_ON_ERROR(parse_bindings(bindings,
                                        binding_count,
                                        spi_bus,
@@ -317,13 +371,8 @@ static esp_err_t attach_tft_locked(const char *name,
                                        (gc9a01 || ili9488) ? &options : NULL),
                         "tft",
                         "invalid bindings");
-    device = heap_caps_calloc(1, sizeof(*device), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (device == NULL) {
-        return ESP_ERR_NO_MEM;
-    }
-    strlcpy(device->spi_bus, spi_bus, sizeof(device->spi_bus));
     tft_ili9341_config_t config = {
-        .spi_bus = device->spi_bus,
+        .spi_bus = spi_bus,
         .cs_pin = cs,
         .dc_pin = dc,
         .reset_pin = reset,
@@ -381,44 +430,12 @@ static esp_err_t attach_tft_locked(const char *name,
         config.backlight_pulse_steps = 0;
         config.backlight_step_percent = 0;
     }
-    esp_err_t ret = tft_ili9341_init(&device->driver, &config);
-    if (ret != ESP_OK) {
-        heap_caps_free(device);
-        device = NULL;
-        return ret;
-    }
-    strlcpy(device->name, name, sizeof(device->name));
-    u8g2_t *const u8g2 = tft_ili9341_get_u8g2(&device->driver);
-    device->display = (solar_os_board_display_t) {
-        .ops = &display_ops,
-        .driver = &device->driver,
-        .driver_name = ili9488 ? "ili9488" : (gc9a01 ? "gc9a01" : (st7796 ? "st7796" : (st7789 ? "st7789" : "ili9341"))),
-        .u8g2 = u8g2,
-        .controller = ili9488 ? "ILI9488" : (gc9a01 ? "GC9A01" : (st7796 ? "ST7796" : (st7789 ? "ST7789" : "ILI9341"))),
-        .width = u8g2_GetDisplayWidth(u8g2),
-        .height = u8g2_GetDisplayHeight(u8g2),
-        .round = gc9a01,
-        .surface_formats = SOLAR_OS_DISPLAY_FORMAT_INDEX8_BIT,
-        .frame_formats = SOLAR_OS_DISPLAY_FORMAT_INDEX2_BIT |
-            SOLAR_OS_DISPLAY_FORMAT_INDEX8_BIT | SOLAR_OS_DISPLAY_FORMAT_RGB565_BIT,
-        .preferred_stream_fps = ili9488 ? 10 : (st7796 ? 25 : 30),
-        .max_stream_pixels_per_second = ili9488 ? options.clock_hz / 24U : 1600000U,
-        .ready = true,
-    };
-    device->primary = solar_os_display_target_is_board_primary(name);
-    ret = device->primary ?
-        solar_os_board_display_register_primary(&device->display) :
-        register_auxiliary(device);
-    if (ret != ESP_OK) {
-        tft_ili9341_deinit(&device->driver);
-        heap_caps_free(device);
-        device = NULL;
-        return ret;
-    }
-    device->active = true;
-    device->next = previous;
-    devices = device;
-    return ESP_OK;
+    const char *driver = ili9488 ? "ili9488" :
+        (gc9a01 ? "gc9a01" : (st7796 ? "st7796" : (st7789 ? "st7789" : "ili9341")));
+    const char *controller = ili9488 ? "ILI9488" :
+        (gc9a01 ? "GC9A01" : (st7796 ? "ST7796" : (st7789 ? "ST7789" : "ILI9341")));
+    return install_tft(name, config, driver, controller, ili9488 ? 10 : (st7796 ? 25 : 30),
+                       ili9488 ? options.clock_hz / 24U : 1600000U);
 }
 
 static esp_err_t attach_tft(const char *name, const solar_os_expansion_binding_t *bindings,
@@ -543,6 +560,110 @@ const solar_os_expansion_driver_t solar_os_st7789_expansion_driver = {
 };
 
 static const int rotation_values[] = {0, 1, 2, 3};
+
+#if SOLAR_OS_PACKAGE_DRIVER_DISPLAY_ST7789_I80
+static esp_err_t attach_st7789_i80_locked(const char *name,
+    const solar_os_expansion_binding_t *bindings, size_t count)
+{
+    ESP_RETURN_ON_ERROR(check_attach_name(name), "tft", "invalid display name");
+    tft_ili9341_config_t config = {
+        .cs_pin = -1, .dc_pin = -1, .reset_pin = -1, .backlight_pin = -1,
+        .power_pin = -1, .power_active_high = true, .backlight_active_high = true,
+        .i80_wr_pin = -1, .i80_data_pins = {-1, -1, -1, -1, -1, -1, -1, -1},
+        .i80_clock_hz = 5000000U,
+        .st7789 = true,
+    };
+    const struct { const char *role; int *pin; } control[] = {
+        {"cs", &config.cs_pin}, {"dc", &config.dc_pin}, {"wr", &config.i80_wr_pin},
+        {"reset", &config.reset_pin}, {"bl", &config.backlight_pin},
+        {"power", &config.power_pin},
+    };
+    uint8_t rotation = 1;
+    bool bgr = false;
+    for (size_t i = 0; i < count; i++) {
+        const solar_os_expansion_binding_t *binding = &bindings[i];
+        const char *role = binding->role;
+        const int value = binding->value;
+        if (binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO) {
+            if (role[0] == 'd' && role[1] >= '0' && role[1] <= '7' && role[2] == '\0') {
+                config.i80_data_pins[role[1] - '0'] = value;
+                continue;
+            }
+            for (size_t pin = 0; pin < sizeof(control) / sizeof(control[0]); pin++) {
+                if (strcmp(role, control[pin].role) == 0) {
+                    *control[pin].pin = value;
+                    break;
+                }
+            }
+        } else if (role_is(binding, "clock")) {
+            config.i80_clock_hz = (uint32_t)value * 1000U;
+        } else if (role_is(binding, "rotation") && value >= 0 && value <= 3) {
+            rotation = (uint8_t)value;
+        } else if (role_is(binding, "bgr")) {
+            bgr = value != 0;
+        } else if (role_is(binding, "invert")) {
+            config.invert_color = value != 0;
+        } else if (role_is(binding, "active")) {
+            config.backlight_active_high = value != 0;
+        } else if (role_is(binding, "pwm")) {
+            config.backlight_pwm = value != 0;
+        }
+    }
+
+    /* MADCTL selects the orientation in the controller, so the renderer can
+     * send landscape scanlines directly as well as native portrait ones. */
+    const uint8_t madctl[] = {0x00, 0xa0, 0xc0, 0x60};
+    config.madctl = madctl[rotation] | (bgr ? 0x08 : 0x00);
+    config.width = (rotation & 1U) ? 320 : 240;
+    config.height = (rotation & 1U) ? 240 : 320;
+    const uint32_t pixels_per_second = config.i80_clock_hz / 2U;
+    const uint16_t fps = pixels_per_second / (320U * 240U);
+    return install_tft(name, config, "st7789-i80", "ST7789",
+                       fps < 30U ? fps : 30U, pixels_per_second);
+}
+
+static esp_err_t attach_st7789_i80(const char *name,
+    const solar_os_expansion_binding_t *bindings, size_t count)
+{
+    if (atomic_flag_test_and_set(&tft_operation_running)) return ESP_ERR_INVALID_STATE;
+    const esp_err_t err = attach_st7789_i80_locked(name, bindings, count);
+    atomic_flag_clear(&tft_operation_running);
+    return err;
+}
+
+#define I80_PIN(key_, required_) \
+    {.key = key_, .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, \
+     .role = key_, .required = required_}
+#define I80_BOOL(key_) \
+    {.key = key_, .value_hint = "0|1", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, \
+     .role = key_, .allowed_values = bool_values, .allowed_value_count = 2}
+static const solar_os_expansion_binding_spec_t st7789_i80_specs[] = {
+    I80_PIN("cs", true), I80_PIN("dc", true), I80_PIN("wr", true),
+    I80_PIN("d0", true), I80_PIN("d1", true), I80_PIN("d2", true), I80_PIN("d3", true),
+    I80_PIN("d4", true), I80_PIN("d5", true), I80_PIN("d6", true), I80_PIN("d7", true),
+    I80_PIN("reset", false), I80_PIN("bl", false), I80_PIN("power", false),
+    I80_BOOL("active"), I80_BOOL("pwm"), I80_BOOL("bgr"), I80_BOOL("invert"),
+    {.key = "rotation", .value_hint = "0|1|2|3", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER,
+     .role = "rotation", .allowed_values = rotation_values, .allowed_value_count = 4},
+    {.key = "clock", .value_hint = "1000..20000 kHz", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER,
+     .role = "clock", .has_value_range = true, .min_value = 1000, .max_value = 20000},
+};
+#undef I80_PIN
+#undef I80_BOOL
+
+const solar_os_expansion_driver_t solar_os_st7789_i80_expansion_driver = {
+    .name = "st7789-i80",
+    .category = SOLAR_OS_EXPANSION_CATEGORY_DISPLAY,
+    .summary = "ST7789 8-bit Intel 8080 color TFT",
+    .required_capabilities = SOLAR_OS_BOARD_CAP_GFX | SOLAR_OS_BOARD_CAP_EXPANSION_GPIO,
+    .early = true,
+    .binding_specs = st7789_i80_specs,
+    .binding_spec_count = sizeof(st7789_i80_specs) / sizeof(st7789_i80_specs[0]),
+    .attach = attach_st7789_i80,
+    .detach = detach,
+};
+#endif
+
 static const solar_os_expansion_binding_spec_t gc9a01_binding_specs[] = {
     {.key = "spi", .value_hint = "bus", .kind = SOLAR_OS_EXPANSION_BINDING_SPI_BUS, .required = true},
     {.key = "cs", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_SPI_CS, .required = true},

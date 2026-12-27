@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -87,7 +88,7 @@ int main(void)
         with tempfile.TemporaryDirectory() as directory:
             source, binary = Path(directory, "getch.c"), Path(directory, "getch")
             source.write_text(fixture)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             str(source), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 

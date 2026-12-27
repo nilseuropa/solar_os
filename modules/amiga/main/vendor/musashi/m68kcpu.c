@@ -48,8 +48,13 @@ extern void m68ki_build_opcode_table(void);
 #include "m68kops.h"
 #include "m68kcpu.h"
 
+/* The 68000 has no FPU or PMMU. Keep the optional coprocessor code
+ * out of that build so the native ELF has no SoftFloat or libc imports
+ * from these handlers. */
+#if M68K_EMULATE_EC020 || M68K_EMULATE_020 || M68K_EMULATE_030 || M68K_EMULATE_040 || M68K_EMULATE_PMMU
 #include "m68kfpu.c"
 #include "m68kmmu.h" // uses some functions from m68kfpu.c which are static !
+#endif
 
 /* ======================================================================== */
 /* ================================= DATA ================================= */

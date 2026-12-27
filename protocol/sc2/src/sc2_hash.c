@@ -6,7 +6,85 @@
 
 #include <string.h>
 
-#if defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
+#if defined(SC2_USE_PSA) && SC2_USE_PSA
+
+const char *sc2_hash_backend(void)
+{
+    return "psa";
+}
+
+int sc2_sha256_init(sc2_sha256_ctx *ctx)
+{
+    if (ctx == NULL) return SC2_ERR_ARG;
+    ctx->ctx = psa_hash_operation_init();
+    return psa_crypto_init() == PSA_SUCCESS &&
+           psa_hash_setup(&ctx->ctx, PSA_ALG_SHA_256) == PSA_SUCCESS ?
+        SC2_OK : SC2_ERR_BACKEND;
+}
+
+int sc2_sha256_update(sc2_sha256_ctx *ctx, const uint8_t *data, size_t len)
+{
+    if (ctx == NULL || (data == NULL && len != 0)) return SC2_ERR_ARG;
+    if (len == 0 || psa_hash_update(&ctx->ctx, data, len) == PSA_SUCCESS) return SC2_OK;
+    (void)psa_hash_abort(&ctx->ctx);
+    return SC2_ERR_BACKEND;
+}
+
+int sc2_sha256_final(sc2_sha256_ctx *ctx, uint8_t out[SC2_SHA256_LEN])
+{
+    if (ctx == NULL || out == NULL) return SC2_ERR_ARG;
+    size_t written = 0;
+    const psa_status_t result = psa_hash_finish(&ctx->ctx, out, SC2_SHA256_LEN, &written);
+    (void)psa_hash_abort(&ctx->ctx);
+    return result == PSA_SUCCESS && written == SC2_SHA256_LEN ? SC2_OK : SC2_ERR_BACKEND;
+}
+
+static void sc2_psa_hmac_free(sc2_hmac_ctx *ctx)
+{
+    (void)psa_mac_abort(&ctx->mac);
+    (void)psa_destroy_key(ctx->key);
+    ctx->key = mbedtls_svc_key_id_make(0, 0);
+}
+
+int sc2_hmac_init(sc2_hmac_ctx *ctx, const uint8_t *key, size_t key_len)
+{
+    if (ctx == NULL || (key == NULL && key_len != 0)) return SC2_ERR_ARG;
+    const uint8_t empty = 0; /* The zero-length and one-zero-byte keys pad identically. */
+    const psa_algorithm_t algorithm = PSA_ALG_HMAC(PSA_ALG_SHA_256);
+    ctx->mac = psa_mac_operation_init();
+    ctx->key = mbedtls_svc_key_id_make(0, 0);
+    psa_key_attributes_t attributes = PSA_KEY_ATTRIBUTES_INIT;
+    psa_set_key_type(&attributes, PSA_KEY_TYPE_HMAC);
+    psa_set_key_usage_flags(&attributes, PSA_KEY_USAGE_SIGN_MESSAGE);
+    psa_set_key_algorithm(&attributes, algorithm);
+    if (psa_crypto_init() != PSA_SUCCESS ||
+        psa_import_key(&attributes, key_len ? key : &empty, key_len ? key_len : 1,
+                       &ctx->key) != PSA_SUCCESS ||
+        psa_mac_sign_setup(&ctx->mac, ctx->key, algorithm) != PSA_SUCCESS) {
+        sc2_psa_hmac_free(ctx);
+        return SC2_ERR_BACKEND;
+    }
+    return SC2_OK;
+}
+
+int sc2_hmac_update(sc2_hmac_ctx *ctx, const uint8_t *data, size_t len)
+{
+    if (ctx == NULL || (data == NULL && len != 0)) return SC2_ERR_ARG;
+    if (len == 0 || psa_mac_update(&ctx->mac, data, len) == PSA_SUCCESS) return SC2_OK;
+    sc2_psa_hmac_free(ctx);
+    return SC2_ERR_BACKEND;
+}
+
+int sc2_hmac_final(sc2_hmac_ctx *ctx, uint8_t out[SC2_SHA256_LEN])
+{
+    if (ctx == NULL || out == NULL) return SC2_ERR_ARG;
+    size_t written = 0;
+    const psa_status_t result = psa_mac_sign_finish(&ctx->mac, out, SC2_SHA256_LEN, &written);
+    sc2_psa_hmac_free(ctx);
+    return result == PSA_SUCCESS && written == SC2_SHA256_LEN ? SC2_OK : SC2_ERR_BACKEND;
+}
+
+#elif defined(SC2_USE_MBEDTLS) && SC2_USE_MBEDTLS
 
 const char *sc2_hash_backend(void)
 {

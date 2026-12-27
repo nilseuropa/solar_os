@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 import test_tcp_stream as tcp_support
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +19,7 @@ class ScriptBleBindingsTest(unittest.TestCase):
                    *[ROOT / 'src/services' / name for name in ('solar_os_native_ble_stream.c',
                        'solar_os_ble_stream.c','solar_os_port.c','solar_os_stream.c',
                        'solar_os_tcp_stream.c','solar_os_native_tcp_stream.c')]]
-        command = ['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-DSOLAR_OS_PACKAGE_SERVICE_BLE=1',
+        command = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-DSOLAR_OS_PACKAGE_SERVICE_BLE=1',
                    '-DSOLAR_OS_PACKAGE_SERVICE_BLE_STREAM=1',
                    '-DSOLAR_OS_PACKAGE_SERVICE_TCP_STREAM=1',
                    '-pthread', '-O1', '-g', '-include', str(ROOT / 'tests/host/compat.h')]

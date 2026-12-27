@@ -13,12 +13,16 @@
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
+#include "esp_idf_version.h"
 #include "esp_ipc.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_private/periph_ctrl.h"
 #include "esp_rom_gpio.h"
 #include "esp_rom_sys.h"
+#if ESP_IDF_VERSION_MAJOR >= 6
+#include "hal/i2s_ll.h"
+#endif
 #include "soc/gpio_sig_map.h"
 #include "soc/i2s_reg.h"
 #include "soc/i2s_struct.h"
@@ -420,7 +424,14 @@ static void vga32_stop_signal(vga32_t *display)
         (void)esp_intr_free(display->interrupt);
         display->interrupt = NULL;
     }
+#if ESP_IDF_VERSION_MAJOR >= 6
+    PERIPH_RCC_ATOMIC() {
+        i2s_ll_enable_core_clock(&I2S1, false);
+        i2s_ll_enable_bus_clock(1, false);
+    }
+#else
     periph_module_disable(PERIPH_I2S1_MODULE);
+#endif
     rtc_clk_apll_enable(false);
     vga32_unroute_pins(display);
     heap_caps_free(display->dma_buffer);
@@ -487,8 +498,16 @@ static esp_err_t vga32_start_signal(vga32_t *display)
         return err;
     }
 
+#if ESP_IDF_VERSION_MAJOR >= 6
+    PERIPH_RCC_ATOMIC() {
+        i2s_ll_enable_bus_clock(1, true);
+        i2s_ll_reset_register(1);
+        i2s_ll_enable_core_clock(&I2S1, true);
+    }
+#else
     periph_module_reset(PERIPH_I2S1_MODULE);
     periph_module_enable(PERIPH_I2S1_MODULE);
+#endif
     err = vga32_alloc_interrupt(display);
     if (err != ESP_OK) {
         vga32_stop_signal(display);

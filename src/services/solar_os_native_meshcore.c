@@ -191,6 +191,15 @@ static const solar_os_native_meshcore_ble_api_v1_t meshcore_ble_api = {
 };
 #endif
 
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON
+const struct solar_os_meshcore_port_v1 *solar_os_meshcore_host_port(void);
+
+static const solar_os_native_meshcore_host_api_v1_t meshcore_host_api = {
+    .abi_version = SOLAR_OS_NATIVE_MESHCORE_HOST_ABI, .struct_size = sizeof(meshcore_host_api),
+    .get_port = solar_os_meshcore_host_port,
+};
+#endif
+
 const void *solar_os_native_meshcore_get_service(const char *name, uint32_t abi, uint32_t minimum)
 {
 #include "generated/native_meshcore_dispatch.inc"

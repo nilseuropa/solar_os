@@ -197,7 +197,8 @@ to have a mapping or an explicit review.
 ## Service boundaries
 
 Git, device flashing, and the model-zoo catalog/installer are application
-implementations. Their backends live in `src/apps/` and belong to `app_git`,
+implementations. Git is available as an installable native app from
+`modules/git`. Their firmware backends live in `src/apps/` and belong to `app_git`,
 `app_flash`, and `app_zoo`; selecting OS services does not select these apps.
 They consume the shared transport, storage, crypto, and inference services.
 

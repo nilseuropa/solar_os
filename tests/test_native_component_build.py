@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from build_native_component import build, load_spec, inputs, symbols
 from generate_flavor_config import load_catalog, load_flavor, generate_cmake
 from solaros_components import load_builtin_components
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 CC = Path.home() / '.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc'
 PREFIX = str(CC)[:-3]
@@ -107,7 +108,7 @@ class NativeComponentBuildTest(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.root = Path(cls.temporary.name)
         cls.validator = cls.root / 'elf-check'
-        subprocess.run(['cc', '-std=c11', '-O2', '-include', 'stdbool.h',
+        subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-O2', '-include', 'stdbool.h',
             '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
             '-I' + str(ROOT / 'src/services'), str(ROOT / 'modules/experimental/tinycc/elf_check.c'),
             str(ROOT / 'src/services/solar_os_native_elf.c'), '-o', str(cls.validator)], check=True)

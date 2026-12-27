@@ -110,6 +110,31 @@ static int net_tcp(solar_os_native_handle_t id,const char *host,uint16_t port,ui
     int result=net_result(state,solar_os_net_session_tcp_connect(state->channels,host,port,timeout,channel));
     solar_os_native_handle_release(id);return result;
 }
+static int net_tcp_begin(solar_os_native_handle_t id, const char *host, uint16_t port,
+    uint32_t flags, uint32_t *channel)
+{
+    const uint32_t options = SOLAR_OS_NATIVE_NET_TCP_NO_DELAY | SOLAR_OS_NATIVE_NET_TCP_KEEPALIVE;
+    if (!channel) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *channel = 0;
+    if (flags & ~options) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    native_net_context_t *state = solar_os_native_handle_acquire(id, SOLAR_OS_NATIVE_HANDLE_NET);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    const int result = net_result(state, solar_os_net_session_tcp_begin(state->channels, host, port,
+        flags & SOLAR_OS_NATIVE_NET_TCP_NO_DELAY, flags & SOLAR_OS_NATIVE_NET_TCP_KEEPALIVE, channel));
+    solar_os_native_handle_release(id);
+    return result;
+}
+
+static int net_tcp_poll(solar_os_native_handle_t id, uint32_t channel, bool *connected)
+{
+    if (!connected) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *connected = false;
+    native_net_context_t *state = solar_os_native_handle_acquire(id, SOLAR_OS_NATIVE_HANDLE_NET);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    const int result = net_result(state, solar_os_net_session_tcp_poll(state->channels, channel, connected));
+    solar_os_native_handle_release(id);
+    return result;
+}
 static int net_tls(solar_os_native_handle_t id, const char *host, uint16_t port,
     uint32_t timeout, uint32_t *channel)
 {
@@ -224,6 +249,7 @@ static const solar_os_native_net_api_v1_t net_api={
     .tcp_connect=net_tcp,.udp_open=net_udp,.websocket_connect=net_websocket,
     .send=net_send,.receive=net_receive,.channel_close=net_channel_close,
     .close_all=net_close_all,.status=net_status,.websocket_opcode_name=net_opcode_name, .tls_connect=net_tls,
+    .tcp_begin = net_tcp_begin, .tcp_poll = net_tcp_poll,
 #endif
 };
 #endif

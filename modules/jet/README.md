@@ -46,8 +46,8 @@ the module deployment pipeline. `module.toml` declares a library module.
 
 The build reuses the private C++ runtime, exception relocation checker and
 linker layout from `modules/espdl`; the installed ESP-DL library is not required.
-All runtime symbols are localized in Jet's ELF. Toolchain GCC 14.2.0 is pinned
-for the exception-frame layout. Allocation, synchronization, time and libc
+All runtime symbols are localized in Jet's ELF. Use GCC 15.2.0 from the SolarOS
+toolchain for its exception-frame layout. Allocation, synchronization, time and libc
 operations use versioned host services. The runtime clears exception TLS after
 each provider call and releases constructors, exception frames and tracked
 allocations on unload. The final ELF imports only the library host and five

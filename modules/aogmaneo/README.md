@@ -47,7 +47,7 @@ Outputs under `.pio/modules/aogmaneo/` are `aogmaneo.library.elf`,
 directory, artifact size, SHA-256 and verified imports. The public C header is
 embedded in the library ELF for the installed `cc` SDK. The private C++ runtime,
 linker layout and exception-frame tools come from `modules/espdl`; the ESP-DL
-library is not a runtime dependency. GCC 14.2.0 is required for this runtime.
+library is not a runtime dependency. Use GCC 15.2.0 from the SolarOS toolchain.
 The builder rejects unsupported imports and relocations.
 
 Once the module is in a compatible signed catalog, install it with

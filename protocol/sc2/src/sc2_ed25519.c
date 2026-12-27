@@ -1,6 +1,6 @@
 /*
  * SC2 portable core: strict Ed25519 on top of the orlp implementation
- * (src/vendor/meshcore/ed25519, zlib licence, used unmodified).
+ * (src/vendor/ed25519, zlib licence, used unmodified).
  *
  * orlp's ed25519_verify only rejects S with the top three bits set. SC2
  * applies the checks libsodium (>= 1.0.16, non-compat build) applies:

@@ -6,6 +6,17 @@
 #define SOLAR_OS_NATIVE_MESSAGE_CLASS_NAME_MAX 16U
 #define SOLAR_OS_NATIVE_MESSAGE_PROFILE_MAX 3072U
 
+/* A signed native library named messaging-<name> advertises this API. Core
+ * calls discover with a temporary lease. Register classes and restore saved
+ * instances here. Discovery can be repeated and must leave transports stopped
+ * if they have not been started separately. */
+#define SOLAR_OS_NATIVE_MESSAGE_PROVIDER_PACKAGE_PREFIX "messaging-"
+#define SOLAR_OS_NATIVE_MESSAGE_PROVIDER_DISCOVERY_ABI 0x4d534701U
+typedef struct {
+    uint32_t abi_version, struct_size;
+    int (*discover)(solar_os_native_handle_t library_lease);
+} solar_os_native_message_provider_discovery_v1_t;
+
 typedef struct {
     int (*create)(void *user, const char *name, int argc, const char *const *argv,
         solar_os_messaging_provider_id_t *id);
@@ -65,4 +76,9 @@ typedef struct {
      * the lease when that resource closes. Removal and detach defer. */
     int (*retain_instance)(solar_os_messaging_provider_id_t id, solar_os_native_handle_t *lease);
     int (*release_instance)(solar_os_native_handle_t lease);
+    /* A discoverable library owns this registration. Call with a live lease.
+     * The class pins the image through shutdown. Shutdown must detach its
+     * instances and close the class to release the pin before unload. */
+    int (*register_library_class)(const solar_os_native_message_class_v1_t *type,
+        solar_os_native_handle_t *registration);
 } solar_os_native_message_provider_api_v1_t;

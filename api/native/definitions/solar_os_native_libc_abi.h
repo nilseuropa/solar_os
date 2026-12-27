@@ -24,4 +24,10 @@ typedef struct {
     double (*scale_double)(double value, int exponent);
     /* Clear a writable region with stores preserved by optimization. */
     void (*explicit_bzero)(void *buffer, size_t size);
+    /* POSIX conversion diagnostics apply to the calling task. Strings
+     * returned by error_name are read-only and owned by the host. */
+    int *(*errno_location)(void);
+    uint32_t (*parse_unsigned)(const char *text, char **end, int base);
+    int (*error_text)(int error, char *out, size_t capacity);
+    const char *(*error_name)(int32_t error);
 } solar_os_native_libc_api_v1_t;

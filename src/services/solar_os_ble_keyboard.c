@@ -1951,7 +1951,7 @@ static void hidh_callback(solar_os_ble_hid_event_type_t id, solar_os_ble_hid_eve
         break;
 
     default:
-        SOLAR_OS_LOGI(TAG, "event %" PRIi32, id);
+        SOLAR_OS_LOGI(TAG, "event %u", (unsigned)id);
         break;
     }
 }

@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -30,7 +31,7 @@ class SshCompletionPolicyTest(unittest.TestCase):
             )
             (path / "test.c").write_text(harness.replace("/* HOSTS_SOURCE */", source))
             subprocess.run([
-                "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra",
                 "-Werror", str(path / "test.c"), "-o", str(path / "test"),
             ], check=True, capture_output=True, text=True)
             subprocess.run([str(path / "test"), str(path / "hosts")], check=True)
@@ -47,7 +48,7 @@ class SshCompletionPolicyTest(unittest.TestCase):
             for ssh in (0, 1):
                 with self.subTest(ssh=ssh):
                     subprocess.run([
-                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-Wno-format-truncation",
                         f"-DSOLAR_OS_PACKAGE_SERVICE_SSH={ssh}",
                         str(path / "test.c"), "-o", str(path / "test"),

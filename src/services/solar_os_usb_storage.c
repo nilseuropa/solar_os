@@ -103,7 +103,7 @@ static int usb_open(void *ctx, const char *name, int flags, int mode)
     (void)ctx; (void)mode;
     lock();
     int fd = -1;
-    char path[SOLAR_OS_STORAGE_PATH_MAX + 4];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX + 4];
     if (!fat_path(name, path, sizeof(path))) goto done;
     for (int i = 0; i < USB_FILES_MAX; ++i) if (!files[i]) { fd = i; break; }
     if (fd < 0) { errno = EMFILE; goto done; }
@@ -231,7 +231,7 @@ static int usb_stat(void *ctx, const char *name, struct stat *st)
 {
     (void)ctx;
     lock();
-    char path[SOLAR_OS_STORAGE_PATH_MAX + 4];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX + 4];
     FILINFO info;
     int result = -1;
     if (fat_path(name, path, sizeof(path))) {
@@ -245,7 +245,7 @@ static int usb_stat(void *ctx, const char *name, struct stat *st)
 static int usb_path_operation(const char *name, bool directory, bool remove)
 {
     lock();
-    char path[SOLAR_OS_STORAGE_PATH_MAX + 4];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX + 4];
     int result = -1;
     if (fat_path(name, path, sizeof(path))) {
         FILINFO info;
@@ -266,7 +266,7 @@ static int usb_rename(void *ctx, const char *source, const char *destination)
 {
     (void)ctx;
     lock();
-    char from[SOLAR_OS_STORAGE_PATH_MAX + 4], to[SOLAR_OS_STORAGE_PATH_MAX + 4];
+    char from[SOLAR_OS_STORAGE_LONG_PATH_MAX + 4], to[SOLAR_OS_STORAGE_LONG_PATH_MAX + 4];
     int result = fat_path(source, from, sizeof(from)) && fat_path(destination, to, sizeof(to)) ?
         fat_error(f_rename(from, to)) : -1;
     unlock(); return result;
@@ -277,7 +277,7 @@ static DIR *usb_opendir(void *ctx, const char *name)
     (void)ctx;
     lock();
     usb_dir_t *dir = NULL;
-    char path[SOLAR_OS_STORAGE_PATH_MAX + 4];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX + 4];
     if (fat_path(name, path, sizeof(path))) {
         dir = solar_os_memory_calloc(1, sizeof(*dir), SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "usb.storage.dir");
         if (!dir) errno = ENOMEM;
@@ -300,7 +300,16 @@ static struct dirent *usb_readdir(void *ctx, DIR *handle)
             errno = 0;
             if (info.fname[0]) {
                 memset(&dir->entry, 0, sizeof(dir->entry));
-                strlcpy(dir->entry.d_name, info.fname, sizeof(dir->entry.d_name));
+                const char *name = info.fname;
+#if FF_USE_LFN
+                if (strlen(name) >= sizeof(dir->entry.d_name)) name = info.altname;
+#endif
+                if (!*name || strlen(name) >= sizeof(dir->entry.d_name)) {
+                    errno = ENAMETOOLONG;
+                    unlock();
+                    return NULL;
+                }
+                strlcpy(dir->entry.d_name, name, sizeof(dir->entry.d_name));
                 dir->entry.d_type = (info.fattrib & AM_DIR) ? DT_DIR : DT_REG;
                 dir->position++; result = &dir->entry;
             }

@@ -8,6 +8,7 @@ import unittest
 
 from PIL import ImageFont
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -30,13 +31,13 @@ class FontGenerationTest(unittest.TestCase):
                 production_functions(terminal, ("terminal_draw_cell",)))
             binary = str(Path(directory) / "bitmap-test")
             subprocess.run([
-                "cc", "-std=c11", "-O2", "-ffunction-sections", "-fdata-sections",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O2", "-ffunction-sections", "-fdata-sections",
                 "-I" + str(component / "src/clib"),
                 "-I" + str(REPOSITORY / "src/services"),
                 "-I" + str(REPOSITORY / "include"),
                 "-I" + directory,
                 str(REPOSITORY / "tests/host/terminal_bitmap_font_test.c"),
-                *sources, "-Wl,--gc-sections", "-o", binary,
+                *sources, *host_section_gc_flags(), "-o", binary,
             ], check=True)
             subprocess.run([binary], check=True)
 

@@ -112,6 +112,15 @@ void solar_os_shell_cmd_servo(solar_os_context_t *ctx, int argc, char **argv)
         ret = solar_os_servo_disable(argv[2], "shell");
     } else if (argc == 3 && strcmp(argv[1], "close") == 0) {
         ret = solar_os_servo_close(argv[2], "shell");
+        if (ret == ESP_ERR_INVALID_STATE) {
+            solar_os_servo_info_t info;
+            if (solar_os_servo_status(argv[2], &info) == ESP_OK &&
+                strcmp(info.owner, SOLAR_OS_SERVO_EXPANSION_OWNER) == 0) {
+                solar_os_shell_io_printf(term, "%s belongs to an expansion. Run 'expansion detach %s' to release its PWM output.\r\n",
+                    info.name, info.name);
+                return;
+            }
+        }
     } else {
         usage(term);
         return;

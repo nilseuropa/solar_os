@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ class StatusBarIconsTest(unittest.TestCase):
             Path(directory, "status_bar_layout.inc").write_text(icons + checks)
             binary = Path(directory) / "status-layout"
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-fsanitize=address,undefined",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-fsanitize=address,undefined",
                 "-fno-omit-frame-pointer", "-ffunction-sections", "-fdata-sections",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(component / "src/clib"), "-I" + directory,
@@ -48,7 +49,7 @@ class StatusBarIconsTest(unittest.TestCase):
                 "-I" + str(ROOT / "include"),
                 "-I" + str(ROOT / "src/services"),
                 str(ROOT / "tests/host/status_bar_layout_test.c"), *sources, *flags,
-                "-Wl,--gc-sections", "-o", str(binary),
+                *host_section_gc_flags(), "-o", str(binary),
             ], check=True)
             preview = os.environ.get("SOLAROS_LAYOUT_PREVIEW")
             if preview:
@@ -110,7 +111,7 @@ int main(void) {
             source = Path(directory) / "icons.c"
             binary = Path(directory) / "icons"
             source.write_text(harness)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             str(source), "-o", str(binary)], check=True)
             preview = subprocess.check_output([str(binary)])
             if os.environ.get("SOLAROS_ICON_PREVIEW"):

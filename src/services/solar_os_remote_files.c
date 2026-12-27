@@ -53,10 +53,10 @@ const char *solar_os_remote_files_error(const solar_os_remote_files_t *session)
         solar_os_sftp_##operation((session)->connection, __VA_ARGS__))
 
 esp_err_t solar_os_remote_files_list(solar_os_remote_files_t *session, const char *path,
-    solar_os_remote_file_entry_fn on_entry, void *user)
+    solar_os_remote_file_entry_fn on_entry, void *user, size_t *omitted)
 {
     if (!session || !session->connection) return ESP_ERR_INVALID_STATE;
-    return FILE_CALL(session, list, path, on_entry, user);
+    return FILE_CALL(session, list, path, on_entry, user, omitted);
 }
 
 esp_err_t solar_os_remote_files_download(solar_os_remote_files_t *session, const char *remote,

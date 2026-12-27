@@ -5,9 +5,13 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "psa/crypto.h"
+#else
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/sha256.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,13 +22,19 @@ extern "C" {
 #define SOLAR_OS_CRYPTO_ECDSA_P256_DER_SIGNATURE_MAX 96
 
 typedef struct {
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    psa_hash_operation_t ctx;
+#else
     mbedtls_sha256_context ctx;
+#endif
     bool started;
 } solar_os_crypto_sha256_t;
 
 typedef struct {
+#if !defined(SOLAR_OS_SDK_PSA_CRYPTO)
     mbedtls_entropy_context entropy;
     mbedtls_ctr_drbg_context ctr_drbg;
+#endif
     bool seeded;
 } solar_os_crypto_rng_t;
 

@@ -23,6 +23,6 @@ SOFTWARE.
 The BIP-39 English word list in src/sc2_wordlist_en.c is from
 trezor/python-mnemonic, MIT licence, Copyright (c) 2013-2016 Pavol Rusnak.
 Vendor crypto compiled into the library is not covered by this licence and
-keeps its own terms: orlp ed25519 (zlib licence, src/vendor/meshcore/ed25519)
+keeps its own terms: orlp ed25519 (zlib licence, src/vendor/ed25519)
 and the WireGuard component crypto (components/wireguard_lwip, see its
 LICENSE and the headers of the refc files).

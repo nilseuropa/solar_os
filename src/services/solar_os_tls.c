@@ -11,6 +11,9 @@
 #include "freertos/task.h"
 #include "mbedtls/ssl.h"
 #include "solar_os_memory.h"
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+#include "psa/crypto.h"
+#endif
 
 #define TLS_HOST_MAX 255U
 #define TLS_TIMEOUT_MAX_MS 60000U
@@ -122,12 +125,14 @@ esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout
     return error;
 }
 
+#if !defined(SOLAR_OS_SDK_PSA_CRYPTO)
 static int tls_random(void *user, unsigned char *bytes, size_t length)
 {
     (void)user;
     esp_fill_random(bytes, length);
     return 0;
 }
+#endif
 
 esp_err_t solar_os_tls_upgrade_socket(int fd, const char *host, uint32_t timeout_ms,
     solar_os_tls_cancel_fn cancel, void *user, solar_os_tls_connection_t **out)
@@ -139,6 +144,12 @@ esp_err_t solar_os_tls_upgrade_socket(int fd, const char *host, uint32_t timeout
         mbedtls_net_free(&socket);
         return ESP_ERR_INVALID_ARG;
     }
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        mbedtls_net_free(&socket);
+        return ESP_FAIL;
+    }
+#endif
     solar_os_tls_connection_t *connection = solar_os_memory_calloc(1U, sizeof(*connection),
         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "tls.connection");
     tls_upgraded_t *upgraded = solar_os_memory_alloc(sizeof(*upgraded),
@@ -159,7 +170,9 @@ esp_err_t solar_os_tls_upgrade_socket(int fd, const char *host, uint32_t timeout
         MBEDTLS_SSL_TRANSPORT_STREAM, MBEDTLS_SSL_PRESET_DEFAULT) == 0 &&
         esp_crt_bundle_attach(&upgraded->config) == ESP_OK) {
         mbedtls_ssl_conf_authmode(&upgraded->config, MBEDTLS_SSL_VERIFY_REQUIRED);
+#if !defined(SOLAR_OS_SDK_PSA_CRYPTO)
         mbedtls_ssl_conf_rng(&upgraded->config, tls_random, NULL);
+#endif
         if (mbedtls_ssl_setup(&upgraded->ssl, &upgraded->config) == 0 &&
             mbedtls_ssl_set_hostname(&upgraded->ssl, host) == 0) {
             mbedtls_ssl_set_bio(&upgraded->ssl, &upgraded->socket,

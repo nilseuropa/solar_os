@@ -108,13 +108,20 @@ command reference](commands.md) for shell conventions and other commands.
 | `robot` | `robot joint servo <joint> <provider> <output> <min-us> <max-us> <min-rad> <max-rad> [freq-hz]` | Bind a calibrated input-shaft servo output. |
 | `robot` | `robot joint command <joint> <target>` | Refresh an joint target in radians/second or radians. |
 | `robot` | `robot joint enable\|disable\|close <joint>` | Activate, stop and release, or destroy an joint; see [Robot joints](robot.md). |
-| `osc` | `osc bindings` | Inspect named outbound OSC bindings and their live source, value, send, and error state. |
-| `osc` | `osc send <host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]` | Send one to eight float32 arguments in one UDP message, once or periodically; Ctrl+C stops. No running OSC job is required. |
-| `osc` | `osc bind <name> stream <stream> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish one scalar stream as OSC float32 values in its native unit. |
-| `osc` | `osc bind <name> stream <event-stream> <address> edge=rising\|falling\|both [rate=hz]` | Publish sampled boolean transitions as OSC int32 `0` or `1`. |
+| `osc` | `osc bindings` | Inspect configured OSC bindings and served and requested runtime subscriptions. |
+| `osc` | `osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]` | Send one to eight float32 arguments in one OSC message over UDP or TCP, once or periodically. Ctrl+C stops. |
+| `osc` | `osc query <[tcp://]host:port> node\|streams\|parameters\|bindings\|subscriptions [name]` | Discover a remote node, live resources, configured bindings and active subscriptions. |
+| `osc` | `osc get <host:port> <path> [--normalized]` or `osc set <host:port> <path> <value> [--normalized]` | Read or set a remote parameter and display its current value. |
+| `osc` | `osc subscribe <host:port> binding <name>` | Create a job-managed subscription to a configured outgoing binding. |
+| `osc` | `osc subscribe <host:port> stream\|parameter\|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change\|always] [edge=rising\|falling\|both]` | Create a job-managed subscription to a readable stream or parameter. |
+| `osc` | `osc subscriptions` or `osc unsubscribe <subscription-id>` | Inspect runtime subscriptions on either device or remove a receiver subscription by local ID. |
+| `osc` | `osc monitor [address]` or `osc hz <address> [window=seconds]` | Inspect incoming messages or measure a topic's received message frequency in a rolling window. |
+| `osc` | `osc bind <name> parameter\|parameter-normalized <path> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish live native or normalized parameter values. |
+| `osc` | `osc bind <name> publisher <stream> <address> [rate=hz] [delta=value] [send=change\|always]` | Publish one scalar stream as OSC float32 values in its native unit. |
+| `osc` | `osc bind <name> publisher <event-stream> <address> edge=rising\|falling\|both [rate=hz]` | Publish sampled boolean transitions as OSC int32 `0` or `1`. |
 | `osc` | `osc bind <name> control <control> <address> [rate=hz] [send=change\|always]` | Publish one normalized named control as an OSC float32 value from `0.0..1.0`. |
-| `osc` | `osc bind <name> receive <scalar-sink> <address> [arg=0..7]` | Map one incoming OSC argument to a scalar sink in its native unit. Several bindings may map one message to multiple streams. See [Open Sound Control](osc.md#incoming-stream-bindings). |
-| `osc` | `osc unbind <name>` or `osc clear` | Remove one outbound binding or all outbound bindings. |
+| `osc` | `osc bind <name> subscriber <scalar-sink> <address> [arg=0..7]` | Map one incoming OSC argument to a scalar sink in its native unit. Several bindings may map one message to multiple streams. See [Open Sound Control](osc.md#incoming-stream-bindings). |
+| `osc` | `osc unbind <name>` or `osc clear` | Remove one configured binding or all configured bindings. |
 | `radio` | `radio` | Open the packet-radio TUI with live status and editable common config. |
 | `radio` | `radio scan [name]` | Open the graphical `rfscan` app when included in the firmware. |
 | `radio` | `radio status\|list` | List packet radios registered by expansion drivers. |
@@ -125,25 +132,6 @@ command reference](commands.md) for shell conventions and other commands.
 | `radio` | `radio profile apply <radio> <profile>` | Apply one complete profile to a radio, restoring the prior config if application fails. |
 | `radio` | `radio profile save <radio> <profile>` | Save or replace a user profile from the radio's complete current config. |
 | `radio` | `radio profile remove <profile>` | Remove a user profile. Built-in profiles are read-only. |
-| `meshcore` | `meshcore status` | Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state. |
-| `meshcore` | `meshcore identity show\|generate\|import\|export` | Inspect or explicitly manage the private MeshCore identity. |
-| `meshcore` | `meshcore name [name]` | Show or set the MeshCore-specific advertised name. |
-| `meshcore` | `meshcore advert zero\|flood` | Queue a local or explicitly network-wide advert. |
-| `meshcore` | `meshcore channel list\|add\|remove\|public` | Join public hashtag channels or manage bounded shared-key groups while the job is stopped. |
-| `meshcore` | `meshcore stream list` or `meshcore stream status [port]` | Inspect trusted peer-bound virtual serial ports carried by encrypted MeshCore direct packets. |
-| `meshcore` | `meshcore stream create <port> <trusted-endpoint-id>` | Register a reliable MeshCore virtual serial port for one exact trusted endpoint. Configure both peers. |
-| `meshcore` | `meshcore stream remove <port>` | Remove an unclaimed MeshCore virtual serial port. |
-| `reticulum` | `reticulum status` | Show Reticulum identity, destination, the TCP server and LoRa radio in use, frame, announce, exception, and stack counters. |
-| `reticulum` | `reticulum identity show\|generate\|import\|export` | Inspect or explicitly manage the private Reticulum identity. |
-| `reticulum` | `reticulum announce` | Announce the SolarOS destination to the connected Reticulum network. |
-| `reticulum` | `reticulum announces` | List announces heard from other Reticulum destinations. |
-| `reticulum` | `reticulum lxmf status [instance]` | Show each LXMF instance's delivery destination, the number of new peers learned from announces, and message counters. |
-| `reticulum` | `reticulum lxmf announce [instance]` | Announce each LXMF instance's delivery destination so peers can reach it. |
-| `reticulum` | `reticulum lxmf open <destination-hex>` | Start a conversation with a peer on the first LXMF instance; `messages query` names the instance. |
-| `reticulum` | `reticulum lxmf identity generate <instance> [--force]` | Give an LXMF instance a new identity, and so a new address; replacing one that works takes `--force` with the instance disconnected. |
-| `reticulum` | `reticulum lxmf sync [instance]` | Collect the messages the propagation node holds for each LXMF instance. |
-| `reticulum` | `reticulum lxmf propagation [node <destination-hex>\|auto\|none]` | Show or set the propagation node every LXMF instance uses. None is the default; `auto` sends through the nearest heard but collects from it only when asked. |
-| `reticulum` | `reticulum lxmf propagation interval <minutes>\|off` | Set how often messages are collected unasked from the propagation node set. |
 | `radio` | `radio state <name> [sleep\|standby\|rx\|tx]` | Show or change radio operating state. |
 | `radio` | `radio send <name> <text\|byte...>` | Send one packet. |
 | `radio` | `radio recv <name> [timeout-ms]` | Receive one packet and print metadata plus payload. |

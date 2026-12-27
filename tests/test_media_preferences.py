@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +20,7 @@ class MediaPreferencesTest(unittest.TestCase):
             Path(directory, "media_player_preference_controls.inc").write_text(helpers)
             binary = Path(directory) / "preferences"
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 f"-I{ROOT / 'tests/host/media_preferences_stubs'}", f"-I{ROOT / 'tests/host'}",

@@ -211,6 +211,8 @@ sdkconfig_default_files = tuple(sorted(project_dir.glob("sdkconfig.defaults*")))
 partition_files = tuple(sorted(project_dir.glob("partitions*.csv")))
 tracked_files = (
     flavor_file,
+    project_dir / "platformio.ini",
+    project_dir / "CMakeLists.txt",
     project_dir / "version.txt",
     project_dir / "packages" / "solar_os_packages.toml",
     project_dir / "scripts" / "generate_flavor_config.py",
@@ -233,6 +235,7 @@ tracked_files = (
     project_dir / "scripts" / "generate_board_profile.py",
     project_dir / "scripts" / "solaros_board_manifest.py",
     project_dir / "src" / "CMakeLists.txt",
+    project_dir / "src" / "idf_component.yml",
     # PlatformIO checks the main CMake files but can reuse stale component include paths.
     *sorted((project_dir / "components").glob("*/CMakeLists.txt")),
     project_dir / "src" / "services" / "solar_os_board_caps.h",
@@ -279,6 +282,8 @@ if previous != stamp and (previous or (build_dir / "CMakeCache.txt").exists()):
         build_dir / "cmake_install.cmake",
         build_dir / "memory.ld",
         build_dir / "sections.ld",
+        # pioarduino reads this list back without filtering it again.
+        build_dir / "ldgen_libraries_pio",
         build_dir / "esp-idf" / "esp_system" / "ld" / "memory.ld.in",
         build_dir / "esp-idf" / "esp_system" / "ld" / "sections.ld.in",
         build_dir / "CMakeFiles",

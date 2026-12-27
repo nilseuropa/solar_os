@@ -24,6 +24,7 @@ class HimaxHx6538Test(unittest.TestCase):
 #include <assert.h>
 #include <string.h>
 #include "solar_os_expansion.h"
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *to, const char *from, size_t size) {
     size_t n = strlen(from); if (size) { size_t copy = n < size - 1 ? n : size - 1;
     memcpy(to, from, copy); to[copy] = 0; } return n;

@@ -11,6 +11,7 @@
 #define SOLAR_OS_SERVO_OWNER_MAX 24U
 #define SOLAR_OS_SERVO_FREQ_DEFAULT_HZ 50U
 #define SOLAR_OS_SERVO_FREQ_MAX_HZ 1000U
+#define SOLAR_OS_SERVO_EXPANSION_OWNER "expansion"
 
 typedef struct {
     solar_os_pwm_output_t output;
@@ -41,6 +42,9 @@ esp_err_t solar_os_servo_open(const char *name, const char *owner,
 /* Component-owned servo: expose command observation, retain owner-only input. */
 esp_err_t solar_os_servo_open_private(const char *name, const char *owner,
                                       const solar_os_servo_config_t *config);
+/* A native expansion already owns its GPIO under name. Its servo is publicly
+ * controllable while the expansion owns its lifecycle. */
+esp_err_t solar_os_servo_open_expansion(const char *name, const solar_os_servo_config_t *config);
 size_t solar_os_servo_count(void);
 bool solar_os_servo_get(size_t index, solar_os_servo_info_t *info);
 esp_err_t solar_os_servo_status(const char *name, solar_os_servo_info_t *info);

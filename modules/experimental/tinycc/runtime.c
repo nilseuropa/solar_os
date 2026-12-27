@@ -101,7 +101,7 @@ void solar_os_cc_checkpoint(void)
     if (request->cancel && request->cancel(request->cancel_user))
         fail(SOLAR_OS_NATIVE_ERROR_TIMEOUT, "compilation cancelled");
     int64_t now = clock_api->now_us();
-    if (now - began >= (int64_t)(request->timeout_ms ? request->timeout_ms : 2000) * 1000)
+    if (now - began >= (int64_t)(request->timeout_ms ? request->timeout_ms : SOLAR_OS_CC_TIMEOUT_DEFAULT_MS) * 1000)
         fail(SOLAR_OS_NATIVE_ERROR_TIMEOUT, "compiler time limit exceeded");
     if (now - yielded >= 1000) { clock_api->sleep_ms(1); yielded = now; }
 }
@@ -420,7 +420,7 @@ static int compile(const solar_os_cc_request_v1_t *input, void *output, uint32_t
         !output || !capacity || capacity > SOLAR_OS_CC_OUTPUT_MAX ||
         !messages || !message_bytes || message_bytes > 4096 ||
         (input->heap_limit && (input->heap_limit < 65536 || input->heap_limit > SOLAR_OS_CC_HEAP_MAX)) ||
-        input->timeout_ms > 20000 || (input->entry && bounded_length(input->entry, 64) >= 64))
+        input->timeout_ms > SOLAR_OS_CC_TIMEOUT_MAX_MS || (input->entry && bounded_length(input->entry, 64) >= 64))
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     if ((input->source_name && bounded_length(input->source_name, 160) >= 160) || input->include_count > 8 ||
         (input->include_count && !input->include_paths)) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;

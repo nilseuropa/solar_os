@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +39,7 @@ void solar_os_task_note_managed_result(const char *, size_t, int,
             }
             for name, contents in support.items():
                 (stage / name).write_text(contents)
-            flags = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", f"-I{stage}", f"-I{host / 'mqtt_stubs'}",
+            flags = ["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", f"-I{stage}", f"-I{host / 'mqtt_stubs'}",
                      f"-I{host / 'hid_stubs'}", f"-I{host}", f"-I{ROOT / 'include'}", f"-I{ROOT / 'src'}",
                      f"-I{services}"]
             subprocess.run([*flags, "-DSOLAR_OS_PACKAGE_SERVICE_MQTT=0", "-fsyntax-only",

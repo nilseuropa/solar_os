@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +21,7 @@ class TuiDisplayViewportTest(unittest.TestCase):
 #include <assert.h>
 #include <string.h>
 #include "solar_os_tui.h"
+#include "solar_os_tui_cells.h"
 
 #define TUI_SHADOW_INVALID UINT32_MAX
 static uint32_t panel[9][32];
@@ -52,6 +54,12 @@ static esp_err_t tui_emit_codepoint(solar_os_tui_t *tui, uint32_t cp)
     assert(row < physical_rows && col < physical_cols);
     panel[row][col++] = cp;
     return ESP_OK;
+}
+static esp_err_t tui_emit_cell(solar_os_tui_t *tui, size_t index, size_t remaining, size_t *span)
+{
+    (void)remaining;
+    *span = 1;
+    return tui_emit_codepoint(tui, tui->front_codepoints[index]);
 }
 ''' + functions + r'''
 void solar_os_tui_refresh(solar_os_tui_t *tui) { assert(tui_refresh_diff(tui) == ESP_OK); }
@@ -107,8 +115,8 @@ int main(void)
             source_path.write_text(fixture)
             binary = path / "viewport"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "src/shell"),
                 "-idirafter", str(ROOT / "include"), str(source_path), "-o", str(binary),

@@ -7,7 +7,6 @@
 #include "solar_os_memory.h"
 #include "solar_os_rgb565.h"
 #include "tft_ili9341.h"
-#define portMAX_DELAY 0xffffffffU
 #define TAG "test"
 const u8g2_cb_t u8g2_cb_r0 = {0}, u8g2_cb_r1 = {0},
     u8g2_cb_r2 = {0}, u8g2_cb_r3 = {0};
@@ -42,7 +41,7 @@ static esp_err_t ili9341_set_window(tft_ili9341_t *d,
 static esp_err_t ili9341_cmd(tft_ili9341_t *d, uint8_t cmd)
 { (void)d; assert(cmd == 0x2c); return ESP_OK; }
 static esp_err_t gpio_set_level(int pin, unsigned level)
-{ (void)pin; assert(level == 1); return ESP_OK; }
+{ assert(pin >= 0 && level == 1); return ESP_OK; }
 static esp_err_t spi_device_queue_trans(spi_device_handle_t device, spi_transaction_t *t, unsigned wait)
 {
     (void)device; (void)wait; assert(queue_count < 2 && t->rxlength == 0);
@@ -57,6 +56,22 @@ static esp_err_t spi_device_get_trans_result(spi_device_handle_t device, spi_tra
     memcpy(sent + sent_bytes, (*out)->tx_buffer, bytes); sent_bytes += bytes;
     queued[0] = queued[1]; --queue_count; return ESP_OK;
 }
+static esp_err_t esp_lcd_panel_io_tx_color(esp_lcd_panel_io_handle_t io, int command,
+                                          const void *data, size_t length)
+{
+    assert(io != NULL && command == -1 && queue_count < 2);
+    static spi_transaction_t transfers[2];
+    spi_transaction_t *transfer = &transfers[submitted % 2];
+    *transfer = (spi_transaction_t){.length = length * 8, .tx_buffer = data};
+    return spi_device_queue_trans(NULL, transfer, portMAX_DELAY);
+}
+static void wait_i80(SemaphoreHandle_t ready, unsigned wait)
+{
+    assert(ready != NULL);
+    spi_transaction_t *completed = NULL;
+    assert(spi_device_get_trans_result(NULL, &completed, wait) == ESP_OK);
+}
+#define xSemaphoreTake wait_i80
 /* FUNCTIONS */
 static uint16_t color(unsigned row, unsigned col) { return (uint16_t)(0x1234U + row * 921U + col * 227U); }
 static void render(tft_ili9341_t *display, const void *ctx, uint16_t row, uint16_t width, uint8_t *out)
@@ -202,17 +217,25 @@ int main(void)
     for (unsigned p = 0; p < 65536; ++p) { uint8_t want[3]; expected(p, want); assert(!memcmp(all + p*3, want, 3)); }
     for (unsigned p = 0; p < 8; ++p) assert(all[65536*3+p] == 0xa5);
     ili9488_expand_rgb565(all, 0); free(all);
-    for (unsigned rgb666 = 0; rgb666 <= 1; ++rgb666) {
+    for (unsigned transport = 0; transport < 3; ++transport) {
+        const bool rgb666 = transport == 1;
         for (unsigned width = 1; width <= 17; width += 2) {
-            tft_ili9341_t d = {.config = {.ili9488 = rgb666}};
+            const solar_os_display_rect_t area = {0, 0, width, 9};
+            tft_ili9341_t d = {.config = {.ili9488 = rgb666, .width = width, .height = 9}};
+            StaticSemaphore_t semaphore = 0;
+            if (transport == 2) {
+                d.i80_io = &d;
+                d.i80_transfers_done = &semaphore;
+                d.config.dc_pin = -1; /* GPIO writes belong to the panel IO. */
+            }
             d.line_buffer_size = width * (rgb666 ? 3 : 2) * 4;
             d.line_buffer = malloc(d.line_buffer_size + 4);
             d.line_buffer_alt = malloc(d.line_buffer_size + 4);
             assert(d.line_buffer && d.line_buffer_alt);
             memset(d.line_buffer + d.line_buffer_size, 0xa5, 4);
             memset(d.line_buffer_alt + d.line_buffer_size, 0xa5, 4);
-            sent_bytes = queue_count = submitted = fail_at = 0;
-            assert(ili9341_transmit_rendered_lines(&d, width, 9, render, NULL) == ESP_OK);
+            reset_trace();
+            assert(ili9341_present_window(&d, area, render, NULL) == ESP_OK);
             assert(sent_bytes == width * 9 * (rgb666 ? 3 : 2) && submitted == 3 && !queue_count);
             for (unsigned row = 0; row < 9; ++row) for (unsigned col = 0; col < width; ++col) {
                 uint8_t want[3]; expected(color(row, col), want);
@@ -228,7 +251,7 @@ int main(void)
             }
             for (fail_at = 1; fail_at <= 3; ++fail_at) {
                 sent_bytes = queue_count = submitted = 0;
-                assert(ili9341_transmit_rendered_lines(&d, width, 9, render, NULL) == ESP_FAIL);
+                assert(ili9341_present_window(&d, area, render, NULL) == ESP_FAIL);
                 assert(!queue_count);
             }
             free(d.line_buffer); free(d.line_buffer_alt);
@@ -240,5 +263,5 @@ int main(void)
     assert(ili9341_from_u8x8(&second.u8g2.u8x8) == &second);
     assert(first.u8g2.u8x8.user_ptr == (void *)1);
     check_changed_regions();
-    puts("ILI9488: RGB666 conversion, DMA bands, changed pixels, recovery and independent panel contexts passed");
+    puts("TFT: RGB565 on SPI and i80, RGB666 conversion, DMA bands, changed pixels, recovery and independent contexts passed");
 }

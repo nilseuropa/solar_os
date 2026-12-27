@@ -17,6 +17,7 @@
 #include "esp_transport_ws.h"
 #include "freertos/FreeRTOS.h"
 #include "lwip/inet.h"
+#include "lwip/tcp.h"
 #include "solar_os_network.h"
 #include "solar_os_tls.h"
 
@@ -28,6 +29,7 @@ typedef struct {
     solar_os_net_channel_kind_t kind;
     uint32_t generation;
     bool open;
+    bool tcp_connecting;
     int fd;
     union {
         esp_transport_handle_t transport;
@@ -209,6 +211,7 @@ static solar_os_net_channel_t *net_reserve_channel(solar_os_net_session_t *sessi
 
     solar_os_net_channel_t *channel = &session->channels[index];
     channel->kind = kind;
+    channel->tcp_connecting = false;
     channel->fd = -1;
     channel->transport = NULL;
     channel->parent_transport = NULL;
@@ -309,20 +312,15 @@ void solar_os_net_session_destroy(solar_os_net_session_t *session)
     free(session);
 }
 
-esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *session,
-                                           const char *host,
-                                           uint16_t port,
-                                           uint32_t timeout_ms,
-                                           uint32_t *out_handle)
+esp_err_t solar_os_net_session_tcp_begin(solar_os_net_session_t *session,
+    const char *host, uint16_t port, bool no_delay, bool keepalive, uint32_t *out_handle)
 {
-    esp_err_t err = net_validate_timeout(timeout_ms);
-    if (err != ESP_OK || session == NULL || out_handle == NULL) {
-        return err != ESP_OK ? err : ESP_ERR_INVALID_ARG;
-    }
+    if (session == NULL || out_handle == NULL) return ESP_ERR_INVALID_ARG;
+    *out_handle = 0;
+    esp_err_t err;
     if ((err = net_require_ip()) != ESP_OK || net_cancelled(session)) {
         return err != ESP_OK ? err : ESP_ERR_INVALID_STATE;
     }
-    const int64_t deadline_us = net_deadline(timeout_ms);
     struct sockaddr_in address;
     if ((err = net_resolve_ipv4(host, port, &address)) != ESP_OK) {
         return err;
@@ -331,9 +329,8 @@ esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *session,
         return ESP_ERR_INVALID_STATE;
     }
 
-    solar_os_net_channel_t *channel = net_reserve_channel(session,
-                                                          SOLAR_OS_NET_CHANNEL_TCP,
-                                                          out_handle);
+    uint32_t handle;
+    solar_os_net_channel_t *channel = net_reserve_channel(session, SOLAR_OS_NET_CHANNEL_TCP, &handle);
     if (channel == NULL) {
         return ESP_ERR_NO_MEM;
     }
@@ -344,7 +341,15 @@ esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *session,
         return err;
     }
 
-    int connected = connect(channel->fd,
+    const int enabled = 1;
+    if ((no_delay && setsockopt(channel->fd, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled)) < 0) ||
+        (keepalive && setsockopt(channel->fd, SOL_SOCKET, SO_KEEPALIVE, &enabled, sizeof(enabled)) < 0)) {
+        err = net_errno_error(errno);
+        net_release_channel(channel);
+        return err;
+    }
+
+    const int connected = connect(channel->fd,
                             (const struct sockaddr *)&address,
                             sizeof(address));
     if (connected < 0 && errno != EINPROGRESS) {
@@ -352,25 +357,54 @@ esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *session,
         net_release_channel(channel);
         return err;
     }
-    if (connected < 0) {
-        const int remaining = net_remaining_ms(deadline_us);
-        const int ready = net_wait_fd(session,
-                                      channel->fd,
-                                      true,
-                                      remaining > 0 ? (uint32_t)remaining : 0U);
-        if (ready != 1) {
-            err = net_wait_error(ready);
-            net_release_channel(channel);
-            return err;
-        }
+    channel->tcp_connecting = connected < 0;
+    *out_handle = handle;
+    return ESP_OK;
+}
+
+static esp_err_t net_tcp_check(solar_os_net_session_t *session,
+    solar_os_net_channel_t *channel, uint32_t timeout_ms, bool *connected)
+{
+    *connected = false;
+    if (net_cancelled(session)) return ESP_ERR_INVALID_STATE;
+    if (channel->tcp_connecting) {
+        const int ready = net_wait_fd(session, channel->fd, true, timeout_ms);
+        if (ready <= 0) return ready == 0 ? ESP_OK : net_wait_error(ready);
         int socket_error = 0;
         socklen_t error_len = sizeof(socket_error);
         if (getsockopt(channel->fd, SOL_SOCKET, SO_ERROR, &socket_error, &error_len) != 0 ||
             socket_error != 0) {
-            err = net_errno_error(socket_error != 0 ? socket_error : errno);
-            net_release_channel(channel);
-            return err;
+            return net_errno_error(socket_error != 0 ? socket_error : errno);
         }
+        channel->tcp_connecting = false;
+    }
+    *connected = true;
+    return ESP_OK;
+}
+
+esp_err_t solar_os_net_session_tcp_poll(solar_os_net_session_t *session, uint32_t handle, bool *connected)
+{
+    solar_os_net_channel_t *channel = net_find_channel(session, handle, SOLAR_OS_NET_CHANNEL_TCP);
+    if (!channel || !connected) return ESP_ERR_INVALID_ARG;
+    return net_tcp_check(session, channel, 0, connected);
+}
+
+esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *session, const char *host,
+    uint16_t port, uint32_t timeout_ms, uint32_t *out_handle)
+{
+    const esp_err_t valid = net_validate_timeout(timeout_ms);
+    if (valid != ESP_OK || !out_handle) return ESP_ERR_INVALID_ARG;
+    const int64_t deadline_us = net_deadline(timeout_ms);
+    esp_err_t result = solar_os_net_session_tcp_begin(session, host, port, false, false, out_handle);
+    if (result != ESP_OK) return result;
+    solar_os_net_channel_t *channel = net_find_channel(session, *out_handle, SOLAR_OS_NET_CHANNEL_TCP);
+    const int remaining = net_remaining_ms(deadline_us);
+    bool connected;
+    result = net_tcp_check(session, channel, remaining, &connected);
+    if (result != ESP_OK || !connected) {
+        net_release_channel(channel);
+        *out_handle = 0;
+        return result != ESP_OK ? result : ESP_ERR_TIMEOUT;
     }
     return ESP_OK;
 }
@@ -556,6 +590,7 @@ esp_err_t solar_os_net_session_tcp_send(solar_os_net_session_t *session,
         (err = net_validate_transfer(data, data_len, SOLAR_OS_NET_MAX_TRANSFER_BYTES)) != ESP_OK) {
         return channel == NULL ? ESP_ERR_INVALID_ARG : err;
     }
+    if (channel->tcp_connecting) return ESP_ERR_INVALID_STATE;
     size_t offset = 0;
     const int64_t deadline_us = net_deadline(timeout_ms);
     while (offset < data_len) {
@@ -695,6 +730,7 @@ esp_err_t solar_os_net_session_tcp_receive(solar_os_net_session_t *session,
     if (channel == NULL || err != ESP_OK) {
         return channel == NULL ? ESP_ERR_INVALID_ARG : err;
     }
+    if (channel->tcp_connecting) return ESP_ERR_INVALID_STATE;
     const int ready = net_wait_fd(session, channel->fd, false, timeout_ms);
     if (ready == 0) {
         result->timed_out = true;

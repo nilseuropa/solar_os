@@ -124,11 +124,11 @@ static int browser_info(solar_os_native_handle_t id, solar_os_native_storage_bro
     *out = (solar_os_native_storage_browser_info_v1_t){
         .count = solar_os_storage_browser_count(browser), .cursor = solar_os_storage_browser_cursor(browser),
     };
-    _Static_assert(sizeof(out->path) == SOLAR_OS_STORAGE_PATH_MAX, "storage browser path capacity");
     const char *path = solar_os_storage_browser_path(browser);
-    memcpy(out->path, path, strlen(path) + 1U);
+    const size_t bytes = strlen(path) + 1U;
+    if (bytes <= sizeof(out->path)) memcpy(out->path, path, bytes);
     solar_os_native_handle_release(id);
-    return SOLAR_OS_NATIVE_OK;
+    return bytes <= sizeof(out->path) ? SOLAR_OS_NATIVE_OK : SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
 }
 
 static int browser_entry(solar_os_native_handle_t id, size_t index, solar_os_storage_browser_entry_t *out)
@@ -136,9 +136,21 @@ static int browser_entry(solar_os_native_handle_t id, size_t index, solar_os_sto
     if (!out) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     const solar_os_storage_browser_t *browser = browser_acquire(id);
     if (!browser) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
-    const bool found = solar_os_storage_browser_entry(browser, index, out);
+    solar_os_storage_browser_item_t item;
+    int result = SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    if (solar_os_storage_browser_item(browser, index, &item)) {
+        const size_t bytes = strlen(item.name) + 1U;
+        result = SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+        if (bytes <= sizeof(out->name)) {
+            *out = (solar_os_storage_browser_entry_t){
+                .size = item.size, .is_directory = item.is_directory, .is_parent = item.is_parent,
+            };
+            memcpy(out->name, item.name, bytes);
+            result = SOLAR_OS_NATIVE_OK;
+        }
+    }
     solar_os_native_handle_release(id);
-    return found ? SOLAR_OS_NATIVE_OK : SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    return result;
 }
 
 static int browser_move(solar_os_native_handle_t id, int offset)

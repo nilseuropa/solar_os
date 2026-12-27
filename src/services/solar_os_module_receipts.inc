@@ -10,12 +10,12 @@ static esp_err_t module_receipt_path(solar_os_module_type_t type, const char *id
     return err == ESP_OK ? solar_os_storage_sibling_path(elf, ".json", path, length) : err;
 }
 
-esp_err_t solar_os_module_package_receipt(solar_os_module_type_t type,
-                                         const char *id,
-                                         solar_os_module_receipt_t *receipt)
+static esp_err_t module_receipt_read(solar_os_module_type_t type, const char *id,
+    solar_os_module_receipt_t *receipt, char *bundle_owner)
 {
     if (!receipt) return ESP_ERR_INVALID_ARG;
     memset(receipt, 0, sizeof(*receipt));
+    if (bundle_owner) bundle_owner[0] = '\0';
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     solar_os_storage_metadata_t metadata;
     esp_err_t err = module_receipt_path(type, id, path, sizeof(path));
@@ -60,15 +60,27 @@ esp_err_t solar_os_module_package_receipt(solar_os_module_type_t type,
                 if (!strcmp(dep->id, receipt->dependencies[j].id)) err = ESP_ERR_INVALID_RESPONSE;
         }
         if (err == ESP_OK) receipt->dependency_count = count;
+        if (err == ESP_OK && bundle_owner && solar_os_json_path_get(root, "bundle_owner") &&
+            (solar_os_json_get_path_string(root, "bundle_owner", bundle_owner,
+                 SOLAR_OS_MODULE_PACKAGE_ID_MAX) != ESP_OK || !module_name_valid(bundle_owner)))
+            err = ESP_ERR_INVALID_RESPONSE;
     }
     solar_os_json_free(doc);
     solar_os_memory_free(body);
     if (err != ESP_OK) memset(receipt, 0, sizeof(*receipt));
+    if (err != ESP_OK && bundle_owner) bundle_owner[0] = '\0';
     return err;
 }
 
+esp_err_t solar_os_module_package_receipt(solar_os_module_type_t type, const char *id,
+    solar_os_module_receipt_t *receipt)
+{
+    return module_receipt_read(type, id, receipt, NULL);
+}
+
 static esp_err_t module_publish_install(const solar_os_module_package_t *package,
-    const char *staged, const char *active, const char *backup, bool stage_only)
+    const char *staged, const char *active, const char *backup, bool stage_only,
+    const char *bundle_owner)
 {
     char paths[3][SOLAR_OS_STORAGE_PATH_MAX];
     esp_err_t err = module_receipt_path(package->type, package->id, paths[0], sizeof(paths[0]));
@@ -92,10 +104,13 @@ static esp_err_t module_publish_install(const solar_os_module_package_t *package
             package->dependencies[i].id, package->dependencies[i].version);
         length += written > 0 ? (size_t)written : MODULE_RECEIPT_MAX_BYTES;
     }
-    if (length + 2U >= MODULE_RECEIPT_MAX_BYTES) err = ESP_ERR_INVALID_SIZE;
+    if (length >= MODULE_RECEIPT_MAX_BYTES) err = ESP_ERR_INVALID_SIZE;
     else {
-        memcpy(body + length, "]}", 2U);
-        err = solar_os_storage_write_file(paths[1], body, length + 2U, false);
+        written = bundle_owner && bundle_owner[0] ?
+            snprintf(body + length, MODULE_RECEIPT_MAX_BYTES - length, "],\"bundle_owner\":\"%s\"}", bundle_owner) :
+            snprintf(body + length, MODULE_RECEIPT_MAX_BYTES - length, "]}");
+        if (written < 0 || (size_t)written >= MODULE_RECEIPT_MAX_BYTES - length) err = ESP_ERR_INVALID_SIZE;
+        else err = solar_os_storage_write_file(paths[1], body, length + (size_t)written, false);
         if (err == ESP_OK && !stage_only) {
             const solar_os_storage_replacement_t items[] = {
                 {staged, active, backup}, {paths[1], paths[0], paths[2]},

@@ -19,13 +19,13 @@ typedef struct {
 static unsigned starts, destroys, finishes, pauses;
 static bool decoder_live, save_failed, directory_selected;
 static size_t saved_count;
-static solar_os_m3u_entry_t saved_entries[SOLAR_OS_MEDIA_PLAYLIST_CAPACITY];
+static solar_os_m3u_item_t saved_entries[SOLAR_OS_MEDIA_PLAYLIST_CAPACITY];
 struct solar_os_storage_browser { size_t cursor; };
 static struct solar_os_storage_browser browser;
 static mpeg_player_t decoder;
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
-int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->argc; }
-const char *solar_os_context_argv(const solar_os_context_t *ctx, int i) { return ctx->argv[i]; }
+int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->launch_arguments.argc; }
+const char *solar_os_context_argv(const solar_os_context_t *ctx, int i) { return solar_os_arguments_get(&ctx->launch_arguments, i); }
 void solar_os_context_set_graphics_active(solar_os_context_t *ctx, bool active) { ctx->graphics_active = active; }
 void solar_os_context_finish(solar_os_context_t *ctx, int code, const char *message)
 { (void)ctx; (void)code; (void)message; finishes++; }
@@ -90,6 +90,13 @@ const void *solar_os_native_media_widgets_get_service(const char *name, uint32_t
     return &media_ui;
 }
 
+void solar_os_m3u_display_item(const solar_os_m3u_item_t *item, solar_os_m3u_entry_t *entry)
+{
+    snprintf(entry->path, sizeof(entry->path), "%s", item->path);
+    snprintf(entry->title, sizeof(entry->title), "%s", item->title);
+    entry->duration = item->duration;
+}
+
 bool solar_os_m3u_path(const char *path) { return path && strstr(path, ".m3u") != NULL; }
 esp_err_t solar_os_media_playlist_open(solar_os_media_playlist_t *list, solar_os_media_playlist_kind_t kind,
     const char *argument, size_t *selected)
@@ -103,7 +110,9 @@ esp_err_t solar_os_media_playlist_add(solar_os_media_playlist_t *list, const cha
     if (save_failed) return ESP_FAIL;
     assert(list->count < SOLAR_OS_MEDIA_PLAYLIST_CAPACITY);
     *index = list->count++;
-    snprintf(list->entries[*index].path, sizeof(list->entries[*index].path), "%s", path);
+    static char saved_paths[SOLAR_OS_MEDIA_PLAYLIST_CAPACITY][SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    snprintf(saved_paths[*index], sizeof(saved_paths[*index]), "%s", path);
+    list->entries[*index].path = saved_paths[*index];
     saved_count = list->count; return ESP_OK;
 }
 esp_err_t solar_os_media_playlist_import(solar_os_media_playlist_t *list, const char *path)
@@ -133,7 +142,7 @@ esp_err_t solar_os_storage_browser_activate(solar_os_storage_browser_t *b, char 
 static void empty_launch_and_add_test(void)
 {
     vplay_state_t state = {0}; vplay_state_storage = &state;
-    solar_os_context_t ctx = {.argc = 1, .gfx = (solar_os_gfx_t *)1};
+    solar_os_context_t ctx = {.launch_arguments.argc = 1, .gfx = (solar_os_gfx_t *)1};
     starts = destroys = finishes = 0; decoder_live = false; saved_count = 0;
     mock_media_preferences[SOLAR_OS_MEDIA_VPLAY].volume = 73;
     assert(vplay_start(&ctx) == ESP_OK);
@@ -169,7 +178,7 @@ int main(void)
 {
     vplay_state_t state = {0}; vplay_state_storage = &state;
     state.media_ui = &media_ui;
-    solar_os_m3u_entry_t entries[3] = {
+    solar_os_m3u_item_t entries[3] = {
         {.path = "/one.mpg", .title = "One"}, {.path = "/two.mpg", .title = "Two"},
         {.path = "/three.mpg", .title = "Three"},
     };

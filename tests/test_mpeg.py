@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,8 +68,8 @@ class MpegTest(unittest.TestCase):
             binary = tmp / "mpeg_test"
             files.append(no_pts_path)
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-sanitize-recover=all", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_MPEG=1", f"-I{ROOT / 'include'}",
                 f"-I{ROOT / 'tests/host'}", f"-I{ROOT / 'src'}",
                 f"-I{ROOT / 'src/services'}", f"-I{ROOT / 'components/pl_mpeg'}",

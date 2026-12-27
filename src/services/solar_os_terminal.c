@@ -1,3 +1,4 @@
+#include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_terminal_internal.h"
 
 #include <ctype.h>
@@ -13,6 +14,7 @@
 #include "solar_os_fonts.h"
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
+#include "solar_os_terminal_cells.h"
 #include "solar_os_terminal_geometry.h"
 #include "solar_os_terminal_preferences.h"
 #include "solar_os_terminal_text_sizes.h"
@@ -383,15 +385,6 @@ static bool terminal_is_printable(char ch)
     return isprint(value) || value >= 0xa0;
 }
 
-static bool terminal_is_combining_codepoint(uint32_t codepoint)
-{
-    return (codepoint >= 0x0300 && codepoint <= 0x036f) ||
-        (codepoint >= 0x1ab0 && codepoint <= 0x1aff) ||
-        (codepoint >= 0x1dc0 && codepoint <= 0x1dff) ||
-        (codepoint >= 0x20d0 && codepoint <= 0x20ff) ||
-        (codepoint >= 0xfe20 && codepoint <= 0xfe2f);
-}
-
 static bool terminal_is_printable_codepoint(uint32_t codepoint)
 {
     return (codepoint >= 0x20 && codepoint <= 0x7e) ||
@@ -401,7 +394,7 @@ static bool terminal_is_printable_codepoint(uint32_t codepoint)
 
 static solar_os_terminal_cell_t terminal_cell_for_codepoint(uint32_t codepoint)
 {
-    if (terminal_is_combining_codepoint(codepoint)) {
+    if (solar_os_terminal_ignores_combining_codepoint(codepoint)) {
         return 0;
     }
     if (codepoint > 0xffff) {
@@ -1192,55 +1185,36 @@ void solar_os_terminal_put_char(solar_os_terminal_t *terminal, char ch)
 
 void solar_os_terminal_utf8_reset(solar_os_terminal_t *terminal)
 {
-    if (terminal == NULL) {
-        return;
-    }
-
-    terminal->utf8_codepoint = 0;
-    terminal->utf8_remaining = 0;
-}
-
-static void terminal_utf8_emit_replacement(solar_os_terminal_t *terminal)
-{
-    solar_os_terminal_put_codepoint(terminal, '?');
+    if (terminal) terminal->utf8_length = 0;
 }
 
 void solar_os_terminal_put_utf8_byte(solar_os_terminal_t *terminal, uint8_t byte)
 {
-    if (terminal == NULL) {
-        return;
-    }
+    if (!terminal) return;
 
-    if (terminal->utf8_remaining == 0) {
-        if ((byte & 0x80) == 0) {
+    if (terminal->utf8_length && (byte & 0xc0U) != 0x80U) {
+        terminal->utf8_length = 0;
+        solar_os_terminal_put_codepoint(terminal, '?');
+    }
+    if (!terminal->utf8_length) {
+        if (byte < 0x80U) {
             solar_os_terminal_put_char(terminal, (char)byte);
-        } else if ((byte & 0xe0) == 0xc0) {
-            terminal->utf8_codepoint = byte & 0x1f;
-            terminal->utf8_remaining = 1;
-        } else if ((byte & 0xf0) == 0xe0) {
-            terminal->utf8_codepoint = byte & 0x0f;
-            terminal->utf8_remaining = 2;
-        } else if ((byte & 0xf8) == 0xf0) {
-            terminal->utf8_codepoint = byte & 0x07;
-            terminal->utf8_remaining = 3;
-        } else {
-            terminal_utf8_emit_replacement(terminal);
+            return;
         }
-        return;
+        terminal->utf8_expected = solar_os_ui_utf8_sequence_length(byte);
+        if (!terminal->utf8_expected) {
+            solar_os_terminal_put_codepoint(terminal, '?');
+            return;
+        }
     }
 
-    if ((byte & 0xc0) != 0x80) {
-        solar_os_terminal_utf8_reset(terminal);
-        terminal_utf8_emit_replacement(terminal);
-        solar_os_terminal_put_utf8_byte(terminal, byte);
-        return;
-    }
-
-    terminal->utf8_codepoint = (terminal->utf8_codepoint << 6) | (byte & 0x3f);
-    terminal->utf8_remaining--;
-    if (terminal->utf8_remaining == 0) {
-        solar_os_terminal_put_codepoint(terminal, terminal->utf8_codepoint);
-        terminal->utf8_codepoint = 0;
+    terminal->utf8_bytes[terminal->utf8_length++] = (char)byte;
+    if (terminal->utf8_length == terminal->utf8_expected) {
+        uint32_t codepoint;
+        const size_t decoded = solar_os_ui_utf8_decode_checked(
+            terminal->utf8_bytes, terminal->utf8_length, &codepoint);
+        terminal->utf8_length = 0;
+        solar_os_terminal_put_codepoint(terminal, decoded ? codepoint : '?');
     }
 }
 
@@ -2713,7 +2687,7 @@ static void terminal_draw_status_bar(solar_os_terminal_t *terminal, u8g2_t *u8g2
     u8g2_SetFontPosBaseline(u8g2);
 
     char time_text[6];
-    if (status->time_valid) {
+    if (status->time_valid && status->hour < 24 && status->minute < 60) {
         snprintf(time_text,
                  sizeof(time_text),
                  "%02u:%02u",

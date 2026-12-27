@@ -119,18 +119,18 @@ static bool stream_driver_valid(const solar_os_stream_driver_t *driver)
                            sizeof(driver->info.format), true) ||
         !stream_text_valid(driver->info.summary,
                            sizeof(driver->info.summary), false) ||
-        driver->info.type > SOLAR_OS_STREAM_TYPE_VIDEO ||
+        driver->info.type > SOLAR_OS_STREAM_TYPE_RECORD ||
         driver->info.direction > SOLAR_OS_STREAM_DIRECTION_DUPLEX ||
         driver->info.sharing > SOLAR_OS_STREAM_SHARING_MIXED) {
         return false;
     }
     if (stream_direction_can_read(driver->info.direction) &&
         driver->read == NULL && driver->read_scalar == NULL && driver->read_scalar_sample == NULL &&
-        driver->read_csv == NULL && driver->acquire_frame == NULL) {
+        driver->read_csv == NULL && driver->acquire_frame == NULL && !driver->read_record) {
         return false;
     }
     if (stream_direction_can_write(driver->info.direction) &&
-        driver->write == NULL) {
+        driver->write == NULL && !driver->write_record) {
         return false;
     }
     if (driver->info.has_scalar_range &&
@@ -158,6 +158,20 @@ static bool stream_driver_valid(const solar_os_stream_driver_t *driver)
          driver->info.video.width == 0U || driver->info.video.height == 0U ||
          driver->acquire_frame == NULL || driver->release_frame == NULL)) {
         return false;
+    }
+    if (driver->info.type == SOLAR_OS_STREAM_TYPE_RECORD || driver->record_schema) {
+        const solar_os_stream_record_schema_t *schema = driver->record_schema;
+        if (!schema || !schema->count || schema->count > SOLAR_OS_STREAM_RECORD_FIELDS_MAX ||
+            (stream_direction_can_read(driver->info.direction) && !driver->read_record) ||
+            (stream_direction_can_write(driver->info.direction) && !driver->write_record)) return false;
+        for (size_t i = 0; i < schema->count; ++i) {
+            const solar_os_stream_record_field_t *field = &schema->fields[i];
+            if (!stream_text_valid(field->name, sizeof(field->name), true) ||
+                !stream_text_valid(field->unit, sizeof(field->unit), false) ||
+                (field->type != 'f' && field->type != 'i')) return false;
+            for (size_t j = 0; j < i; ++j)
+                if (!strcmp(field->name, schema->fields[j].name)) return false;
+        }
     }
     return true;
 }
@@ -360,6 +374,7 @@ const char *solar_os_stream_type_name(solar_os_stream_type_t type)
     case SOLAR_OS_STREAM_TYPE_BYTES: return "bytes";
     case SOLAR_OS_STREAM_TYPE_AUDIO: return "audio";
     case SOLAR_OS_STREAM_TYPE_VIDEO: return "video";
+    case SOLAR_OS_STREAM_TYPE_RECORD: return "record";
     default: return "unknown";
     }
 }
@@ -967,6 +982,170 @@ esp_err_t solar_os_stream_read_scalar_sample(solar_os_stream_handle_t *handle,
         stream_unlock();
     }
     return err;
+}
+
+esp_err_t solar_os_stream_record_schema(const char *id, solar_os_stream_record_schema_t *schema)
+{
+    if (!stream_text_valid(id, SOLAR_OS_STREAM_ID_MAX, true) || !schema) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = stream_ensure_init();
+    if (err != ESP_OK) return err;
+    stream_lock();
+    int index = stream_find_locked(id);
+    if (index < 0) err = ESP_ERR_NOT_FOUND;
+    else if (!streams[index].driver.record_schema) err = ESP_ERR_NOT_SUPPORTED;
+    else *schema = *streams[index].driver.record_schema;
+    stream_unlock();
+    return err;
+}
+
+static bool record_valid(const solar_os_stream_record_schema_t *schema,
+                         const solar_os_stream_record_t *record, bool complete)
+{
+    uint32_t mask = (1u << schema->count) - 1u;
+    if ((record->valid & ~mask) || (complete && record->valid != mask)) return false;
+    for (size_t i = 0; i < schema->count; ++i)
+        if ((record->valid & (1u << i)) && schema->fields[i].type == 'f' &&
+            !isfinite(record->values[i].real)) return false;
+    return true;
+}
+
+esp_err_t solar_os_stream_read_record(const char *id, const solar_os_stream_read_options_t *options,
+                                      solar_os_stream_record_t *record)
+{
+    if (!stream_text_valid(id, SOLAR_OS_STREAM_ID_MAX, true) || !record) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = stream_ensure_init();
+    if (err != ESP_OK) return err;
+    stream_lock();
+    int index = stream_find_locked(id);
+    if (index < 0) { stream_unlock(); return ESP_ERR_NOT_FOUND; }
+    stream_entry_t *entry = &streams[index];
+    solar_os_stream_read_record_fn callback = entry->driver.read_record;
+    if (!callback || !stream_direction_can_read(entry->driver.info.direction)) {
+        stream_unlock(); return ESP_ERR_NOT_SUPPORTED;
+    }
+    entry->observers++;
+    void *user = entry->driver.user;
+    const solar_os_stream_record_schema_t *schema = entry->driver.record_schema;
+    stream_unlock();
+    memset(record, 0, sizeof(*record));
+    err = callback(user, options, record);
+    if (err == ESP_OK && !record_valid(schema, record, false)) err = ESP_ERR_INVALID_RESPONSE;
+    stream_lock();
+    entry->observers--;
+    if (err == ESP_OK) entry->read_units++;
+    stream_unlock();
+    return err;
+}
+
+esp_err_t solar_os_stream_write_record(solar_os_stream_handle_t *handle, const solar_os_stream_record_t *record)
+{
+    if (!record) return ESP_ERR_INVALID_ARG;
+    esp_err_t err = stream_ensure_init();
+    if (err != ESP_OK) return err;
+    stream_entry_t *entry = NULL;
+    void *user = NULL;
+    solar_os_stream_write_record_fn callback = NULL;
+    stream_lock();
+    err = stream_get_callbacks(handle, &entry, &user);
+    if (err == ESP_OK) {
+        callback = entry->driver.write_record;
+        if (!callback || !stream_direction_can_write(handle->direction)) err = ESP_ERR_NOT_SUPPORTED;
+        else if (!record_valid(entry->driver.record_schema, record, true)) err = ESP_ERR_INVALID_ARG;
+    }
+    stream_unlock();
+    if (err != ESP_OK) return err;
+    err = callback(user, handle, record);
+    if (err == ESP_OK) {
+        stream_lock();
+        if (entry->registered && entry->generation == handle->generation) entry->written_units++;
+        stream_unlock();
+    }
+    return err;
+}
+
+#define STREAM_COMPOSITION_MAX 4
+typedef struct {
+    char id[SOLAR_OS_STREAM_ID_MAX];
+    solar_os_stream_record_schema_t schema;
+    char sources[SOLAR_OS_STREAM_RECORD_FIELDS_MAX][SOLAR_OS_STREAM_ID_MAX];
+} stream_composition_t;
+static EXT_RAM_BSS_ATTR stream_composition_t compositions[STREAM_COMPOSITION_MAX];
+static StaticSemaphore_t composition_storage;
+static SemaphoreHandle_t composition_mutex;
+
+static void composition_lock(void)
+{
+    portENTER_CRITICAL(&streams_init_lock);
+    if(!composition_mutex)composition_mutex=xSemaphoreCreateMutexStatic(&composition_storage);
+    portEXIT_CRITICAL(&streams_init_lock);
+    xSemaphoreTake(composition_mutex,portMAX_DELAY);
+}
+
+static esp_err_t composition_read(void *user,const solar_os_stream_read_options_t *options,solar_os_stream_record_t *record)
+{
+    const stream_composition_t *c=user;
+    for(unsigned i=0;i<c->schema.count;++i) {
+        solar_os_stream_scalar_sample_t sample;
+        esp_err_t err=solar_os_stream_observe_scalar_sample(c->sources[i],options,&sample);
+        if(err==ESP_ERR_NOT_SUPPORTED) {
+            solar_os_stream_handle_t handle=SOLAR_OS_STREAM_HANDLE_INIT;
+            const solar_os_stream_open_options_t open={.direction=SOLAR_OS_STREAM_DIRECTION_SOURCE};
+            err=solar_os_stream_open_typed(c->sources[i],"composition",SOLAR_OS_STREAM_TYPE_SCALAR,&open,&handle);
+            if(err==ESP_OK) {
+                err=solar_os_stream_read_scalar_sample(&handle,options,&sample);
+                if(err==ESP_ERR_NOT_SUPPORTED)err=solar_os_stream_read_scalar(&handle,options,&sample.value);
+                solar_os_stream_close(&handle);
+            }
+        }
+        if(err==ESP_OK && isfinite(sample.value)) {record->values[i].real=sample.value;record->valid|=1u<<i;}
+    }
+    /* Different sources are sampled in sequence; this is composition time. */
+    record->timestamp_us=solar_os_time_uptime_ms()*1000;
+    return ESP_OK;
+}
+
+esp_err_t solar_os_stream_compose(const char *id,size_t count,const char *const *fields,const char *const *sources)
+{
+    if(!stream_text_valid(id,SOLAR_OS_STREAM_ID_MAX,true) || !count || count>SOLAR_OS_STREAM_RECORD_FIELDS_MAX ||
+       !fields || !sources)return ESP_ERR_INVALID_ARG;
+    composition_lock();stream_composition_t *c=NULL;
+    for(unsigned i=0;i<STREAM_COMPOSITION_MAX;++i)if(!compositions[i].id[0]) {c=&compositions[i];break;}
+    if(!c) {xSemaphoreGive(composition_mutex);return ESP_ERR_NO_MEM;}
+    memset(c,0,sizeof(*c));c->schema.count=count;
+    esp_err_t err=ESP_OK;
+    for(unsigned i=0;i<count && err==ESP_OK;++i) {
+        solar_os_stream_info_t info;
+        if(!stream_text_valid(fields[i],SOLAR_OS_STREAM_RECORD_FIELD_NAME_MAX,true) ||
+           !stream_text_valid(sources[i],SOLAR_OS_STREAM_ID_MAX,true) || !strcmp(id,sources[i])) {err=ESP_ERR_INVALID_ARG;break;}
+        err=solar_os_stream_get_info(sources[i],&info);
+        if(err!=ESP_OK)break;
+        if(info.type!=SOLAR_OS_STREAM_TYPE_SCALAR || info.direction==SOLAR_OS_STREAM_DIRECTION_SINK) {err=ESP_ERR_NOT_SUPPORTED;break;}
+        strlcpy(c->sources[i],sources[i],sizeof(c->sources[i]));
+        strlcpy(c->schema.fields[i].name,fields[i],sizeof(c->schema.fields[i].name));
+        strlcpy(c->schema.fields[i].unit,info.unit,sizeof(c->schema.fields[i].unit));c->schema.fields[i].type='f';
+    }
+    if(err==ESP_OK) {
+        solar_os_stream_driver_t driver={.info={.provider="composition",.format="record-v1",.summary="user-composed scalar fields",
+            .type=SOLAR_OS_STREAM_TYPE_RECORD,.direction=SOLAR_OS_STREAM_DIRECTION_SOURCE,.sharing=SOLAR_OS_STREAM_SHARING_SHARED},
+            .record_schema=&c->schema,.read_record=composition_read,.user=c};
+        strlcpy(driver.info.id,id,sizeof(driver.info.id));strlcpy(c->id,id,sizeof(c->id));
+        err=solar_os_stream_register(&driver);
+    }
+    if(err!=ESP_OK)memset(c,0,sizeof(*c));
+    xSemaphoreGive(composition_mutex);return err;
+}
+
+esp_err_t solar_os_stream_uncompose(const char *id)
+{
+    if(!stream_text_valid(id,SOLAR_OS_STREAM_ID_MAX,true))return ESP_ERR_INVALID_ARG;
+    composition_lock();esp_err_t err=ESP_ERR_NOT_FOUND;
+    for(unsigned i=0;i<STREAM_COMPOSITION_MAX;++i)if(!strcmp(compositions[i].id,id)) {
+        const void *owner=&compositions[i];
+        err=solar_os_stream_unregister_many_owned(&id,&owner,1);
+        if(err==ESP_OK)memset(&compositions[i],0,sizeof(compositions[i]));
+        break;
+    }
+    xSemaphoreGive(composition_mutex);return err;
 }
 
 esp_err_t solar_os_stream_read_csv(solar_os_stream_handle_t *handle,

@@ -56,6 +56,56 @@ static int module_catalog_index(const solar_os_module_catalog_t *catalog, const 
     return -1;
 }
 
+static esp_err_t module_parse_bundles(solar_os_module_catalog_t *catalog,
+    const solar_os_json_value_t *modules, uint32_t schema)
+{
+    for (size_t i = 0; i < catalog->count; i++) {
+        const solar_os_json_value_t *members = solar_os_json_path_get(
+            solar_os_json_array_get(modules, i), "bundle_members");
+        if (!members) continue;
+        if (schema < 4U || !solar_os_json_is_array(members)) return ESP_ERR_INVALID_RESPONSE;
+        const size_t count = solar_os_json_array_size(members);
+        if (!count || count >= catalog->count) return ESP_ERR_INVALID_SIZE;
+        for (size_t j = 0; j < count; j++) {
+            const solar_os_json_value_t *member = solar_os_json_array_get(members, j);
+            solar_os_module_dependency_t pin;
+            if (solar_os_json_get_path_string(member, "id", pin.id, sizeof(pin.id)) != ESP_OK ||
+                solar_os_json_get_path_string(member, "version", pin.version, sizeof(pin.version)) != ESP_OK)
+                return ESP_ERR_INVALID_RESPONSE;
+            const int index = module_catalog_index(catalog, pin.id);
+            if (index < 0 || (size_t)index == i || catalog->bundle_owner[index] ||
+                catalog->packages[index].type == SOLAR_OS_MODULE_TYPE_LIBRARY ||
+                strcmp(catalog->packages[index].version, pin.version))
+                return ESP_ERR_INVALID_RESPONSE;
+            catalog->bundle_owner[index] = (uint16_t)(i + 1U);
+        }
+    }
+    for (size_t i = 0; i < catalog->count; i++) {
+        const uint16_t owner = catalog->bundle_owner[i];
+        if (owner && catalog->bundle_owner[owner - 1U]) return ESP_ERR_INVALID_RESPONSE;
+    }
+    return ESP_OK;
+}
+
+static size_t module_bundle_root(const solar_os_module_catalog_t *catalog, size_t index)
+{
+    return catalog->bundle_owner[index] ? (size_t)catalog->bundle_owner[index] - 1U : index;
+}
+
+static bool module_has_bundle_members(const solar_os_module_catalog_t *catalog, size_t index)
+{
+    for (size_t i = 0; i < catalog->count; i++)
+        if (catalog->bundle_owner[i] == index + 1U) return true;
+    return false;
+}
+
+static const char *module_bundle_owner_id(const solar_os_module_catalog_t *catalog, size_t index)
+{
+    const uint16_t owner = catalog->bundle_owner[index];
+    if (owner) return catalog->packages[owner - 1U].id;
+    return module_has_bundle_members(catalog, index) ? catalog->packages[index].id : "";
+}
+
 #define MODULE_DEPENDENCY_DEPTH_MAX 32U
 
 static bool module_component_matches(const solar_os_component_t *component,
@@ -140,6 +190,11 @@ static esp_err_t module_plan_visit_ex(module_dependency_plan_t *plan, size_t ind
         esp_err_t err = module_plan_dependency(plan, dep->id, dep->version, depth + 1);
         if (err != ESP_OK) return err;
     }
+    for (size_t i = 0; i < plan->catalog->count; i++) {
+        if (plan->catalog->bundle_owner[i] != index + 1U) continue;
+        esp_err_t err = module_plan_visit_ex(plan, i, depth + 1U);
+        if (err != ESP_OK) return err;
+    }
     plan->state[index] = 2U;
     plan->order[(*plan->count)++] = index;
     return ESP_OK;
@@ -150,7 +205,7 @@ static esp_err_t module_plan_visit(const solar_os_module_catalog_t *catalog, siz
                                    uint8_t *state, uint8_t *order, size_t *count)
 {
     module_dependency_plan_t plan = {.catalog = catalog, .state = state, .order = order, .count = count};
-    return module_plan_visit_ex(&plan, index, 0);
+    return module_plan_visit_ex(&plan, module_bundle_root(catalog, index), 0);
 }
 
 static bool module_dependency_compatible(const solar_os_module_catalog_t *catalog,
@@ -198,10 +253,20 @@ static esp_err_t module_catalog_requirements(solar_os_module_catalog_t *catalog)
         if (err != ESP_OK) return err;
     }
     for (size_t i = 0; i < count; ++i) {
-        solar_os_module_package_t *package = &catalog->packages[order[i]];
+        const size_t index = order[i];
+        solar_os_module_package_t *package = &catalog->packages[index];
         for (size_t d = 0; d < package->dependency_count && package->compatible; ++d) {
             package->compatible = module_dependency_compatible(catalog, package->dependencies[d].id,
                 package->dependencies[d].version, 0, package->incompatibility, sizeof(package->incompatibility));
+        }
+        for (size_t j = 0; j < count && package->compatible; j++) {
+            const size_t child = order[j];
+            if (catalog->bundle_owner[child] == index + 1U && !catalog->packages[child].compatible) {
+                package->compatible = false;
+                snprintf(package->incompatibility, sizeof(package->incompatibility),
+                         "bundle member %.30s: %.45s", catalog->packages[child].id,
+                         catalog->packages[child].incompatibility);
+            }
         }
     }
     return ESP_OK;

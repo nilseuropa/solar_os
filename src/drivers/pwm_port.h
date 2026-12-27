@@ -19,6 +19,7 @@ typedef struct {
     uint8_t duty_percent;
     bool enabled;
     bool reserved;
+    uint8_t frequency_group;
     uint8_t resolution_bits;
     uint32_t pulse_width_us;
 } pwm_port_status_t;

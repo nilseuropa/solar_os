@@ -33,6 +33,11 @@ esp_err_t solar_os_jobs_unregister_dynamic(const char *id, const solar_os_job_t 
     registered_job = NULL;
     return ESP_OK;
 }
+const char *esp_err_to_name(esp_err_t error) { (void)error; return "host error"; }
+solar_os_shell_io_t *solar_os_context_shell_io(solar_os_context_t *ctx)
+{ return ctx ? ctx->shell_io : NULL; }
+esp_err_t solar_os_shell_io_write_len(solar_os_shell_io_t *io, const char *text, size_t length)
+{ (void)io; (void)text; (void)length; return ESP_ERR_NOT_SUPPORTED; }
 int64_t esp_timer_get_time(void) { return 1234567; }
 #include "system_core_providers.inc"
 static esp_err_t output(const char *text, size_t size, void *user)

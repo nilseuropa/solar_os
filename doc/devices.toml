@@ -276,7 +276,7 @@ storage = "microSD over SPI."
 connectivity = "Wi-Fi, BLE, CH340K USB-to-UART console, and LR1110 LoRa through the lr11xx driver as radio0; the default radio profile uses 915 MHz and a 3.3 V TCXO."
 power = "Battery voltage monitoring through ADC."
 sensors = "PCF8563 RTC; ATGM336H or BM72A GNSS over NMEA."
-expansion = "I2C, SPI, UART, GPIO, ADC, and PWM."
+expansion = "No general-purpose expansion connector."
 notes = "GNSS starts powered off; use `gnss power on`. The default profile uses the v1.0 active-low GNSS enable rail; v1.1 requires `active = 1` on `gnss0`."
 
 [devices.t_deck_plus]
@@ -289,6 +289,36 @@ power = "Battery voltage monitoring through ADC."
 sensors = "Factory L76K or MIA-M10Q GNSS receiver over NMEA UART; no onboard NFC reader."
 expansion = "Grove connector; its GPIO43/GPIO44 UART signals are shared with onboard GNSS."
 notes = "The GNSS receiver has no independent power control. Releasing its software UART claim does not electrically disconnect the receiver."
+
+[devices.t_deck_max]
+display = "240×320 UC8253 portrait e-paper with PWM frontlight."
+keyboard = "Backlit TCA8418 keyboard with navigation chords; CST66xx-family capacitive touch."
+sound = "ES8311 speaker output and microphone capture; DRV2605 haptics."
+storage = "microSD over SPI; 16 MB flash and 8 MB quad PSRAM."
+connectivity = "Wi-Fi, BLE, native USB CDC, SX1262 LoRa, and A7682E LTE IPv4 PPP."
+power = "BQ27220 battery gauge and SY6970 charger; BOOT button wakes the device."
+sensors = "MIA-M10Q GNSS and BHI260AP IMU."
+expansion = "No general-purpose expansion connector."
+notes = "The modem starts powered off; use modem power on modem0 and configure your SIM's APN. GNSS power is controlled separately."
+
+[devices.seeed_xiao_robot]
+display = "Headless; no built-in display."
+keyboard = "KEY button; USB serial console or BLE keyboard."
+sound = "No built-in audio."
+storage = "Internal flash storage."
+connectivity = "Wi-Fi, BLE, native USB Serial/JTAG, and Grove UART."
+sensors = "LSM6DS3TR-C IMU; two quadrature encoder inputs."
+expansion = "Two GC9112 motor outputs, four PWM servo connections, two shared Grove I2C connectors, Grove UART, and RGB LED output."
+notes = "Motor outputs start coasting and servo signals start disabled. Use the board-specific motor and servo endpoints."
+
+[devices.lilygo_t_hmi]
+display = "320×240 ST7789 LCD over 8-bit Intel 8080 with PWM brightness."
+keyboard = "XPT2046 resistive touch and on-screen keyboard."
+sound = "Board audio is unconfigured."
+storage = "16 MB flash, 8 MB PSRAM, and microSD over one-bit SDMMC."
+connectivity = "Wi-Fi, BLE, USB Serial/JTAG, and UART0 on Grove3."
+power = "Battery voltage through ADC. Short press of ON/OFF requests shutdown."
+expansion = "Grove1 exposes GPIO15 and GPIO16. Grove2 exposes GPIO17 and GPIO18."
 
 [devices.waveshare_esp32_s3_sim7670g_4g]
 display = "Headless; no primary display."

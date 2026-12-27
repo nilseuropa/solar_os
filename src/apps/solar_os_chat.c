@@ -30,6 +30,7 @@
 #include "solar_os_terminal.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
+#include "solar_os_utf8.h"
 
 #define CHAT_APP_SYSTEM_CHANNEL "system"
 #define CHAT_APP_CHANNEL_COUNT 33
@@ -119,9 +120,7 @@ typedef struct {
     char filter_class[16];
     solar_os_conversation_id_t initial_conversation_id;
     char *input;
-    size_t input_len;
-    size_t input_cursor;
-    size_t input_view_offset;
+    solar_os_tui_input_state_t input_state;
     char *history_draft;
     char (*history)[CHAT_APP_INPUT_MAX];
     size_t history_count;
@@ -161,11 +160,6 @@ typedef struct {
 static chat_app_state_t *chat_app_state;
 #define chat_app (*chat_app_state)
 static void *chat_app_calloc(size_t count, size_t size);
-
-static bool chat_printable(uint8_t ch)
-{
-    return isprint(ch) || ch >= 0xa0;
-}
 
 static const char *chat_current_channel_name(void)
 {
@@ -259,9 +253,7 @@ static void chat_set_input(const char *text)
         return;
     }
     strlcpy(chat_app.input, text != NULL ? text : "", CHAT_APP_INPUT_MAX);
-    chat_app.input_len = strlen(chat_app.input);
-    chat_app.input_cursor = chat_app.input_len;
-    chat_app.input_view_offset = 0;
+    chat_app.input_state = (solar_os_tui_input_state_t){.cursor = strlen(chat_app.input)};
     chat_app.redraw = true;
 }
 
@@ -329,91 +321,22 @@ static void chat_history_next(void)
     chat_set_input(chat_app.history_draft != NULL ? chat_app.history_draft : "");
 }
 
-static size_t chat_utf8_char_len(const char *text)
-{
-    if (text == NULL || text[0] == '\0') {
-        return 0;
-    }
-
-    const unsigned char ch = (unsigned char)text[0];
-    if (ch < 0x80U) {
-        return 1;
-    }
-    if ((ch & 0xe0U) == 0xc0U &&
-        text[1] != '\0' &&
-        (text[1] & 0xc0U) == 0x80U) {
-        return 2;
-    }
-    if ((ch & 0xf0U) == 0xe0U &&
-        text[1] != '\0' &&
-        text[2] != '\0' &&
-        (text[1] & 0xc0U) == 0x80U &&
-        (text[2] & 0xc0U) == 0x80U) {
-        return 3;
-    }
-    if ((ch & 0xf8U) == 0xf0U &&
-        text[1] != '\0' &&
-        text[2] != '\0' &&
-        text[3] != '\0' &&
-        (text[1] & 0xc0U) == 0x80U &&
-        (text[2] & 0xc0U) == 0x80U &&
-        (text[3] & 0xc0U) == 0x80U) {
-        return 4;
-    }
-    return 1;
-}
-
-static size_t chat_utf8_width(const char *text)
-{
-    size_t width = 0;
-    if (text == NULL) {
-        return 0;
-    }
-
-    for (size_t i = 0; text[i] != '\0';) {
-        const size_t char_len = chat_utf8_char_len(text + i);
-        if (char_len == 0) {
-            break;
-        }
-        i += char_len;
-        width++;
-    }
-    return width;
-}
-
-static size_t chat_take_columns(const char *text,
-                                size_t max_cols,
-                                size_t max_bytes,
-                                size_t *cols_taken)
+static size_t chat_take_columns(const char *text, size_t max_cols,
+                                size_t max_bytes, size_t *cols_taken)
 {
     size_t bytes = 0;
     size_t cols = 0;
-
-    if (text == NULL || max_cols == 0 || max_bytes == 0) {
-        if (cols_taken != NULL) {
-            *cols_taken = 0;
-        }
-        return 0;
+    const size_t length = text ? strlen(text) : 0;
+    while (bytes < length) {
+        const size_t next = solar_os_utf8_grapheme_next(text, length, bytes);
+        if (next > max_bytes) break;
+        const size_t span = solar_os_tui_text_columns(&chat_app.tui, text, bytes, next);
+        if (span > max_cols - cols) break;
+        bytes = next;
+        cols += span;
     }
-
-    while (text[bytes] != '\0' && cols < max_cols) {
-        const size_t char_len = chat_utf8_char_len(text + bytes);
-        if (char_len == 0 || bytes + char_len > max_bytes) {
-            break;
-        }
-        bytes += char_len;
-        cols++;
-    }
-
-    if (cols_taken != NULL) {
-        *cols_taken = cols;
-    }
+    if (cols_taken != NULL) *cols_taken = cols;
     return bytes;
-}
-
-static size_t chat_safe_clip_len(const char *text, size_t max_cols, size_t max_bytes)
-{
-    return chat_take_columns(text, max_cols, max_bytes, NULL);
 }
 
 static uint8_t chat_add_system_channel(void)
@@ -767,7 +690,7 @@ static void chat_make_user_prefix(const char *from,
         return;
     }
 
-    const size_t from_cols = chat_utf8_width(from);
+    const size_t from_cols = solar_os_tui_text_columns(&chat_app.tui, from, 0, strlen(from));
     if (from_cols + 2U <= width) {
         snprintf(prefix, prefix_len, "%s: ", from);
         if (emphasis_bytes != NULL) {
@@ -905,30 +828,8 @@ static void chat_line_append(char *line,
 
 static void chat_scan_word(const char *text, size_t *word_bytes, size_t *word_cols)
 {
-    size_t bytes = 0;
-    size_t cols = 0;
-
-    if (text != NULL) {
-        while (text[bytes] != '\0' &&
-               text[bytes] != '\n' &&
-               text[bytes] != '\r' &&
-               text[bytes] != ' ' &&
-               text[bytes] != '\t') {
-            const size_t char_len = chat_utf8_char_len(text + bytes);
-            if (char_len == 0) {
-                break;
-            }
-            bytes += char_len;
-            cols++;
-        }
-    }
-
-    if (word_bytes != NULL) {
-        *word_bytes = bytes;
-    }
-    if (word_cols != NULL) {
-        *word_cols = cols;
-    }
+    *word_bytes = strcspn(text, "\r\n \t");
+    *word_cols = solar_os_tui_text_columns(&chat_app.tui, text, 0, *word_bytes);
 }
 
 static size_t chat_emit_wrapped_message(const chat_app_message_t *message,
@@ -993,7 +894,7 @@ static size_t chat_emit_wrapped_message(const chat_app_message_t *message,
         size_t word_bytes = 0;
         size_t word_cols = 0;
         chat_scan_word(text, &word_bytes, &word_cols);
-        if (word_bytes == 0 || word_cols == 0) {
+        if (word_bytes == 0) {
             text++;
             continue;
         }
@@ -1001,11 +902,12 @@ static size_t chat_emit_wrapped_message(const chat_app_message_t *message,
         const char *word = text;
         size_t remaining_bytes = word_bytes;
         size_t remaining_cols = word_cols;
-        while (remaining_cols > 0) {
+        while (remaining_bytes > 0) {
             const size_t room_cols = line_cols < width ? width - line_cols : 0;
             const size_t space_cols = has_text ? 1U : 0U;
 
-            if (remaining_cols + space_cols <= room_cols) {
+            if (remaining_cols + space_cols <= room_cols &&
+                remaining_bytes + space_cols < sizeof(line) - line_bytes) {
                 if (has_text) {
                     chat_line_append(line,
                                      sizeof(line),
@@ -1033,10 +935,18 @@ static size_t chat_emit_wrapped_message(const chat_app_message_t *message,
                 size_t taken_cols = 0;
                 const size_t taken_bytes = chat_take_columns(word,
                                                             room_cols,
-                                                            sizeof(line) - line_bytes - 1U,
+                                                            remaining_bytes < sizeof(line) - line_bytes - 1U ?
+                                                                remaining_bytes : sizeof(line) - line_bytes - 1U,
                                                             &taken_cols);
-                if (taken_bytes == 0 || taken_cols == 0) {
-                    break;
+                if (taken_bytes == 0 && line_bytes == 0) {
+                    /* Use a replacement if a cluster cannot fit even on an empty row. */
+                    const size_t skipped = solar_os_utf8_grapheme_next(word, remaining_bytes, 0);
+                    const size_t skipped_cols =
+                        solar_os_tui_text_columns(&chat_app.tui, word, 0, skipped);
+                    chat_line_append(line, sizeof(line), &line_bytes, &line_cols, "?", 1, 1);
+                    word += skipped;
+                    remaining_bytes -= skipped;
+                    remaining_cols -= skipped_cols;
                 }
                 chat_line_append(line,
                                  sizeof(line),
@@ -1049,7 +959,7 @@ static size_t chat_emit_wrapped_message(const chat_app_message_t *message,
                 word += taken_bytes;
                 remaining_bytes -= taken_bytes;
                 remaining_cols -= taken_cols;
-                if (remaining_cols == 0) {
+                if (remaining_bytes == 0) {
                     break;
                 }
             }
@@ -1432,32 +1342,10 @@ static void chat_draw_input(size_t rows, size_t cols, chat_message_layout_t layo
                 "TAB channels  ENTER send  /help commands  ESC exits");
     }
 
-    const size_t input_width = cols > 2U ? cols - 2U : 0U;
-    if (chat_app.input_cursor < chat_app.input_view_offset) {
-        chat_app.input_view_offset = chat_app.input_cursor;
+    if (chat_app.input != NULL) {
+        solar_os_tui_draw_input(&chat_app.tui, input_row, 0, cols, "> ",
+                                chat_app.input, &chat_app.input_state, SOLAR_OS_TUI_ATTR_NORMAL);
     }
-    if (input_width > 0U &&
-        chat_app.input_cursor >= chat_app.input_view_offset + input_width) {
-        chat_app.input_view_offset = chat_app.input_cursor - input_width + 1U;
-    }
-
-    solar_os_tui_fill(&chat_app.tui, input_row, 0, 1, cols, ' ', SOLAR_OS_TUI_ATTR_NORMAL);
-    solar_os_tui_addstr(&chat_app.tui, input_row, 0, "> ", SOLAR_OS_TUI_ATTR_NORMAL);
-    if (cols > 2U && chat_app.input != NULL && chat_app.input[chat_app.input_view_offset] != '\0') {
-        char visible[CHAT_APP_LINE_MAX];
-        const size_t copy_len = chat_safe_clip_len(chat_app.input + chat_app.input_view_offset,
-                                                   cols - 2U,
-                                                   sizeof(visible) - 1U);
-        memcpy(visible, chat_app.input + chat_app.input_view_offset, copy_len);
-        visible[copy_len] = '\0';
-        solar_os_tui_addstr(&chat_app.tui, input_row, 2, visible, SOLAR_OS_TUI_ATTR_NORMAL);
-    }
-
-    const size_t cursor_col = 2U + chat_app.input_cursor - chat_app.input_view_offset;
-    solar_os_tui_move(&chat_app.tui,
-                      input_row,
-                      cursor_col < cols ? cursor_col : cols - 1U);
-    solar_os_tui_set_cursor_visible(&chat_app.tui, true);
 }
 
 #if CHAT_SC2
@@ -1914,6 +1802,8 @@ static void chat_execute_command(int argc, char **argv)
         }
         chat_set_status(error == ESP_OK ? "leave requested" : esp_err_to_name(error));
     } else if (strcasecmp(argv[0], "/classes") == 0 && argc == 1) {
+        esp_err_t error = solar_os_messaging_discover();
+        if (error != ESP_OK) chat_append_statusf("Provider discovery: %s", esp_err_to_name(error));
         char cursor[16] = ""; solar_os_messaging_class_status_t status;
         while (solar_os_messaging_class_next(cursor, &status)) {
             chat_append_statusf("%s%s", status.name, status.creatable ? " (configurable)" : "");
@@ -2005,7 +1895,7 @@ static void chat_submit_input(solar_os_context_t *ctx)
 {
     (void)ctx;
 
-    if (chat_app.input == NULL || chat_app.input_len == 0) {
+    if (chat_app.input == NULL || chat_app.input[0] == '\0') {
         return;
     }
 
@@ -2085,61 +1975,16 @@ static void chat_submit_input(solar_os_context_t *ctx)
     }
 }
 
-static void chat_insert_char(char ch)
+static void chat_edit_input(const solar_os_event_t *event)
 {
-    if (chat_app.input == NULL) {
-        return;
+    if (chat_app.input == NULL) return;
+    const size_t cursor = chat_app.input_state.cursor;
+    const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+        chat_app.input, CHAT_APP_INPUT_MAX, &chat_app.input_state, event);
+    if (action == SOLAR_OS_TUI_INPUT_CHANGED || cursor != chat_app.input_state.cursor) {
+        chat_history_cancel();
+        chat_app.redraw = true;
     }
-    if (chat_app.input_len + 1U >= CHAT_APP_INPUT_MAX) {
-        chat_set_status("input full");
-        return;
-    }
-
-    if (chat_app.input_cursor < chat_app.input_len) {
-        memmove(chat_app.input + chat_app.input_cursor + 1U,
-                chat_app.input + chat_app.input_cursor,
-                chat_app.input_len - chat_app.input_cursor + 1U);
-    }
-    chat_history_cancel();
-    chat_app.input[chat_app.input_cursor++] = ch;
-    chat_app.input_len++;
-    chat_app.input[chat_app.input_len] = '\0';
-    chat_app.redraw = true;
-}
-
-static void chat_backspace(void)
-{
-    if (chat_app.input == NULL) {
-        return;
-    }
-    if (chat_app.input_cursor == 0) {
-        return;
-    }
-    memmove(chat_app.input + chat_app.input_cursor - 1U,
-            chat_app.input + chat_app.input_cursor,
-            chat_app.input_len - chat_app.input_cursor + 1U);
-    chat_history_cancel();
-    chat_app.input_cursor--;
-    chat_app.input_len--;
-    chat_app.input[chat_app.input_len] = '\0';
-    chat_app.redraw = true;
-}
-
-static void chat_delete(void)
-{
-    if (chat_app.input == NULL) {
-        return;
-    }
-    if (chat_app.input_cursor >= chat_app.input_len) {
-        return;
-    }
-    memmove(chat_app.input + chat_app.input_cursor,
-            chat_app.input + chat_app.input_cursor + 1U,
-            chat_app.input_len - chat_app.input_cursor);
-    chat_history_cancel();
-    chat_app.input_len--;
-    chat_app.input[chat_app.input_len] = '\0';
-    chat_app.redraw = true;
 }
 
 static size_t chat_message_scroll_step(void)
@@ -2152,48 +1997,19 @@ static size_t chat_message_scroll_step(void)
     return layout.transcript > 1U ? layout.transcript - 1U : 1U;
 }
 
-static void chat_handle_message_key(solar_os_context_t *ctx, uint8_t ch)
+static void chat_handle_message_key(solar_os_context_t *ctx, uint8_t ch,
+                                    const solar_os_event_t *event)
 {
     switch (ch) {
     case '\r':
     case '\n':
         chat_submit_input(ctx);
         break;
-    case '\b':
-        chat_backspace();
-        break;
-    case SOLAR_OS_KEY_DELETE:
-        chat_delete();
-        break;
     case SOLAR_OS_KEY_UP:
         chat_history_previous();
         break;
     case SOLAR_OS_KEY_DOWN:
         chat_history_next();
-        break;
-    case SOLAR_OS_KEY_LEFT:
-        if (chat_app.input_cursor > 0) {
-            chat_history_cancel();
-            chat_app.input_cursor--;
-            chat_app.redraw = true;
-        }
-        break;
-    case SOLAR_OS_KEY_RIGHT:
-        if (chat_app.input_cursor < chat_app.input_len) {
-            chat_history_cancel();
-            chat_app.input_cursor++;
-            chat_app.redraw = true;
-        }
-        break;
-    case SOLAR_OS_KEY_HOME:
-        chat_history_cancel();
-        chat_app.input_cursor = 0;
-        chat_app.redraw = true;
-        break;
-    case SOLAR_OS_KEY_END:
-        chat_history_cancel();
-        chat_app.input_cursor = chat_app.input_len;
-        chat_app.redraw = true;
         break;
     case SOLAR_OS_KEY_PAGE_UP:
         {
@@ -2226,9 +2042,7 @@ static void chat_handle_message_key(solar_os_context_t *ctx, uint8_t ch)
         }
         break;
     default:
-        if (chat_printable(ch)) {
-            chat_insert_char((char)ch);
-        }
+        chat_edit_input(event);
         break;
     }
 }
@@ -2480,14 +2294,12 @@ static bool chat_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         return true;
     }
 
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t ch = (uint8_t)event->data.ch;
+    uint8_t ch;
+    const bool key = solar_os_tui_event_key(event, &ch);
+    if (!key && event->type != SOLAR_OS_EVENT_TEXT) return false;
 #if CHAT_SC2
     if (chat_app.panel != CHAT_PANEL_NONE) {
-        chat_panel_key(ch);
+        if (key) chat_panel_key(ch);
         if (chat_app.redraw) {
             chat_render();
         }
@@ -2506,9 +2318,9 @@ static bool chat_event(solar_os_context_t *ctx, const solar_os_event_t *event)
     }
 
     if (chat_app.tab == CHAT_APP_TAB_CHANNELS) {
-        chat_handle_channel_key(ch);
+        if (key) chat_handle_channel_key(ch);
     } else {
-        chat_handle_message_key(ctx, ch);
+        chat_handle_message_key(ctx, ch, event);
     }
 
     if (!chat_app.active) {
@@ -2525,7 +2337,7 @@ const solar_os_app_t solar_os_chat_app = {
     .name = "chat",
     .summary = "provider-neutral conversation client",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = chat_start,
     .suspend = chat_suspend,
     .resume = chat_resume,

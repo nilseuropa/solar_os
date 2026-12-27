@@ -14,8 +14,8 @@
 
 bool solar_os_storage_browser_media_entry(size_t index, solar_os_m3u_entry_t *entry, void *browser)
 {
-    solar_os_storage_browser_entry_t item;
-    if (!entry || !solar_os_storage_browser_entry(browser, index, &item)) return false;
+    solar_os_storage_browser_item_t item;
+    if (!entry || !solar_os_storage_browser_item(browser, index, &item)) return false;
     memset(entry, 0, sizeof(*entry));
     entry->duration = -1;
     snprintf(entry->path, sizeof(entry->path), "%s%s", item.is_directory ? "[DIR] " : "", item.name);
@@ -23,8 +23,8 @@ bool solar_os_storage_browser_media_entry(size_t index, solar_os_m3u_entry_t *en
 }
 
 struct solar_os_storage_browser {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    solar_os_storage_browser_entry_t *entries;
+    char *path;
+    solar_os_storage_browser_item_t *entries;
     size_t count;
     size_t capacity;
     size_t cursor;
@@ -46,8 +46,8 @@ static int browser_name_compare(const char *a, const char *b)
 
 static int browser_entry_compare(const void *a, const void *b)
 {
-    const solar_os_storage_browser_entry_t *left = a;
-    const solar_os_storage_browser_entry_t *right = b;
+    const solar_os_storage_browser_item_t *left = a;
+    const solar_os_storage_browser_item_t *right = b;
     if (left->is_parent != right->is_parent) {
         return left->is_parent ? -1 : 1;
     }
@@ -94,40 +94,14 @@ static esp_err_t browser_add(solar_os_storage_browser_t *browser,
     if (err != ESP_OK) {
         return err;
     }
-    solar_os_storage_browser_entry_t *entry =
-        &browser->entries[browser->count++];
-    memset(entry, 0, sizeof(*entry));
-    strlcpy(entry->name, name, sizeof(entry->name));
-    entry->is_directory = directory;
-    entry->is_parent = parent;
-    entry->size = size;
+    const size_t bytes = strlen(name) + 1U;
+    char *copy = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.browser.name");
+    if (copy == NULL) return ESP_ERR_NO_MEM;
+    memcpy(copy, name, bytes);
+    browser->entries[browser->count++] = (solar_os_storage_browser_item_t){
+        .name = copy, .size = size, .is_directory = directory, .is_parent = parent,
+    };
     return ESP_OK;
-}
-
-static bool browser_join(const char *directory,
-                         const char *name,
-                         char *path,
-                         size_t path_len)
-{
-    const int written = strcmp(directory, "/") == 0 ?
-        snprintf(path, path_len, "/%s", name) :
-        snprintf(path, path_len, "%s/%s", directory, name);
-    return written >= 0 && (size_t)written < path_len;
-}
-
-static void browser_parent(const char *path, char *parent, size_t parent_len)
-{
-    strlcpy(parent, path, parent_len);
-    size_t length = strlen(parent);
-    while (length > 1U && parent[length - 1U] == '/') {
-        parent[--length] = '\0';
-    }
-    while (length > 1U && parent[length - 1U] != '/') {
-        parent[--length] = '\0';
-    }
-    while (length > 1U && parent[length - 1U] == '/') {
-        parent[--length] = '\0';
-    }
 }
 
 esp_err_t solar_os_storage_browser_create(
@@ -151,65 +125,60 @@ esp_err_t solar_os_storage_browser_create(
     return ESP_OK;
 }
 
+static void browser_release_listing(solar_os_storage_browser_t *browser)
+{
+    for (size_t i = 0; i < browser->count; i++) solar_os_memory_free((void *)browser->entries[i].name);
+    solar_os_memory_free(browser->entries);
+    solar_os_memory_free(browser->path);
+}
+
 void solar_os_storage_browser_destroy(solar_os_storage_browser_t *browser)
 {
-    if (browser != NULL) {
-        solar_os_memory_free(browser->entries);
-        solar_os_memory_free(browser);
-    }
+    if (browser == NULL) return;
+    browser_release_listing(browser);
+    solar_os_memory_free(browser);
 }
 
 esp_err_t solar_os_storage_browser_open_filtered(solar_os_storage_browser_t *browser,
     const char *path, solar_os_storage_browser_filter_t filter, void *user)
 {
-    if (browser == NULL || path == NULL) {
-        return ESP_ERR_INVALID_ARG;
+    if (browser == NULL || path == NULL) return ESP_ERR_INVALID_ARG;
+    char *normalized = solar_os_memory_alloc(2U * SOLAR_OS_STORAGE_LONG_PATH_MAX + SOLAR_OS_STORAGE_FILENAME_UTF8_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.browser.scan");
+    if (normalized == NULL) return ESP_ERR_NO_MEM;
+    char *child = normalized + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    char *name = child + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    solar_os_storage_browser_t next = {.filter = browser->filter, .filter_user = browser->filter_user};
+    esp_err_t err = solar_os_storage_normalize_path(path, normalized, SOLAR_OS_STORAGE_LONG_PATH_MAX);
+    if (err == ESP_OK) {
+        const size_t bytes = strlen(normalized) + 1U;
+        next.path = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.browser.directory");
+        if (next.path == NULL) err = ESP_ERR_NO_MEM;
+        else memcpy(next.path, normalized, bytes);
     }
-    solar_os_storage_browser_t next = {0};
-    esp_err_t err = solar_os_storage_normalize_path(path, next.path, sizeof(next.path));
-    if (err != ESP_OK) {
-        return err;
-    }
-    DIR *directory = opendir(next.path);
-    if (directory == NULL) {
-        return errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
-    }
-    if (strcmp(next.path, "/") != 0) {
-        err = browser_add(&next, "..", true, true, 0U);
-    }
-    while (err == ESP_OK) {
-        errno = 0;
-        const struct dirent *item = readdir(directory);
-        if (!item) {
-            if (errno) err = ESP_FAIL;
-            break;
-        }
-        if (item->d_name[0] == '.' || strlen(item->d_name) >= SOLAR_OS_STORAGE_BROWSER_NAME_MAX) {
-            continue;
-        }
-        char child[SOLAR_OS_STORAGE_PATH_MAX];
+    DIR *directory = err == ESP_OK ? opendir(normalized) : NULL;
+    if (err == ESP_OK && directory == NULL) err = errno == ENOENT ? ESP_ERR_NOT_FOUND : ESP_FAIL;
+    if (err == ESP_OK && strcmp(normalized, "/") != 0) err = browser_add(&next, "..", true, true, 0U);
+    int status = 0;
+    while (err == ESP_OK &&
+           (status = solar_os_storage_read_dir(directory, name, SOLAR_OS_STORAGE_FILENAME_UTF8_MAX, NULL)) > 0) {
+        if (name[0] == '.') continue;
         struct stat info;
-        if (!browser_join(next.path, item->d_name, child, sizeof(child)) ||
-            stat(child, &info) != 0) {
-            continue;
-        }
+        if (!solar_os_storage_join_child(child, SOLAR_OS_STORAGE_LONG_PATH_MAX, normalized, name) ||
+            stat(child, &info) != 0) continue;
         const bool is_directory = S_ISDIR(info.st_mode);
-        if (!is_directory && filter && !filter(item->d_name, user)) {
-            continue;
-        }
-        err = browser_add(&next, item->d_name, is_directory, false,
-                          (uint64_t)info.st_size);
+        if (!is_directory && filter != NULL && !filter(name, user)) continue;
+        err = browser_add(&next, name, is_directory, false, (uint64_t)info.st_size);
     }
-    if (closedir(directory) != 0 && err == ESP_OK) err = ESP_FAIL;
+    if (status < 0 && err == ESP_OK) err = errno == ENAMETOOLONG ? ESP_ERR_INVALID_SIZE : ESP_FAIL;
+    if (directory != NULL && closedir(directory) != 0 && err == ESP_OK) err = ESP_FAIL;
+    solar_os_memory_free(normalized);
     if (err != ESP_OK) {
-        solar_os_memory_free(next.entries);
+        browser_release_listing(&next);
         return err;
     }
-    if (next.count > 1U)
-        qsort(next.entries, next.count, sizeof(next.entries[0]), browser_entry_compare);
-    next.filter = browser->filter;
-    next.filter_user = browser->filter_user;
-    solar_os_memory_free(browser->entries);
+    if (next.count > 1U) qsort(next.entries, next.count, sizeof(next.entries[0]), browser_entry_compare);
+    browser_release_listing(browser);
     *browser = next;
     return ESP_OK;
 }
@@ -228,7 +197,7 @@ esp_err_t solar_os_storage_browser_refresh(solar_os_storage_browser_t *browser)
 
 const char *solar_os_storage_browser_path(const solar_os_storage_browser_t *browser)
 {
-    return browser != NULL ? browser->path : "";
+    return browser != NULL && browser->path != NULL ? browser->path : "";
 }
 
 size_t solar_os_storage_browser_count(const solar_os_storage_browser_t *browser)
@@ -241,9 +210,9 @@ size_t solar_os_storage_browser_cursor(const solar_os_storage_browser_t *browser
     return browser != NULL ? browser->cursor : 0U;
 }
 
-bool solar_os_storage_browser_entry(const solar_os_storage_browser_t *browser,
+bool solar_os_storage_browser_item(const solar_os_storage_browser_t *browser,
                                     size_t index,
-                                    solar_os_storage_browser_entry_t *entry)
+                                    solar_os_storage_browser_item_t *entry)
 {
     if (browser == NULL || entry == NULL || index >= browser->count) {
         return false;
@@ -277,21 +246,33 @@ esp_err_t solar_os_storage_browser_activate_filtered(solar_os_storage_browser_t 
         return ESP_ERR_INVALID_ARG;
     }
     *file_selected = false;
-    const solar_os_storage_browser_entry_t *entry =
+    const solar_os_storage_browser_item_t *entry =
         &browser->entries[browser->cursor];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
-    if (entry->is_parent) {
-        browser_parent(browser->path, path, sizeof(path));
-    } else if (!browser_join(browser->path, entry->name, path, sizeof(path))) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    if (entry->is_directory) {
-        return solar_os_storage_browser_open_filtered(browser, path, filter, user);
-    }
-    esp_err_t err = solar_os_storage_normalize_path(path, selected, selected_len);
-    if (err == ESP_OK) {
+    if (!entry->is_directory) {
+        if (!solar_os_storage_join_child(selected, selected_len, browser->path, entry->name)) {
+            return ESP_ERR_INVALID_SIZE;
+        }
         *file_selected = true;
+        return ESP_OK;
     }
+
+    const size_t base_len = strlen(browser->path);
+    const char *separator = entry->is_parent ? strrchr(browser->path, '/') : NULL;
+    const size_t parent_len = separator != NULL && separator != browser->path
+        ? (size_t)(separator - browser->path) : 1U;
+    const size_t bytes = entry->is_parent ? parent_len + 1U :
+        base_len + (base_len > 1U) + strlen(entry->name) + 1U;
+    if (bytes > SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+    char *path = solar_os_memory_alloc(bytes, SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "storage.browser.activate");
+    if (path == NULL) return ESP_ERR_NO_MEM;
+    if (entry->is_parent) {
+        memcpy(path, browser->path, parent_len);
+        path[parent_len] = '\0';
+    } else {
+        (void)solar_os_storage_join_child(path, bytes, browser->path, entry->name);
+    }
+    const esp_err_t err = solar_os_storage_browser_open_filtered(browser, path, filter, user);
+    solar_os_memory_free(path);
     return err;
 }
 

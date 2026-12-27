@@ -47,9 +47,9 @@ library before reinstalling it.
 largest free block before and after cleanup. Active leases prevent reclamation.
 Application sessions, including suspended foreground apps, keep their state.
 
-`cc` compiles C sources into native SolarOS executables. It is included in the
-`full` flavor on ESP32-S3 boards with PSRAM. Other builds can select the `cc`
-firmware group or install it with `pkg install cc`. Run `cc` or `cc --help`
+`cc` compiles C sources into native SolarOS executables. Install it with
+`pkg install cc` on ESP32-S3 boards with PSRAM. Custom builds can select the
+`cc` firmware group. Run `cc` or `cc --help`
 to display usage successfully. Compile with `cc main.c -o main.elf`, then run
 `load main.elf`; use `cc build [cc.toml]` for projects and `cc sdk list` to
 discover headers.
@@ -110,13 +110,36 @@ Firmware consumers use `solar_os_native_library_acquire`, `retain`, `release`,
 and `unload` through `solar_os_native.h`; they use the same stable result codes.
 These APIs do not expose arbitrary firmware symbols to external libraries.
 
+### Messaging providers
+
+Publish a native library with the package ID `messaging-<name>` in the
+signed module catalog. Its API table exposes
+`SOLAR_OS_NATIVE_MESSAGE_PROVIDER_DISCOVERY_ABI` from
+`solar_os_native_message_provider_abi.h`. Messages and `messages classes`
+discover installed libraries offline using the saved signed catalog. Native
+clients can call `messages.discover` before enumerating classes.
+
+The discovery callback receives a temporary lease. Register each class via
+`messages.provider.register_library_class` with that lease, then restore its
+saved instances. Subsequent discovery calls can reuse existing registrations.
+Provide `settings_read` and `settings_write` for the setup form, where a zero
+instance ID selects creation. Use the existing instance ID for editing.
+Set `worker` to the job name in the instance settings. If that job needs
+input, also return `SOLAR_OS_MESSAGING_WORKER_FORM` with the same worker name
+for an existing instance. Its write callback starts the worker with the
+submitted values. Discovery and instance creation leave worker startup to
+the user.
+
+On shutdown, detach instances and close each class. The runtime keeps the
+library loaded while a class registration is outstanding. Keep a separate
+consumer lease while a background worker is executing library code.
+
 ## Compile C on the device
 
-The `full` flavor includes the `cc` command and TinyCC provider on every
-supported ESP32-S3 board with PSRAM. Check `pkg system` for the compiled
-`app.cc` package. Other flavors can enable the `cc` group in a custom build,
-or use `pkg install cc` to install the command and its matching `tinycc`
-library from the signed catalog. The built-in form needs no compiler packages
+On supported ESP32-S3 boards with PSRAM, use `pkg install cc` to install the
+command and its matching `tinycc` library from the signed catalog. Custom
+flavors can enable the `cc` group. Check `pkg system` for the compiled
+`app.cc` package. The built-in form needs no compiler packages
 on storage. See [firmware packages and flavors](packages.md).
 
 Run `cc` or `cc --help` to show usage. Both return success without starting a
@@ -147,9 +170,9 @@ output; compilation errors and cooperative cancellation preserve that output.
 
 Both compiler forms use the same SDK and limits: up to eight source files
 totalling 64 KiB, eight include directories, a 2 MiB private compiler heap and
-a 20-second cooperative deadline. The SDK provides SolarOS ABI headers and a
-bounded C library. Variable-length arrays, inline assembly, optimization and
-general object/archive linking are unavailable. See the
+a 120-second cooperative deadline for file builds. The SDK provides SolarOS
+ABI headers and a bounded C library. Variable-length arrays, inline assembly,
+optimization and general object/archive linking are unavailable. See the
 [compiler reference](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc#c-sdk-and-projects)
 for supported language features and C library functions.
 

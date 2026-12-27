@@ -9,7 +9,6 @@
 #include "solar_os_remote_files.h"
 
 #define SOLAR_OS_SFTP_DEFAULT_PORT 22U
-#define SOLAR_OS_SFTP_NAME_MAX SOLAR_OS_REMOTE_FILE_NAME_MAX
 #define SOLAR_OS_SFTP_ERROR_MAX SOLAR_OS_REMOTE_FILE_ERROR_MAX
 #define SOLAR_OS_SFTP_DEFAULT_TIMEOUT_MS SOLAR_OS_REMOTE_FILE_TIMEOUT_MS
 
@@ -38,7 +37,8 @@ const char *solar_os_sftp_last_error(const solar_os_sftp_session_t *session);
 esp_err_t solar_os_sftp_list(solar_os_sftp_session_t *session,
                              const char *path,
                              solar_os_sftp_entry_fn_t on_entry,
-                             void *entry_user);
+                             void *entry_user,
+                             size_t *omitted);
 esp_err_t solar_os_sftp_download(solar_os_sftp_session_t *session,
                                  const char *remote_path,
                                  const char *local_path,

@@ -28,7 +28,11 @@ void solar_os_crypto_sha256_init(solar_os_crypto_sha256_t *ctx)
         return;
     }
     memset(ctx, 0, sizeof(*ctx));
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    ctx->ctx = psa_hash_operation_init();
+#else
     mbedtls_sha256_init(&ctx->ctx);
+#endif
 }
 
 void solar_os_crypto_sha256_free(solar_os_crypto_sha256_t *ctx)
@@ -36,7 +40,11 @@ void solar_os_crypto_sha256_free(solar_os_crypto_sha256_t *ctx)
     if (ctx == NULL) {
         return;
     }
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    (void)psa_hash_abort(&ctx->ctx);
+#else
     mbedtls_sha256_free(&ctx->ctx);
+#endif
     memset(ctx, 0, sizeof(*ctx));
 }
 
@@ -45,7 +53,15 @@ esp_err_t solar_os_crypto_sha256_start(solar_os_crypto_sha256_t *ctx)
     if (ctx == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    (void)psa_hash_abort(&ctx->ctx);
+    psa_status_t ret = psa_crypto_init();
+    if (ret == PSA_SUCCESS) {
+        ret = psa_hash_setup(&ctx->ctx, PSA_ALG_SHA_256);
+    }
+#else
     const int ret = mbedtls_sha256_starts(&ctx->ctx, 0);
+#endif
     if (ret != 0) {
         ctx->started = false;
         return ESP_FAIL;
@@ -63,7 +79,18 @@ esp_err_t solar_os_crypto_sha256_clone(solar_os_crypto_sha256_t *dst,
     if (!src->started) {
         return ESP_ERR_INVALID_STATE;
     }
+    if (dst == src) {
+        return ESP_OK;
+    }
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    (void)psa_hash_abort(&dst->ctx);
+    if (psa_hash_clone(&src->ctx, &dst->ctx) != PSA_SUCCESS) {
+        dst->started = false;
+        return ESP_FAIL;
+    }
+#else
     mbedtls_sha256_clone(&dst->ctx, &src->ctx);
+#endif
     dst->started = true;
     return ESP_OK;
 }
@@ -82,9 +109,15 @@ esp_err_t solar_os_crypto_sha256_update(solar_os_crypto_sha256_t *ctx,
         return ESP_OK;
     }
 
-    return mbedtls_sha256_update(&ctx->ctx, (const unsigned char *)data, len) == 0 ?
-        ESP_OK :
-        ESP_FAIL;
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    if (psa_hash_update(&ctx->ctx, data, len) != PSA_SUCCESS) {
+        ctx->started = false;
+        return ESP_FAIL;
+    }
+    return ESP_OK;
+#else
+    return mbedtls_sha256_update(&ctx->ctx, data, len) == 0 ? ESP_OK : ESP_FAIL;
+#endif
 }
 
 esp_err_t solar_os_crypto_sha256_finish(solar_os_crypto_sha256_t *ctx,
@@ -97,9 +130,15 @@ esp_err_t solar_os_crypto_sha256_finish(solar_os_crypto_sha256_t *ctx,
         return ESP_ERR_INVALID_STATE;
     }
 
-    const int ret = mbedtls_sha256_finish(&ctx->ctx, digest);
     ctx->started = false;
-    return ret == 0 ? ESP_OK : ESP_FAIL;
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    size_t written = 0;
+    const psa_status_t ret =
+        psa_hash_finish(&ctx->ctx, digest, SOLAR_OS_CRYPTO_SHA256_LEN, &written);
+    return ret == PSA_SUCCESS && written == SOLAR_OS_CRYPTO_SHA256_LEN ? ESP_OK : ESP_FAIL;
+#else
+    return mbedtls_sha256_finish(&ctx->ctx, digest) == 0 ? ESP_OK : ESP_FAIL;
+#endif
 }
 
 esp_err_t solar_os_crypto_sha256_once(const void *data,
@@ -211,6 +250,14 @@ esp_err_t solar_os_crypto_base64_decode(const char *text,
     return ESP_OK;
 }
 
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+static bool crypto_key_is_p256(const mbedtls_pk_context *key)
+{
+    return mbedtls_pk_get_key_type(key) == PSA_KEY_TYPE_ECC_PUBLIC_KEY(PSA_ECC_FAMILY_SECP_R1) &&
+           mbedtls_pk_get_bitlen(key) == 256;
+}
+#endif
+
 esp_err_t solar_os_crypto_ecdsa_p256_public_key_validate(const char *public_key_pem)
 {
     static const char begin[] = "-----BEGIN PUBLIC KEY-----";
@@ -222,15 +269,25 @@ esp_err_t solar_os_crypto_ecdsa_p256_public_key_validate(const char *public_key_
     footer += sizeof(end) - 1U;
     if (footer[strspn(footer, " \t\r\n")]) return ESP_ERR_INVALID_ARG;
 
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        return ESP_FAIL;
+    }
+#endif
+
     mbedtls_pk_context key;
     mbedtls_pk_init(&key);
     esp_err_t err = ESP_ERR_INVALID_ARG;
     if (mbedtls_pk_parse_public_key(&key, (const unsigned char *)public_key_pem,
                                      strlen(public_key_pem) + 1U) == 0) {
         err = ESP_ERR_NOT_SUPPORTED;
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+        if (crypto_key_is_p256(&key))
+#else
         const mbedtls_ecp_keypair *ec = mbedtls_pk_ec(key);
         if (ec && mbedtls_pk_can_do(&key, MBEDTLS_PK_ECDSA) &&
             mbedtls_ecp_keypair_get_group_id(ec) == MBEDTLS_ECP_DP_SECP256R1)
+#endif
             err = ESP_OK;
     }
     mbedtls_pk_free(&key);
@@ -266,7 +323,13 @@ esp_err_t solar_os_crypto_ecdsa_p256_sha256_verify_pem(const char *public_key_pe
         return ESP_ERR_INVALID_ARG;
     }
 
-    if (!mbedtls_pk_can_do(&key, MBEDTLS_PK_ECDSA) || mbedtls_pk_get_bitlen(&key) != 256) {
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    const bool key_supported = crypto_key_is_p256(&key);
+#else
+    const bool key_supported = mbedtls_pk_can_do(&key, MBEDTLS_PK_ECDSA) &&
+                               mbedtls_pk_get_bitlen(&key) == 256;
+#endif
+    if (!key_supported) {
         mbedtls_pk_free(&key);
         return ESP_ERR_NOT_SUPPORTED;
     }
@@ -299,6 +362,12 @@ esp_err_t solar_os_crypto_rng_init(solar_os_crypto_rng_t *rng, const char *perso
     }
 
     memset(rng, 0, sizeof(*rng));
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    (void)personalization;
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        return ESP_FAIL;
+    }
+#else
     mbedtls_entropy_init(&rng->entropy);
     mbedtls_ctr_drbg_init(&rng->ctr_drbg);
 
@@ -315,6 +384,7 @@ esp_err_t solar_os_crypto_rng_init(solar_os_crypto_rng_t *rng, const char *perso
         solar_os_crypto_rng_free(rng);
         return ESP_FAIL;
     }
+#endif
     rng->seeded = true;
     return ESP_OK;
 }
@@ -324,8 +394,10 @@ void solar_os_crypto_rng_free(solar_os_crypto_rng_t *rng)
     if (rng == NULL) {
         return;
     }
+#if !defined(SOLAR_OS_SDK_PSA_CRYPTO)
     mbedtls_ctr_drbg_free(&rng->ctr_drbg);
     mbedtls_entropy_free(&rng->entropy);
+#endif
     memset(rng, 0, sizeof(*rng));
 }
 
@@ -335,5 +407,9 @@ int solar_os_crypto_rng_mbedtls(void *rng, unsigned char *out, size_t len)
     if (crypto_rng == NULL || out == NULL || !crypto_rng->seeded) {
         return -1;
     }
+#if defined(SOLAR_OS_SDK_PSA_CRYPTO)
+    return psa_generate_random(out, len);
+#else
     return mbedtls_ctr_drbg_random(&crypto_rng->ctr_drbg, out, len);
+#endif
 }

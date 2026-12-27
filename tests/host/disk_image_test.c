@@ -1,4 +1,5 @@
 #include "solar_os_disk_image.h"
+#include "solar_os_memory.h"
 #include "solar_os_board_storage.h"
 #include "solar_os_ramfs.h"
 #include "diskio_impl.h"
@@ -42,7 +43,10 @@ int ff_mutex_create(int vol) { return !pthread_mutex_init(&fat_locks[vol], NULL)
 void ff_mutex_delete(int vol) { pthread_mutex_destroy(&fat_locks[vol]); }
 int ff_mutex_take(int vol) { return !pthread_mutex_lock(&fat_locks[vol]); }
 void ff_mutex_give(int vol) { pthread_mutex_unlock(&fat_locks[vol]); }
-void *ff_memalloc(unsigned size) { return malloc(size); }
+void *ff_memalloc(UINT size) { return malloc(size); }
+void *solar_os_memory_alloc(size_t bytes, solar_os_memory_class_t kind, const char *tag)
+{ (void)kind; (void)tag; return malloc(bytes); }
+void solar_os_memory_free(void *memory) { free(memory); }
 void ff_memfree(void *p) { free(p); }
 DWORD get_fattime(void) { return 0; }
 void vTaskDelay(unsigned ticks) { (void)ticks; }
@@ -122,10 +126,10 @@ static void host_read_file(const char *expected)
 
 static int format_fd;
 static DSTATUS format_status(BYTE drive) { return 0; }
-static DRESULT format_read(BYTE drive, BYTE *data, uint32_t sector, unsigned count)
-{ return pread(format_fd, data, count * 512U, (off_t)sector * 512U) == count * 512U ? RES_OK : RES_ERROR; }
-static DRESULT format_write(BYTE drive, const BYTE *data, uint32_t sector, unsigned count)
-{ return pwrite(format_fd, data, count * 512U, (off_t)sector * 512U) == count * 512U ? RES_OK : RES_ERROR; }
+static DRESULT format_read(BYTE drive, BYTE *data, uint32_t sector, UINT count)
+{ return pread(format_fd, data, count * 512U, (off_t)sector * 512U) == (ssize_t)(count * 512U) ? RES_OK : RES_ERROR; }
+static DRESULT format_write(BYTE drive, const BYTE *data, uint32_t sector, UINT count)
+{ return pwrite(format_fd, data, count * 512U, (off_t)sector * 512U) == (ssize_t)(count * 512U) ? RES_OK : RES_ERROR; }
 static DRESULT format_ioctl(BYTE drive, BYTE command, void *data)
 {
     if (command == CTRL_SYNC) return RES_OK;

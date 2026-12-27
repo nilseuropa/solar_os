@@ -35,6 +35,7 @@ def build(environment, output, cached=None):
     from verify import verify, remove_noop_relocations
     cached = cached or prepare(environment)
     sys.path.insert(0, str(ROOT / 'scripts'))
+    from build_sdk import check_private_cxx_runtime
     from solaros_build_lock import acquire_project_build_lock
     acquire_project_build_lock(ROOT, environment)
     commands = json.loads((cached / 'compile_commands.json').read_text())
@@ -44,8 +45,7 @@ def build(environment, output, cached=None):
     prefix = compiler[:-3]
     if 'xtensa-esp32s3-elf-g++' not in compiler:
         raise ValueError('Jet modules require an ESP32-S3 SDK')
-    if subprocess.check_output([compiler, '-dumpfullversion'], text=True).strip() != '14.2.0':
-        raise ValueError('Review the private C++ runtime for this compiler version')
+    check_private_cxx_runtime(compiler)
     output.mkdir(parents=True, exist_ok=True)
     runtime = ROOT / 'modules/espdl'
 

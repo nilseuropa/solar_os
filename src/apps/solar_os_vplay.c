@@ -63,7 +63,7 @@ struct mpeg_player {
     solar_os_audio_s16_converter_t resampler;
     int16_t *pcm, *converted;
     esp_err_t error;
-    char detail[96], path[SOLAR_OS_STORAGE_PATH_MAX];
+    char detail[96], path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char title[SOLAR_OS_M3U_TITLE_MAX];
     uint32_t decoded, displayed, dropped;
     uint64_t decode_us, convert_us, present_us;
@@ -718,7 +718,7 @@ typedef struct {
     bool fit, fullscreen, restart;
     bool restart_paused;
     double restart_time;
-    char next_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char next_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     int16_t pointer_x, pointer_y;
     solar_os_media_playlist_t playlist;
     solar_os_media_preferences_t *preferences;
@@ -882,7 +882,7 @@ static bool vplay_playlist_entry(size_t index, solar_os_m3u_entry_t *entry, void
 {
     (void)user;
     if (index >= vplay_state.playlist.count) return false;
-    *entry = vplay_state.playlist.entries[index];
+    solar_os_m3u_display_item(&vplay_state.playlist.entries[index], entry);
     return true;
 }
 
@@ -933,7 +933,7 @@ static void vplay_begin_browser(void)
 
 static void vplay_activate_browser(void)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     bool selected = false;
     esp_err_t err = solar_os_storage_browser_activate(vplay_state.browser, path, sizeof(path), &selected);
     if (err == ESP_OK && selected) {

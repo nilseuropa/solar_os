@@ -31,4 +31,10 @@ typedef struct {
     int (*worker_start)(void **worker, void (*entry)(void *), void *argument,
                         uint32_t stack_bytes, uint32_t core);
     int (*worker_join)(void *worker);
+    /* Sequentially consistent operations on aligned writable 32-bit words.
+     * The host supplies the target's synchronization for internal and external
+     * memory. A failed compare_exchange updates expected with the observed word. */
+    uint32_t (*compare_exchange_32)(volatile uint32_t *word, uint32_t *expected, uint32_t desired);
+    uint32_t (*exchange_32)(volatile uint32_t *word, uint32_t value);
+    uint32_t (*fetch_add_32)(volatile uint32_t *word, uint32_t increment);
 } solar_os_native_thread_api_v1_t;

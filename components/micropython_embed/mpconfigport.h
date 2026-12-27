@@ -4,6 +4,7 @@
 #include <stddef.h>
 
 #include <port/mpconfigport_common.h>
+#include "../../src/services/solar_os_path_limits.h"
 
 #define MP_SSIZE_MAX                           INTPTR_MAX
 #define MICROPY_CONFIG_ROM_LEVEL                (MICROPY_CONFIG_ROM_LEVEL_EXTRA_FEATURES)
@@ -73,7 +74,12 @@ uint32_t solar_os_micropython_random_seed(void);
 #define MICROPY_WARNINGS                        (0)
 #define MICROPY_READER_POSIX                    (1)
 
-#define SOLAR_OS_MICROPYTHON_PATH_MAX           (160)
+#define MICROPY_ALLOC_PATH_MAX                 SOLAR_OS_STORAGE_LONG_PATH_MAX
+#define SOLAR_OS_MICROPYTHON_PATH_MAX           SOLAR_OS_STORAGE_LONG_PATH_MAX
+/* Imports and compiled scripts intern the complete source path. */
+#if SOLAR_OS_STORAGE_LONG_PATH_MAX > 256U
+#define MICROPY_QSTR_BYTES_IN_LEN               (2)
+#endif
 
 int solar_os_micropython_resolve_path(const char *input,
                                       char *output,

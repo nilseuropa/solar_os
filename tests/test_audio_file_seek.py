@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -50,10 +51,10 @@ class AudioFileSeekTest(unittest.TestCase):
                     "-ac", str(channels), *extra, str(path)], check=True)
                 fixtures.append(path)
             binary = tmp / "audio_file_seek_test"
-            subprocess.run(["cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-DSOLAR_OS_AUDIO_CODEC_HOST_TEST", "-DSOLAR_OS_PACKAGE_SERVICE_AUDIO=1",
-                "-DSOLAR_OS_PACKAGE_SERVICE_AUDIO_CODECS=1", "-fno-pie", "-no-pie",
+                "-DSOLAR_OS_PACKAGE_SERVICE_AUDIO_CODECS=1", *host_sanitizer_flags(),
                 f"-I{tmp}", f"-I{ROOT / 'tests/host'}", f"-I{ROOT / 'include'}",
                 f"-I{ROOT / 'src/services'}", f"-I{ROOT / 'src'}",
                 f"-I{ROOT / 'components/minimp3/include'}",

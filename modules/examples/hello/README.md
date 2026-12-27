@@ -4,7 +4,7 @@ This is the minimal official native module used to exercise the SolarOS module
 build, publication, installation, and `load` paths. It imports only the
 versioned `solar_os_native_host_v1` function table.
 
-Build it with an ESP-IDF 5.5 environment:
+Build it with an ESP-IDF 6.1 environment:
 
 ```sh
 idf.py set-target esp32s3

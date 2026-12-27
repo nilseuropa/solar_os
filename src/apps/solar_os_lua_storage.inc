@@ -36,7 +36,7 @@ static int solua_storage_usage(lua_State *L)
     if (lua_gettop(L) == 0 || lua_isnil(L, 1)) {
         err = solar_os_storage_get_usage(&usage);
     } else {
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         solua_resolve_path(L, 1, path, sizeof(path));
         err = solar_os_storage_get_usage_for_path(path, &usage);
     }
@@ -47,7 +47,7 @@ static int solua_storage_usage(lua_State *L)
 
 static int solua_storage_resolve(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     lua_pushstring(L, path);
     return 1;
@@ -55,7 +55,7 @@ static int solua_storage_resolve(lua_State *L)
 
 static int solua_storage_stat(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     solar_os_storage_metadata_t metadata;
     (void)solua_check_esp(L, solar_os_storage_stat(path, &metadata));
@@ -65,12 +65,43 @@ static int solua_storage_stat(lua_State *L)
 
 static int solua_storage_exists(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     bool exists = false;
     (void)solua_check_esp(L, solar_os_storage_exists(path, &exists));
     lua_pushboolean(L, exists);
     return 1;
+}
+
+typedef struct {
+    lua_State *lua;
+    const char *name;
+    const solar_os_storage_metadata_t *metadata;
+    lua_Integer index;
+    int list;
+    bool failed;
+} solua_storage_scan_t;
+
+static int solua_storage_insert_entry(lua_State *lua)
+{
+    solua_storage_scan_t *scan = lua_touserdata(lua, 1);
+    solua_push_storage_entry(lua, scan->name, scan->metadata);
+    lua_rawseti(lua, 2, ++scan->index);
+    return 0;
+}
+
+static esp_err_t solua_storage_scan_entry(const char *name, const solar_os_storage_metadata_t *metadata,
+                                          void *user)
+{
+    solua_storage_scan_t *scan = user;
+    scan->name = name;
+    scan->metadata = metadata;
+    /* Close the C directory stream before propagating a VM allocation error. */
+    lua_pushcfunction(scan->lua, solua_storage_insert_entry);
+    lua_pushlightuserdata(scan->lua, scan);
+    lua_pushvalue(scan->lua, scan->list);
+    scan->failed = lua_pcall(scan->lua, 2, 0, 0) != LUA_OK;
+    return scan->failed ? ESP_FAIL : ESP_OK;
 }
 
 static int solua_storage_scandir(lua_State *L)
@@ -89,40 +120,19 @@ static int solua_storage_scandir(lua_State *L)
         return luaL_error(L, "limit must be 1..128");
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
-    solar_os_storage_entry_t *entries = solar_os_memory_alloc(
-        sizeof(*entries) * limit,
-        SOLAR_OS_MEMORY_TRANSIENT,
-        "lua.scandir");
-    if (entries == NULL) {
-        return solua_check_esp(L, ESP_ERR_NO_MEM);
-    }
-
-    size_t entry_count = 0U;
-    size_t next_cursor = cursor;
-    bool has_more = false;
-    const esp_err_t err = solar_os_storage_scandir(path,
-                                                   cursor,
-                                                   limit,
-                                                   entries,
-                                                   &entry_count,
-                                                   &next_cursor,
-                                                   &has_more);
-    if (err != ESP_OK) {
-        solar_os_memory_free(entries);
-        return solua_check_esp(L, err);
-    }
-
+    luaL_checkstack(L, 6, "scandir");
     lua_newtable(L);
     const int result = lua_gettop(L);
     lua_newtable(L);
-    const int list = lua_gettop(L);
-    for (size_t i = 0U; i < entry_count; i++) {
-        solua_push_storage_entry(L, &entries[i]);
-        lua_rawseti(L, list, (lua_Integer)i + 1);
-    }
-    solar_os_memory_free(entries);
+    solua_storage_scan_t scan = {.lua = L, .list = lua_gettop(L)};
+    size_t next_cursor = cursor;
+    bool has_more = false;
+    const esp_err_t err = solar_os_storage_scan_directory(path, cursor, limit, solua_storage_scan_entry,
+                                                           &scan, &next_cursor, &has_more);
+    if (scan.failed) return lua_error(L);
+    if (err != ESP_OK) return solua_check_esp(L, err);
     lua_setfield(L, result, "entries");
     if (has_more) {
         solua_set_int(L, result, "next_cursor", (lua_Integer)next_cursor);
@@ -137,7 +147,7 @@ static int solua_storage_read_file(lua_State *L)
         return luaL_error(L, "max_bytes must be 1..65536");
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
 
     uint8_t *data = solar_os_memory_alloc(max_bytes,
@@ -170,7 +180,7 @@ static int solua_storage_write_file(lua_State *L)
         return luaL_error(L, "data exceeds 65536 bytes");
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     const bool append = lua_toboolean(L, 3);
     (void)solua_check_esp(L, solar_os_storage_write_file(path, data, data_len, append));
@@ -240,14 +250,14 @@ static int solua_storage_usage_for_block(lua_State *L)
 
 static int solua_storage_mkdir(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     return solua_check_esp(L, solar_os_storage_mkdir(path));
 }
 
 static int solua_storage_makedirs(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     const bool exist_ok = lua_isnoneornil(L, 2) || lua_toboolean(L, 2);
     return solua_check_esp(L, solar_os_storage_makedirs(path, exist_ok));
@@ -255,22 +265,22 @@ static int solua_storage_makedirs(lua_State *L)
 
 static int solua_storage_rmdir(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     return solua_check_esp(L, solar_os_storage_rmdir(path));
 }
 
 static int solua_storage_remove(lua_State *L)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     return solua_check_esp(L, solar_os_storage_remove(path));
 }
 
 static int solua_storage_rename(lua_State *L)
 {
-    char old_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char new_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char old_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char new_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, old_path, sizeof(old_path));
     solua_resolve_path(L, 2, new_path, sizeof(new_path));
     return solua_check_esp(L, solar_os_storage_rename(old_path, new_path));
@@ -278,8 +288,8 @@ static int solua_storage_rename(lua_State *L)
 
 static int solua_storage_copy(lua_State *L)
 {
-    char source[SOLAR_OS_STORAGE_PATH_MAX];
-    char dest[SOLAR_OS_STORAGE_PATH_MAX];
+    char source[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char dest[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     solua_resolve_path(L, 1, source, sizeof(source));
     solua_resolve_path(L, 2, dest, sizeof(dest));
     return solua_check_esp(L, solar_os_storage_copy_file(source, dest));

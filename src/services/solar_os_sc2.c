@@ -2,7 +2,7 @@
  * SolarOS SC2 security service: ESP-IDF glue around the SC2 session engine.
  * Platform pieces: hardware RNG mixed into a persisted HMAC pool, A/B record
  * files on internal flash, FreeRTOS mutexes, PSRAM work buffers. The SHA-256
- * and HMAC backend is mbedTLS (SC2_USE_MBEDTLS, set by the package build).
+ * and HMAC backend is selected by the package build for the installed SDK.
  */
 #include "solar_os_sc2.h"
 

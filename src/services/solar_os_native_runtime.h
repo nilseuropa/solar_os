@@ -36,6 +36,9 @@ int solar_os_native_library_acquire(const char *id, uint32_t abi_version,
                                     uint32_t minimum_struct_size,
                                     uint32_t *lease, const void **api);
 int solar_os_native_library_retain(uint32_t lease, uint32_t *retained_lease);
+/* An owned registration may be closed in shutdown. It still prevents the
+ * image from being freed until it has been released. */
+int solar_os_native_library_retain_registration(uint32_t lease, uint32_t *registration_lease);
 int solar_os_native_library_release(uint32_t lease);
 int solar_os_native_library_unload(const char *id);
 

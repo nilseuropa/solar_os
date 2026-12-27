@@ -243,6 +243,7 @@ int main(void)
     solar_os_native_servo_config_v1_t servo={.provider="native",.output=2,.frequency_hz=50,
         .pulse_min_us=1000,.pulse_max_us=2000,.angle_min=-2,.angle_max=2};
     assert(api->bind_servo(id,&servo)==OK);
+    assert(api->enable(id)==STATE && !servo_held);
     assert(api->configure(id,"gear_ratio",2)==OK && api->configure(id,"motor_polarity",-1)==OK);
     assert(api->command(id,.5f)==OK && api->enable(id)==OK);
     assert(!solar_os_controller_count()); /* Servo conversion has no PID. */

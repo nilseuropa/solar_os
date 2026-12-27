@@ -129,6 +129,7 @@ static int solar_os_task_create_pinned_internal(void (*entry)(void *), const cha
 #define solar_os_shell_session_set_foreground_app(created, app) assert((created) && !(app))
 #define solar_os_context_detach_shell_session(context, created) do { (void)(context); assert(created); } while (0)
 #define solar_os_context_init(context, term, gfx) do { (void)(context); (void)(term); (void)(gfx); } while (0)
+#define solar_os_context_clear_arguments(context) ((void)(context))
 #define solar_os_context_terminal(context) (context)
 #define solar_os_context_gfx(context) (context)
 #define solar_os_context_copy_session_handlers(context, caller) do { assert(context); assert(caller); } while (0)

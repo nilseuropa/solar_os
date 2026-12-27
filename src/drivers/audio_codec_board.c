@@ -11,7 +11,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "i2c_bus.h"
-#include "soc/soc_caps.h"
+#include "solar_os_i2s_ports.h"
 #include "solar_os_audio.h"
 #include "solar_os_audio_backend.h"
 #include "es7243_gain.h"
@@ -456,6 +456,16 @@ esp_err_t audio_codec_board_init(void)
     return ESP_OK;
 }
 
+static void audio_codec_i2s_delete(i2s_chan_handle_t handle)
+{
+    if (handle == NULL) return;
+    i2s_chan_info_t info;
+    if (i2s_channel_get_info(handle, &info) == ESP_OK && info.is_enabled) {
+        (void)i2s_channel_disable(handle);
+    }
+    (void)i2s_del_channel(handle);
+}
+
 void audio_codec_board_deinit(void)
 {
     (void)audio_codec_pa(false);
@@ -473,10 +483,8 @@ void audio_codec_board_deinit(void)
     if (audio_codec.out_ctrl_if != NULL) audio_codec_delete_ctrl_if(audio_codec.out_ctrl_if);
     if (audio_codec.data_if != NULL) audio_codec_delete_data_if(audio_codec.data_if);
     if (audio_codec.gpio_if != NULL) audio_codec_delete_gpio_if(audio_codec.gpio_if);
-    if (audio_codec.tx_enabled) (void)i2s_channel_disable(audio_codec.tx_handle);
-    if (audio_codec.tx_handle != NULL) (void)i2s_del_channel(audio_codec.tx_handle);
-    if (audio_codec.rx_enabled) (void)i2s_channel_disable(audio_codec.rx_handle);
-    if (audio_codec.rx_handle != NULL) (void)i2s_del_channel(audio_codec.rx_handle);
+    audio_codec_i2s_delete(audio_codec.tx_handle);
+    audio_codec_i2s_delete(audio_codec.rx_handle);
 
     const bool attached = audio_codec.attached;
     char id[AUDIO_CODEC_DEVICE_ID_MAX];
@@ -626,7 +634,7 @@ static bool audio_codec_config_valid(const audio_codec_board_config_t *config)
          (config->input_address >= 0x08 && config->input_address <= 0x77 &&
           config->output_address >= 0x08 && config->output_address <= 0x77 &&
           config->input_address != config->output_address)) &&
-        config->i2c_port >= 0 && config->i2s_port >= 0 && config->i2s_port < SOC_I2S_NUM &&
+        config->i2c_port >= 0 && config->i2s_port >= 0 && config->i2s_port < SOLAR_OS_I2S_PORT_COUNT &&
         GPIO_IS_VALID_OUTPUT_GPIO(config->mclk_pin) &&
         GPIO_IS_VALID_OUTPUT_GPIO(config->bclk_pin) &&
         GPIO_IS_VALID_OUTPUT_GPIO(config->ws_pin) &&

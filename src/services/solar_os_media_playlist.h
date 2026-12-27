@@ -4,7 +4,7 @@
 #include "solar_os_native_m3u_abi.h"
 
 typedef struct {
-    solar_os_m3u_entry_t *entries;
+    solar_os_m3u_item_t *entries;
     size_t count;
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     solar_os_media_playlist_kind_t kind;

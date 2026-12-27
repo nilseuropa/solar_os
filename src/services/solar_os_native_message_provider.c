@@ -151,11 +151,13 @@ static int class_close(solar_os_native_handle_t handle)
     return solar_os_native_handle_close_kind(handle, SOLAR_OS_NATIVE_HANDLE_MESSAGE_CLASS);
 }
 
-static int class_register(const solar_os_native_message_class_v1_t *in, solar_os_native_handle_t *out)
+static int register_class(const solar_os_native_message_class_v1_t *in,
+    solar_os_native_handle_t *out, bool library_owned)
 {
     if (!out) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
     *out = 0;
     if (!in || !in->name || !*in->name || strnlen(in->name, SOLAR_OS_NATIVE_MESSAGE_CLASS_NAME_MAX) >= SOLAR_OS_NATIVE_MESSAGE_CLASS_NAME_MAX ||
+        (library_owned && !in->library_lease) ||
         ((in->operations.prepare_retire == NULL) != (in->operations.finish_retire == NULL)))
         return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
 
@@ -188,7 +190,9 @@ static int class_register(const solar_os_native_message_class_v1_t *in, solar_os
         return result;
     }
     if (in->library_lease) {
-        result = solar_os_native_library_retain(in->library_lease, &type->lease);
+        result = library_owned ?
+            solar_os_native_library_retain_registration(in->library_lease, &type->lease) :
+            solar_os_native_library_retain(in->library_lease, &type->lease);
     } else {
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
         type->driver_pin = solar_os_native_driver_pin();
@@ -205,6 +209,17 @@ static int class_register(const solar_os_native_message_class_v1_t *in, solar_os
     if (result && class_close(handle) == SOLAR_OS_NATIVE_OK) return result;
     *out = handle;
     return result;
+}
+
+static int class_register(const solar_os_native_message_class_v1_t *in, solar_os_native_handle_t *out)
+{
+    return register_class(in, out, false);
+}
+
+static int register_library_class(const solar_os_native_message_class_v1_t *in,
+    solar_os_native_handle_t *out)
+{
+    return register_class(in, out, true);
 }
 
 static native_class_t *class_acquire(solar_os_native_handle_t handle)
@@ -317,6 +332,7 @@ static const solar_os_native_message_provider_api_v1_t message_provider_api = {
     .abi_version = SOLAR_OS_NATIVE_MESSAGE_PROVIDER_ABI,
     .struct_size = sizeof(message_provider_api),
     .register_class = class_register, .close_class = class_close,
+    .register_library_class = register_library_class,
     .create_instance = instance_create, .attach_instance = instance_attach, .detach_instance = instance_detach,
     .profile_read = profile_read, .profile_write = profile_write,
     .retain_instance = instance_retain, .release_instance = instance_release,

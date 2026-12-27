@@ -1106,7 +1106,7 @@ static esp_err_t plot_start(solar_os_context_t *ctx)
         return ESP_ERR_NO_MEM;
     }
 
-    char csv_path[SOLAR_OS_STORAGE_PATH_MAX] = {0};
+    char csv_path[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
     bool csv_mode = false;
     const char *csv_filters[SOLAR_OS_APP_ARG_MAX] = {0};
     int csv_filter_count = 0;

@@ -7,6 +7,7 @@
 #include "esp_err.h"
 #include "solar_os.h"
 #include "solar_os_config.h"
+#include "solar_os_native_job_abi.h"
 #include "solar_os_native_jobs_abi.h"
 #include "solar_os_port.h"
 #include "solar_os_scheduler.h"
@@ -49,6 +50,11 @@ esp_err_t solar_os_jobs_note_resource(const char *name,
 bool solar_os_jobs_get_error_detail(const char *name,
                                     char *buffer,
                                     size_t buffer_len);
+/* Copy the option names the job declared as secrets. An existing job without
+ * any yields an empty string; false means that no such job is registered. */
+bool solar_os_jobs_get_secret_options(const char *name,
+                                      char *options,
+                                      size_t options_len);
 esp_err_t solar_os_jobs_print_detail(solar_os_context_t *ctx, const char *name);
 void solar_os_jobs_clear_resources(const char *name);
 esp_err_t solar_os_jobs_check_generation(const char *name, uint32_t generation);

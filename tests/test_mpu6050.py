@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -14,7 +15,7 @@ class MPU6050Test(unittest.TestCase):
             compat.write_text('#include "freertos/semphr.h"\n#include <stddef.h>\n'
                 'size_t strlcpy(char *, const char *, size_t);\n'
                 'void vSemaphoreDelete(SemaphoreHandle_t);\n')
-            args = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            args = ["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-fsanitize=address,undefined"]
             if service:
                 args += ["-include", str(compat), "-I", str(ROOT / "tests/host/gpio_controller_stubs")]

@@ -36,9 +36,14 @@ or a VT100 terminal. Run `messages` without arguments to open the TUI. Existing
 `messages` subcommands remain available for shell and scripting use.
 
 Press `Tab` to switch between **Instances**, **Connections**, and **Messages**.
-Use the arrow keys to select a row, `Enter` to open it, `a` for actions, and `?`
-for help. `f` selects an instance or **All instances**. The selected instance
+Use the arrow keys to select a row and `Enter` to open it. Open **Actions** with
+`a` and press the letter beside an action or highlight it and press `Enter`.
+`?` opens help. `f` selects an instance or **All instances**. The selected instance
 is shared between tabs. `Esc` returns to the previous view; `q` closes the TUI.
+
+Instance names, settings and worker commands accept UTF-8 from the keyboard
+and port shell. Each provider still defines which values it accepts. Field
+limits count bytes, and a character must fit in full to be inserted.
 
 - **Instances:** `n` adds an instance using a provider form, `e` edits its
   settings, and `d` removes it after confirmation. Select a field and press
@@ -67,9 +72,12 @@ is shared between tabs. `Esc` returns to the previous view; `q` closes the TUI.
   pending outbox. `Enter` opens conversation history or a message's full text.
   `Page Up` loads older records and `Page Down` loads newer records. `c` opens
   Chat for the selected conversation; closing Chat returns to this browser.
-  `r` marks the selected conversation read. `d` deletes one selected local message
-  after confirmation. A pending send must first be cancelled with `x` before its
-  history can be deleted. Local deletion does not retract a remote message.
+  `r` marks the selected conversation read. In Conversations, highlight a row
+  and press `d`, then `y`, to delete the conversation and its local history.
+  In a message list or detail view, `d` deletes the selected local message after
+  confirmation. Cancel pending sends with `x` in Outbox before deleting their
+  conversation. A provider can recreate the conversation when it receives
+  messages or synchronizes remote history.
 
 Message browsing uses the persistent Messaging archive. The universal Inbox
 also contains notifications from other applications; see `inbox` for those.
@@ -325,8 +333,9 @@ after leaving the app or rebooting. `agent delete SLOT` removes one conversation
 without changing provider credentials. Responses uses its saved provider
 continuation ID; Chat Completions uses bounded local history. Slots are `1` to
 `3` on internal flash or `1` to `8` on SD; the oldest is reused when full.
-`agent ask` performs one unsaved foreground request. `Esc` or the app-exit key
-cancels an active request.
+The interactive prompt accepts UTF-8. Left and Right move by a visible character,
+including its combining marks. `agent ask` performs one unsaved foreground
+request. `Esc` or the app-exit key cancels an active request.
 
 ### Image input
 
@@ -738,6 +747,9 @@ Usage:
 chat [instance|class|conversation-id]
 ```
 
+Chat accepts UTF-8 in the message field. Left and Right move by a visible
+character, including its combining marks.
+
 With no selector, Chat opens a unified view and initially selects the newest
 unread conversation. An instance name or provider class filters the list. A decimal conversation
 ID opens exactly that conversation.
@@ -1020,7 +1032,7 @@ edit <file>
 
 Controls:
 
-- Left/Right move the cursor by Unicode code point in UTF-8 text.
+- Left/Right move the cursor by a visible character in UTF-8 text.
   Up/Down move between lines.
 - `Ctrl+Left`/`Ctrl+Right` move by words.
 - `Shift+Arrows` extend selection.
@@ -1031,6 +1043,7 @@ Controls:
   exits. When the file has pending changes, answer `Y` to save and exit or `N`
   to discard the changes and exit.
 - `Ctrl++` and `Ctrl+-` adjust editor text size for the active session.
+- `Ctrl+P` sends selected path or URL text to the running [Plumb](plumb.md) job.
 
 ## hexedit
 
@@ -1059,6 +1072,7 @@ Controls:
 - `Ctrl+S` saves in place. `Ctrl+Q`, `Esc`, or the app-exit key exits without
   saving pending changes.
 - `Ctrl++` and `Ctrl+-` adjust editor text size for the active session.
+- `Ctrl+P` sends selected path or URL text to the running [Plumb](plumb.md) job.
 
 ## launcher
 
@@ -1123,6 +1137,12 @@ Usage:
 files [--launcher] [path]
 ```
 
+Files accepts UTF-8 filenames up to the mounted filesystem's filename limit.
+The full path, including the mount point and separators, can use up to 1023
+bytes. The pane reports any entries with paths beyond that limit. On very
+narrow screens, `!3` means three entries were omitted. Press `w` on a file
+to open it in Writer on a display that supports Writer.
+
 `files --launcher` hides dot-prefixed entries, removes the message and function
 key bars, and expands one pane to the bottom of the terminal. Launcher mode is
 read-only: navigate with the arrows, open with `Enter`, refresh with `r`, move
@@ -1136,7 +1156,8 @@ files --launcher /apps
 File associations come from the app registry, including installed external
 foreground apps. Associations include images to `view`,
 WAV/MP3 to `player`, MPEG-1 `.mpg`/`.mpeg` files to `vplay`, CSV to `sheet`,
-Python and Lua scripts to their runtimes,
+`.html` and `.htm` files to `web` on display shells, Python and Lua scripts
+to their runtimes,
 documents to `reader` (or `writer` when Reader is unavailable), and `.gb` ROMs
 to the installed [Game Boy module](app.gameboy.md). NIB disk images open with
 the installed [Apple II Plus module](app.apple2.md), and `.rom` files open with
@@ -1150,6 +1171,7 @@ Controls:
 - Arrows navigate panes.
 - `Tab` switches active pane.
 - `Enter` opens directories or launches known files.
+- `Ctrl+P` routes the selected file through the running [Plumb](plumb.md) job.
 - `Ctrl+S` or `Alt+S` starts Midnight Commander-style quick search in the active
   pane. Typing selects matching filename prefixes immediately; `*` and `?` are
   wildcards, and matching ignores ASCII letter case. Press either shortcut again
@@ -1167,6 +1189,8 @@ Controls:
 - `Space` toggles a mark on the current file or directory and advances to the
   next item.
 - Copy, move, and delete operate on the current or marked entries.
+  Files checks all selected destination paths before copying or moving.
+  For directory copies it also checks nested paths before writing any files.
   Copy and recursive delete scan their source trees first, then show measured
   progress with the current entry. Move shows progress across the selected
   top-level entries.
@@ -1185,6 +1209,13 @@ connections.
 On small displays, FTP and SFTP show one pane at a time. Use Tab to switch
 between local and remote storage. The connection form shows one field at a
 time. Tab advances to the next field, Enter connects, and Esc cancels.
+
+Both apps support UTF-8 paths up to 1,023 bytes, including the directory
+prefix. Individual filesystems and servers also apply their own limits. A
+pane shows `2 omitted` (or `!2` on a narrow screen) when two entries cannot be
+represented exactly. Other entries remain available. The count includes
+hidden entries. Recursive copy, move and delete check each selected directory
+before processing it and stop if its listing is incomplete.
 
 Usage:
 
@@ -1258,6 +1289,7 @@ Two-pane SFTP file manager with the same panes, file operations, progress, and
 key bindings as `ftp`. The left pane is local mounted storage and the right
 pane is a remote SSH server's SFTP subsystem. It uses the shared SSH transport,
 known-host policy, host aliases, and password or public-key authentication.
+The [FTP filename limits and omission warnings](apps.md#ftp) apply to both panes.
 
 Usage:
 
@@ -1332,6 +1364,10 @@ The list is grouped by trust and provider. Press `/` to search, `Enter` to view
 the selected endpoint addresses, capabilities, last-seen times, and bounded
 provider metadata summary, and `Esc` or `q` to leave. The footer shows
 `a Actions` and `? Help`, including on compact screens.
+
+Search (`/`) and rename (`r`) accept UTF-8 from the keyboard and port shell.
+Search ignores case, so `żaneta` matches `Żaneta`. Names and searches can each
+use up to 32 bytes. A character that would exceed the limit is skipped.
 
 When Chat is included, select a contact and press `c` to open their direct
 conversation. Closing Chat returns to Contacts. Chat uses the contact's
@@ -1546,6 +1582,8 @@ Controls:
 - `Home`/`End` or `g`/`G` jump to start/end.
 - `Ctrl+F` or `/` opens Find. `F3` or `n` jumps to the next
   case-insensitive match; `N` jumps to the previous match. Search wraps.
+- `Ctrl+P` sends the viewed file and byte position to the running Plumb job.
+  The configured routes determine the destination.
 - `q`, `Esc`, or app-exit key exits.
 
 ## ltop
@@ -2020,7 +2058,7 @@ to cancel.
 
 Controls:
 
-- Left/Right move by UTF-8 codepoint; Up/Down move to the adjacent editable
+- Left/Right move by a visible character in UTF-8 text. Up/Down move to the adjacent editable
   visual line or Markdown block, including directly adjacent headings.
   `Ctrl+Left`/`Ctrl+Right` move by word. The insertion cursor blinks while idle.
 - `Shift` with arrows, Page Up/Page Down, Home/End, or document movement extends
@@ -2464,12 +2502,19 @@ shown as live video.
 On short displays, Web keeps navigation and the address on one line to
 leave room for the page. Press `Ctrl+L` to edit the URL and Enter to open it.
 
+Open HTML on mounted storage with an absolute `file:///` URL in the address
+bar, or select an `.html` or `.htm` file in Files. Local pages open offline,
+and relative links and images resolve from the page's directory. Use `%20`
+for spaces in a file URL.
+
 Usage:
 
 ```text
 web
 web http://host/
 web https://host/path
+web file:///docs/index.html
+web /docs/index.html
 web http://camera-host/camera.mjpeg
 ```
 
@@ -2507,6 +2552,8 @@ Controls:
   MJPEG video are not zoomed.
 - `Ctrl+F` opens Find and `F3` jumps to the next case-insensitive match in
   rendered page text, wrapping at the end.
+- `Ctrl+P` sends the selected link or current URL to the running Plumb job.
+  This shortcut applies when the page has keyboard focus.
 - `Esc` cancels address, search, or form editing first; otherwise it exits.
   The app-exit key exits from any view.
 

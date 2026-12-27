@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,7 +17,7 @@ class DisplayLinkTest(unittest.TestCase):
                 production_functions(source, ("exchange",)))
             binary = Path(directory) / "exchange-test"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I" + directory,
                 str(ROOT / "tests/host/display_link_exchange_test.c"),
@@ -32,7 +33,7 @@ class DisplayLinkTest(unittest.TestCase):
                 source, ("pack_row", "upload", "raster_valid", "color", "native_to_logical")))
             binary = Path(directory) / "upload-test"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I"+directory, "-I"+str(library / "include"),
                 "-I"+str(ROOT / "src/services"),
@@ -56,7 +57,7 @@ class DisplayLinkTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "sdlp-test"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I" + str(library / "include"), str(library / "src/sdlp.c"),
                 str(library / "tests" / name), "-o", str(binary),

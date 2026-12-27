@@ -1,0 +1,357 @@
+schema = 1
+
+[board]
+id = "lilygo_t_hmi"
+name = "LilyGO T-HMI"
+vendor = "LilyGO"
+module = "ESP32-S3R8"
+
+[target]
+mcu = "esp32s3"
+platformio_board = "esp32-s3-devkitc1-n16r8"
+
+[build]
+drivers = [
+  "display_st7789_i80", "pointer_xpt2046", "storage_expansion", "battery_adc",
+  "cdc_usb_serial_jtag", "uart_esp_idf", "spi_esp_idf", "i2c_esp_idf",
+  "gpio_esp_idf", "adc_esp_idf", "pwm_esp_idf",
+]
+capabilities = [
+  "psram", "simd", "display", "gfx", "display_brightness", "streaming_display",
+  "pointer", "cdc", "usb_host", "uart", "sd", "spi", "i2c", "wifi", "ble",
+  "key", "battery", "gpio", "adc", "pwm", "expansion_gpio", "expansion_spi",
+  "expansion_uart", "expansion_i2c", "expansion_adc", "expansion_pwm",
+  "expansion_i2s",
+]
+psram_bytes = 8388608
+
+[defines]
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"ST7789"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "320"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "240"
+SOLAR_OS_BOARD_UART_PORT = "UART_NUM_0"
+SOLAR_OS_BOARD_PIN_UART_TX = "GPIO_NUM_43"
+SOLAR_OS_BOARD_PIN_UART_RX = "GPIO_NUM_44"
+SOLAR_OS_BOARD_SPI_HOST = "SPI2_HOST"
+SOLAR_OS_BOARD_SPI_NAME = '"FSPI"'
+SOLAR_OS_BOARD_PIN_SPI_SCLK = "GPIO_NUM_1"
+SOLAR_OS_BOARD_PIN_SPI_MOSI = "GPIO_NUM_3"
+SOLAR_OS_BOARD_PIN_SPI_MISO = "GPIO_NUM_4"
+SOLAR_OS_BOARD_SPI_MAX_TRANSFER_SZ = "4096"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_21"
+SOLAR_OS_BOARD_KEY_ACTIVE_LEVEL = "1"
+SOLAR_OS_BOARD_KEY_PULL_UP = "0"
+SOLAR_OS_BOARD_KEY_PULL_DOWN = "0"
+SOLAR_OS_BOARD_KEY_SHORT_ACTION = "SOLAR_OS_POWER_KEY_ACTION_SHUTDOWN"
+SOLAR_OS_BOARD_POWEROFF_PROVIDER = '"board-power"'
+SOLAR_OS_BOARD_POWER_LATCH_PINS = '{GPIO_NUM_14, GPIO_NUM_10}'
+# Assert the DC power latch before enabling the battery and peripheral rail.
+SOLAR_OS_BOARD_BOOT_OUTPUTS = '{{.pin = GPIO_NUM_14, .level = 1}, {.pin = GPIO_NUM_10, .level = 1}}'
+
+[runtime]
+spi_hosts = ["SPI3_HOST"]
+uart_ports = ["UART_NUM_1", "UART_NUM_2"]
+i2s_ports = ["I2S_NUM_1"]
+
+[[buses]]
+name = "spi0"
+protocol = "spi"
+sharing = "shared"
+host = "SPI2_HOST"
+sclk = 1
+mosi = 3
+miso = 4
+cs = [2]
+max_transfer_size = 4096
+
+[[buses]]
+name = "uart0"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_0"
+tx = 43
+rx = 44
+baud_rate = "SOLAR_OS_BUS_UART_DEFAULT_BAUD_RATE"
+
+[[devices]]
+driver = "st7789-i80"
+name = "display0"
+bindings = { cs = 6, dc = 7, wr = 8, d0 = 48, d1 = 47, d2 = 39, d3 = 40, d4 = 41, d5 = 42, d6 = 45, d7 = 46, bl = 38, pwm = 1, rotation = 1 }
+
+[[devices]]
+driver = "xpt2046"
+name = "touch0"
+# LilyGO's landscape calibration uses 11-bit readings and reverses the D0
+# conversion axis. The XPT2046 driver reads 12 bits and reports D0 as raw X.
+bindings = { spi = "spi0", cs = 2, irq = 9, display = "display0", invert_x = 1, min_x = 341, max_x = 3473, min_y = 570, max_y = 3576 }
+
+[[devices]]
+driver = "sdmmc"
+name = "storage0"
+bindings = { clk = 12, cmd = 11, d0 = 13 }
+
+[[devices]]
+driver = "battery-adc"
+name = "battery0"
+# The schematic and vendor ADC example use GPIO5 for the 2:1 divider.
+bindings = { adc = 5, divider = 2000 }
+
+[connector]
+title = "Grove connectors"
+view = "Rear of board, with the ground contact first"
+rows = 3
+columns = 4
+
+[[connectors]]
+connector = "Grove1"
+position = 4
+row = 0
+column = 0
+kind = "ground"
+label = "GND"
+[[connectors]]
+connector = "Grove1"
+position = 3
+row = 0
+column = 1
+kind = "power"
+label = "3V3"
+[[connectors]]
+connector = "Grove1"
+position = 1
+row = 0
+column = 2
+gpio = 15
+kind = "gpio"
+label = "IO15"
+[[connectors]]
+connector = "Grove1"
+position = 2
+row = 0
+column = 3
+gpio = 16
+kind = "gpio"
+label = "IO16"
+[[connectors]]
+connector = "Grove2"
+position = 4
+row = 1
+column = 0
+kind = "ground"
+label = "GND"
+[[connectors]]
+connector = "Grove2"
+position = 3
+row = 1
+column = 1
+kind = "power"
+label = "3V3"
+[[connectors]]
+connector = "Grove2"
+position = 1
+row = 1
+column = 2
+gpio = 17
+kind = "gpio"
+label = "IO17"
+[[connectors]]
+connector = "Grove2"
+position = 2
+row = 1
+column = 3
+gpio = 18
+kind = "gpio"
+label = "IO18"
+[[connectors]]
+connector = "Grove3"
+position = 4
+row = 2
+column = 0
+kind = "ground"
+label = "GND"
+[[connectors]]
+connector = "Grove3"
+position = 3
+row = 2
+column = 1
+kind = "power"
+label = "3V3"
+[[connectors]]
+connector = "Grove3"
+position = 2
+row = 2
+column = 2
+gpio = 43
+kind = "gpio"
+label = "TXD"
+[[connectors]]
+connector = "Grove3"
+position = 1
+row = 2
+column = 3
+gpio = 44
+kind = "gpio"
+label = "RXD"
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "BOOT strapping button"
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "XPT2046 SCK"
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "XPT2046 CS"
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "XPT2046 MOSI / strapping"
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "XPT2046 MISO"
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "Battery voltage ADC"
+[[pins]]
+gpio = 6
+policy = "fixed"
+role = "ST7789 CS"
+[[pins]]
+gpio = 7
+policy = "fixed"
+role = "ST7789 D/C"
+[[pins]]
+gpio = 8
+policy = "fixed"
+role = "ST7789 WR"
+[[pins]]
+gpio = 9
+policy = "fixed"
+role = "XPT2046 PENIRQ"
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "Battery and peripheral power enable"
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "SDMMC CMD"
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "SDMMC CLK"
+[[pins]]
+gpio = 13
+policy = "fixed"
+role = "SDMMC D0"
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "DC power latch"
+[[pins]]
+gpio = 15
+policy = "free"
+role = "Grove1 IO15"
+expansion = true
+user = true
+adc = true
+pwm = true
+[[pins]]
+gpio = 16
+policy = "free"
+role = "Grove1 IO16"
+expansion = true
+user = true
+adc = true
+pwm = true
+[[pins]]
+gpio = 17
+policy = "free"
+role = "Grove2 IO17"
+expansion = true
+user = true
+adc = true
+pwm = true
+[[pins]]
+gpio = 18
+policy = "free"
+role = "Grove2 IO18"
+expansion = true
+user = true
+adc = true
+pwm = true
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "USB D-"
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "USB D+"
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "Power switch / KEY input"
+[[pins]]
+gpio = 35
+policy = "fixed"
+role = "Octal PSRAM"
+[[pins]]
+gpio = 36
+policy = "fixed"
+role = "Octal PSRAM"
+[[pins]]
+gpio = 37
+policy = "fixed"
+role = "Octal PSRAM"
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "ST7789 backlight PWM"
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "ST7789 data 2"
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "ST7789 data 3"
+[[pins]]
+gpio = 41
+policy = "fixed"
+role = "ST7789 data 4"
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "ST7789 data 5"
+[[pins]]
+gpio = 43
+policy = "fixed"
+role = "Grove3 UART0 TX"
+expansion = true
+[[pins]]
+gpio = 44
+policy = "fixed"
+role = "Grove3 UART0 RX"
+expansion = true
+[[pins]]
+gpio = 45
+policy = "fixed"
+role = "ST7789 data 6 / strapping"
+[[pins]]
+gpio = 46
+policy = "fixed"
+role = "ST7789 data 7 / strapping"
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "ST7789 data 1"
+[[pins]]
+gpio = 48
+policy = "fixed"
+role = "ST7789 data 0"

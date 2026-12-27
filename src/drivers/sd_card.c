@@ -27,6 +27,7 @@
 #include "esp_vfs_fat.h"
 #include "ff.h"
 #include "flash_storage.h"
+#include "sd_protocol_defs.h"
 #include "sdmmc_cmd.h"
 #include "sdkconfig.h"
 #include "solar_os_board.h"
@@ -40,12 +41,7 @@
 
 #define SD_CARD_MAX_MOUNTS FF_VOLUMES
 #define SD_CARD_SECTOR_BYTES 512U
-#if SOLAR_OS_PACKAGE_SERVICE_RETICULUM
-/* Each microStore store under /sdcard/reticulum keeps two files open. */
-#define SD_CARD_DEFAULT_MAX_FILES 12
-#else
 #define SD_CARD_DEFAULT_MAX_FILES 5
-#endif
 #define SD_CARD_EXTRA_MAX_FILES 3
 #define SD_CARD_ALLOC_UNIT_SIZE (16 * 1024)
 
@@ -1184,7 +1180,9 @@ esp_err_t sd_card_prepare_shutdown(void)
         if (err != ESP_OK) return err;
         const esp_err_t hold_err = gpio_hold_en(sdmmc_power_pin);
         if (hold_err != ESP_OK) return hold_err;
+#if !SOC_GPIO_SUPPORT_HOLD_SINGLE_IO_IN_DSLP
         gpio_deep_sleep_hold_en();
+#endif
     }
 #endif
     return ESP_OK;

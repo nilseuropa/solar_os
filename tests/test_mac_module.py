@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,7 +13,7 @@ class MacModuleTest(unittest.TestCase):
             binary = Path(directory) / "input"
             source = ROOT / "modules/mac/main"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", str(ROOT / "include"), "-I", str(source),
                 "-I", str(source / "vendor"),
@@ -40,7 +41,7 @@ def build(directory, trace=False):
     objects = []
     for i, (path, options) in enumerate(sources):
         obj = directory / f"{i}.o"
-        subprocess.run(["cc", "-std=gnu11", "-O2", "-g", "-fno-strict-aliasing",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu11", "-O2", "-g", "-fno-strict-aliasing",
                         "-ffunction-sections", "-fdata-sections", "-Wno-unused-variable",
                         "-I", str(ROOT / "include"), "-I", str(source),
                         "-I", str(source / "vendor"), "-I", str(source / "vendor/musashi"),
@@ -48,5 +49,5 @@ def build(directory, trace=False):
                         *options, "-c", str(path), "-o", str(obj)], check=True)
         objects.append(str(obj))
     binary = directory / "mac-test"
-    subprocess.run(["cc", *objects, "-Wl,--gc-sections", "-o", str(binary)], check=True)
+    subprocess.run(["cc", *host_sanitizer_flags(), *objects, *host_section_gc_flags(), "-o", str(binary)], check=True)
     return binary

@@ -4,7 +4,7 @@
 It uses library lifecycle ABI 1 and provider ABI 1. Its registration owns no
 resources; shutdown is synchronous.
 
-Build with ESP-IDF 5.5 and `cmake --build build --target typed_elf`. The artifact
+Build with ESP-IDF 6.1 and `cmake --build build --target typed_elf`. The artifact
 is `solaros_native_hello_library.library.elf`. Install through a signed example
 catalog, or copy it to `/sdcard/modules/libraries/hello-library.elf`.
 Copying an ELF is a maintainer operation and bypasses catalog verification.

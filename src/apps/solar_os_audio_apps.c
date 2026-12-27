@@ -52,7 +52,7 @@ typedef struct {
     volatile bool task_done;
     bool running;
     bool done;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char capture_stream[SOLAR_OS_STREAM_ID_MAX];
     uint32_t duration_ms;
     uint8_t volume;

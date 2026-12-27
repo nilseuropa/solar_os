@@ -95,7 +95,7 @@ typedef struct {
     TaskHandle_t task;
     player_playback_state_t playback_state;
     esp_err_t playback_error;
-    char active_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char active_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char active_title[SOLAR_OS_M3U_TITLE_MAX];
     char active_device_id[SOLAR_OS_AUDIO_DEVICE_ID_MAX];
     uint32_t active_device_capabilities;
@@ -252,7 +252,7 @@ static void player_device_callback(bool capture, const solar_os_audio_device_inf
 static void player_worker(void *arg)
 {
     (void)arg;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     strlcpy(path, player.active_path, sizeof(path));
     solar_os_audio_wav_info_t info = {0};
     const char *dot = strrchr(path, '.');
@@ -333,7 +333,9 @@ static esp_err_t player_play_index_at(size_t index, uint32_t start_ms, bool paus
         return ESP_ERR_INVALID_ARG;
     }
     player_stop_playback();
-    strlcpy(player.active_path, track.path, sizeof(player.active_path));
+    if (!solar_os_player_playlist_path(index, player.active_path, sizeof(player.active_path))) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     strlcpy(player.active_title, track.title, sizeof(player.active_title));
     player.active_index = index;
     player.cursor = index;
@@ -509,8 +511,8 @@ static void player_render_tui(void)
         if (index >= count) break;
         char line[192];
         if (player.browsing) {
-            solar_os_storage_browser_entry_t entry;
-            if (!solar_os_storage_browser_entry(player.browser, index, &entry)) continue;
+            solar_os_storage_browser_item_t entry;
+            if (!solar_os_storage_browser_item(player.browser, index, &entry)) continue;
             snprintf(line, sizeof(line), "%s%s",
                      entry.is_directory ? "[DIR] " : "      ", entry.name);
         } else {
@@ -665,7 +667,7 @@ static void player_render_dynamic(solar_os_context_t *ctx)
 static void player_begin_browser(void)
 {
     const char *path = solar_os_storage_mount_point();
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (player.active_path[0] != '\0') {
         strlcpy(directory, player.active_path, sizeof(directory));
         char *slash = strrchr(directory, '/');
@@ -683,7 +685,7 @@ static void player_begin_browser(void)
 
 static void player_activate_browser(void)
 {
-    char selected[SOLAR_OS_STORAGE_PATH_MAX];
+    char selected[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     bool file_selected = false;
     esp_err_t err = solar_os_storage_browser_activate(
         player.browser, selected, sizeof(selected), &file_selected);
@@ -824,7 +826,7 @@ static esp_err_t player_start(solar_os_context_t *ctx)
     player.ui_started = true;
     player_refresh_playlist();
     if (path_arg != NULL) {
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         err = solar_os_storage_resolve_path(path_arg, path, sizeof(path));
         size_t index = 0U;
         if (err == ESP_OK) err = solar_os_player_playlist_add(path, &index);

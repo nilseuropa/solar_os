@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from test_native_libraries import write_runtime_support
 from test_clock_provider_lifetime import clock_registry_source
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -15,21 +16,21 @@ class NativeDeviceProvidersTest(unittest.TestCase):
             sources = [clib / (name + '.c') for name in (
                 'u8g2_setup', 'u8g2_buffer', 'u8g2_font', 'u8g2_ll_hvline', 'u8g2_hvline',
                 'u8g2_intersection', 'u8x8_setup', 'u8x8_byte', 'u8x8_display', 'u8x8_cad')]
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-Wno-unused-parameter',
                 '-Wno-sign-compare', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1', '-DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1',
-                '-ffunction-sections', '-fdata-sections', '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                '-ffunction-sections', '-fdata-sections', '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 '-I', str(clib), str(ROOT / 'tests/host/native_display_provider_test.c'),
                 str(ROOT / 'src/services/solar_os_native_display_provider.c'),
                 str(ROOT / 'src/services/solar_os_native_handles.c'), *map(str, sources),
-                '-Wl,--gc-sections', '-o', str(binary)], check=True)
+                *host_section_gc_flags(), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=20)
 
     def compile(self, tmp, fixture, enabled):
         binary = Path(tmp) / 'providers'
-        command = ['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-            '-fsanitize=address,undefined', '-fno-pie', '-no-pie']
+        command = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+            '-fsanitize=address,undefined', *host_sanitizer_flags()]
         command += [f'-DSOLAR_OS_PACKAGE_{package}=1' for package in enabled]
         command += ['-I', tmp, '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),
             '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),

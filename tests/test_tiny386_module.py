@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,11 +26,11 @@ class Tiny386ModuleTest(unittest.TestCase):
                         (bios, []), (ROOT / "tests/host/tiny386_module_test.c", [])]
             for index, (path, options) in enumerate(sources):
                 obj = stage / f"{index}.o"
-                subprocess.run(["cc", "-std=gnu99", "-O2", "-g", "-DBPP=16",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu99", "-O2", "-g", "-DBPP=16",
                                 "-ffunction-sections", "-fdata-sections",
                                 "-I", str(stage / "include"), "-I", str(source),
                                 *options, "-c", str(path), "-o", str(obj)], check=True)
                 objects.append(str(obj))
             binary = stage / "tiny386"
-            subprocess.run(["cc", *objects, "-Wl,--gc-sections", "-o", str(binary)], check=True)
+            subprocess.run(["cc", *host_sanitizer_flags(), *objects, *host_section_gc_flags(), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=20)

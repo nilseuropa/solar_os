@@ -203,13 +203,16 @@ static void format_bytes(uint64_t bytes, char *buffer, size_t buffer_len)
         return;
     }
 
-    const uint64_t tenths = ((bytes * 10ULL) + (scale / 2ULL)) / scale;
-    snprintf(buffer,
-             buffer_len,
+    const uint64_t tenths = (bytes / scale) * 10ULL +
+        ((bytes % scale) * 10ULL + scale / 2ULL) / scale;
+    char text[24];
+    snprintf(text,
+             sizeof(text),
              "%" PRIu64 ".%u %s",
              tenths / 10ULL,
              (unsigned)(tenths % 10ULL),
              units[unit_index]);
+    strlcpy(buffer, text, buffer_len);
 }
 
 static void disk_print_status(solar_os_shell_io_t *term)

@@ -145,7 +145,7 @@ int main(void)
 
     def test_ble_calls_start_on_tick_after_popup_frame(self):
         tick_start = TUI.index("if (event->type == SOLAR_OS_EVENT_TICK)")
-        tick_end = TUI.index("if (event->type != SOLAR_OS_EVENT_CHAR)", tick_start)
+        tick_end = TUI.index("solar_os_tui_event_key(event, &key)", tick_start)
         tick = TUI[tick_start:tick_end]
         self.assertIn("ble_tui_run_scan()", tick)
         self.assertIn("ble_tui_run_connect()", tick)

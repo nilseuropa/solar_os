@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+import tempfile
 import tomllib
 import unittest
 
@@ -30,6 +31,12 @@ class FlavorPackagesTest(unittest.TestCase):
 
     def test_git_requires_wifi_and_psram(self):
         _, _, groups, packages = self.resolve("full")
+        self.assertFalse(packages["app_git"])
+        self.assertNotIn("solaros_git", generate_flavor_config.collect_requires(self.catalog, groups, packages))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "git.toml"
+            path.write_text("[groups]\ngit = true\n")
+            _, _, groups, packages = generate_flavor_config.load_flavor(path, self.catalog)
         self.assertTrue(packages["app_git"])
         for capabilities in ({"wifi", "psram"}, {"wifi"}, {"psram"}, set()):
             with self.subTest(capabilities=capabilities):
@@ -138,7 +145,7 @@ class FlavorPackagesTest(unittest.TestCase):
             # expose a device-only connector without host VBUS.
             eligible = target == "esp32s3" and path.stem not in {
                 "seeed_reterminal_sticky", "thinknode_m9", "seeed_reterminal_e1003",
-                "seeed_reterminal_e1001", "waveshare_esp32_s3_cam",
+                "seeed_reterminal_e1001", "waveshare_esp32_s3_cam", "seeed_xiao_robot",
             }
             with self.subTest(board=path.stem):
                 selected = generate_flavor_config.apply_target_pruning(
@@ -163,7 +170,8 @@ class FlavorPackagesTest(unittest.TestCase):
         _, _, _, compact_packages = self.resolve("writerdeck")
         name, _, groups, packages = self.resolve("classic")
         self.assertEqual(name, "classic")
-        for package in ("app_python", "app_playground", "app_edit", "app_less"):
+        for package in ("app_python", "app_playground", "app_edit", "app_less",
+                        "service_ble", "job_telnetd"):
             with self.subTest(shared=package):
                 self.assertTrue(packages[package])
                 self.assertTrue(compact_packages[package])
@@ -490,6 +498,16 @@ class FlavorPackagesTest(unittest.TestCase):
             self.catalog, groups, packages, set()
         )
         self.assertFalse(unavailable["driver_ds3231"])
+
+    def test_plumb_job_is_an_optional_flavor_group(self):
+        for flavor in ("full", "writerdeck"):
+            _, _, groups, packages = self.resolve(flavor)
+            self.assertTrue(groups["plumb"], flavor)
+            self.assertTrue(packages["job_plumb"], flavor)
+        for flavor in ("core", "classic"):
+            _, _, groups, packages = self.resolve(flavor)
+            self.assertFalse(groups["plumb"], flavor)
+            self.assertFalse(packages["job_plumb"], flavor)
 
     def test_gesture_listener_job_is_part_of_the_core_runtime(self):
         for flavor in ("full", "writerdeck"):
@@ -892,11 +910,11 @@ class FlavorPackagesTest(unittest.TestCase):
         )
         self.assertEqual(
             self.catalog.group_defs["meshcore"].members,
-            ("job_meshcore",),
+            ("service_meshcore",),
         )
         self.assertEqual(
             self.catalog.group_defs["meshcore_ble"].members,
-            ("job_meshcore_ble",),
+            ("service_meshcore_ble",),
         )
         self.assertEqual(
             self.catalog.group_defs["pcm1808"].members,
@@ -1182,8 +1200,7 @@ class FlavorPackagesTest(unittest.TestCase):
             "job_osc",
             "job_pocsag",
             "job_radio_link",
-            "job_meshcore",
-            "job_meshcore_ble",
+            "service_meshcore_ble",
             "app_lua",
             "app_logic",
             "app_synth",

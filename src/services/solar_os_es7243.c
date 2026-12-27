@@ -10,7 +10,7 @@
 #include "esp_codec_dev.h"
 #include "esp_codec_dev_defaults.h"
 #include "i2c_bus.h"
-#include "soc/soc_caps.h"
+#include "solar_os_i2s_ports.h"
 #include "freertos/semphr.h"
 #include "solar_os_audio.h"
 #include "solar_os_buses.h"
@@ -334,7 +334,7 @@ static esp_err_t attach(const char *name,
         } else return ESP_ERR_INVALID_ARG;
     }
     if (i2c_bus == NULL || !address_bus || (address_bus[0] && strcmp(i2c_bus, address_bus)) ||
-        address < 0x08 || address > 0x77 || i2s_port < 0 || i2s_port >= SOC_I2S_NUM ||
+        address < 0x08 || address > 0x77 || i2s_port < 0 || i2s_port >= SOLAR_OS_I2S_PORT_COUNT ||
         !GPIO_IS_VALID_OUTPUT_GPIO(mclk_pin) || !GPIO_IS_VALID_OUTPUT_GPIO(bck_pin) ||
         !GPIO_IS_VALID_OUTPUT_GPIO(ws_pin) || !GPIO_IS_VALID_GPIO(din_pin) ||
         mclk_pin == bck_pin || mclk_pin == ws_pin || mclk_pin == din_pin ||

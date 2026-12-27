@@ -77,6 +77,7 @@ typedef struct {
     size_t selected;
     size_t first_visible;
     bool editing;
+    solar_os_tui_input_state_t edit_input;
     char edit_text[SETTERM_TUI_EDIT_MAX];
     char original_text[SETTERM_TUI_EDIT_MAX];
     char status[64];
@@ -287,11 +288,8 @@ static void setterm_tui_render_compact(size_t cols, size_t visible_items)
             solar_os_tui_write_cell(tui, 0, 0, cols,
                                     setterm_tui_items[setterm_tui.selected].label, selected_attr);
         }
-        const size_t len = strlen(setterm_tui.edit_text);
-        const size_t offset = len >= cols ? len - cols + 1U : 0U;
-        solar_os_tui_write_cell(tui, value_row, 0, cols, setterm_tui.edit_text + offset,
-                                SOLAR_OS_TUI_ATTR_NORMAL);
-        solar_os_tui_move(tui, value_row, len - offset);
+        (void)solar_os_tui_draw_input(tui, value_row, 0, cols, "", setterm_tui.edit_text,
+                                      &setterm_tui.edit_input, SOLAR_OS_TUI_ATTR_NORMAL);
     } else {
         for (size_t row = 0; row < visible_items && setterm_tui.first_visible + row < SETTERM_TUI_ITEM_COUNT;
              row++) {
@@ -389,18 +387,12 @@ static void setterm_tui_render(void)
                                  "arrows/PgUp/PgDn select  enter edit  esc exits");
     }
 
+    solar_os_tui_set_cursor_visible(tui, false);
     if (setterm_tui.editing && value_width > 0 && visible_items > 0) {
-        const size_t edit_len = strlen(setterm_tui.edit_text);
-        size_t cursor_col = value_col + edit_len;
-        if (cursor_col >= cols) {
-            cursor_col = cols - 1;
-        }
-        solar_os_tui_move(tui,
-                          setterm_tui.selected - setterm_tui.first_visible + 1,
-                          cursor_col);
+        (void)solar_os_tui_draw_input(tui, setterm_tui.selected - setterm_tui.first_visible + 1U,
+            value_col, value_width, "", setterm_tui.edit_text, &setterm_tui.edit_input,
+            SOLAR_OS_TUI_ATTR_INVERSE);
     }
-
-    solar_os_tui_set_cursor_visible(tui, setterm_tui.editing);
     solar_os_tui_refresh(tui);
 }
 
@@ -697,6 +689,7 @@ static void setterm_tui_begin_edit(void)
             setterm_tui.edit_text,
             sizeof(setterm_tui.original_text));
     setterm_tui.editing = true;
+    setterm_tui.edit_input = (solar_os_tui_input_state_t){.cursor = strlen(setterm_tui.edit_text)};
     setterm_tui_set_status("");
     setterm_tui_render();
 }
@@ -728,48 +721,25 @@ static void setterm_tui_cancel_edit(void)
     setterm_tui_render();
 }
 
-static void setterm_tui_handle_edit_key(char ch)
+static void setterm_tui_handle_edit_key(uint8_t key, const solar_os_event_t *event)
 {
-    const uint8_t key = (uint8_t)ch;
-    const size_t len = strlen(setterm_tui.edit_text);
-
-    switch (key) {
-    case SOLAR_OS_KEY_ESCAPE:
+    if (key == SOLAR_OS_KEY_ESCAPE) {
         setterm_tui_cancel_edit();
         return;
-    case SOLAR_OS_KEY_LEFT:
-        if (setterm_tui_cycle_selected(-1)) {
-            setterm_tui_render();
-        }
-        return;
-    case SOLAR_OS_KEY_RIGHT:
-        if (setterm_tui_cycle_selected(1)) {
-            setterm_tui_render();
-        }
-        return;
-    case '\r':
-    case '\n':
+    }
+    if (key == '\r' || key == '\n') {
         setterm_tui_commit_edit();
         return;
-    case '\b':
-    case 0x7f:
-    case SOLAR_OS_KEY_DELETE:
-        if (len > 0) {
-            setterm_tui.edit_text[len - 1] = '\0';
-            setterm_tui_set_status("");
-            setterm_tui_render();
-        }
-        return;
-    default:
-        break;
     }
-
-    if (isprint((unsigned char)ch) && len + 1 < sizeof(setterm_tui.edit_text)) {
-        setterm_tui.edit_text[len] = ch;
-        setterm_tui.edit_text[len + 1] = '\0';
-        setterm_tui_set_status("");
-        setterm_tui_render();
+    if ((key == SOLAR_OS_KEY_LEFT || key == SOLAR_OS_KEY_RIGHT) &&
+        setterm_tui_cycle_selected(key == SOLAR_OS_KEY_LEFT ? -1 : 1)) {
+        setterm_tui.edit_input = (solar_os_tui_input_state_t){.cursor = strlen(setterm_tui.edit_text)};
+    } else {
+        const solar_os_tui_input_action_t action = solar_os_tui_input_event(
+            setterm_tui.edit_text, sizeof(setterm_tui.edit_text), &setterm_tui.edit_input, event);
+        if (action == SOLAR_OS_TUI_INPUT_CHANGED) setterm_tui_set_status("");
     }
+    setterm_tui_render();
 }
 
 static esp_err_t setterm_tui_start(solar_os_context_t *ctx)
@@ -811,18 +781,16 @@ static bool setterm_tui_event(solar_os_context_t *ctx, const solar_os_event_t *e
         return false;
     }
 
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !(setterm_tui.editing))) return false;
     if (key == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(setterm_tui.ctx, 0, NULL);
         return true;
     }
 
     if (setterm_tui.editing) {
-        setterm_tui_handle_edit_key(event->data.ch);
+        setterm_tui_handle_edit_key(key, event);
         return true;
     }
 
@@ -862,6 +830,7 @@ static const solar_os_app_t setterm_tui_app = {
     .name = "setterm",
     .summary = "terminal settings",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
+    .flags = SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = setterm_tui_start,
     .stop = setterm_tui_stop,
     .event = setterm_tui_event,

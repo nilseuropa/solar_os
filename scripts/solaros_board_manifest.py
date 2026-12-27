@@ -526,8 +526,10 @@ def validate_board(board: dict[str, Any], drivers: dict[str, DriverDef]) -> None
         user = bool(pin.get("user", policy == "free"))
         if user and (not expansion or policy != "free"):
             raise ManifestError(f"GPIO{gpio}: user pins must be free expansion pins")
-        if (pin.get("adc") or pin.get("pwm")) and not user:
-            raise ManifestError(f"GPIO{gpio}: ADC/PWM expansion requires a user pin")
+        if pin.get("adc") and not user:
+            raise ManifestError(f"GPIO{gpio}: ADC expansion requires a user pin")
+        if pin.get("pwm") and not (user or (expansion and policy == "releasable")):
+            raise ManifestError(f"GPIO{gpio}: PWM expansion requires a user or releasable expansion pin")
 
     raw_buses = board.get("buses", [])
     if not isinstance(raw_buses, list):
