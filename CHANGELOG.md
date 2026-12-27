@@ -1,25 +1,39 @@
 # SolarOS Changelog
 
-## [Unreleased]
+## 5.x
 
-- Git and the C compiler are available as installable native modules. The
-  `full` flavor omits both by default to recover app-partition space. Custom
-  flavors can enable the `git` and `cc` groups.
-- Plumb is an opt-in background job with disk-based route configuration and
-  Ctrl+P application shortcuts. It routes files and URLs on demand through
-  the existing session service, bounds request memory, and releases job-owned
-  state on stop. Included as an optional firmware group in `full` and
-  `writerdeck`. Web retains Ctrl+U for address editing. See
-  [Plumb](doc/design/plumb.md).
-- Added LilyGO T-Deck Max board support: the 240x320 UC8253 e-paper driver
-  mounted portrait with chained partial refreshes, a T-Deck Max 4x10 TCA8418
-  keyboard profile with the vendor scan order, a symbol layer, and the
-  platform navigation chords (Alt+H/J/K/L arrows, Alt+C escape, Alt+Q app
-  close, Alt+S save, paging, and Alt+Mic session switching), XL9555 power-rail
-  preloads on the vendor line map, plus BQ27220, SD over SPI, SX1262 LoRa,
-  MIA-M10Q GNSS, ES8311 duplex audio, DRV2605 haptics, CST66xx-family touch,
-  BHI260AP IMU, frontlight, and keyboard backlight wiring. The A7682E 4G modem
-  is wired in the manifest and awaits its driver.
+- **5.0.0** — 2026-12-27 — Added LilyGO T-Deck Max support with portrait
+  e-paper, keyboard shortcuts, touch, LoRa, GNSS, duplex audio and A7682E LTE
+  packet data. Added LilyGO T-HMI with resistive touch and Grove expansion,
+  and Seeed Studio XIAO Robot Board with two motor outputs, quadrature
+  encoders, four servo outputs and an IMU. Git and the C compiler (TinyCC)
+  are now installable native modules on standard full images, freeing
+  firmware space; custom builds can still include them. Python and Lua
+  remain part of the full profile where supported.
+
+  Reticulum/LXMF, MeshCore (radio and BLE companion), and Uxn/uxncli are
+  separately maintained, installable module packages. The package manager
+  supports signed bundles, dependency-aware upgrades with confirmation and
+  download progress, and provider setup through Messages. Conversations
+  can now be deleted from the Messages browser.
+
+  Added OSC over TCP alongside UDP, registry discovery, runtime subscriptions,
+  timestamped and composed stream records, and Python/Lua bindings. Robot
+  models expose commanded joints and URDF servo bindings for remote control
+  and telemetry. Plumb is an optional application-routing job with a
+  configurable Ctrl+P shortcut for opening files and URLs.
+
+  Added device identity passwords for Telnet and FTP jobs and removed
+  sensitive job arguments from shell history. Wi-Fi setup displays clearer
+  connection and repeater failures. Improved UTF-8 filenames, path handling,
+  and editing across applications and file transfers. Added the `tree` command
+  and column-based `ls`; failed copies preserve existing destination files.
+  Web opens local HTML files, ZIP extraction displays filenames, native
+  commands show output while running, and C builds have a longer timeout.
+
+  Updated the firmware and native module build toolchain to ESP-IDF 6.1.1
+  and GCC 15. Classic ESP32 profiles include BLE and Telnet again. Improved
+  TCP stream handling, peripheral reliability, and application stability.
 
 ## 4.x
 

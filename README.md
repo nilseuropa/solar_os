@@ -4,30 +4,25 @@ SolarOS is an ESP32 operating environment that provides
 a shell, foreground applications, background jobs, storage, networking,
 hardware services, and scripting surfaces.
 
-**Homage to a simpler life**
+**Homage to a simpler life.**
 
-SolarOS tries to bring back the spirit of the golden era of home computing: turn on a computer, arrive at a shell prompt, and start doing something. Explore, customize, write a program, make a tool, share it with someone.
+SolarOS brings back the spirit of the golden era of home computing. Turn on a computer, arrive at a shell prompt, and start doing something. Explore, customize, write a program, make a tool, share it with someone.
 
-* Modern software accumulates layers of convenience that obscure how it works and what it costs to run. We become accustomed to using - and now generating - software without understanding it.
+Modern software accumulates layers of convenience that obscure how it works and what it costs to run. We have grown accustomed to using, and now generating, software we barely understand.
 
-* SolarOS encourages a more deliberate approach: understand the machine, question the complexity, and take responsibility for the resources your software uses. Scripting makes experimentation approachable; native services provide an efficient foundation. The constraints give us a reason to pay attention.
-
-* The scripting surfaces let users express their ideas, while native services handle demanding work, making efficient execution a shared foundation that users can build on.
-
-**Wastefulness for the sake of convenience is not sustainable.**
-
-It is a continuous exploration of how much useful, understandable, general-purpose computing can be built on deliberately constrained hardware. We already have an abundance of computing power; we can and should make better use of it.  
+SolarOS encourages a more deliberate approach. Understand the machine, question the complexity, and take responsibility for the resources your software uses. Programming tools make experimentation approachable, while efficient native services give everyone a common foundation on which to build their own tools.
 
 **SolarOS is an argument made executable.**
 
-SolarOS argues that useful, general-purpose computing can be built on modest hardware - and that efficiency, understanding, and the ability to shape your own tools should guide its design.
+SolarOS is an ongoing exploration of how much useful, general-purpose computing can be built on deliberately constrained hardware. We already have an abundance of computing power. We can make better use of it by letting efficiency, understanding, and the ability to shape our own tools guide the way we build software.
 
-* The _Solar_ in the name reflects the goal of building an efficient operating environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
+Wastefulness for the sake of convenience is unsustainable. The _Solar_ in the name reflects our goal of building a useful computing environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
 
-** Frugal computing principles. **
-* Sufficiency first - Skip compute when a simpler tool or manual workflow works better.
-* Software efficiency - Write leaner code, cache aggressively, cut bloat, and schedule workloads around energy constraints (including renewables).
-* Longevity and repairability - Support devices with long-term updates and maintainable architectures so hardware stays useful past typical upgrade cycles.
+**Frugal computing principles.**
+
+* Use the simplest tool that does the job well. A shell command, a small script, or a manual action may be all that a task requires. Build a capable base system and let people choose the additional tools they need.
+* Make the most of the resources available. Share efficient services across applications, keep background work purposeful, release resources when they are no longer needed, and let the machine sleep whenever possible.
+* Keep hardware useful for longer. Open, understandable software and maintainable designs give people the freedom to repair, adapt, and repurpose their devices as their needs change.
 
 ## User manual
 

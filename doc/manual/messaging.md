@@ -12,7 +12,7 @@ packages_any = ["service_contacts", "service_credentials"]
 Run `messages` without arguments to open the tabbed instance, connection, and
 message manager. It supports provider settings forms, connection diagnostics,
 conversation and unread browsing, pending-send cancellation, and deletion of
-individual local messages. `c` opens the existing Chat as a child and returns
+individual local messages or entire conversations. `c` opens the existing Chat as a child and returns
 to the browser when Chat closes. See [Application controls](apps.md#messages).
 
 To start a direct conversation by name, open `contacts`, select the person,
@@ -34,9 +34,25 @@ Local messages, conversations, and associated Inbox notifications are deleted.
 Gateway, MeshCore, and Link support removing their default instances too.
 Removal requires writable mounted storage.
 
+## Optional messaging providers
+
+On supported ESP32-S3 devices, install [MeshCore](meshcore.md) for LoRa
+radio or BLE companion messaging, or [Reticulum](reticulum.md) for LXMF
+over TCP or LoRa:
+
+```text
+pkg install meshcore
+pkg install reticulum
+```
+
+Choose the package for the network you intend to use. Each guide describes
+the required hardware, transport setup, and connection options.
+
 `Messages → Add instance` shows built-in and installed provider forms,
 including providers with a stopped worker. Use **Start worker** in
 **Connections** to supply any transport settings required by the provider.
+
+## Configure provider instances
 
 `messages classes` lists provider classes; `messages instances` lists configured
 connections. `messages add gateway NAME URL [TOKEN]` creates a Gateway connection.

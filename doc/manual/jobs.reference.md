@@ -40,8 +40,7 @@ job stop plumb
 ```
 
 The default key is Ctrl+P. The job reads a custom routing configuration once at
-startup, dispatches requests on demand, and frees its route table on stop.
-There is no periodic filesystem polling. See [Plumb](../design/plumb.md) for
+startup and dispatches requests on demand. See [Plumb](plumb.md) for
 the configuration format and supported app contexts.
 
 ## Job Control

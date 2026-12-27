@@ -23,10 +23,11 @@ boards with PSRAM. Paths use the calling shell's directory. It reads at most
 the image, and calls its entry with the supplied arguments. Native code shares
 the firmware address space.
 
-Modules import only `solar_os_native_host_v1`. Its table supplies ABI, target
-and firmware versions, UTF-8 shell output, and optional versioned services;
-see [Native media and inference](native-media.md). The original output-only
-prefix remains compatible; arbitrary firmware internals are not exported.
+Native applications obtain the host table through `solar_os_native_host_v1`.
+Jobs, drivers, and libraries use their corresponding host entry points.
+The published ABI supplies version information, UTF-8 output and optional
+versioned services, along with a small set of standard runtime helper imports.
+See [Native media and inference](native-media.md).
 
 On ESP32-S3 builds with native-module support, the `code` service ABI 1
 publishes machine code from a caller-owned, pinned PSRAM buffer. Its
@@ -44,8 +45,8 @@ Synchronous commands must stop workers and release callbacks and resources
 before returning, when their code and data are unloaded. Installed jobs,
 drivers, and libraries use resident lifecycles instead.
 
-The standalone `modules/examples/hello` ESP-IDF project builds a small acceptance
-module.
+The standalone `modules/examples/hello` ESP-IDF project builds an example
+module. Use the firmware's ESP-IDF 6.1.1 and GCC 15 toolchain for cross-builds.
 
 `pkg` verifies the catalog's ECDSA signature, SolarOS version, ESP target and
 host ABI. Each ELF must match its signed size and SHA-256 and pass `load`'s

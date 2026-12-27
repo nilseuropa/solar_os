@@ -91,7 +91,7 @@ voltage and current requirements before connecting it.
 | Pi0cket CL-32 | `i2c0`: SDA GPIO1, SCL GPIO2; `spi0`: SCK GPIO9, MISO GPIO11, MOSI GPIO10, display CS GPIO6, microSD CS GPIO7; `uart0`: TX GPIO43, RX GPIO44 | I2C on `i2c1`, SPI on `spi3`, UART on `uart1`/`uart2`, I2S on `i2s1`, or 1-Wire, using approved free pins | `cl_32`: EX1, CN1, and CN2 expose the shared `i2c0`; EX1 exposes `uart0`. The internal `core0`, display, and microSD attach automatically. `core0` supplies `keyboard0` from the AVR event FIFO and `battery0` from its voltage and power-status registers; the display and microSD share `spi0` with separate chip selects. |
 | T-LoRa-Pager | `i2c0`: SDA GPIO3, SCL GPIO2; `spi0`: SCK GPIO35, MISO GPIO33, MOSI GPIO34, CS GPIO38/GPIO21/GPIO36/GPIO39/GPIO9; `uart0`: TX GPIO43, RX GPIO44; `gnss-uart`: TX GPIO12, RX GPIO4 | External devices can share `i2c0` or `spi0`; GPIO9 is the free SPI CS slot. `uart0` is releasable. | The extension header exposes the shared buses and console UART. Display, storage, radio, and NFC share `spi0`; GNSS owns its internal UART. There is no complete exposed pin set for another routed bus. |
 | T-Deck Plus | `uart0`: TX GPIO43, RX GPIO44, GNSS detection at 9600/38400 baud; internal `i2c0` and `spi0` | Reuse `uart0` after `expansion detach gnss0`, or release GPIO43 and GPIO44 with `expansion bus detach uart0` | Grove shares its signals with always-on GNSS. `gnss disable gnss0` silences supported receivers before detaching. Reattach `uart0` before restoring `gnss0` if you detached the bus. An external transmitter on the same signal needs suitable electrical isolation from GNSS TX. |
-| T-Deck Max | `i2c0`: SDA GPIO13, SCL GPIO14; `spi0`: SCK GPIO36, MISO GPIO47, MOSI GPIO33, CS GPIO34/GPIO48/GPIO3; `uart0`: TX GPIO43, RX GPIO44; `gnss-uart`: TX GPIO16, RX GPIO2 | External devices can share `i2c0` or `spi0`; `uart0` is releasable. | The e-paper, microSD, and LoRa radio share `spi0`; the keyboard, battery gauge, haptic controller, audio codec, and XL9555 share `i2c0`; GNSS owns its internal UART. There is no complete exposed pin set for another routed bus. |
+| T-Deck Max | `i2c0`: SDA GPIO13, SCL GPIO14; `spi0`: SCK GPIO36, MISO GPIO47, MOSI GPIO33, CS GPIO34/GPIO48/GPIO3; `uart0`: TX GPIO43, RX GPIO44; `gnss-uart`: TX GPIO16, RX GPIO2; `modem-uart`: TX GPIO10, RX GPIO11 | None through an external connector | The e-paper, microSD, and LoRa radio share `spi0`; the keyboard, touch, battery gauge, haptic controller, audio codec, and XL9555 share `i2c0`; GNSS and LTE each use a dedicated UART. |
 | ThinkNode M9 | `i2c0`: SDA GPIO20, SCL GPIO21; `i2c1`: SDA GPIO7, SCL GPIO6; `spi0`: SCK GPIO40, MISO GPIO38, MOSI GPIO47, CS GPIO16/GPIO48/GPIO39; `uart0`: TX GPIO43, RX GPIO44; `uart1`: TX GPIO3, RX GPIO2 at 115200 baud | None through an external connector | Display, storage, keyboard, RTC, battery, buzzer, and GNSS use fixed internal resources. `i2c0` is the keyboard bus and `i2c1` the peripheral bus; `uart0` is the CH340K USB console; `uart1` belongs to the GNSS receiver. The board has no general-purpose expansion connector. |
 | ESP32-S3-DevKitC-1-N16R8 | `i2c0`: SDA GPIO8, SCL GPIO9; `spi0`: SCK GPIO12, MISO GPIO13, MOSI GPIO11, CS GPIO4/GPIO10/GPIO5/GPIO6/GPIO7; `uart0`: TX GPIO43, RX GPIO44 | I2C on `i2c1`, SPI on `spi3`, UART on `uart1`/`uart2`, or 1-Wire, using approved free pins | The board-defined `spi0` is the normal expansion SPI bus. |
 | GOOUUU ESP32-S3CAM | `uart0`: TX GPIO43, RX GPIO44 | I2C on `i2c0`/`i2c1`, SPI on `spi2`/`spi3`, UART on `uart1`/`uart2`, I2S on `i2s1`, or 1-Wire, using approved free pins | `storage0` and `pixels0` attach automatically. Camera SIOD/SIOC remain camera-owned and are not exposed as a general I2C bus. |
@@ -303,7 +303,7 @@ built-in display controller at startup and are excluded from this list.
 | `inputronic-keyboard` | Soldered Inputronic KEYBOARD (SKU 333360) | `i2c=<bus> addr=0x34 [reset=<gpio>] [irq=<gpio>]` | Polls the 8x10 matrix FIFO and publishes press/release events through the shared input service. Optional active-low reset and interrupt pins. |
 | `tdeck-keyboard` | LilyGO T-Deck raw-matrix keyboard | `i2c=<bus> addr=0x55` | Polls the raw matrix and publishes keys through the shared input service. The built-in T-Deck attachment uses its board keymap; other boards can attach the same controller to a named I2C bus. Registers its keyboard backlight for `setterm backlight`, using the keyboard firmware's brightness command. |
 | `stc8h-keyboard` | Elecrow STC8H companion-MCU keypad | `i2c=<bus> addr=0x6c\|0x6d`; optional `alt_addr=0x6c\|0x6d backlight=<pwm-pin>` | Reads finished key codes from the STC8H scanner and publishes them through the shared input service. The address identifies the ThinkNode M9 board revision; with `alt_addr` declared, the driver probes both. Arrow, enter, and printable codes follow the CardKB map. Keycaps map Home to app exit, Back to escape, Messages/Maps/Pin to F1/F2/F3, and long-press Pin to F4. The scanner cannot emit tab, pipe, backslash, brackets, or several other characters, so the Message key arms a one-shot compose layer for the next key: space or `t` gives tab, `p` gives `\|`, `b` backslash, `e` `=`, `5` `%`, `6` `^`, `9`/`0` `[`/`]`, `(`/`)` `{`/`}`, `,`/`.` `<`/`>`, `g` a backtick, and `n` `~`. The keypad has no control key, so `a`, `c`, `f`, `o`, `s`, `v`, `x`, `y`, and `z` give Ctrl+A, Ctrl+C, and so on: select all, copy, find, open, save, paste, cut, redo, and undo in the editors. Symbols and shortcuts are one-shot: each takes its own Message press. Composed arrows navigate instead: up and down page through the terminal scrollback, and right is tab, which the keypad cannot send any other way. Composed backspace is delete: a held backspace only repeats. Composed left sends a plain left arrow and disarms the layer. Up, down, right, and backspace keep the layer armed for that same key only, so repeated presses and a held backspace keep working; any other key ends the layer and is sent as itself. A second Message press or a two-second timeout disarms it. The optional backlight binding registers PWM illumination for `setterm backlight`. |
-| `tca8418` | TCA8418 4x10 matrix keyboard | `i2c=<bus> addr=0x34`; optional `irq=<pin> backlight=<pwm-pin>` | Polls the key-event FIFO and publishes keyboard input; the optional PWM binding controls keyboard backlight brightness. |
+| `t-deck-max-keyboard` | LilyGO T-Deck Max keyboard | `i2c=<bus> addr=0x34 [reset=<pin>] [irq=<pin>] [backlight=<pwm-pin>]` | Fixed 4x10 matrix, navigation chords, symbol layer and optional PWM keyboard backlight. |
 | `tab5-keyboard` | M5Stack Tab5 70-key keyboard | `i2c=<bus> addr=0x6d [irq=<pin>]` | Normal-mode press/release events, runtime keymaps, optional active-low interrupt with polling fallback. Accepts an already configured address from `0x08` to `0x77`. |
 | `tca8418` | Generic TCA8418 matrix keyboard | `i2c=<bus> addr=0x34 [rows=1..8] [cols=1..10] [reset=<pin>] [irq=<pin>]` | Defaults to an 8x10 reference map; supports user mappings through `input keymap`. |
 | `lilygo-pager-keyboard` | LilyGO T-LoRa-Pager keyboard | `i2c=<bus> addr=0x34 [reset=<pin>] [irq=<pin>] [backlight=<pwm-pin>]` | Fixed 4x10 Pager wiring and symbol layer, with optional PWM backlight controlled by `setterm backlight`. |
@@ -928,8 +928,8 @@ device address; it does not reprogram the keyboard.
 
 ### TCA8418 matrix keyboards and mappings
 
-`tca8418`, `inputronic-keyboard`, and `lilygo-pager-keyboard` share the
-same controller backend, FIFO recovery, and matrix-to-input mapper. Each
+`tca8418`, `inputronic-keyboard`, `lilygo-pager-keyboard`, and
+`t-deck-max-keyboard` share the same controller backend, FIFO recovery, and matrix-to-input mapper. Each
 attachment owns one controller and input source. The fixed controller address
 is `0x34`; multiple controllers require separate named I2C buses.
 RESET and INT bindings are optional. RESET is active low and is pulsed before
@@ -937,8 +937,7 @@ the first probe. FIFO polling works with or without INT.
 
 The generic `tca8418` driver accepts `rows=1..8` and `cols=1..10`, defaulting
 to 8 rows and 10 columns. The branded drivers select their own fixed geometry
-and mapping. Generic TCA8418 has no PWM dependency; the Pager profile owns
-its optional backlight.
+and mapping. Generic TCA8418 has no PWM dependency; the Pager and T-Deck Max profiles support optional keyboard backlight.
 
 ```text
 expansion attach tca8418 keyboard1 i2c=i2c0 addr=0x34 rows=4 cols=10
@@ -972,7 +971,7 @@ fn layers, and tap/hold selectors. `input keymap` lists mapping support;
 `input keymap keyboard1 show` inspects the active map. See
 [source keymaps](input.keymap.md) for physical-key selectors, compatible
 matrix selectors, JSON fields, and Python/Lua capability queries. The existing
-row/column mapping files remain valid for these three profiles.
+row/column mapping files remain valid for these profiles.
 
 The Pager's built-in profile uses Space as a tap/hold symbol selector and its
 Caps-labelled key as a momentary Shift modifier. Unlabelled cells produce no
