@@ -18,6 +18,8 @@ bool solar_os_shell_command_has_secrets(int argc, const char *const *argv)
     if (!strcmp(argv[0], "irc")) return !strcmp(argv[1], "sasl") || !strcmp(argv[1], "pass");
     if (!strcmp(argv[0], "messages")) return !strcmp(argv[1], "add") || !strcmp(argv[1], "configure");
     if (!strcmp(argv[0], "gateway")) return !strcmp(argv[1], "configure") || !strcmp(argv[1], "connect");
+    if (argc >= 3 && !strcmp(argv[0], "identity") && !strcmp(argv[1], "password"))
+        return argc != 3 || strcmp(argv[2], "clear") != 0;
     if (argc >= 3 && !strcmp(argv[0], "job")) return !strcmp(argv[1], "start") && !strcmp(argv[2], "meshcore-ble");
     if (argc >= 3 && !strcmp(argv[0], "meshcore")) return
         (!strcmp(argv[1], "identity") && !strcmp(argv[2], "import")) ||

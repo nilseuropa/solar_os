@@ -1361,6 +1361,17 @@ void solar_os_shell_cmd_identity(solar_os_context_t *ctx, int argc, char **argv)
         solar_os_identity_get(&identity);
         solar_os_shell_io_printf(term, "User: %s\n", identity.user);
         solar_os_shell_io_printf(term, "Hostname: %s\n", identity.hostname);
+        bool configured;
+        const esp_err_t error = solar_os_identity_password_status(&configured);
+        solar_os_shell_io_printf(term, "Password: %s\n", error != ESP_OK ? "unavailable" :
+                                 configured ? "set" : "not set");
+        return;
+    }
+
+    if (argc == 3 && strcmp(argv[1], "password") == 0 && strcmp(argv[2], "clear") == 0) {
+        const esp_err_t error = solar_os_identity_clear_password();
+        if (error == ESP_OK) solar_os_shell_io_writeln(term, "Identity password cleared");
+        else solar_os_shell_io_printf(term, "Identity password clear failed: %s\n", solar_os_shell_error_text(error));
         return;
     }
 
@@ -1403,6 +1414,8 @@ void solar_os_shell_cmd_identity(solar_os_context_t *ctx, int argc, char **argv)
     solar_os_shell_io_writeln(term, "  identity [status]");
     solar_os_shell_io_writeln(term, "  identity user <name>");
     solar_os_shell_io_writeln(term, "  identity hostname <name>");
+    solar_os_shell_io_writeln(term, "  identity password");
+    solar_os_shell_io_writeln(term, "  identity password clear");
 }
 
 static void job_print_usage(solar_os_shell_io_t *term)

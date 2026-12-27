@@ -925,7 +925,7 @@ client at a time and passive IPv4 data connections.
 Usage:
 
 ```text
-job start ftpd <folder> [port] [--user USER --password PASSWORD]
+job start ftpd <folder> [port] [--user USER --password PASSWORD | --identity]
 job stop ftpd
 job status ftpd
 ```
@@ -935,6 +935,7 @@ Examples:
 ```text
 job start ftpd /shared
 job start ftpd /shared 2121 --user solaros --password local-secret
+job start ftpd /shared --identity
 ```
 
 Notes:
@@ -942,6 +943,8 @@ Notes:
 - The default port is `21`.
 - Login is anonymous by default. Anonymous clients use `anonymous` or `ftp` as
   the username; the supplied password is ignored.
+- `--identity` authenticates against the device identity user and password. Run
+  `identity password` first. Use either identity or explicit credentials.
 - `--user` and `--password` must be supplied together. They provide plaintext
   access control, not encryption. The shell history keeps `****` instead of the
   password. Use the daemon only on a trusted network.
@@ -989,7 +992,7 @@ connection is attached to its own normal SolarOS port-shell session.
 Usage:
 
 ```text
-job start telnetd [port] [--password password]
+job start telnetd [port] [--password password | --identity]
 job stop telnetd
 job status telnetd
 ```
@@ -999,11 +1002,14 @@ Examples:
 ```text
 job start telnetd
 job start telnetd 2323 --password local-secret
+job start telnetd 2323 --identity
 ```
 
 Notes:
 
 - The default port is `23`.
+- `--identity` uses the device identity password. Set it with `identity password`
+  before starting the job. The flag is mutually exclusive with `--password`.
 - One remote client is supported at a time. Additional clients receive a busy
   response and are disconnected.
 - Telnet terminal-type and window-size negotiation select the terminal profile

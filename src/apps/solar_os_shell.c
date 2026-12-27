@@ -273,6 +273,15 @@ typedef struct shell_script_frame {
     char display_path[];
 } shell_script_frame_t;
 
+typedef struct {
+    bool active;
+    bool confirming;
+    bool invalid;
+    size_t length;
+    char first[SOLAR_OS_IDENTITY_PASSWORD_MAX];
+    char entered[SOLAR_OS_IDENTITY_PASSWORD_MAX];
+} shell_identity_password_t;
+
 struct solar_os_shell_session {
     char input[SHELL_INPUT_MAX];
     size_t input_len;
@@ -289,6 +298,7 @@ struct solar_os_shell_session {
     bool previous_key_was_tab;
     bool builtin_suppressed_prompt;
     bool interactive_command;
+    shell_identity_password_t identity_password;
     bool prompt_on_resume;
     bool clear_on_resume;
     bool watch_active;
@@ -566,6 +576,7 @@ static void cmd_sessions(solar_os_context_t *ctx, int argc, char **argv);
 static void cmd_session(solar_os_context_t *ctx, int argc, char **argv);
 static void cmd_fg(solar_os_context_t *ctx, int argc, char **argv);
 static void cmd_close(solar_os_context_t *ctx, int argc, char **argv);
+static void cmd_identity(solar_os_context_t *ctx, int argc, char **argv);
 static bool shell_execute_line(solar_os_context_t *ctx, const char *line, bool add_history);
 static bool shell_dispatch_line(solar_os_context_t *ctx,
                                 const char *line,
@@ -600,7 +611,7 @@ static const shell_command_t shell_builtin_commands[] = {
     {"cc", "compile native C applications", solar_os_shell_cmd_cc},
 #endif
     {"board", "show board capabilities", solar_os_shell_cmd_board},
-    {"identity", "show or configure device identity", solar_os_shell_cmd_identity},
+    {"identity", "show or configure device identity", cmd_identity},
     {"input", "show input sources", solar_os_shell_cmd_input},
 #if SOLAR_OS_PACKAGE_JOB_SCREEN_KEYBOARD
     {"screen-keyboard", "control the screen keyboard job", solar_os_shell_cmd_screen_keyboard},
@@ -926,7 +937,8 @@ static const char * const pkg_subcommands[] = {"system"};
 static const char * const nvs_subcommands[] = {
     "status", "list", "erase", "backup", "restore", "clear",
 };
-static const char * const identity_subcommands[] = {"status", "user", "hostname"};
+static const char * const identity_subcommands[] = {"status", "user", "hostname", "password"};
+static const char * const identity_password_subcommands[] = {"clear"};
 
 static const char * const ble_subcommands[] = {
     "status",
@@ -1055,7 +1067,10 @@ static const char * const email_sync_values[] = {"once", "30", "60", "300", "900
 static const char * const chatd_values[] = {"7777", "--history", "--log"};
 #endif
 #if SOLAR_OS_PACKAGE_JOB_TELNETD
-static const char * const telnetd_values[] = {"23", "2323", "--password"};
+static const char * const telnetd_values[] = {"23", "2323", "--password", "--identity"};
+#endif
+#if SOLAR_OS_PACKAGE_JOB_FTPD
+static const char * const ftpd_values[] = {"--user", "--password", "--identity"};
 #endif
 #if SOLAR_OS_PACKAGE_JOB_SLIP
 static const char * const slip_baud_values[] = {"9600", "38400", "115200", "230400", "921600"};
@@ -2235,6 +2250,7 @@ static const char * const path_nvs[] = {"nvs"};
 static const char * const path_nvs_backup[] = {"nvs", "backup"};
 static const char * const path_nvs_restore[] = {"nvs", "restore"};
 static const char * const path_identity[] = {"identity"};
+static const char * const path_identity_password[] = {"identity", "password"};
 static const char * const path_fg[] = {"fg"};
 static const char * const path_close[] = {"close"};
 static const char * const path_job[] = {"job"};
@@ -2321,6 +2337,10 @@ static const char * const path_job_start_chatd_log[] = {
 #endif
 #if SOLAR_OS_PACKAGE_JOB_TELNETD
 static const char * const path_job_start_telnetd[] = {"job", "start", "telnetd"};
+#endif
+#if SOLAR_OS_PACKAGE_JOB_FTPD
+static const char * const path_job_start_ftpd[] = {"job", "start", "ftpd"};
+static const char * const path_job_start_ftpd_options[] = {"job", "start", "ftpd", SHELL_COMPLETION_ANY};
 #endif
 #if SOLAR_OS_PACKAGE_JOB_EMAIL_SYNC
 static const char * const path_job_start_email_sync[] = {"job", "start", "email-sync"};
@@ -3756,6 +3776,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_PATH(path_nvs_backup, false),
     SHELL_COMPLETION_PATH(path_nvs_restore, false),
     SHELL_COMPLETION_STATIC(path_identity, identity_subcommands),
+    SHELL_COMPLETION_STATIC(path_identity_password, identity_password_subcommands),
     SHELL_COMPLETION_DISPLAY_SESSION_IDS(path_fg),
     SHELL_COMPLETION_SESSION_IDS(path_close),
     SHELL_COMPLETION_STATIC(path_job, job_subcommands),
@@ -3811,6 +3832,10 @@ static const shell_completion_rule_t shell_completion_rules[] = {
 #endif
 #if SOLAR_OS_PACKAGE_JOB_TELNETD
     SHELL_COMPLETION_STATIC(path_job_start_telnetd, telnetd_values),
+#endif
+#if SOLAR_OS_PACKAGE_JOB_FTPD
+    SHELL_COMPLETION_PATH(path_job_start_ftpd, true),
+    SHELL_COMPLETION_STATIC(path_job_start_ftpd_options, ftpd_values),
 #endif
 #if SOLAR_OS_PACKAGE_JOB_EMAIL_SYNC
     SHELL_COMPLETION_STATIC(path_job_start_email_sync, email_sync_values),
@@ -4741,6 +4766,17 @@ static void shell_format_display_path(const char *path,
 static void shell_write_prompt(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = shell_io(ctx);
+    solar_os_shell_session_t *session = shell_session(ctx);
+    if (session->identity_password.active) {
+        const bool narrow = solar_os_shell_io_cols(io) < 24U;
+        const char *prompt = session->identity_password.confirming ?
+            (narrow ? "Again: " : "Confirm password: ") :
+            (narrow ? "New: " : "New password: ");
+        solar_os_shell_io_write_bold(io, prompt);
+        session->input_row = solar_os_shell_io_cursor_row(io);
+        session->input_col = solar_os_shell_io_cursor_col(io);
+        return;
+    }
     char identity[SOLAR_OS_IDENTITY_USER_MAX + SOLAR_OS_IDENTITY_HOSTNAME_MAX + 2];
     char display_path[SHELL_PATH_MAX];
     char prompt[SHELL_PATH_MAX + sizeof(identity) + 4];
@@ -4770,11 +4806,18 @@ static void shell_flush_port_prompt(solar_os_context_t *ctx)
     }
 }
 
+static void shell_clear_identity_password(solar_os_shell_session_t *session)
+{
+    volatile unsigned char *bytes = (volatile unsigned char *)&session->identity_password;
+    for (size_t i = 0; i < sizeof(session->identity_password); i++) bytes[i] = 0;
+}
+
 static void shell_prompt(solar_os_context_t *ctx)
 {
     solar_os_shell_io_t *io = shell_io(ctx);
     char status_message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
 
+    shell_clear_identity_password(shell_session(ctx));
     shell_session(ctx)->input_len = 0;
     shell_session(ctx)->input_cursor = 0;
     shell_session(ctx)->input_view_offset = 0;
@@ -4809,6 +4852,26 @@ static void shell_prompt(solar_os_context_t *ctx)
         solar_os_shell_io_writeln(io, status_message);
     }
 
+    shell_write_prompt(ctx);
+    shell_flush_port_prompt(ctx);
+}
+
+static void cmd_identity(solar_os_context_t *ctx, int argc, char **argv)
+{
+    if (argc != 2 || strcmp(argv[1], "password") != 0) {
+        solar_os_shell_cmd_identity(ctx, argc, argv);
+        return;
+    }
+    solar_os_shell_session_t *session = shell_session(ctx);
+    if (!session->interactive_command || session->script_depth != 0U || session->watch_executing) {
+        solar_os_shell_io_writeln(shell_io(ctx), "identity password requires an interactive shell");
+        return;
+    }
+    shell_clear_identity_password(session);
+    session->identity_password.active = true;
+    session->input[0] = '\0';
+    session->input_len = session->input_cursor = session->input_view_offset = 0;
+    session->builtin_suppressed_prompt = true;
     shell_write_prompt(ctx);
     shell_flush_port_prompt(ctx);
 }
@@ -10806,6 +10869,7 @@ void solar_os_shell_session_destroy(solar_os_shell_session_t *session)
     solar_os_shell_speech_file_session_destroyed(session);
 #endif
     if (session != NULL) {
+        shell_clear_identity_password(session);
         solar_os_shell_work_release(session->work);
         session->work = NULL;
         shell_script_close_to(session, 0);
@@ -11726,8 +11790,61 @@ static const struct {
 } shell_key_actions[] = SOLAR_OS_BOARD_SHELL_KEY_ACTIONS;
 #endif
 
+static void shell_handle_identity_password_char(solar_os_context_t *ctx, uint8_t ch)
+{
+    solar_os_shell_session_t *session = shell_session(ctx);
+    shell_identity_password_t *password = &session->identity_password;
+    solar_os_shell_io_t *io = shell_io(ctx);
+    if (ch == SOLAR_OS_KEY_ESCAPE || ch == SOLAR_OS_KEY_APP_EXIT || ch == 3U) {
+        solar_os_shell_io_newline(io);
+        solar_os_shell_io_writeln(io, "Identity password cancelled");
+        shell_prompt(ctx);
+    } else if (ch == '\r' || ch == '\n') {
+        solar_os_shell_io_newline(io);
+        if (!password->length || password->invalid) {
+            solar_os_shell_io_writeln(io, "Password must contain 1-63 printable ASCII characters");
+            shell_prompt(ctx);
+        } else if (!password->confirming) {
+            memcpy(password->first, password->entered, password->length + 1U);
+            memset(password->entered, 0, sizeof(password->entered));
+            password->length = 0;
+            password->confirming = true;
+            session->input[0] = '\0';
+            session->input_len = session->input_cursor = session->input_view_offset = 0;
+            shell_write_prompt(ctx);
+            shell_flush_port_prompt(ctx);
+        } else {
+            if (strcmp(password->first, password->entered) != 0) {
+                solar_os_shell_io_writeln(io, "Passwords do not match");
+            } else {
+                const esp_err_t error = solar_os_identity_set_password(password->entered);
+                if (error == ESP_OK) solar_os_shell_io_writeln(io, "Identity password set");
+                else solar_os_shell_io_printf(io, "Identity password failed: %s\n", esp_err_to_name(error));
+            }
+            shell_prompt(ctx);
+        }
+    } else if (ch == '\b' || ch == SOLAR_OS_KEY_DELETE || ch == 0x7fU) {
+        if (password->length > 0) {
+            password->entered[--password->length] = '\0';
+            shell_backspace(ctx);
+        }
+    } else if (ch >= 0x20U && ch <= 0x7eU) {
+        if (password->length + 1U < sizeof(password->entered)) {
+            password->entered[password->length++] = (char)ch;
+            password->entered[password->length] = '\0';
+            shell_insert_text(ctx, "*", 1U);
+        } else {
+            password->invalid = true;
+        }
+    }
+}
+
 static void shell_handle_char(solar_os_context_t *ctx, char ch)
 {
+    if (shell_session(ctx)->identity_password.active) {
+        shell_handle_identity_password_char(ctx, (uint8_t)ch);
+        return;
+    }
     const bool repeated_tab = ch == '\t' && shell_session(ctx)->previous_key_was_tab;
 
     shell_session(ctx)->previous_key_was_tab = ch == '\t';
@@ -11854,6 +11971,19 @@ static bool shell_handle_text(solar_os_context_t *ctx, const char *text)
     if (len == SOLAR_OS_EVENT_TEXT_MAX) {
         return false;
     }
+    if (shell_session(ctx)->identity_password.active) {
+        for (size_t pos = 0; pos < len; pos++) {
+            const uint8_t ch = (uint8_t)text[pos];
+            if (ch < 0x20U || ch > 0x7eU) {
+                shell_session(ctx)->identity_password.invalid = true;
+                return true;
+            }
+        }
+        for (size_t pos = 0; pos < len; pos++) {
+            shell_handle_identity_password_char(ctx, (uint8_t)text[pos]);
+        }
+        return true;
+    }
     for (size_t pos = 0; pos < len;) {
         uint32_t codepoint;
         const size_t bytes = solar_os_ui_utf8_decode_n(text + pos, len - pos, &codepoint);
@@ -11904,6 +12034,7 @@ esp_err_t solar_os_shell_session_start(solar_os_context_t *ctx,
     session->work = NULL;
     shell_script_close_to(session, 0);
     session->interactive_command = false;
+    shell_clear_identity_password(session);
     memset(session->input, 0, sizeof(session->input));
     shell_history_clear(session);
     memset(session->history_draft, 0, sizeof(session->history_draft));
@@ -12032,7 +12163,7 @@ esp_err_t solar_os_shell_session_submit_command(solar_os_context_t *ctx,
     if (strlen(command) >= sizeof(session->input)) {
         return ESP_ERR_INVALID_SIZE;
     }
-    if (session->work != NULL || session->input_len != 0 || session->watch_active ||
+    if (session->work != NULL || session->identity_password.active || session->input_len != 0 || session->watch_active ||
         session->log_follow_active || session->watch_executing
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD
         || solar_os_shell_speech_file_active(session)
@@ -12066,7 +12197,7 @@ esp_err_t solar_os_shell_execute_command(solar_os_context_t *ctx,
     if (strlen(command) >= SHELL_INPUT_MAX) {
         return ESP_ERR_INVALID_SIZE;
     }
-    if (shell_session(ctx)->work != NULL) {
+    if (shell_session(ctx)->work != NULL || shell_session(ctx)->identity_password.active) {
         return ESP_ERR_INVALID_STATE;
     }
     (void)shell_execute_line(ctx, command, false);
@@ -12126,6 +12257,11 @@ static void shell_resume(solar_os_context_t *ctx)
     solar_os_context_set_shell_io(ctx, io);
     const bool preserve_terminal = solar_os_context_take_terminal_preserve(ctx);
     if (session->work != NULL) return;
+    if (session->identity_password.active) {
+        solar_os_shell_io_newline(io);
+        shell_prompt(ctx);
+        return;
+    }
     if (session->clear_on_resume && !preserve_terminal) {
         solar_os_shell_io_clear(io);
     } else if (preserve_terminal &&

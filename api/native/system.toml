@@ -3537,7 +3537,23 @@ review = "ad96a46939b752de595d7b3f5c13df6e01812433a646869cd046362dea8d422a"
 
 [internal.solar_os_identity_init]
 reason = "Core loads and migrates saved identity before network boot. Reading and setting the identity ensure initialization as needed."
-review = "7f819e40cac48fbd34a583ade86bdc93bed7e388d290a5781fe852645fb9747f"
+review = "4fc6717d09bf9472ed12abd9ac58cec88285dd0c31c5eab22cdf2ec2ed52debf"
+
+[internal.solar_os_identity_password_status]
+reason = "Core shell and built-in login services load and report whether local device authentication is configured."
+review = "b3c1c23017d504023c6467be27494f3bbdaf9831ec3eeb8ccb3d38e70fc66c30"
+
+[internal.solar_os_identity_set_password]
+reason = "The interactive Core identity command changes the device password after masked confirmation."
+review = "a7435e3d41400ce9a646b723a1a39f67fe9484e212de2967d00ce4be6cf9bd31"
+
+[internal.solar_os_identity_clear_password]
+reason = "Core identity administration removes the persisted verifier and disables identity login."
+review = "b334e556dabdf91f6897e13f130d70cdf5065a35dba6cebf725c3dc09ef4e11e"
+
+[internal.solar_os_identity_verify_password]
+reason = "Trusted device login services verify locally supplied passwords against the cached device verifier."
+review = "4aeb8fab273a6cbbbb56fb32ef4e163c5059b607a77fb37ba04d7881c14066bf"
 
 [internal.solar_os_irc_parse]
 reason = "The IRC provider parses its mutable wire line into borrowed fields before dispatching a message or protocol reply."

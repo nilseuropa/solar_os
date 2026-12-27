@@ -46,6 +46,10 @@ static void test_job_secret_history(void)
     check_history("job start telnetd  2323", "job start telnetd  2323");
     check_history("job start plain --password visible \"\"", "job start plain --password visible \"\"");
     check_history("job stop telnetd", "job stop telnetd");
+    check_history("job start telnetd --identity", "job start telnetd --identity");
+    check_history("identity password", "identity password");
+    check_history("identity password clear", "identity password clear");
+    check_history("identity password unexpected-value", NULL);
     check_history("job start telnetd --password", "job start telnetd --password");
 
     check_history("job start telnetd 2323 --password hunter2", "job start telnetd 2323 --password ****");
