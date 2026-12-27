@@ -1,4 +1,5 @@
 #include "solar_os_shell_commands.h"
+#include "solar_os_shell_parse.h"
 #include "solar_os_shell_vocabulary.h"
 #include "solar_os_shell_common.h"
 
@@ -1635,6 +1636,28 @@ static bool job_print_start_port_error(solar_os_shell_io_t *term,
     return false;
 }
 
+/* A line recalled from history must not start the job with the mask as its
+ * secret. Kept out of line so its buffer is gone before the job starts. */
+static bool __attribute__((noinline)) job_print_masked_secret(solar_os_shell_io_t *term,
+                                                              int argc,
+                                                              char **argv)
+{
+    char options[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
+    if (!solar_os_jobs_get_secret_options(argv[2], options, sizeof(options))) {
+        return false;
+    }
+    const char *masked = solar_os_shell_masked_secret(argc - 3, (const char *const *)&argv[3], options);
+    if (masked == NULL) {
+        return false;
+    }
+    solar_os_shell_io_printf(term,
+                             "job start: type the value of %.*s again; history only keeps "
+                             SOLAR_OS_SHELL_SECRET_MASK "\n",
+                             (int)strcspn(masked, "="),
+                             masked);
+    return true;
+}
+
 void solar_os_shell_cmd_jobs(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
@@ -1753,6 +1776,10 @@ void solar_os_shell_cmd_job(solar_os_context_t *ctx, int argc, char **argv)
                                          "session create failed: %s\n",
                                          solar_os_shell_error_text(err));
             }
+            return;
+        }
+
+        if (job_print_masked_secret(term, argc, argv)) {
             return;
         }
 

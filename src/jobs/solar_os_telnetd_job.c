@@ -1203,4 +1203,5 @@ const solar_os_job_t solar_os_telnetd_job = {
     .event = NULL,
     .worker_stack_bytes = TELNETD_TASK_STACK,
     .worker_stack_external = true,
+    .secret_options = "--password",
 };
