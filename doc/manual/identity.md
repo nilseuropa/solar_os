@@ -22,7 +22,26 @@ From the shell:
 identity status
 identity user nils
 identity hostname solarterm
+identity password
+identity password clear
 ```
+
+`identity password` prompts twice with masked input. Use 1–63 printable ASCII
+characters. SolarOS stores a salted password verifier in NVS and shows only
+whether a password is set. `identity password clear` removes it.
+
+Jobs can opt into device identity authentication, including in startup scripts:
+
+```text
+job start telnetd --identity
+job start ftpd /shared --identity
+```
+
+FTP uses the identity user as its login name. A configured identity password
+is required to start either job in identity mode. Password changes apply to
+subsequent logins, and clearing the password prevents new identity logins.
+Telnet and FTP transmit passwords without encryption, so use them on a trusted
+network. Keep the identity password dedicated to device access.
 
 From Python:
 

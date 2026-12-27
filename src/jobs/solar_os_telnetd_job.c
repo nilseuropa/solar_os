@@ -16,6 +16,7 @@
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "solar_os_jobs.h"
+#include "solar_os_identity.h"
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
 #include "solar_os_port.h"
@@ -86,6 +87,7 @@ typedef struct {
 
 typedef struct {
     solar_os_context_t shell_context;
+    bool identity_auth;
     char password[TELNETD_PASSWORD_MAX];
     char peer[TELNETD_PEER_MAX];
     char terminal_type[TELNETD_TTYPE_MAX];
@@ -617,7 +619,7 @@ static bool telnetd_prime_negotiation(void)
 
 static bool telnetd_authenticate(void)
 {
-    if (telnetd_job.payload->password[0] == '\0') {
+    if (!telnetd_job.payload->identity_auth && telnetd_job.payload->password[0] == '\0') {
         return true;
     }
 
@@ -625,8 +627,9 @@ static bool telnetd_authenticate(void)
         return false;
     }
 
-    char entered[TELNETD_PASSWORD_MAX];
+    char entered[TELNETD_PASSWORD_MAX] = {0};
     size_t entered_len = 0;
+    size_t overflow = 0;
     const TickType_t deadline =
         xTaskGetTickCount() + pdMS_TO_TICKS(TELNETD_AUTH_TIMEOUT_MS);
 
@@ -642,6 +645,7 @@ static bool telnetd_authenticate(void)
             continue;
         }
         if (err != ESP_OK) {
+            memset(entered, 0, sizeof(entered));
             return false;
         }
 
@@ -649,7 +653,9 @@ static bool telnetd_authenticate(void)
             const uint8_t ch = data[i];
             if (ch == '\r' || ch == '\n') {
                 entered[entered_len] = '\0';
-                const bool accepted = strcmp(entered, telnetd_job.payload->password) == 0;
+                const bool accepted = !overflow && (telnetd_job.payload->identity_auth ?
+                    solar_os_identity_verify_password(entered) :
+                    strcmp(entered, telnetd_job.payload->password) == 0);
                 memset(entered, 0, sizeof(entered));
                 if (i + 1U < read_len) {
                     telnetd_pending_append(data + i + 1U, read_len - i - 1U);
@@ -663,11 +669,15 @@ static bool telnetd_authenticate(void)
                 return false;
             }
             if (ch == '\b' || ch == 0x7fU) {
-                if (entered_len > 0) {
+                if (overflow > 0) {
+                    overflow--;
+                } else if (entered_len > 0) {
                     entered[--entered_len] = '\0';
                 }
             } else if (isprint(ch) && entered_len + 1U < sizeof(entered)) {
                 entered[entered_len++] = (char)ch;
+            } else if (isprint(ch)) {
+                overflow++;
             }
         }
     }
@@ -866,7 +876,7 @@ static bool telnetd_accept_one(bool busy)
     telnetd_job.payload->terminal_type[0] = '\0';
     memset(&telnetd_job.payload->parser, 0, sizeof(telnetd_job.payload->parser));
 
-    const char *banner = telnetd_job.payload->password[0] != '\0' ?
+    const char *banner = (telnetd_job.payload->identity_auth || telnetd_job.payload->password[0] != '\0') ?
         "SolarOS Telnet (unencrypted)\r\n" :
         "SolarOS Telnet (unencrypted, no authentication)\r\n";
     telnetd_negotiate();
@@ -886,9 +896,10 @@ static void telnetd_job_task(void *arg)
     telnetd_job_state_t *state = (telnetd_job_state_t *)arg;
 
     SOLAR_OS_LOGI(TAG,
-                  "started on port %u password=%s",
+                  "started on port %u authentication=%s",
                   (unsigned)state->port,
-                  state->payload->password[0] != '\0' ? "yes" : "no");
+                  state->payload->identity_auth ? "identity" :
+                  state->payload->password[0] != '\0' ? "password" : "none");
 
     while (!telnetd_should_stop()) {
         uint8_t session_id = 0;
@@ -992,14 +1003,16 @@ static bool telnetd_password_valid(const char *password)
 static esp_err_t telnetd_parse_args(int argc,
                                     char **argv,
                                     uint16_t *port,
-                                    const char **password)
+                                    const char **password,
+                                    bool *identity_auth)
 {
-    if (argc < 0 || argc > 4 || port == NULL || password == NULL) {
+    if (argc < 0 || argc > 4 || port == NULL || password == NULL || identity_auth == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
 
     *port = TELNETD_DEFAULT_PORT;
     *password = NULL;
+    *identity_auth = false;
     bool port_set = false;
     int first_arg = 0;
     if (argc > 0 && argv != NULL && argv[0] != NULL &&
@@ -1012,11 +1025,16 @@ static esp_err_t telnetd_parse_args(int argc,
             return ESP_ERR_INVALID_ARG;
         }
         if (strcmp(argv[i], "--password") == 0) {
-            if (++i >= argc || *password != NULL ||
+            if (++i >= argc || *password != NULL || *identity_auth ||
                 !telnetd_password_valid(argv[i])) {
                 return ESP_ERR_INVALID_ARG;
             }
             *password = argv[i];
+            continue;
+        }
+        if (strcmp(argv[i], "--identity") == 0) {
+            if (*identity_auth || *password != NULL) return ESP_ERR_INVALID_ARG;
+            *identity_auth = true;
             continue;
         }
         uint16_t parsed_port = 0;
@@ -1062,7 +1080,8 @@ static esp_err_t telnetd_job_start(solar_os_context_t *ctx, int argc, char **arg
 {
     uint16_t port = TELNETD_DEFAULT_PORT;
     const char *password = NULL;
-    esp_err_t err = telnetd_parse_args(argc, argv, &port, &password);
+    bool identity_auth = false;
+    esp_err_t err = telnetd_parse_args(argc, argv, &port, &password, &identity_auth);
     if (err != ESP_OK || ctx == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
@@ -1072,6 +1091,16 @@ static esp_err_t telnetd_job_start(solar_os_context_t *ctx, int argc, char **arg
     portEXIT_CRITICAL(&telnetd_lock);
     if (busy) {
         return ESP_ERR_INVALID_STATE;
+    }
+
+    if (identity_auth) {
+        bool configured;
+        err = solar_os_identity_password_status(&configured);
+        if (err != ESP_OK) return err;
+        if (!configured) {
+            SOLAR_OS_LOGW(TAG, "set identity password before using --identity");
+            return ESP_ERR_INVALID_STATE;
+        }
     }
 
     int listen_fd = -1;
@@ -1110,6 +1139,7 @@ static esp_err_t telnetd_job_start(solar_os_context_t *ctx, int argc, char **arg
     telnetd_job.port = port;
     telnetd_job.session_id = 0;
     telnetd_job.job_generation = generation;
+    telnetd_job.payload->identity_auth = identity_auth;
     telnetd_job.payload->password[0] = '\0';
     if (password != NULL) {
         strlcpy(telnetd_job.payload->password, password, sizeof(telnetd_job.payload->password));
@@ -1203,4 +1233,5 @@ const solar_os_job_t solar_os_telnetd_job = {
     .event = NULL,
     .worker_stack_bytes = TELNETD_TASK_STACK,
     .worker_stack_external = true,
+    .secret_options = "--password",
 };

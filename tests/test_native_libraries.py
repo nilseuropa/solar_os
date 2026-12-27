@@ -12,6 +12,8 @@ def write_runtime_support(stage):
     (stage / 'solar_os_config.h').write_text(
         '#define SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES 1\n'
         '#define SOLAR_OS_PACKAGE_SERVICE_EXPANSION 0\n')
+    (stage / 'solar_os_shell_io.h').write_text(
+        f'#include "{ROOT}/src/shell/solar_os_shell_io.h"\n')
     (stage / 'freertos/FreeRTOS.h').write_text(
         f'#include "{ROOT}/tests/host/native_abi_stubs/freertos/FreeRTOS.h"\n')
     (stage / 'freertos/task.h').write_text(

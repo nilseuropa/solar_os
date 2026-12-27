@@ -758,6 +758,7 @@
     "SOLAR_OS_NATIVE_JOB_BACKGROUND": "0U",
     "SOLAR_OS_NATIVE_JOB_INTERACTIVE": "1U",
     "SOLAR_OS_NATIVE_JOB_LIFECYCLE_ABI": "1U",
+    "SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX": "96U",
     "SOLAR_OS_NATIVE_JSON_ABI": "1U",
     "SOLAR_OS_NATIVE_JSON_ARRAY": "2U",
     "SOLAR_OS_NATIVE_JSON_BOOL": "4U",
@@ -7691,6 +7692,9 @@
         "bool ( * should_cancel ) ( solar_os_native_script_control_v1_t * )",
         "bool ( * wait_stopped ) ( solar_os_native_script_predicate_fn , void * , uint32_t , uint32_t )"
       ]
+    },
+    "solar_os_native_secret_job_descriptor_v1_t": {
+      "declaration": "struct { solar_os_native_detailed_job_descriptor_v1_t detailed ; const char * secret_options ; } solar_os_native_secret_job_descriptor_v1_t"
     },
     "solar_os_native_sensor_info_v1_t": {
       "declaration": "struct { char name [ 20 ] , driver [ 24 ] ; uint32_t capabilities , state ; } solar_os_native_sensor_info_v1_t"

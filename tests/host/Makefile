@@ -141,6 +141,7 @@ TARGETS += epd_sticky_identify_test sticky_display_test
 TARGETS += epd_it8951_test
 TARGETS += sy6974_test
 TARGETS += sy6974_service_test
+TARGETS += sy6970_test
 
 sy6974_service_test: sy6974_service_test.c $(ROOT)/src/drivers/sy6974.c $(ROOT)/src/services/solar_os_sy6974.c
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -Iepd_stubs -Iexpansion_stubs -I. \
@@ -148,6 +149,9 @@ sy6974_service_test: sy6974_service_test.c $(ROOT)/src/drivers/sy6974.c $(ROOT)/
 
 sy6974_test: sy6974_test.c $(ROOT)/src/drivers/sy6974.c $(ROOT)/src/drivers/sy6974.h
 	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/drivers sy6974_test.c $(ROOT)/src/drivers/sy6974.c -o $@
+
+sy6970_test: sy6970_test.c $(ROOT)/src/drivers/sy6970.c $(ROOT)/src/drivers/sy6970.h
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/drivers sy6970_test.c $(ROOT)/src/drivers/sy6970.c -o $@
 TARGETS += cl32_display_identify_test cl32_display_test
 TARGETS += frontlight_pwm_test epd_xteink_identify_test x4pro_expansion_test
 TARGETS += pwm_servo_test pwm_provider_test
@@ -385,7 +389,7 @@ shutdown_test: shutdown_test.c $(ROOT)/src/services/solar_os_shutdown.c
 jobs_admission_test: jobs_admission_test.c $(ROOT)/src/solar_os_jobs.c $(ROOT)/src/solar_os_arguments.c $(ROOT)/src/solar_os_scheduler.c $(ROOT)/src/services/solar_os_shutdown.c \
 		$(ROOT)/src/services/solar_os_native_jobs.c $(ROOT)/src/solar_os_jobs.h \
 		$(ROOT)/include/solar_os_native_jobs_abi.h $(ROOT)/src/services/generated/native_jobs_dispatch.inc
-	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=0 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
+	$(CC) $(CFLAGS) -DSOLAR_OS_JOBS_MAX=2 -DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -include compat.h -ffunction-sections -fdata-sections \
 		-Ijobs_admission_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		$(filter-out $(ROOT)/src/solar_os_jobs.c,$(filter %.c,$^)) $(SECTION_GC_FLAGS) -o $@
 LUA_DIR := $(ROOT)/components/lua/lua/src
@@ -1000,7 +1004,7 @@ syntax_test: syntax_test.c $(ROOT)/src/services/solar_os_syntax.c $(ROOT)/src/se
 		syntax_test.c $(ROOT)/src/services/solar_os_syntax.c -o $@
 
 shell_parse_test: shell_parse_test.c $(ROOT)/src/shell/solar_os_shell_parse.c $(ROOT)/src/shell/solar_os_shell_parse.h
-	$(CC) $(CFLAGS) -I$(ROOT)/src/shell \
+	$(CC) $(CFLAGS) -I$(ROOT)/src/shell -I$(ROOT)/src/services \
 		shell_parse_test.c $(ROOT)/src/shell/solar_os_shell_parse.c -o $@
 
 plumb_test: plumb_test.c $(ROOT)/src/services/solar_os_plumb.c $(ROOT)/src/services/solar_os_plumb.h
@@ -1024,7 +1028,7 @@ shell_line_test: shell_line_test.c $(ROOT)/src/shell/solar_os_shell_line.c $(ROO
 		shell_line_test.c $(ROOT)/src/shell/solar_os_shell_line.c -o $@
 
 shell_completion_test: shell_completion_test.c $(ROOT)/src/shell/solar_os_shell_completion.c $(ROOT)/src/shell/solar_os_shell_completion.h $(ROOT)/src/shell/solar_os_shell_parse.c $(ROOT)/src/shell/solar_os_shell_parse.h
-	$(CC) $(CFLAGS) -I$(ROOT)/src/shell \
+	$(CC) $(CFLAGS) -I$(ROOT)/src/shell -I$(ROOT)/src/services \
 		shell_completion_test.c $(ROOT)/src/shell/solar_os_shell_completion.c \
 		$(ROOT)/src/shell/solar_os_shell_parse.c -o $@
 
@@ -1909,6 +1913,7 @@ test: $(TARGETS)
 	./qmi8658_test
 	./drv2605_test
 	./bq25896_test
+	./sy6970_test
 	./axp2101_test
 	./epd_ssd1677_test
 	./epd_ssd2677_test

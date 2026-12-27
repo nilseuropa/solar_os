@@ -235,8 +235,18 @@ esp_err_t solar_os_input_keymap_process(solar_os_input_keymap_handle_t handle,
         solar_os_input_composition_set_modifiers(p->info.source, t.modifiers);
         uint8_t key = t.key != 0U ? t.key : solar_os_input_translate_hid_usage(
             t.usage, t.modifiers, p->data->state.caps_lock);
-        key = solar_os_input_composition_apply(key);
-        err = solar_os_input_write_key(p->info.source, physical, t.usage, key, t.modifiers,
+        uint16_t usage = t.usage;
+        uint8_t modifiers = t.modifiers;
+        const uint8_t composed = solar_os_input_composition_apply(key);
+        if (composed != key) {
+            /* The board chord replaces the original key and its modifiers,
+             * as on the T-Deck Plus keyboard. A shifted page chord must not
+             * extend an editor's selection or re-enter the Alt paths. */
+            modifiers = 0U;
+            usage = SOLAR_OS_INPUT_USAGE_NONE;
+        }
+        key = composed;
+        err = solar_os_input_write_key(p->info.source, physical, usage, key, modifiers,
             pressed ? SOLAR_OS_INPUT_KEY_PRESS : SOLAR_OS_INPUT_KEY_RELEASE);
         if (err == ESP_OK && (t.tap_usage != 0U || t.tap_key != 0U)) {
             uint8_t tap = t.tap_key != 0U ? t.tap_key : solar_os_input_translate_hid_usage(

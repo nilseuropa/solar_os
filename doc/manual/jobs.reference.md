@@ -925,7 +925,7 @@ client at a time and passive IPv4 data connections.
 Usage:
 
 ```text
-job start ftpd <folder> [port] [--user USER --password PASSWORD]
+job start ftpd <folder> [port] [--user USER --password PASSWORD | --identity]
 job stop ftpd
 job status ftpd
 ```
@@ -935,6 +935,7 @@ Examples:
 ```text
 job start ftpd /shared
 job start ftpd /shared 2121 --user solaros --password local-secret
+job start ftpd /shared --identity
 ```
 
 Notes:
@@ -942,9 +943,11 @@ Notes:
 - The default port is `21`.
 - Login is anonymous by default. Anonymous clients use `anonymous` or `ftp` as
   the username; the supplied password is ignored.
+- `--identity` authenticates against the device identity user and password. Run
+  `identity password` first. Use either identity or explicit credentials.
 - `--user` and `--password` must be supplied together. They provide plaintext
-  access control, not encryption. The password also remains in local shell
-  history. Use the daemon only on a trusted network.
+  access control, not encryption. The shell history keeps `****` instead of the
+  password. Use the daemon only on a trusted network.
 - FTP `/` is the exported folder. Normalized paths cannot walk above that
   folder, and the export root itself cannot be deleted, replaced, or renamed.
 - Supported operations include directory listing, download, upload, create and
@@ -989,7 +992,7 @@ connection is attached to its own normal SolarOS port-shell session.
 Usage:
 
 ```text
-job start telnetd [port] [--password password]
+job start telnetd [port] [--password password | --identity]
 job stop telnetd
 job status telnetd
 ```
@@ -999,11 +1002,14 @@ Examples:
 ```text
 job start telnetd
 job start telnetd 2323 --password local-secret
+job start telnetd 2323 --identity
 ```
 
 Notes:
 
 - The default port is `23`.
+- `--identity` uses the device identity password. Set it with `identity password`
+  before starting the job. The flag is mutually exclusive with `--password`.
 - One remote client is supported at a time. Additional clients receive a busy
   response and are disconnected.
 - Telnet terminal-type and window-size negotiation select the terminal profile
@@ -1017,8 +1023,8 @@ Notes:
   or resource it owns.
 - Remote sessions do not run `/.shell/startup`.
 - Telnet is unencrypted. The optional password limits access but is also sent
-  over the network in plaintext, and the start command remains in the local
-  shell history. Use this service only on a trusted network.
+  over the network in plaintext. The shell history keeps `****` instead of the
+  password. Use this service only on a trusted network.
 
 ## ntp-sync
 
@@ -1202,8 +1208,8 @@ chat
 
 The job requires BLE and PSRAM. The optional PIN requests Secure Connections
 pairing; inspect `job status meshcore-ble` and confirm `encrypted=yes` and
-`bonded=yes`. The PIN is retained only while the job runs, but the start command
-can remain in shell history. The worker reconnects with exponential backoff and
+`bonded=yes`. The PIN is retained only while the job runs, and the start command
+is not kept in shell history. The worker reconnects with exponential backoff and
 coexists with the BLE keyboard; a concurrent keyboard connection attempt can
 delay a reconnect but does not tear down either established link.
 
