@@ -90,9 +90,6 @@ SOLAR_OS_BOARD_UART_PORT = "UART_NUM_0"
 SOLAR_OS_BOARD_PIN_UART_TX = "GPIO_NUM_43"
 SOLAR_OS_BOARD_PIN_UART_RX = "GPIO_NUM_44"
 
-[runtime]
-uart_ports = ["UART_NUM_2"]
-
 [[buses]]
 name = "spi0"
 protocol = "spi"
@@ -131,13 +128,23 @@ tx = 16
 rx = 2
 baud_rate = "38400"
 
+[[buses]]
+name = "modem-uart"
+protocol = "uart"
+sharing = "exclusive"
+port = "UART_NUM_2"
+tx = 10
+rx = 11
+baud_rate = "115200"
+
 # gpiox0 must attach before devices that use its lines. Output latches are
 # preloaded before the lines become outputs. LORA_EN (line 1) and LORA_SEL
 # (line 4, internal antenna) start high; the 1.8 V IMU rail (line 3) and
 # TOUCH_RST (line 7) start high so the BHI260AP stays powered and the touch
 # controller leaves reset; KEY_RST (line 9) starts high so the keyboard is
-# out of reset. PWRKEY_EN (line 8) and the 4G modem supply (line 0) start off
-# until the modem driver lands; AUDIO_SEL (line 10 / P12) stays low for the ES8311.
+# out of reset. PWRKEY_EN (line 8 / P10) and the 4G modem supply (line 0)
+# start off until requested through the modem service. AUDIO_SEL (line 10 / P12)
+# stays low for the ES8311.
 # GPS_EN (line 2), MOTOR_EN (line 5), and AMPLIFIER (line 6) stay off until
 # their services request power.
 [[devices]]
@@ -219,6 +226,11 @@ driver = "sx1262"
 name = "radio0"
 bindings = { spi = "spi0", cs = 3, busy = 6, reset = 4, irq = 5 }
 
+[[devices]]
+driver = "a7682e"
+name = "modem0"
+bindings = { uart = "modem-uart", power = "gpiox0:0", pwrkey = "gpiox0:8" }
+
 [[pins]]
 gpio = 0
 policy = "fixed"
@@ -262,11 +274,11 @@ role = "e-paper reset"
 [[pins]]
 gpio = 10
 policy = "fixed"
-role = "4G modem UART RX (unused in this port)"
+role = "ESP32 UART TX to A7682E RX"
 [[pins]]
 gpio = 11
 policy = "fixed"
-role = "4G modem UART TX (unused in this port)"
+role = "ESP32 UART RX from A7682E TX"
 [[pins]]
 gpio = 12
 policy = "fixed"

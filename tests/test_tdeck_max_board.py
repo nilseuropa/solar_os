@@ -35,6 +35,10 @@ class TdeckMaxBoardTest(unittest.TestCase):
         self.assertEqual(devices["storage0"]["driver"], "sdspi")
         self.assertEqual(devices["backlight0"]["driver"], "pwm-backlight")
         self.assertEqual(devices["charger0"]["driver"], "sy6970")
+        self.assertEqual(devices["modem0"]["driver"], "a7682e")
+        self.assertEqual(devices["modem0"]["bindings"],
+                         {"uart": "modem-uart", "power": "gpiox0:0",
+                          "pwrkey": "gpiox0:8"})
         self.assertEqual(devices["charger0"]["bindings"],
                          {"i2c": "i2c0", "addr": 0x6a,
                           "charge_current": 704, "charge_voltage": 4208})
@@ -47,7 +51,7 @@ class TdeckMaxBoardTest(unittest.TestCase):
         for package in ("expansion_uc8253", "expansion_tdeck_max_keyboard", "xl9555",
                         "bq27220", "sx1262", "ublox_mia_m10q",
                         "expansion_sdspi", "expansion_pwm_backlight",
-                        "driver_cst328", "bhi260ap", "sy6970"):
+                        "driver_cst328", "bhi260ap", "sy6970", "sim7670"):
             self.assertIn(package, packages)
 
     def test_display_geometry_is_portrait_native(self):
@@ -80,6 +84,14 @@ class TdeckMaxBoardTest(unittest.TestCase):
         self.assertIn('.driver = "t-deck-max-keyboard", .name = "keyboard0"', header)
         self.assertIn('.role = "irq", .value = 15', header)
         self.assertIn('.role = "backlight", .value = 42', header)
+
+    def test_modem_owns_uart2_and_dedicated_power_lines(self):
+        buses = {bus["name"]: bus for bus in self.board["buses"]}
+        modem = buses["modem-uart"]
+        self.assertEqual((modem["port"], modem["tx"], modem["rx"], modem["baud_rate"]),
+                         ("UART_NUM_2", 10, 11, "115200"))
+        self.assertEqual(modem["sharing"], "exclusive")
+        self.assertNotIn("UART_NUM_2", self.board.get("runtime", {}).get("uart_ports", []))
 
     def test_xl9555_preloads_power_and_reset_lines(self):
         devices = {device["name"]: device for device in self.board["devices"]}
