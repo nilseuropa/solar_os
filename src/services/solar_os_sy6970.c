@@ -91,6 +91,14 @@ static esp_err_t with_status(void *ctx, solar_os_charger_status_t *status)
     return ret;
 }
 
+static esp_err_t read_input_present(void *ctx, bool *present)
+{
+    solar_os_charger_status_t status;
+    const esp_err_t ret = with_status(ctx, &status);
+    if (ret == ESP_OK) *present = status.input_present;
+    return ret;
+}
+
 #define CHIP_SETTER(name, function) \
     static esp_err_t name(void *ctx, uint16_t value) \
     { \
@@ -123,6 +131,7 @@ static const solar_os_charger_ops_t charger_ops = {
     .set_input_current_limit = set_input_current_limit,
     .set_charge_current = set_charge_current,
     .set_charge_voltage = set_charge_voltage,
+    .read_input_present = read_input_present,
 };
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,

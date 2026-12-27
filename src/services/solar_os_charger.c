@@ -236,6 +236,22 @@ esp_err_t solar_os_charger_read_status(const char *name,
     return ret;
 }
 
+esp_err_t solar_os_charger_read_input_present(const char *name, bool *present)
+{
+    if (present == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    charger_ref_t ref;
+    const esp_err_t acquire_ret = acquire(name, &ref);
+    if (acquire_ret != ESP_OK) {
+        return acquire_ret;
+    }
+    const esp_err_t ret = ref.ops.read_input_present != NULL ?
+        ref.ops.read_input_present(ref.ctx, present) : ESP_ERR_NOT_SUPPORTED;
+    release(&ref);
+    return ret;
+}
+
 esp_err_t solar_os_charger_set_enabled(const char *name, bool enabled)
 {
     charger_ref_t ref;

@@ -776,21 +776,37 @@ static void native_provider_lifecycle(void)
 static bool charger_enabled = true;
 static bool charger_input = true;
 static bool overlap;
+static esp_err_t charger_input_error = ESP_OK;
 static solar_os_battery_status_t overlapping_status;
 
+/* Charger drivers may read the battery to build their status, so the battery
+ * service must never call this. */
 static esp_err_t charger_read(void *ctx, solar_os_charger_status_t *status)
+{
+    assert(ctx == &charger_enabled);
+    static bool entered;
+    assert(!entered);
+    entered = true;
+    const solar_os_battery_status_t battery = read_status();
+    entered = false;
+    *status = (solar_os_charger_status_t){
+        .enabled = charger_enabled,
+        .input_present = charger_input,
+        .charge_voltage_mv = battery.voltage_mv,
+        .state = SOLAR_OS_CHARGER_STATE_UNKNOWN,
+    };
+    return ESP_OK;
+}
+
+static esp_err_t charger_read_input(void *ctx, bool *present)
 {
     assert(ctx == &charger_enabled);
     if (overlap) { /* a second task reads the battery during this query */
         overlap = false;
         overlapping_status = read_status();
     }
-    *status = (solar_os_charger_status_t){
-        .enabled = charger_enabled,
-        .input_present = charger_input,
-        .state = SOLAR_OS_CHARGER_STATE_UNKNOWN,
-    };
-    return ESP_OK;
+    *present = charger_input;
+    return charger_input_error;
 }
 
 static esp_err_t charger_set(void *ctx, bool enabled)
@@ -817,6 +833,7 @@ static void test_charger_external_power(void)
         .set_input_current_limit = charger_unsupported,
         .set_charge_current = charger_unsupported,
         .set_charge_voltage = charger_unsupported,
+        .read_input_present = charger_read_input,
     };
     const solar_os_charger_registration_t registration = {
         .name = "charger-test",
@@ -850,6 +867,16 @@ static void test_charger_external_power(void)
     assert(status.external_power_known && status.external_power);
     assert(overlapping_status.external_power_known && overlapping_status.external_power);
 
+    /* A failed query must not turn into a definitive reading. */
+    charger_input_error = ESP_FAIL;
+    assert(!read_status().external_power_known);
+    charger_input_error = ESP_OK;
+
+    /* A charger that reads the battery back gets an answer, once. */
+    solar_os_charger_status_t charger;
+    assert(solar_os_charger_read_status("charger-test", &charger) == ESP_OK);
+    assert(charger.charge_voltage_mv == 3800U);
+
     /* With two chargers nothing says which one feeds the battery. */
     solar_os_charger_registration_t second = registration;
     second.name = "charger-second";
@@ -863,6 +890,17 @@ static void test_charger_external_power(void)
     assert(solar_os_charger_unregister("charger-test") == ESP_OK);
     status = read_status();
     assert(!status.external_power_known);
+
+    /* A charger without the input query, such as a native module, leaves the
+     * battery service alone even when its status callback reads the battery. */
+    solar_os_charger_ops_t status_only = ops;
+    status_only.read_input_present = NULL;
+    solar_os_charger_registration_t legacy = registration;
+    legacy.ops = &status_only;
+    assert(solar_os_charger_register(&legacy) == ESP_OK);
+    assert(!read_status().external_power_known);
+    assert(solar_os_charger_read_status("charger-test", &charger) == ESP_OK);
+    assert(solar_os_charger_unregister("charger-test") == ESP_OK);
 }
 
 int main(void)

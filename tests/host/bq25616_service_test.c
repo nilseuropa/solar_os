@@ -267,6 +267,12 @@ int main(void)
     assert(!status.input_present && status.telemetry_unavailable);
     assert(status.state == SOLAR_OS_CHARGER_STATE_NOT_CHARGING);
 
+    /* The input query follows the same line without building a full status. */
+    bool present = true;
+    assert(registration.ops->read_input_present(ctx, &present) == ESP_OK && !present);
+    power_level = 1;
+    assert(registration.ops->read_input_present(ctx, &present) == ESP_OK && present);
+
     /* USB present with charging disabled: the request wins. */
     power_level = 1;
     assert(set_enabled("charger0", false) == ESP_OK);

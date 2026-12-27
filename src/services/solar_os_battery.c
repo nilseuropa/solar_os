@@ -553,18 +553,20 @@ bool solar_os_battery_has_provider(void)
 
 /* A gauge cannot see VBUS, so boards whose charger owns the power-detect line
  * would otherwise report external power as unknown. Ask the charger when it is
- * the only one: with several, nothing says which one feeds this battery.
+ * the only one: with several, nothing says which one feeds this battery. This
+ * uses the input query alone, because a charger may read the battery to build
+ * its full status.
  * Concurrent readers each query it: the charger service serialises
  * its registry and every driver protects its own device. */
 static bool battery_external_power_from_charger(bool *present)
 {
     solar_os_charger_info_t info;
-    solar_os_charger_status_t status;
+    bool input = false;
     if (solar_os_charger_count() != 1U || !solar_os_charger_get(0U, &info) ||
-        solar_os_charger_read_status(info.name, &status) != ESP_OK) {
+        solar_os_charger_read_input_present(info.name, &input) != ESP_OK) {
         return false;
     }
-    *present = status.input_present;
+    *present = input;
     return true;
 }
 

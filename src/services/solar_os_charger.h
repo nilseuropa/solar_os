@@ -38,13 +38,15 @@ typedef struct {
 } solar_os_charger_status_t;
 
 typedef struct {
-    /* The battery service calls this for external power, so an implementation
-     * must not read the battery service back. */
     esp_err_t (*read_status)(void *ctx, solar_os_charger_status_t *status);
     esp_err_t (*set_enabled)(void *ctx, bool enabled);
     esp_err_t (*set_input_current_limit)(void *ctx, uint16_t current_ma);
     esp_err_t (*set_charge_current)(void *ctx, uint16_t current_ma);
     esp_err_t (*set_charge_voltage)(void *ctx, uint16_t voltage_mv);
+    /* Optional: reports only whether input power is present. The battery
+     * service calls it while it builds a battery status, so it must not read
+     * the battery service back. Leave it NULL to keep out of that query. */
+    esp_err_t (*read_input_present)(void *ctx, bool *present);
 } solar_os_charger_ops_t;
 
 typedef struct {
@@ -72,6 +74,8 @@ size_t solar_os_charger_count(void);
 bool solar_os_charger_get(size_t index, solar_os_charger_info_t *info);
 esp_err_t solar_os_charger_read_status(const char *name,
                                        solar_os_charger_status_t *status);
+/* ESP_ERR_NOT_SUPPORTED when the driver has no input-presence query. */
+esp_err_t solar_os_charger_read_input_present(const char *name, bool *present);
 esp_err_t solar_os_charger_set_enabled(const char *name, bool enabled);
 esp_err_t solar_os_charger_set_input_current_limit(const char *name,
                                                    uint16_t current_ma);

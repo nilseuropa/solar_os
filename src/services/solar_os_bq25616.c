@@ -138,6 +138,17 @@ static esp_err_t read_status(void *ctx, solar_os_charger_status_t *status)
     return ESP_OK;
 }
 
+static esp_err_t read_input_present(void *ctx, bool *present)
+{
+    bq25616_device_t *device = ctx;
+    if (device == NULL || present == NULL) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(device->mutex, portMAX_DELAY);
+    const bool active = device->active;
+    if (active) *present = gpio_get_level((gpio_num_t)device->power_pin) != 0;
+    xSemaphoreGive(device->mutex);
+    return active ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
 static esp_err_t set_input_current_limit(void *ctx, uint16_t current_ma)
 {
     (void)ctx;
@@ -165,6 +176,7 @@ static const solar_os_charger_ops_t charger_ops = {
     .set_input_current_limit = set_input_current_limit,
     .set_charge_current = set_charge_current,
     .set_charge_voltage = set_charge_voltage,
+    .read_input_present = read_input_present,
 };
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
