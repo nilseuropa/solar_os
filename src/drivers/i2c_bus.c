@@ -9,6 +9,7 @@
 #include "solar_os_board.h"
 
 #define I2C_XFER_TIMEOUT_MS 100
+#define I2C_DEFAULT_SCL_WAIT_US 50000U
 
 static const char *TAG = "i2c_bus";
 
@@ -54,16 +55,14 @@ static esp_err_t i2c_bus_ensure_mutex(void)
 static esp_err_t i2c_bus_device(i2c_master_bus_handle_t handle,
                                 uint32_t speed_hz,
                                 uint8_t address,
+                                uint32_t scl_wait_us,
                                 i2c_master_dev_handle_t *dev_handle)
 {
     i2c_device_config_t dev_config = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = address,
         .scl_speed_hz = speed_hz,
-        /* Hynitron touch controllers clock-stretch for well over the driver
-         * default while preparing reads; the Arduino driver all reference
-         * firmwares use tolerates far longer stretches. */
-        .scl_wait_us = 50000,
+        .scl_wait_us = scl_wait_us,
     };
 
     return i2c_master_bus_add_device(handle, &dev_config, dev_handle);
@@ -379,7 +378,7 @@ static esp_err_t i2c_bus_transmit_impl(i2c_master_bus_handle_t handle,
         }
     }
     i2c_master_dev_handle_t dev_handle;
-    ret = i2c_bus_device(handle, speed_hz, address, &dev_handle);
+    ret = i2c_bus_device(handle, speed_hz, address, I2C_DEFAULT_SCL_WAIT_US, &dev_handle);
     if (ret == ESP_OK) {
         ret = i2c_master_transmit(dev_handle, data, len, I2C_XFER_TIMEOUT_MS);
         const esp_err_t rm_ret = i2c_master_bus_rm_device(dev_handle);
@@ -396,19 +395,27 @@ esp_err_t i2c_bus_transmit(uint8_t address, const uint8_t *data, size_t len)
     return i2c_bus_transmit_impl(NULL, 0, address, data, len, true);
 }
 
-esp_err_t i2c_bus_transmit_locked(uint8_t address, const uint8_t *data, size_t len)
+esp_err_t i2c_bus_with_device(i2c_master_bus_handle_t handle, uint32_t speed_hz,
+                             uint8_t address, uint32_t scl_wait_us,
+                             esp_err_t (*operation)(i2c_master_dev_handle_t, void *),
+                             void *context)
 {
-    if (address > 0x7fU || data == NULL || len == 0) return ESP_ERR_INVALID_ARG;
-    if (bus_handle == NULL) return ESP_ERR_INVALID_STATE;
+    if (handle == NULL || speed_hz == 0 || address > 0x7fU || operation == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    esp_err_t ret = i2c_bus_ensure_mutex();
+    if (ret != ESP_OK) return ret;
+    xSemaphoreTake(bus_mutex, portMAX_DELAY);
     i2c_master_dev_handle_t dev_handle;
-    esp_err_t ret = i2c_bus_device(bus_handle, active_config.speed_hz, address, &dev_handle);
+    ret = i2c_bus_device(handle, speed_hz, address, scl_wait_us, &dev_handle);
     if (ret == ESP_OK) {
-        ret = i2c_master_transmit(dev_handle, data, len, I2C_XFER_TIMEOUT_MS);
+        ret = operation(dev_handle, context);
         const esp_err_t rm_ret = i2c_master_bus_rm_device(dev_handle);
         if (ret == ESP_OK) {
             ret = rm_ret;
         }
     }
+    xSemaphoreGive(bus_mutex);
     return ret;
 }
 
@@ -449,7 +456,7 @@ static esp_err_t i2c_bus_receive_impl(i2c_master_bus_handle_t handle,
     }
 
     i2c_master_dev_handle_t dev_handle;
-    ret = i2c_bus_device(handle, speed_hz, address, &dev_handle);
+    ret = i2c_bus_device(handle, speed_hz, address, I2C_DEFAULT_SCL_WAIT_US, &dev_handle);
     if (ret == ESP_OK) {
         ret = i2c_master_receive(dev_handle, data, len, I2C_XFER_TIMEOUT_MS);
         esp_err_t rm_ret = i2c_master_bus_rm_device(dev_handle);
@@ -465,22 +472,6 @@ static esp_err_t i2c_bus_receive_impl(i2c_master_bus_handle_t handle,
 esp_err_t i2c_bus_receive(uint8_t address, uint8_t *data, size_t len)
 {
     return i2c_bus_receive_impl(NULL, 0, address, data, len, true);
-}
-
-esp_err_t i2c_bus_receive_locked(uint8_t address, uint8_t *data, size_t len)
-{
-    if (address > 0x7fU || data == NULL || len == 0) return ESP_ERR_INVALID_ARG;
-    if (bus_handle == NULL) return ESP_ERR_INVALID_STATE;
-    i2c_master_dev_handle_t dev_handle;
-    esp_err_t ret = i2c_bus_device(bus_handle, active_config.speed_hz, address, &dev_handle);
-    if (ret == ESP_OK) {
-        ret = i2c_master_receive(dev_handle, data, len, I2C_XFER_TIMEOUT_MS);
-        const esp_err_t rm_ret = i2c_master_bus_rm_device(dev_handle);
-        if (ret == ESP_OK) {
-            ret = rm_ret;
-        }
-    }
-    return ret;
 }
 
 esp_err_t i2c_bus_receive_handle(i2c_master_bus_handle_t handle,
@@ -520,7 +511,7 @@ static esp_err_t i2c_bus_transmit_receive_impl(i2c_master_bus_handle_t handle,
         }
     }
     i2c_master_dev_handle_t dev_handle;
-    ret = i2c_bus_device(handle, speed_hz, address, &dev_handle);
+    ret = i2c_bus_device(handle, speed_hz, address, I2C_DEFAULT_SCL_WAIT_US, &dev_handle);
     if (ret == ESP_OK) {
         ret = i2c_master_transmit_receive(dev_handle,
                                           tx_data,
@@ -613,7 +604,7 @@ static esp_err_t i2c_bus_write_reg_impl(i2c_master_bus_handle_t handle,
     }
 
     i2c_master_dev_handle_t dev_handle;
-    ret = i2c_bus_device(handle, speed_hz, address, &dev_handle);
+    ret = i2c_bus_device(handle, speed_hz, address, I2C_DEFAULT_SCL_WAIT_US, &dev_handle);
     if (ret == ESP_OK) {
         ret = i2c_master_multi_buffer_transmit(dev_handle,
                                                buffers,

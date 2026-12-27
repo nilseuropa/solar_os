@@ -21,6 +21,7 @@ typedef struct {
     int dev_addr_length;
     uint8_t device_address;
     uint32_t scl_speed_hz;
+    uint32_t scl_wait_us;
 } i2c_device_config_t;
 typedef struct {
     const uint8_t *write_buffer;
