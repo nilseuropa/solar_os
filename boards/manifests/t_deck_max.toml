@@ -4,7 +4,7 @@ schema = 1
 id = "t_deck_max"
 name = "LilyGO T-Deck Max"
 vendor = "LilyGO"
-module = "ESP32-S3FN16R8 (16 MB flash, 8 MB octal PSRAM)"
+module = "ESP32-S3 (16 MB flash, 8 MB quad PSRAM)"
 
 [target]
 mcu = "esp32s3"
@@ -77,10 +77,10 @@ SOLAR_OS_BOARD_I2S_PORT = "I2S_NUM_0"
 SOLAR_OS_BOARD_PIN_I2S_MCLK = "GPIO_NUM_38"
 SOLAR_OS_BOARD_PIN_I2S_BCLK = "GPIO_NUM_39"
 SOLAR_OS_BOARD_PIN_I2S_WS = "GPIO_NUM_18"
-SOLAR_OS_BOARD_PIN_I2S_DIN = "GPIO_NUM_40"
-SOLAR_OS_BOARD_PIN_I2S_DOUT = "GPIO_NUM_17"
+SOLAR_OS_BOARD_PIN_I2S_DIN = "GPIO_NUM_17"
+SOLAR_OS_BOARD_PIN_I2S_DOUT = "GPIO_NUM_40"
 # The amplifier enable is XL9555 line 6; the audio route (A7682E or ES8311)
-# is XL9555 line 12, preloaded low so the codec drives the speaker.
+# is XL9555 line 10 (P12), preloaded low so the codec drives the speaker.
 SOLAR_OS_BOARD_PIN_AUDIO_PA = "GPIO_NUM_NC"
 SOLAR_OS_BOARD_AUDIO_CODEC_OUT = '"ES8311"'
 SOLAR_OS_BOARD_AUDIO_CODEC_IN = '"ES8311"'
@@ -137,7 +137,7 @@ baud_rate = "38400"
 # TOUCH_RST (line 7) start high so the BHI260AP stays powered and the touch
 # controller leaves reset; KEY_RST (line 9) starts high so the keyboard is
 # out of reset. PWRKEY_EN (line 8) and the 4G modem supply (line 0) start off
-# until the modem driver lands; AUDIO_SEL (line 10) stays low for the ES8311.
+# until the modem driver lands; AUDIO_SEL (line 10 / P12) stays low for the ES8311.
 # GPS_EN (line 2), MOTOR_EN (line 5), and AMPLIFIER (line 6) stay off until
 # their services request power.
 [[devices]]

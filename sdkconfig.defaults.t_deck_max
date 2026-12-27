@@ -1,4 +1,4 @@
-# LilyGO T-Deck Max: ESP32-S3FN16R8 with 16 MB QSPI flash and 8 MB OPI PSRAM.
+# LilyGO T-Deck Max: ESP32-S3 with 16 MB QSPI flash and 8 MB quad PSRAM.
 # Native modules use the Newlib C ABI.
 CONFIG_LIBC_NEWLIB=y
 CONFIG_IDF_TARGET="esp32s3"
