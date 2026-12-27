@@ -2979,6 +2979,23 @@ static mp_obj_t solaros_osc_bind_stream(size_t n_args, const mp_obj_t *args)
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_osc_bind_stream_obj,
                                     3, 6, solaros_osc_bind_stream);
 
+static mp_obj_t solaros_osc_bind_parameter(size_t n_args, const mp_obj_t *args)
+{
+    solar_os_osc_binding_config_t config = {
+        .source_type = n_args > 6 && mp_obj_is_true(args[6]) ?
+            SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED : SOLAR_OS_OSC_SOURCE_PARAMETER,
+        .value_type = SOLAR_OS_OSC_VALUE_SCALAR,
+        .interval_ms = n_args > 3 ? python_osc_interval(args[3]) : 20U,
+        .delta = n_args > 4 ? (float)mp_obj_get_float(args[4]) : 0.0f,
+        .send_always = n_args > 5 && mp_obj_is_true(args[5]),
+        .edge = SOLAR_OS_OSC_EDGE_BOTH,
+    };
+    python_osc_binding_strings(&config, args[0], args[1], args[2]);
+    return python_osc_bind_config(&config);
+}
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_osc_bind_parameter_obj,
+                                    3, 7, solaros_osc_bind_parameter);
+
 static mp_obj_t solaros_osc_bind_receive(size_t n_args,const mp_obj_t *args)
 {
     mp_int_t argument=n_args>3?mp_obj_get_int(args[3]):0;

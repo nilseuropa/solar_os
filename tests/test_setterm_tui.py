@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -50,7 +51,7 @@ int main(void)
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, "mono-colors")
             subprocess.run([
-                "cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "src/shell"),
                 "-I" + str(ROOT / "components/u8g2/src/clib"),
@@ -167,7 +168,7 @@ int main(void) {
             for packages in (0, 1):
                 binary = Path(directory, f"setterm-{packages}")
                 subprocess.run([
-                    "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                    "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                     "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                     "-ffunction-sections", "-fdata-sections",
                     "-D_GNU_SOURCE", "-include", str(ROOT / "tests/host/compat.h"),
@@ -177,8 +178,7 @@ int main(void) {
                     "-I" + str(ROOT / "src/services"), "-idirafter", str(ROOT / "include"),
                     "-I" + str(ROOT / "src/shell"),
                     str(path), str(ROOT / "src/services/solar_os_tui_widgets.c"),
-                str(ROOT / "src/services/solar_os_utf8.c"),
-                    "-Wl,--gc-sections", "-o", str(binary),
+                    *host_section_gc_flags(), "-o", str(binary),
                 ], check=True)
                 subprocess.run([str(binary)], check=True)
 

@@ -3,6 +3,9 @@
 #include <stddef.h>
 
 #include "solar_os_config.h"
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+#include "solar_os_plumb_service.h"
+#endif
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
 #include "solar_os_model_upload_job.h"
 #endif
@@ -107,6 +110,9 @@
 #endif
 
 static const solar_os_job_registry_entry_t registered_jobs[] = {
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    {"plumb", "route files and URLs between apps", &solar_os_plumb_job},
+#endif
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
     {"model-upload", "program models through a processor provider", &solar_os_model_upload_job},
 #endif
@@ -183,7 +189,7 @@ static const solar_os_job_registry_entry_t registered_jobs[] = {
     {"ntp-sync", "periodic RTC NTP sync", &solar_os_ntp_sync_job},
 #endif
 #if SOLAR_OS_PACKAGE_JOB_OSC
-    {"osc", "OSC parameter control and outbound bindings", &solar_os_osc_job},
+    {"osc", "OSC control, stream bindings and registry queries", &solar_os_osc_job},
 #endif
 #if SOLAR_OS_PACKAGE_JOB_POCSAG
     {"pocsag", "POCSAG pager receiver", &solar_os_pocsag_job},

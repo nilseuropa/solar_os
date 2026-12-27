@@ -11,8 +11,8 @@ ESP32-S3 image. Library acquisition selects this built-in provider without an
 installed ELF. The usual leases and busy checks protect its worker; unloading
 releases its runtime snapshot while the code and static state remain in the
 image. Private compiler, allocator and frontend symbols are isolated from the
-firmware and from each other. The `full` flavor enables this group by default
-on supported boards; other flavors can select it explicitly.
+firmware and from each other. Custom flavors can select the `cc` group
+explicitly.
 
 The provider compiles bounded C translation units into loadable SolarOS ELF
 modules. It uses a private heap, cooperative cancellation, a stack guard and

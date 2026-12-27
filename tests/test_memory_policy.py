@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -56,7 +57,7 @@ size_t strlcpy(char *, const char *, size_t);
                 (ROOT / "src/services/solar_os_memory.c").read_text())
             binary = root / "policy"
             compile_command = [
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1",
                 "-I" + tmp, "-I" + str(ROOT / "tests/host"),

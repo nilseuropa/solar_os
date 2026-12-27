@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +68,12 @@ int main(void) {
     assert(api->servo_set("native-arm","robot",.5f)==0 && bank.outputs[0].pulse_width_us==1818);
     assert(solar_os_servo_status("native-arm",&info)==ESP_OK && info.commanded_angle_rad==.5f);
     assert(api->servo_close("native-arm","robot")==0);
+    solar_os_servo_config_t expansion={.output={.provider="bank0",.output=0},.freq_hz=50,
+        .pulse_min_us=1000,.pulse_max_us=2000,.angle_min_rad=-1,.angle_max_rad=1};
+    assert(solar_os_servo_open_expansion("servo1",&expansion)==ESP_OK);
+    assert(strstr(run("servo close servo1"),"expansion detach servo1"));
+    assert(solar_os_servo_status("servo1",&info)==ESP_OK && !strcmp(info.owner,SOLAR_OS_SERVO_EXPANSION_OWNER));
+    assert(solar_os_servo_close("servo1",SOLAR_OS_SERVO_EXPANSION_OWNER)==ESP_OK);
     assert(solar_os_pwm_unregister("bank0")==ESP_OK);
     puts("Servo shell: calibration, commands, status, streams and pulse readback use radians");
 }
@@ -74,7 +81,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(fixture)
-            command = ["cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+            command = ["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
                        "-DESP_ERR_NOT_ALLOWED=0x10b", "-DSOLAR_OS_PACKAGE_DRIVER_PWM_NATIVE=0", "-DSOLAR_OS_PACKAGE_SERVICE_SERVO=1",
                        "-DSOLAR_OS_PACKAGE_SERVICE_MOTOR=0", "-DSOLAR_OS_PACKAGE_SERVICE_ENCODER=0",
                        "-include", str(ROOT / "tests/host/compat.h")]

@@ -6,15 +6,19 @@
 #include <string.h>
 #include <stdio.h>
 
-#include "solar_os_tls.h"
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
 #include "git2/sys/stream.h"
 #include "git2/sys/errors.h"
 #include "git2/sys/transport.h"
+#ifdef SOLAR_OS_GIT_NATIVE
+#include "git_native.h"
+#else
+#include "solar_os_tls.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #include "solar_os_native_ssh_exec.h"
 #include "solar_os_native_ssh_exec_abi.h"
 #include "solar_os_memory.h"
+#endif
 
 #define GIT_IO_TIMEOUT_MS 30000U
 
@@ -228,8 +232,12 @@ static void ssh_free(git_smart_subtransport *base)
 
 static const solar_os_native_ssh_exec_api_v1_t *ssh_service(void)
 {
+#ifdef SOLAR_OS_GIT_NATIVE
+    return solar_os_git_native.ssh;
+#else
     return solar_os_native_ssh_exec_get_service(SOLAR_OS_NATIVE_SSH_EXEC_SERVICE,
         SOLAR_OS_NATIVE_SSH_EXEC_ABI, sizeof(solar_os_native_ssh_exec_api_v1_t));
+#endif
 }
 
 static bool ssh_reap(void)
@@ -259,7 +267,12 @@ static int ssh_create(git_smart_subtransport **out, git_transport *owner, void *
 
 typedef struct {
     git_stream parent;
+#ifdef SOLAR_OS_GIT_NATIVE
+    solar_os_native_handle_t context;
+    uint32_t channel;
+#else
     solar_os_tls_connection_t *tls;
+#endif
     char host[256];
     uint16_t port;
 } solar_os_git_tls_t;
@@ -267,12 +280,30 @@ typedef struct {
 static int tls_connect(git_stream *base)
 {
     solar_os_git_tls_t *stream = (solar_os_git_tls_t *)base;
+#ifdef SOLAR_OS_GIT_NATIVE
+    const solar_os_native_net_api_v1_t *net = solar_os_git_native.net;
+    if (!net || !(net->capabilities & SOLAR_OS_NATIVE_NET_TLS_CHANNELS))
+        return transport_error("HTTPS service unavailable");
+    if (stream->context) return transport_error("HTTPS stream is already connected");
+    if (stopped(NULL)) return transport_error("cancelled");
+    int result = net->create("git", &stream->context);
+    if (!result) result = net->tls_connect(stream->context, stream->host, stream->port,
+        GIT_IO_TIMEOUT_MS, &stream->channel);
+    if (!result && !stopped(NULL)) return 0;
+    if (stream->context) {
+        net->close(stream->context);
+        stream->context = 0;
+    }
+    if (result == SOLAR_OS_NATIVE_ERROR_NO_MEMORY) return transport_error("no memory for TLS");
+    if (result == SOLAR_OS_NATIVE_ERROR_TIMEOUT) return transport_error("HTTPS connection timed out");
+#else
     if (stream->tls) return transport_error("HTTPS stream is already connected");
     const esp_err_t error = solar_os_tls_connect(stream->host, stream->port, GIT_IO_TIMEOUT_MS,
         stopped, NULL, &stream->tls);
     if (error == ESP_OK) return 0;
     if (error == ESP_ERR_NO_MEM) return transport_error("no memory for TLS");
     if (error == ESP_ERR_TIMEOUT) return transport_error("HTTPS connection timed out");
+#endif
     if (stopped(NULL)) return transport_error("cancelled");
     return transport_error("HTTPS connection or certificate verification failed; check network and clock");
 }
@@ -280,6 +311,29 @@ static int tls_connect(git_stream *base)
 static ssize_t tls_io(git_stream *base, void *data, size_t length, bool write)
 {
     solar_os_git_tls_t *stream = (solar_os_git_tls_t *)base;
+#ifdef SOLAR_OS_GIT_NATIVE
+    const solar_os_native_net_api_v1_t *net = solar_os_git_native.net;
+    const solar_os_native_foreground_api_v1_t *foreground = solar_os_git_native.foreground;
+    if (!length) return 0;
+    if (length > 65536U) length = 65536U;
+    if (stopped(NULL)) return transport_error("cancelled");
+    if (write) {
+        int result = net->send(stream->context, stream->channel, SOLAR_OS_NATIVE_NET_TLS,
+            NULL, 0, data, length, false, GIT_IO_TIMEOUT_MS);
+        if (!result) return (ssize_t)length;
+        if (result == SOLAR_OS_NATIVE_ERROR_TIMEOUT) return transport_error("HTTPS Git I/O timed out");
+        return transport_error(stopped(NULL) ? "cancelled" : "HTTPS Git I/O failed");
+    }
+    uint64_t started = foreground->time_us();
+    do {
+        solar_os_native_net_receive_v1_t received = {0};
+        int result = net->receive(stream->context, stream->channel, SOLAR_OS_NATIVE_NET_TLS,
+            data, length, 250U, &received);
+        if (result) return transport_error(stopped(NULL) ? "cancelled" : "HTTPS Git I/O failed");
+        if (received.bytes || (received.flags & SOLAR_OS_NATIVE_NET_CLOSED)) return received.bytes;
+    } while (!stopped(NULL) && foreground->time_us() - started < (uint64_t)GIT_IO_TIMEOUT_MS * 1000U);
+    return transport_error(stopped(NULL) ? "cancelled" : "HTTPS Git I/O timed out");
+#else
     size_t transferred;
     const esp_err_t error = write ?
         solar_os_tls_write(stream->tls, data, length, GIT_IO_TIMEOUT_MS, stopped, NULL, &transferred) :
@@ -287,6 +341,7 @@ static ssize_t tls_io(git_stream *base, void *data, size_t length, bool write)
     if (error == ESP_OK) return (ssize_t)transferred;
     if (error == ESP_ERR_TIMEOUT) return transport_error("HTTPS Git I/O timed out");
     return transport_error(stopped(NULL) ? "cancelled" : "HTTPS Git I/O failed");
+#endif
 }
 
 static ssize_t tls_read(git_stream *s, void *data, size_t len) { return tls_io(s, data, len, false); }
@@ -295,8 +350,14 @@ static ssize_t tls_write(git_stream *s, const char *data, size_t len, int flags)
 static int tls_close(git_stream *base)
 {
     solar_os_git_tls_t *s = (solar_os_git_tls_t *)base;
+#ifdef SOLAR_OS_GIT_NATIVE
+    if (s->context && solar_os_git_native.net->close(s->context)) return -1;
+    s->context = 0;
+    s->channel = 0;
+#else
     solar_os_tls_close(s->tls);
     s->tls = NULL;
+#endif
     return 0;
 }
 static void tls_free(git_stream *s) { tls_close(s); free(s); }

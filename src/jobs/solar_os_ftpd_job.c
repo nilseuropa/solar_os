@@ -21,6 +21,7 @@
 #include "lwip/inet.h"
 #include "lwip/sockets.h"
 #include "solar_os_jobs.h"
+#include "solar_os_identity.h"
 #include "solar_os_log.h"
 #include "solar_os_storage.h"
 #include "solar_os_memory.h"
@@ -49,6 +50,7 @@ typedef struct {
     uint16_t port;
     uint32_t generation;
     char root[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    bool identity_auth;
     char username[FTPD_CREDENTIAL_MAX];
     char password[FTPD_CREDENTIAL_MAX];
     uint32_t connection_count;
@@ -158,6 +160,7 @@ static bool ftpd_read_line(int fd, char *line, size_t line_len)
         if (received != 1) {
             return false;
         }
+        if (ch == '\0') return false;
         if (ch == '\n') {
             if (used > 0 && line[used - 1U] == '\r') {
                 used--;
@@ -597,7 +600,7 @@ static bool ftpd_handle_command(int fd, ftpd_client_t *client, char *line)
     }
     if (*argument == ' ') {
         *argument++ = '\0';
-        while (*argument == ' ') {
+        while (*argument == ' ' && (!ftpd.identity_auth || strcmp(line, "PASS") != 0)) {
             argument++;
         }
     }
@@ -618,9 +621,15 @@ static bool ftpd_handle_command(int fd, ftpd_client_t *client, char *line)
     }
     if (strcmp(line, "USER") == 0) {
         client->authenticated = false;
-        client->user_ok = ftpd.username[0] != '\0' ?
-            strcmp(argument, ftpd.username) == 0 :
-            (strcasecmp(argument, "anonymous") == 0 || strcasecmp(argument, "ftp") == 0);
+        if (ftpd.identity_auth) {
+            char username[SOLAR_OS_IDENTITY_USER_MAX];
+            solar_os_identity_get_user(username, sizeof(username));
+            client->user_ok = strcmp(argument, username) == 0;
+        } else {
+            client->user_ok = ftpd.username[0] != '\0' ?
+                strcmp(argument, ftpd.username) == 0 :
+                (strcasecmp(argument, "anonymous") == 0 || strcasecmp(argument, "ftp") == 0);
+        }
         if (!client->user_ok) {
             ftpd.auth_failure_count++;
             return ftpd_reply(fd, 530, "Login incorrect.");
@@ -628,8 +637,10 @@ static bool ftpd_handle_command(int fd, ftpd_client_t *client, char *line)
         return ftpd_reply(fd, 331, "Password required.");
     }
     if (strcmp(line, "PASS") == 0) {
-        const bool password_ok = ftpd.username[0] == '\0' ||
-            (client->user_ok && strcmp(argument, ftpd.password) == 0);
+        const bool password_ok = client->user_ok && (ftpd.identity_auth ?
+            solar_os_identity_verify_password(argument) :
+            (ftpd.username[0] == '\0' || strcmp(argument, ftpd.password) == 0));
+        memset(argument, 0, strlen(argument));
         if (!client->user_ok || !password_ok) {
             ftpd.auth_failure_count++;
             return ftpd_reply(fd, 530, "Login incorrect.");
@@ -652,7 +663,7 @@ static void ftpd_serve_client(int fd)
         return;
     }
     strcpy(client->cwd, "/");
-    const char *mode = ftpd.username[0] != '\0' ? "password login" : "anonymous login";
+    const char *mode = ftpd.identity_auth || ftpd.username[0] != '\0' ? "password login" : "anonymous login";
     if (ftpd_reply(fd, 220, "SolarOS FTP ready (%s, unencrypted).", mode)) {
         while (!ftpd_should_stop() && ftpd_read_line(fd, client->line, sizeof(client->line))) {
             if (!ftpd_handle_command(fd, client, client->line)) break;
@@ -669,7 +680,7 @@ static void ftpd_task(void *arg)
                   "started port=%u root=%s authentication=%s",
                   (unsigned)ftpd.port,
                   ftpd.root,
-                  ftpd.username[0] != '\0' ? "password" : "anonymous");
+                  ftpd.identity_auth ? "identity" : ftpd.username[0] != '\0' ? "password" : "anonymous");
     while (!ftpd_should_stop()) {
         fd_set readfds;
         FD_ZERO(&readfds);
@@ -711,6 +722,7 @@ static void ftpd_task(void *arg)
     ftpd.running = false;
     ftpd.stop_requested = false;
     ftpd.task = NULL;
+    ftpd.identity_auth = false;
     memset(ftpd.username, 0, sizeof(ftpd.username));
     memset(ftpd.password, 0, sizeof(ftpd.password));
     portEXIT_CRITICAL(&ftpd_lock);
@@ -750,10 +762,11 @@ static esp_err_t ftpd_parse_args(int argc,
                                  const char **root,
                                  uint16_t *port,
                                  const char **username,
-                                 const char **password)
+                                 const char **password,
+                                 bool *identity_auth)
 {
     if (argc < 2 || argv == NULL || root == NULL || port == NULL ||
-        username == NULL || password == NULL) {
+        username == NULL || password == NULL || identity_auth == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     int index = strcmp(argv[0], solar_os_ftpd_job.name) == 0 ? 1 : 0;
@@ -764,16 +777,21 @@ static esp_err_t ftpd_parse_args(int argc,
     *port = FTPD_DEFAULT_PORT;
     *username = NULL;
     *password = NULL;
+    *identity_auth = false;
     bool port_set = false;
     while (index < argc) {
         if (strcmp(argv[index], "--user") == 0 && index + 1 < argc &&
-            *username == NULL && ftpd_credential_valid(argv[index + 1])) {
+            !*identity_auth && *username == NULL && ftpd_credential_valid(argv[index + 1])) {
             *username = argv[index + 1];
             index += 2;
         } else if (strcmp(argv[index], "--password") == 0 && index + 1 < argc &&
-                   *password == NULL && ftpd_credential_valid(argv[index + 1])) {
+                   !*identity_auth && *password == NULL && ftpd_credential_valid(argv[index + 1])) {
             *password = argv[index + 1];
             index += 2;
+        } else if (strcmp(argv[index], "--identity") == 0 &&
+                   !*identity_auth && *username == NULL && *password == NULL) {
+            *identity_auth = true;
+            index++;
         } else if (!port_set && ftpd_parse_port(argv[index], port)) {
             port_set = true;
             index++;
@@ -812,7 +830,8 @@ static esp_err_t ftpd_start(solar_os_context_t *ctx, int argc, char **argv)
     const char *username = NULL;
     const char *password = NULL;
     uint16_t port = FTPD_DEFAULT_PORT;
-    esp_err_t err = ftpd_parse_args(argc, argv, &root_arg, &port, &username, &password);
+    bool identity_auth = false;
+    esp_err_t err = ftpd_parse_args(argc, argv, &root_arg, &port, &username, &password, &identity_auth);
     if (err != ESP_OK) {
         return err;
     }
@@ -821,6 +840,15 @@ static esp_err_t ftpd_start(solar_os_context_t *ctx, int argc, char **argv)
     portEXIT_CRITICAL(&ftpd_lock);
     if (busy) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (identity_auth) {
+        bool configured;
+        err = solar_os_identity_password_status(&configured);
+        if (err != ESP_OK) return err;
+        if (!configured) {
+            SOLAR_OS_LOGW(TAG, "set identity password before using --identity");
+            return ESP_ERR_INVALID_STATE;
+        }
     }
     char root[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     err = solar_os_storage_resolve_path(root_arg, root, sizeof(root));
@@ -850,6 +878,7 @@ static esp_err_t ftpd_start(solar_os_context_t *ctx, int argc, char **argv)
     ftpd.passive_fd = -1;
     ftpd.port = port;
     ftpd.generation = generation;
+    ftpd.identity_auth = identity_auth;
     strlcpy(ftpd.root, root, sizeof(ftpd.root));
     ftpd.username[0] = '\0';
     ftpd.password[0] = '\0';
@@ -875,6 +904,7 @@ static esp_err_t ftpd_start(solar_os_context_t *ctx, int argc, char **argv)
         ftpd_close(&listener);
         portENTER_CRITICAL(&ftpd_lock);
         ftpd.running = false;
+        ftpd.identity_auth = false;
         ftpd.listen_fd = -1;
         memset(ftpd.username, 0, sizeof(ftpd.username));
         memset(ftpd.password, 0, sizeof(ftpd.password));
@@ -941,4 +971,5 @@ const solar_os_job_t solar_os_ftpd_job = {
     .stop = ftpd_stop,
     .event = NULL,
     .worker_stack_bytes = FTPD_TASK_STACK,
+    .secret_options = "--password",
 };

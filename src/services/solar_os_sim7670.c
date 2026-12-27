@@ -37,9 +37,16 @@
 #define SIM7670_GNSS_POLL_INTERVAL_MS 1000U
 #define SIM7670_GNSS_READY_TIMEOUT_MS 30000U
 #define SIM7670_GNSS_READY_POLL_MS 2000U
+#define A7682E_POWER_STABILIZE_MS 100U
+#define A7682E_POWERKEY_ON_MS 500U
+#define A7682E_POWERKEY_OFF_MS 2600U
+#define A7682E_POWER_ON_SETTLE_MS 10000U
+#define A7682E_POWER_OFF_SETTLE_MS 4000U
+#define A7682E_POWER_CYCLE_OFF_MS 2100U
 
 typedef struct {
     bool active;
+    bool a7682e;
     char name[SOLAR_OS_EXPANSION_DEVICE_NAME_MAX];
     char uart_bus[SOLAR_OS_EXPANSION_TARGET_MAX];
     bool power_control;
@@ -51,6 +58,7 @@ typedef struct {
     uint32_t active_baud_rate;
     solar_os_gpio_line_ref_t power_line;
     solar_os_gpio_line_ref_t reset_line;
+    solar_os_gpio_line_ref_t powerkey_line;
     sim7670_t modem;
     SemaphoreHandle_t mutex;
     StaticSemaphore_t mutex_storage;
@@ -109,16 +117,20 @@ static void ppp_netif_detach(void *ctx, esp_netif_t *netif)
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
                                 size_t binding_count,
+                                bool a7682e,
                                 char *uart_bus,
                                 size_t uart_bus_len,
                                 bool *power_control,
                                 solar_os_gpio_line_ref_t *power_line,
                                 bool *reset_control,
-                                solar_os_gpio_line_ref_t *reset_line)
+                                solar_os_gpio_line_ref_t *reset_line,
+                                solar_os_gpio_line_ref_t *powerkey_line)
 {
     bool have_uart = false;
+    bool have_powerkey = false;
     if (bindings == NULL || uart_bus == NULL || power_control == NULL ||
-        power_line == NULL || reset_control == NULL || reset_line == NULL) {
+        power_line == NULL || reset_control == NULL || reset_line == NULL ||
+        powerkey_line == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     uart_bus[0] = '\0';
@@ -136,18 +148,25 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
                     sizeof(power_line->controller));
             power_line->line = (uint8_t)binding->value;
             *power_control = true;
-        } else if (binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO_LINE &&
+        } else if (!a7682e && binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO_LINE &&
                    strcmp(binding->role, "reset") == 0 && !*reset_control) {
             strlcpy(reset_line->controller,
                     binding->target,
                     sizeof(reset_line->controller));
             reset_line->line = (uint8_t)binding->value;
             *reset_control = true;
+        } else if (a7682e && binding->kind == SOLAR_OS_EXPANSION_BINDING_GPIO_LINE &&
+                   strcmp(binding->role, "pwrkey") == 0 && !have_powerkey) {
+            strlcpy(powerkey_line->controller, binding->target,
+                    sizeof(powerkey_line->controller));
+            powerkey_line->line = (uint8_t)binding->value;
+            have_powerkey = true;
         } else {
             return ESP_ERR_INVALID_ARG;
         }
     }
-    return have_uart && solar_os_expansion_find_uart_port(uart_bus, NULL, NULL)
+    return have_uart && (!a7682e || (*power_control && have_powerkey)) &&
+        solar_os_expansion_find_uart_port(uart_bus, NULL, NULL)
         ? ESP_OK
         : ESP_ERR_INVALID_ARG;
 }
@@ -619,6 +638,47 @@ static void clear_power_dependent_state_locked(
 #endif
 }
 
+/* A7682E PWRKEY is active low at the module. The board's PWRKEY_EN
+ * drives an inverting transistor, so a high GPIO pulse asserts it. */
+static esp_err_t pulse_powerkey(solar_os_sim7670_device_t *device, uint32_t duration_ms)
+{
+    esp_err_t ret = solar_os_gpio_line_write(&device->powerkey_line, true);
+    if (ret == ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(duration_ms));
+        ret = solar_os_gpio_line_write(&device->powerkey_line, false);
+    }
+    return ret;
+}
+
+static esp_err_t enable_supply_locked(solar_os_sim7670_device_t *device)
+{
+    esp_err_t ret = solar_os_gpio_line_write(&device->power_line, true);
+    if (ret != ESP_OK) return ret;
+    device->powered = true;
+    if (device->a7682e) {
+        vTaskDelay(pdMS_TO_TICKS(A7682E_POWER_STABILIZE_MS));
+        ret = pulse_powerkey(device, A7682E_POWERKEY_ON_MS);
+        if (ret != ESP_OK) return ret;
+    }
+    vTaskDelay(pdMS_TO_TICKS(device->a7682e ? A7682E_POWER_ON_SETTLE_MS :
+                            SIM7670_POWER_ON_SETTLE_MS));
+    return ESP_OK;
+}
+
+static esp_err_t disable_supply_locked(solar_os_sim7670_device_t *device)
+{
+    if (device->a7682e) {
+        ESP_RETURN_ON_ERROR(solar_os_gpio_line_write(&device->powerkey_line, false),
+                            TAG, "release PWRKEY failed");
+    }
+    const esp_err_t ret = solar_os_gpio_line_write(&device->power_line, false);
+    if (ret == ESP_OK) {
+        device->powered = false;
+        clear_power_dependent_state_locked(device);
+    }
+    return ret;
+}
+
 static esp_err_t set_host_baud_locked(solar_os_sim7670_device_t *device,
                                       uint32_t baud_rate)
 {
@@ -673,15 +733,18 @@ static esp_err_t recover_boot_baud_locked(solar_os_sim7670_device_t *device)
             vTaskDelay(pdMS_TO_TICKS(SIM7670_RESET_SETTLE_MS));
         }
     } else if (device->power_control) {
-        ret = solar_os_gpio_line_write(&device->power_line, false);
-        if (ret == ESP_OK) {
-            device->powered = false;
-            vTaskDelay(pdMS_TO_TICKS(SIM7670_POWER_CYCLE_OFF_MS));
-            ret = solar_os_gpio_line_write(&device->power_line, true);
+        if (device->a7682e) {
+            /* UART recovery has failed. Request hardware shutdown before
+             * cycling the module's supply. */
+            ret = pulse_powerkey(device, A7682E_POWERKEY_OFF_MS);
+            if (ret != ESP_OK) return ret;
+            vTaskDelay(pdMS_TO_TICKS(A7682E_POWER_OFF_SETTLE_MS));
         }
+        ret = disable_supply_locked(device);
         if (ret == ESP_OK) {
-            device->powered = true;
-            vTaskDelay(pdMS_TO_TICKS(SIM7670_POWER_ON_SETTLE_MS));
+            vTaskDelay(pdMS_TO_TICKS(device->a7682e ? A7682E_POWER_CYCLE_OFF_MS :
+                                    SIM7670_POWER_CYCLE_OFF_MS));
+            ret = enable_supply_locked(device);
         }
     }
     if (ret != ESP_OK) {
@@ -694,7 +757,7 @@ static esp_err_t prepare_uart_locked(solar_os_sim7670_device_t *device)
 {
     const uint32_t target_baud_rate = device->configured_baud_rate != 0U
         ? device->configured_baud_rate
-        : SIM7670_UART_MAX_BAUD_RATE;
+        : (device->a7682e ? device->boot_baud_rate : SIM7670_UART_MAX_BAUD_RATE);
     ESP_RETURN_ON_ERROR(set_host_baud_locked(device,
                                              device->boot_baud_rate),
                         TAG,
@@ -827,7 +890,7 @@ static esp_err_t modem_set_transport_rate(void *ctx, uint32_t rate)
         return ESP_ERR_INVALID_ARG;
     }
     const uint32_t target_rate = rate == 0U
-        ? SIM7670_UART_MAX_BAUD_RATE
+        ? (device->a7682e ? device->boot_baud_rate : SIM7670_UART_MAX_BAUD_RATE)
         : rate;
     xSemaphoreTake(device->mutex, portMAX_DELAY);
 #if CONFIG_LWIP_PPP_SUPPORT
@@ -950,9 +1013,10 @@ static esp_err_t modem_set_power(void *ctx, bool enabled)
 #else
         const bool can_use_at = true;
 #endif
+        esp_err_t shutdown_ret = ESP_ERR_INVALID_STATE;
         if (can_use_at) {
             char response[128];
-            const esp_err_t shutdown_ret = sim7670_command(
+            shutdown_ret = sim7670_command(
                 &device->modem,
                 "AT+CPOF",
                 SIM7670_POWER_OFF_TIMEOUT_MS,
@@ -965,6 +1029,16 @@ static esp_err_t modem_set_power(void *ctx, bool enabled)
                          esp_err_to_name(shutdown_ret));
             }
         }
+        if (device->a7682e) {
+            if (shutdown_ret != ESP_OK) {
+                shutdown_ret = pulse_powerkey(device, A7682E_POWERKEY_OFF_MS);
+                if (shutdown_ret != ESP_OK) {
+                    xSemaphoreGive(device->mutex);
+                    return shutdown_ret;
+                }
+            }
+            vTaskDelay(pdMS_TO_TICKS(A7682E_POWER_OFF_SETTLE_MS));
+        }
     } else if (device->reset_control) {
         const esp_err_t reset_ret =
             solar_os_gpio_line_write(&device->reset_line, true);
@@ -974,41 +1048,25 @@ static esp_err_t modem_set_power(void *ctx, bool enabled)
         }
     }
 
-    const esp_err_t ret = solar_os_gpio_line_write(&device->power_line, enabled);
-    if (ret == ESP_OK) {
-        device->powered = enabled;
-        if (!enabled) {
-            clear_power_dependent_state_locked(device);
-        }
+    esp_err_t ret = enabled ? enable_supply_locked(device) : disable_supply_locked(device);
+    if (ret == ESP_OK && enabled) {
+        ret = prepare_uart_locked(device);
     }
-    xSemaphoreGive(device->mutex);
     if (ret != ESP_OK) {
+        if (enabled && device->powered) {
+            (void)disable_supply_locked(device);
+        }
+        xSemaphoreGive(device->mutex);
         return ret;
     }
+    xSemaphoreGive(device->mutex);
 
-    if (enabled) {
-        vTaskDelay(pdMS_TO_TICKS(SIM7670_POWER_ON_SETTLE_MS));
-        xSemaphoreTake(device->mutex, portMAX_DELAY);
-        const esp_err_t baud_ret = prepare_uart_locked(device);
-        xSemaphoreGive(device->mutex);
-        if (baud_ret != ESP_OK) {
-            xSemaphoreTake(device->mutex, portMAX_DELAY);
-            const esp_err_t power_ret = solar_os_gpio_line_write(
-                &device->power_line,
-                false);
-            if (power_ret == ESP_OK) {
-                device->powered = false;
-                clear_power_dependent_state_locked(device);
-            }
-            xSemaphoreGive(device->mutex);
-            return baud_ret;
-        }
-    } else {
+    if (!enabled) {
         vTaskDelay(pdMS_TO_TICKS(SIM7670_POWER_OFF_SETTLE_MS));
 #if CONFIG_LWIP_PPP_SUPPORT
         notify_ppp_transport_reset(device);
 #endif
-        notify_gnss_power_off(device);
+        if (!device->a7682e) notify_gnss_power_off(device);
     }
     return ESP_OK;
 }
@@ -1057,7 +1115,8 @@ static esp_err_t modem_reset(void *ctx)
     ESP_RETURN_ON_ERROR(modem_set_power(device, false),
                         TAG,
                         "modem power off failed");
-    vTaskDelay(pdMS_TO_TICKS(SIM7670_POWER_CYCLE_OFF_MS));
+    vTaskDelay(pdMS_TO_TICKS(device->a7682e ? A7682E_POWER_CYCLE_OFF_MS :
+                            SIM7670_POWER_CYCLE_OFF_MS));
     ESP_RETURN_ON_ERROR(modem_set_power(device, true),
                         TAG,
                         "modem power on failed");
@@ -1246,7 +1305,8 @@ static const solar_os_gnss_ops_t gnss_ops = {
 static esp_err_t sim7670_attach(
     const char *name,
     const solar_os_expansion_binding_t *bindings,
-    size_t binding_count)
+    size_t binding_count,
+    bool a7682e)
 {
     if (name == NULL || name[0] == '\0') {
         return ESP_ERR_INVALID_ARG;
@@ -1269,14 +1329,17 @@ static esp_err_t sim7670_attach(
     bool reset_control = false;
     solar_os_gpio_line_ref_t power_line = {0};
     solar_os_gpio_line_ref_t reset_line = {0};
+    solar_os_gpio_line_ref_t powerkey_line = {0};
     ESP_RETURN_ON_ERROR(parse_bindings(bindings,
                                        binding_count,
+                                       a7682e,
                                        uart_bus,
                                        sizeof(uart_bus),
                                        &power_control,
                                        &power_line,
                                        &reset_control,
-                                       &reset_line),
+                                       &reset_line,
+                                       &powerkey_line),
                         TAG,
                         "invalid bindings");
     solar_os_bus_info_t uart_info;
@@ -1289,12 +1352,14 @@ static esp_err_t sim7670_attach(
 
     memset(device, 0, sizeof(*device));
     device->active = true;
+    device->a7682e = a7682e;
     strlcpy(device->name, name, sizeof(device->name));
     strlcpy(device->uart_bus, uart_bus, sizeof(device->uart_bus));
     device->power_control = power_control;
     device->reset_control = reset_control;
     device->power_line = power_line;
     device->reset_line = reset_line;
+    device->powerkey_line = powerkey_line;
     device->powered = !power_control;
     device->boot_baud_rate = uart_info.config.uart.baud_rate;
     device->active_baud_rate = device->boot_baud_rate;
@@ -1308,11 +1373,9 @@ static esp_err_t sim7670_attach(
         ret = solar_os_gpio_line_write(&device->reset_line, true);
     }
     if (ret == ESP_OK && power_control) {
-        ret = solar_os_gpio_line_write(&device->power_line, true);
-        device->powered = ret == ESP_OK;
-        if (ret == ESP_OK) {
-            vTaskDelay(pdMS_TO_TICKS(SIM7670_POWER_ON_SETTLE_MS));
-        }
+        /* The Max's battery-powered modem starts off and can be enabled by
+         * the modem service on demand. Preserve SIM7670 startup behavior. */
+        ret = a7682e ? disable_supply_locked(device) : enable_supply_locked(device);
     }
     if (ret != ESP_OK) {
         if (power_control) {
@@ -1334,9 +1397,11 @@ static esp_err_t sim7670_attach(
         memset(device, 0, sizeof(*device));
         return ret;
     }
-    xSemaphoreTake(device->mutex, portMAX_DELAY);
-    ret = prepare_uart_locked(device);
-    xSemaphoreGive(device->mutex);
+    if (device->powered) {
+        xSemaphoreTake(device->mutex, portMAX_DELAY);
+        ret = prepare_uart_locked(device);
+        xSemaphoreGive(device->mutex);
+    }
     if (ret != ESP_OK) {
         if (power_control) {
             (void)solar_os_gpio_line_write(&device->power_line, false);
@@ -1374,7 +1439,7 @@ static esp_err_t sim7670_attach(
 
     const solar_os_modem_registration_t modem_registration = {
         .name = name,
-        .driver = "sim7670",
+        .driver = a7682e ? "a7682e" : "sim7670",
         .transport = device->uart_bus,
         .ops = power_control
             ? &powered_modem_ops
@@ -1401,7 +1466,7 @@ static esp_err_t sim7670_attach(
         .ctx = device,
         .powered = false,
     };
-    ret = solar_os_gnss_register(&registration);
+    if (!a7682e) ret = solar_os_gnss_register(&registration);
     if (ret != ESP_OK) {
         (void)solar_os_modem_unregister_owned(name, device);
 #if CONFIG_LWIP_PPP_SUPPORT
@@ -1442,9 +1507,11 @@ static esp_err_t sim7670_detach(const char *name)
                             TAG,
                             "modem power off failed");
     }
-    esp_err_t error = solar_os_gnss_unregister_owned(name, device);
-    if (error != ESP_OK && error != ESP_ERR_NOT_FOUND) return error;
-    error = solar_os_modem_unregister_owned(name, device);
+    if (!device->a7682e) {
+        const esp_err_t error = solar_os_gnss_unregister_owned(name, device);
+        if (error != ESP_OK && error != ESP_ERR_NOT_FOUND) return error;
+    }
+    esp_err_t error = solar_os_modem_unregister_owned(name, device);
     if (error != ESP_OK && error != ESP_ERR_NOT_FOUND) return error;
 #if CONFIG_LWIP_PPP_SUPPORT
     ESP_RETURN_ON_ERROR(solar_os_ppp_destroy(device->ppp),
@@ -1468,7 +1535,19 @@ esp_err_t solar_os_sim7670_attach(const char *name,
     if (!solar_os_lifecycle_enter(&device_lifecycle)) {
         return ESP_ERR_NO_MEM;
     }
-    const esp_err_t ret = sim7670_attach(name, bindings, binding_count);
+    const esp_err_t ret = sim7670_attach(name, bindings, binding_count, false);
+    solar_os_lifecycle_leave(&device_lifecycle);
+    return ret;
+}
+
+esp_err_t solar_os_a7682e_attach(const char *name,
+                                 const solar_os_expansion_binding_t *bindings,
+                                 size_t binding_count)
+{
+    if (!solar_os_lifecycle_enter(&device_lifecycle)) {
+        return ESP_ERR_NO_MEM;
+    }
+    const esp_err_t ret = sim7670_attach(name, bindings, binding_count, true);
     solar_os_lifecycle_leave(&device_lifecycle);
     return ret;
 }

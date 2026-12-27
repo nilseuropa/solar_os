@@ -4,28 +4,25 @@ SolarOS is an ESP32 operating environment that provides
 a shell, foreground applications, background jobs, storage, networking,
 hardware services, and scripting surfaces.
 
-**Homage to a simpler life**
+**Homage to a simpler life.**
 
-SolarOS tries to bring back the spirit of the golden era of home computing: turn on a computer, arrive at a shell prompt, and start doing something. Explore, customize, write a program, make a tool, share it with someone.
+SolarOS brings back the spirit of the golden era of home computing. Turn on a computer, arrive at a shell prompt, and start doing something. Explore, customize, write a program, make a tool, share it with someone.
 
-* Modern software accumulates layers of convenience that obscure how it works and what it costs to run. We become accustomed to using - and now generating - software without understanding it.
+Modern software accumulates layers of convenience that obscure how it works and what it costs to run. We have grown accustomed to using, and now generating, software we barely understand.
 
-* SolarOS encourages a more deliberate approach: understand the machine, question the complexity, and take responsibility for the resources your software uses. Scripting makes experimentation approachable; native services provide an efficient foundation. The constraints give us a reason to pay attention.
-
-* The scripting surfaces let users express their ideas, while native services handle demanding work, making efficient execution a shared foundation that users can build on.
-
-**Wastefulness for the sake of convenience is not sustainable.**
-
-It is a continuous exploration of how much useful, understandable, general-purpose computing can be built on deliberately constrained hardware. We already have an abundance of computing power; we can and should make better use of it.  
+SolarOS encourages a more deliberate approach. Understand the machine, question the complexity, and take responsibility for the resources your software uses. Programming tools make experimentation approachable, while efficient native services give everyone a common foundation on which to build their own tools.
 
 **SolarOS is an argument made executable.**
 
-SolarOS argues that useful, general-purpose computing can be built on modest hardware - and that efficiency, understanding, and the ability to shape your own tools should guide its design.
+SolarOS is an ongoing exploration of how much useful, general-purpose computing can be built on deliberately constrained hardware. We already have an abundance of computing power. We can make better use of it by letting efficiency, understanding, and the ability to shape our own tools guide the way we build software.
 
-* The _Solar_ in the name reflects the goal of building an efficient operating environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
+Wastefulness for the sake of convenience is unsustainable. The _Solar_ in the name reflects our goal of building a useful computing environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
 
-* That commitment also extends to the project’s infrastructure: all our servers _( website, HIL pipeline, local expert systems )_ are powered by 100% renewable energy.
+**Frugal computing principles.**
 
+* Use the simplest tool that does the job well. A shell command, a small script, or a manual action may be all that a task requires. Build a capable base system and let people choose the additional tools they need.
+* Make the most of the resources available. Share efficient services across applications, keep background work purposeful, release resources when they are no longer needed, and let the machine sleep whenever possible.
+* Keep hardware useful for longer. Open, understandable software and maintainable designs give people the freedom to repair, adapt, and repurpose their devices as their needs change.
 
 ## User manual
 
@@ -52,16 +49,17 @@ for setup.
 Use `git` to version text files and scripts, review diffs, create branches,
 and synchronize small projects with GitHub, Bitbucket or another Git server.
 Public repositories can be cloned over HTTPS without signing in; authenticated
-fetch and push use the device's SSH key. Git is included in the full flavor on
-boards with Wi-Fi and PSRAM. See [Git version control](doc/manual/git.md) for
-setup and workflows.
+fetch and push use the device's SSH key. Install Git with `pkg install git` on
+supported ESP32-S3 boards with Wi-Fi and PSRAM. A custom build can enable the
+`git` firmware group. See [Git version control](doc/manual/git.md) for setup
+and workflows.
 
 ## C development on the device
 
-The `full` flavor includes the `cc` command and TinyCC compiler on ESP32-S3
+Install the `cc` command and TinyCC compiler with `pkg install cc` on ESP32-S3
 boards with PSRAM. Compile a source file with `cc hello.c -o hello.elf`, then
-run it with `load hello.elf`. Other builds can enable the `cc` firmware group
-or install it with `pkg install cc`. See
+run it with `load hello.elf`. A custom build can enable the `cc` firmware group.
+See
 [C development](doc/manual/c.md)
 for a complete example, project builds, and SDK browsing.
 
@@ -145,6 +143,7 @@ pio run -e qdtech_es3n28p
 pio run -e cl_32
 pio run -e t_lora_pager
 pio run -e t_deck_plus
+pio run -e t_deck_max
 pio run -e lilygo_t_hmi
 pio run -e thinknode_m9
 pio run -e waveshare_esp32_s3_sim7670g_4g

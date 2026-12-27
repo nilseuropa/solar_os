@@ -12,6 +12,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -46,7 +47,7 @@ class GitClientTest(unittest.TestCase):
             '#define solar_os_git_config_int git_config_get_int32\n'
             '#define solar_os_git_strntoint git__strntol32\n')
         pcre_object = cls.work / "pcre2_compile.c.o"
-        subprocess.run(["cc", "-std=c11", "-D_GNU_SOURCE", "-DHAVE_CONFIG_H",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-DHAVE_CONFIG_H",
             "-DPCRE2_CODE_UNIT_WIDTH=8", "-DPCRE2_STATIC", "-DPCRE2_EXPORT=",
             "-DPCRE2_EXP_DECL=", "-DPCRE2_EXP_DEFN=",
             "-I" + str(cls.build / "deps/pcre2"), "-I" + str(cls.source / "deps/pcre2"),
@@ -68,7 +69,7 @@ class GitClientTest(unittest.TestCase):
                 flags += ["-DHAVE_CONFIG_H", "-DPCRE2_CODE_UNIT_WIDTH=8", "-DPCRE2_STATIC",
                     "-DPCRE2_EXPORT=", "-DPCRE2_EXP_DECL=", "-DPCRE2_EXP_DEFN=",
                     "-I" + str(cls.build / "deps/pcre2"), "-I" + str(cls.source / "deps/pcre2")]
-            subprocess.run(["cc", "-std=c11", "-D_GNU_SOURCE", *flags,
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", *flags,
                 "-I" + str(state_include), "-include", str(compatibility),
                 "-I" + str(cls.source / "include"), "-I" + str(cls.build / "include"),
                 "-I" + str(cls.build / "gen_headers"), "-I" + str(cls.source / "src/util"),
@@ -78,12 +79,12 @@ class GitClientTest(unittest.TestCase):
                 "-c", str(generated / filename), "-o", str(obj)], check=True)
             subprocess.run(["ar", "r", str(cls.library), str(obj)], check=True)
         state_object = cls.work / "solar_os_git_state.c.o"
-        subprocess.run(["cc", "-std=c11", "-I" + str(state_include),
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-I" + str(state_include),
             "-c", str(REPO / "components/solaros_git/solar_os_git_state.c"),
             "-o", str(state_object)], check=True)
         subprocess.run(["ar", "r", str(cls.library), str(state_object)], check=True)
         cls.sha1_binary = cls.work / "git-sha1"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
             "-I" + str(cls.source / "src/util/hash/sha1dc"),
             str(REPO / "tests/host/git_sha1_test.c"), str(cls.library),
             "-o", str(cls.sha1_binary)], check=True)
@@ -93,7 +94,7 @@ class GitClientTest(unittest.TestCase):
             '#include "solar_os_git_transport.h"\n#include <string.h>\n#include <ctype.h>\n'
             + "static bool copy_part" + parser)
         cls.binary = cls.work / "git-client"
-        subprocess.run(["cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
             "-I" + str(state_include), "-I" + str(REPO / "include"),
             "-I" + str(REPO / "src/apps"), "-I" + str(REPO / "src/services"), "-I" + str(REPO / "src"),
             "-I" + str(cls.source / "include"), "-I" + str(cls.build / "include"),
@@ -106,7 +107,7 @@ class GitClientTest(unittest.TestCase):
             'if(n!=2||!solar_os_git_parse_ssh_url(v[1],&u))return 1;'
             'printf("%s|%s|%u|%s",u.username,u.host,u.port,u.path);return 0;}\n')
         cls.url_binary = cls.work / "url-parser"
-        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
             "-I" + str(REPO / "src/apps"), "-I" + str(REPO / "src/services"), "-I" + str(cls.source / "include"),
             "-I" + str(cls.build / "include"), str(cls.work / "parser.c"),
             str(cls.work / "url.c"), "-o", str(cls.url_binary)], check=True)
@@ -114,7 +115,7 @@ class GitClientTest(unittest.TestCase):
             '#include <stddef.h>\nstatic inline void esp_fill_random(void *p,size_t n)'
             '{unsigned char *b=p;while(n--)*b++=42;}\n')
         cls.port_binary = cls.work / "git-port"
-        subprocess.run(["cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
+        subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
             "-I" + str(state_include),
             "-I" + str(cls.work), "-I" + str(cls.source / "include"),
             "-I" + str(cls.build / "include"), "-I" + str(cls.build / "gen_headers"),

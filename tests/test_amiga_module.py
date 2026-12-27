@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,7 +30,7 @@ class AmigaModuleTest(unittest.TestCase):
                     "-c", str(path), "-o", str(obj)], check=True)
                 objects.append(str(obj))
             binary = Path(directory) / "amiga-test"
-            subprocess.run(["c++", *sanitize, *objects, "-Wl,--gc-sections", "-o", str(binary)], check=True)
+            subprocess.run(["c++", *host_sanitizer_flags(), *sanitize, *objects, *host_section_gc_flags(), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=45,
                            env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1", "UBSAN_OPTIONS": "halt_on_error=1"})
 

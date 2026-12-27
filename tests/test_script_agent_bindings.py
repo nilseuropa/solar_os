@@ -6,9 +6,10 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
+from host_cjson import CJSON
 
 ROOT = Path(__file__).resolve().parents[1]
-CJSON = Path.home() / '.platformio/packages/framework-espidf/components/json/cJSON'
 LUA = ROOT / 'components/lua/lua/src'
 
 
@@ -17,9 +18,9 @@ class ScriptAgentBindingsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / 'test'
             command = [
-                'cc', '-std=c11', '-D_GNU_SOURCE', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
-                '-fsanitize=address,undefined', '-no-pie', '-ffunction-sections', '-fdata-sections',
-                '-Wl,--gc-sections', '-include', str(ROOT / 'tests/host/compat.h'),
+                'cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-O1', '-g', '-Wall', '-Wextra', '-Werror',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(), '-ffunction-sections', '-fdata-sections',
+                *host_section_gc_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'src'),
                 '-I', str(ROOT / 'src/apps'), '-I', str(ROOT / 'src/services'), '-I', str(CJSON),
                 '-idirafter', str(ROOT / 'include'), '-I', str(LUA),
@@ -123,7 +124,7 @@ int main(void) {
             path = Path(directory) / 'cancel.c'
             path.write_text(harness)
             binary = Path(directory) / 'cancel'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror',
                             str(path), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=5)
 

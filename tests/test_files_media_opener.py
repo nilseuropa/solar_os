@@ -20,7 +20,7 @@ class FilesMediaOpenerTest(unittest.TestCase):
         self.assertIn("return entry->name;", opener)
         launch = source.split("static bool files_launch_app(")[1].split(
             "static void files_open_selected(")[0]
-        self.assertIn("files_default_viewer(path)", launch)
+        self.assertIn("files_default_viewer(ctx, path)", launch)
         self.assertIn("SOLAR_OS_LAUNCH_CHILD_RETURN", launch)
 
 

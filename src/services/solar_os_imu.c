@@ -99,6 +99,31 @@ static esp_err_t stream_csv(void *user, solar_os_stream_handle_t *handle,
     return n >= 0 && (size_t)n < sizeof(record->line) ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
+static const solar_os_stream_record_schema_t imu_schema = {.count=10,.fields={
+    {"acceleration.x","m/s^2",'f'},{"acceleration.y","m/s^2",'f'},{"acceleration.z","m/s^2",'f'},
+    {"angular_velocity.x","rad/s",'f'},{"angular_velocity.y","rad/s",'f'},{"angular_velocity.z","rad/s",'f'},
+    {"orientation.w","",'f'},{"orientation.x","",'f'},{"orientation.y","",'f'},{"orientation.z","",'f'}}};
+
+static esp_err_t imu_record_read(void *user, const solar_os_stream_read_options_t *options,
+                                 solar_os_stream_record_t *record)
+{
+    const imu_device_t *device = user;
+    solar_os_imu_sample_t s;
+    esp_err_t e = solar_os_imu_read_sample(device->info.name, options ? options->timeout_ms : 1000, &s);
+    if (e != ESP_OK) return e;
+    record->timestamp_us=s.timestamp_us;
+    if(s.valid & SOLAR_OS_IMU_CAP_ACCELERATION) {
+        record->valid|=7u;for(unsigned i=0;i<3;++i)record->values[i].real=s.acceleration_m_s2[i];
+    }
+    if(s.valid & SOLAR_OS_IMU_CAP_ANGULAR_VELOCITY) {
+        record->valid|=7u<<3;for(unsigned i=0;i<3;++i)record->values[i+3].real=s.angular_velocity_rad_s[i];
+    }
+    if(s.valid & SOLAR_OS_IMU_CAP_ORIENTATION) {
+        record->valid|=15u<<6;for(unsigned i=0;i<4;++i)record->values[i+6].real=s.orientation[i];
+    }
+    return ESP_OK;
+}
+
 esp_err_t solar_os_imu_register(const solar_os_imu_registration_t *registration)
 {
     if (registration == NULL || !name_valid(registration->name) ||
@@ -148,10 +173,11 @@ esp_err_t solar_os_imu_register(const solar_os_imu_registration_t *registration)
         free_device->generation = imu_next_generation++;
     }
     solar_os_stream_driver_t stream = {
-        .info = {.provider="imu", .type=SOLAR_OS_STREAM_TYPE_BYTES,
+        .info = {.provider="imu", .type=SOLAR_OS_STREAM_TYPE_RECORD,
             .direction=SOLAR_OS_STREAM_DIRECTION_SOURCE, .sharing=SOLAR_OS_STREAM_SHARING_SHARED,
             .format=SOLAR_OS_IMU_STREAM_FORMAT, .summary="Timestamped IMU samples in SI units"},
         .read=stream_read, .csv_header=stream_header, .read_csv=stream_csv, .user=free_device,
+        .record_schema=&imu_schema,.read_record=imu_record_read,
     };
     snprintf(stream.info.id, sizeof(stream.info.id), "imu.%s", registration->name);
     strlcpy(stream.info.device, registration->name, sizeof(stream.info.device));

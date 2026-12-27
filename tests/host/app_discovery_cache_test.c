@@ -49,6 +49,7 @@ static bool apple2_installed = true, tiny386_installed;
 static const char *root = "/sdcard/modules/apps";
 static unsigned scans, file_checks;
 
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *in, size_t size)
 {
     size_t length = strlen(in);
@@ -59,6 +60,7 @@ static size_t strlcpy(char *out, const char *in, size_t size)
     }
     return length;
 }
+#endif
 static uint32_t solar_os_storage_revision(void) { return revision; }
 static int64_t esp_timer_get_time(void) { return now; }
 static bool solar_os_storage_is_mounted(void) { return mounted; }

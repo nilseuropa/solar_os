@@ -2,11 +2,14 @@
 #include <stdint.h>
 #include "esp_err.h"
 typedef int ledc_channel_t;
+typedef int ledc_timer_t;
 typedef int ledc_timer_bit_t;
-enum { LEDC_CHANNEL_0, LEDC_CHANNEL_1, LEDC_CHANNEL_2, LEDC_CHANNEL_3 };
+enum { LEDC_CHANNEL_0, LEDC_CHANNEL_1, LEDC_CHANNEL_2, LEDC_CHANNEL_3, LEDC_CHANNEL_6 = 6 };
 #define LEDC_LOW_SPEED_MODE 0
 #define LEDC_TIMER_0 0
+#define LEDC_TIMER_2 2
 #define LEDC_AUTO_CLK 0
+#define LEDC_USE_APB_CLK 1
 #define LEDC_INTR_DISABLE 0
 #define LEDC_SLEEP_MODE_NO_ALIVE_NO_PD 0
 typedef struct {

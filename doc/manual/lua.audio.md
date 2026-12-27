@@ -29,7 +29,7 @@ instances, manual stepping, timestamped input, and periodic output bindings.
 
 ## `solaros.osc`
 
-- `solaros.osc`: `bindings`, `bind_stream`, `bind_event`, `bind_control`, `unbind`, `clear`, `encode_float`, `encode_int`, `dispatch`, `limits` when OSC support is compiled.
+- `solaros.osc`: `bindings`, `bind_stream`, `bind_event`, `bind_control`, `bind_parameter`, `unbind`, `clear`, `encode_float`, `encode_int`, `dispatch`, `limits` when OSC support is compiled.
 
 ## `solaros.dsp`
 
@@ -101,8 +101,9 @@ solaros.jobs.start(
 ```
 
 `bindings()` returns source configuration plus availability, values, timing,
-send counters, and errors. `bind_stream`, `bind_event`, and `bind_control`
-return numeric IDs; `bind_receive(name, stream, address[, argument])` binds a
+send counters, and errors. `bind_stream`, `bind_event`, `bind_control` and
+`bind_parameter(name, path, address[, rate_hz, delta, send_always, normalized])`
+return numeric IDs. Parameter values use native units by default. `bind_receive(name, stream, address[, argument])` binds a
 zero-based incoming argument to a scalar sink and returns its ID. `unbind` and
 `clear` remove definitions. Event edges are
 `"rising"`, `"falling"`, or `"both"`; rates are `0.1..100` Hz.

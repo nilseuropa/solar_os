@@ -169,8 +169,8 @@ Use a direct stream binding when the remote peer needs the physical value and
 SolarOS does not need calibration or a normalized control:
 
 ```sh
-osc bind ambient stream temperature /room/temperature rate=2 delta=0.1
-osc bind voltage stream battery /device/battery rate=1 delta=0.01
+osc bind ambient publisher temperature /room/temperature rate=2 delta=0.1
+osc bind voltage publisher battery /device/battery rate=1 delta=0.01
 job start osc listen=9000 target=192.168.1.50:9001
 ```
 
@@ -251,7 +251,7 @@ channel/controller pair.
 ## Example: sampled GPIO event
 
 ```sh
-osc bind button stream gpio17 /surface/button edge=both rate=50
+osc bind button publisher gpio17 /surface/button edge=both rate=50
 ```
 
 Current `gpioN` event streams expose sampled state, not a queued interrupt-edge

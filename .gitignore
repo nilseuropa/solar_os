@@ -143,3 +143,11 @@ tests/host/uxn_workspace_test
 tests/host/uxn_adapter_test
 
 usb_hal_isr.lf
+
+# Generated host test executables
+/tests/host/*_test
+
+# Host-test working-directory artifacts
+edit.state
+usb_hal_isr.lf
+tests/host/files_paths_test

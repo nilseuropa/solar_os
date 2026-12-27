@@ -22,10 +22,13 @@
 typedef uint32_t solar_os_osc_source_t;
 #define SOLAR_OS_OSC_SOURCE_STREAM 0U
 #define SOLAR_OS_OSC_SOURCE_CONTROL 1U
+#define SOLAR_OS_OSC_SOURCE_PARAMETER 2U
+#define SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED 3U
 
 typedef uint32_t solar_os_osc_value_t;
 #define SOLAR_OS_OSC_VALUE_SCALAR 0U
 #define SOLAR_OS_OSC_VALUE_EVENT 1U
+#define SOLAR_OS_OSC_VALUE_RECORD 2U
 
 typedef uint32_t solar_os_osc_edge_t;
 #define SOLAR_OS_OSC_EDGE_RISING 0U

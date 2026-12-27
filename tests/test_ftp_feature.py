@@ -2,6 +2,7 @@ import unittest
 import subprocess
 import tempfile
 from pathlib import Path
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 from tests.test_foreground_presenter import production_functions
 
@@ -67,8 +68,7 @@ class FtpFeatureTest(unittest.TestCase):
             path = Path(directory)
             (path / "test.c").write_text(harness.replace("/* TYPES */", types).replace("/* SOURCE */", source))
             compiled = subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 str(path / "test.c"), "-o", str(path / "test"),
             ], capture_output=True, text=True)
             self.assertEqual(compiled.returncode, 0, compiled.stderr)
@@ -87,7 +87,7 @@ class FtpFeatureTest(unittest.TestCase):
             path = Path(directory)
             (path / "test.c").write_text(harness.replace("/* NAVIGATION_SOURCE */", source))
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 str(path / "test.c"), "-o", str(path / "test"),
             ], check=True, capture_output=True, text=True)
             subprocess.run([str(path / "test")], check=True)

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ class QemuDisplayTest(unittest.TestCase):
             for width, height in ((480, 320), (300, 400), (5, 9)):
                 with self.subTest(width=width, height=height):
                     subprocess.run([
-                        'cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
+                        'cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g',
                         '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                         '-DSOLAR_OS_BOARD_HAS_DISPLAY=1',
                         f'-DSOLAR_OS_BOARD_DISPLAY_WIDTH={width}',

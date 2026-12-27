@@ -9,6 +9,7 @@
 #include "solar_os_native_image.h"
 #include "solar_os_jobs.h"
 #include "solar_os_memory.h"
+#include "solar_os_shell_io.h"
 _Thread_local int solar_test_task_identity;
 static atomic_int allocations, images, loads, shutdowns;
 static int fail_allocation, fail_load, bad_registration, fail_shutdown, fail_reclaimer;
@@ -108,6 +109,9 @@ void solar_os_native_image_close(void *image)
     ((fake_image_t *)image)->live = false;
     atomic_fetch_sub(&images, 1); solar_os_memory_free(image);
 }
+solar_os_shell_io_t *solar_os_context_shell_io(solar_os_context_t *ctx) { (void)ctx; return NULL; }
+esp_err_t solar_os_shell_io_write_len(solar_os_shell_io_t *io, const char *text, size_t len)
+{ (void)io; (void)text; (void)len; return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t solar_os_jobs_register_dynamic(const char *id, const char *summary, const solar_os_job_t *job)
 {
     if (!expected_job_name) return ESP_ERR_NOT_SUPPORTED;
@@ -242,6 +246,32 @@ static void test_job_entry_name(void)
     expected_job_name = "probe-worker";
     assert(native_register_resident(&slot) == ESP_OK);
     assert(native_unregister_resident(&slot) == ESP_OK);
+    assert(!strcmp(slot.job.secret_options, ""));
+
+    /* A module built before the declaration existed has a shorter descriptor. */
+    char options[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX + 1] = "--password --pin";
+    solar_os_native_secret_job_descriptor_v1_t secret = {
+        .detailed.named = descriptor, .secret_options = options,
+    };
+    secret.detailed.named.name = expected_job_name = "probe";
+    secret.detailed.named.base.struct_size = sizeof(secret.detailed);
+    slot.registered = false;
+    assert(solar_os_native_register_job(&secret.detailed.named.base) == ESP_OK);
+    assert(!strcmp(slot.job_secret_options, ""));
+
+    secret.detailed.named.base.struct_size = sizeof(secret);
+    slot.registered = false;
+    assert(solar_os_native_register_job(&secret.detailed.named.base) == ESP_OK);
+    memset(options, 'x', sizeof(options) - 1U);
+    assert(native_register_resident(&slot) == ESP_OK);
+    assert(!strcmp(slot.job.secret_options, "--password --pin"));
+    assert(native_unregister_resident(&slot) == ESP_OK);
+
+    slot.registered = false;
+    assert(solar_os_native_register_job(&secret.detailed.named.base) == ESP_ERR_INVALID_ARG);
+    secret.secret_options = NULL;
+    assert(solar_os_native_register_job(&secret.detailed.named.base) == ESP_OK);
+    assert(!strcmp(slot.job_secret_options, ""));
     expected_job_name = NULL;
     native_registering_slot = NULL;
 }

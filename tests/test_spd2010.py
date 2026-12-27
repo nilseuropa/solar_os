@@ -5,6 +5,7 @@ import unittest
 
 from test_foreground_presenter import production_functions
 from test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -279,7 +280,7 @@ int main(void) {
             path = Path(directory)
             (path / "test.c").write_text(source)
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/drivers"),
                 "-I", str(ROOT / "src/services"),

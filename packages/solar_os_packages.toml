@@ -19,6 +19,11 @@ label = "Hardware shell commands"
 category = "System"
 members = ["system_shell", "service_usb_cdc", "service_usb_host", "service_usb_storage", "service_usb_serial"]
 
+[groups.plumb]
+label = "Plumb application routing"
+category = "System"
+members = ["job_plumb"]
+
 [groups.filesystem]
 label = "Filesystem commands"
 category = "System"
@@ -193,6 +198,11 @@ members = ["expansion_pwm_backlight"]
 label = "Servo"
 category = "Hardware interfaces"
 members = ["service_servo"]
+
+[groups.pwm_servo]
+label = "Native PWM servo expansion"
+category = "Expansion hardware"
+members = ["expansion_pwm_servo"]
 
 [groups.board_buttons]
 label = "Board buttons"
@@ -735,6 +745,11 @@ label = "DRV8830 DC motor driver"
 category = "Expansion hardware"
 members = ["drv8830"]
 
+[groups.gc9112]
+label = "GC9112 DC motor driver"
+category = "Expansion hardware"
+members = ["gc9112"]
+
 [groups.sy6974]
 label = "SY6974B battery charger"
 category = "Expansion hardware"
@@ -980,6 +995,24 @@ label = "GT911 touch controller"
 category = "Expansion hardware"
 members = ["driver_gt911"]
 
+[groups.cst328]
+label = "CST328 touch controller"
+category = "Expansion hardware"
+members = ["driver_cst328"]
+
+[packages.driver_cst328]
+label = "driver.cst328"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_cst328_expansion_driver"]
+depends = ["service_expansion"]
+sources = [
+  "drivers/cst328.c",
+  "services/solar_os_cst328.c",
+  "services/solar_os_cst328_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["i2c", "gpio"]
+
 [groups.mgc3130]
 label = "MGC3130 3D gesture sensor"
 category = "Expansion hardware"
@@ -1036,6 +1069,41 @@ members = ["expansion_lilygo_pager_keyboard"]
 label = "Generic TCA8418 keyboard"
 category = "Expansion hardware"
 members = ["tca8418"]
+
+[groups.tdeck_max_keyboard]
+label = "LilyGO T-Deck Max keyboard"
+category = "Expansion hardware"
+members = ["expansion_tdeck_max_keyboard"]
+
+[packages.expansion_tdeck_max_keyboard]
+label = "expansion.tdeck-max-keyboard"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_tdeck_max_keyboard_expansion_driver"]
+depends = ["service_tca8418", "driver_pwm_port"]
+sources = [
+  "services/solar_os_tdeck_max_keyboard.c",
+  "services/solar_os_tdeck_max_keyboard_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["expansion_i2c"]
+
+[groups.sy6970]
+label = "SY6970 battery charger"
+category = "Expansion hardware"
+members = ["sy6970"]
+
+[packages.sy6970]
+label = "expansion.sy6970"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_sy6970_expansion_driver"]
+depends = ["service_charger", "service_expansion", "service_i2c"]
+sources = [
+  "drivers/sy6970.c",
+  "services/solar_os_sy6970.c",
+  "services/solar_os_sy6970_driver.c",
+]
+requires = ["esp_driver_i2c"]
+capabilities = ["expansion_i2c"]
 
 [groups.sx1262]
 label = "SX1262 LoRa radio"
@@ -1117,6 +1185,7 @@ sources = [
   "services/solar_os_gfx_widgets.c",
   "services/solar_os_gfx_icons.c",
   "services/solar_os_identity.c",
+  "services/solar_os_identity_password.c",
   "services/solar_os_hid_keyboard_report.c",
   "services/solar_os_hid_report_descriptor.c",
   "services/solar_os_input.c",
@@ -1162,6 +1231,7 @@ requires = [
   "esp_timer",
   "fatfs",
   "heap",
+  "mbedtls",
   "nvs_flash",
   "u8g2",
   "wear_levelling",
@@ -1250,6 +1320,7 @@ sources = [
   "services/solar_os_native_core.c",
   "services/solar_os_native_crypto_ops.c",
   "services/solar_os_native_fs.c",
+  "services/solar_os_native_file_io.c",
   "services/solar_os_native_saved_config.c",
   "services/solar_os_native_network.c",
   "services/solar_os_native_http.c",
@@ -1403,6 +1474,15 @@ sources = ["shell/solar_os_shell_hardware.c"]
 label = "service.inbox"
 sources = ["services/solar_os_inbox.c"]
 requires = ["esp_timer", "heap", "nvs_flash"]
+
+[packages.job_plumb]
+label = "job.plumb"
+sources = [
+  "services/solar_os_plumb.c",
+  "services/solar_os_plumb_service.c",
+  "shell/solar_os_shell_plumb.c",
+]
+requires = ["esp_hw_support", "esp_timer", "heap"]
 
 [packages.service_contacts]
 label = "service.contacts"
@@ -2539,6 +2619,15 @@ sources = [
 requires = ["esp_driver_i2c", "esp_driver_gpio"]
 capabilities = ["expansion_i2c"]
 
+[packages.gc9112]
+label = "expansion.gc9112"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_gc9112_expansion_driver"]
+depends = ["service_expansion", "service_motor"]
+sources = ["drivers/gc9112.c", "services/solar_os_gc9112.c"]
+requires = ["esp_driver_gpio", "esp_driver_mcpwm"]
+capabilities = ["expansion_gpio"]
+
 [packages.sy6974]
 label = "expansion.sy6974"
 targets = ["esp32", "esp32s3"]
@@ -2831,7 +2920,7 @@ capabilities = ["i2c"]
 [packages.sim7670]
 label = "expansion.sim7670"
 targets = ["esp32", "esp32s3"]
-expansion_drivers = ["solar_os_sim7670_expansion_driver"]
+expansion_drivers = ["solar_os_sim7670_expansion_driver", "solar_os_a7682e_expansion_driver"]
 depends = [
   "service_expansion",
   "service_gnss",
@@ -3487,6 +3576,14 @@ depends = ["service_pwm", "service_streams"]
 sources = [
   "services/solar_os_servo.c",
 ]
+
+[packages.expansion_pwm_servo]
+label = "expansion.pwm-servo"
+targets = ["esp32", "esp32s3"]
+expansion_drivers = ["solar_os_pwm_servo_expansion_driver"]
+depends = ["service_expansion", "service_servo", "driver_pwm_native"]
+sources = ["services/solar_os_pwm_servo_driver.c"]
+capabilities = ["expansion_pwm"]
 
 [packages.service_buttons]
 label = "service.buttons"
@@ -4206,6 +4303,25 @@ sources = [
   "drivers/epd_uc8279.c",
   "services/solar_os_uc8279.c",
   "services/solar_os_uc8279_driver.c",
+]
+requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
+capabilities = ["gfx", "expansion_gpio"]
+
+[groups.uc8253]
+label = "UC8253 e-paper expansion"
+description = "GDEQ031T10 320x240 monochrome panels"
+members = ["expansion_uc8253"]
+
+[packages.expansion_uc8253]
+label = "expansion.uc8253"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_uc8253_expansion_driver"]
+depends = ["service_expansion", "service_spi", "service_epd"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/epd_uc8253.c",
+  "services/solar_os_uc8253.c",
+  "services/solar_os_uc8253_driver.c",
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
 capabilities = ["gfx", "expansion_gpio"]

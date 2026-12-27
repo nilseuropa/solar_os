@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
+#include <strings.h>
 
 #include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
@@ -177,6 +178,18 @@
      .usage = app_usage, .file_extensions = app_extensions, \
      .min_argc = app_min, .max_argc = app_max}
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+#define EDIT_MIN_ARGC 1
+#define EDIT_MAX_ARGC 3
+#define EDIT_USAGE "edit [file] [+LINE:COL|+CURSOR]"
+#define HEXEDIT_USAGE "hexedit <file> [+CURSOR]"
+#else
+#define EDIT_MIN_ARGC 2
+#define EDIT_MAX_ARGC 2
+#define EDIT_USAGE "edit <file>"
+#define HEXEDIT_USAGE "hexedit <file>"
+#endif
+
 static const solar_os_app_registry_entry_t registered_apps[] = {
 #if SOLAR_OS_PACKAGE_APP_DLP
     APP_ENTRY("dlp", "DLP display receiver", &solar_os_dlp_app, SOLAR_OS_APP_CAP_GRAPHICS | SOLAR_OS_APP_CAP_DISPLAY, "dlp stream=<byte-stream>", 2, 2),
@@ -219,7 +232,7 @@ static const solar_os_app_registry_entry_t registered_apps[] = {
     APP_ENTRY("ssh", "SSH client", &solar_os_ssh_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "ssh [user@]host [port]", 2, 3),
 #endif
 #if SOLAR_OS_PACKAGE_APP_WEB
-    APP_ENTRY("web", "simple web browser", &solar_os_web_app, SOLAR_OS_APP_CAP_GRAPHICS | SOLAR_OS_APP_CAP_DISPLAY, "web [URL]", 1, 2),
+    APP_FILE_ENTRY("web", "simple web browser", &solar_os_web_app, SOLAR_OS_APP_CAP_GRAPHICS | SOLAR_OS_APP_CAP_DISPLAY, "web [URL|/path]", 1, 2, ".html .htm"),
 #endif
 #if SOLAR_OS_PACKAGE_APP_WEBRADIO
     APP_ENTRY("webradio", "streaming internet radio", &solar_os_webradio_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_GRAPHICS | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "webradio [--tui] [URL|playlist.m3u] | webradio [--tui] <list | add NAME URL | remove NAME | reset>", 1, 5),
@@ -246,8 +259,8 @@ static const solar_os_app_registry_entry_t registered_apps[] = {
     APP_ENTRY("com", "serial terminal", &solar_os_com_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "com [--autobaud] [--hex] [port]", 1, 4),
 #endif
 #if SOLAR_OS_PACKAGE_APP_EDIT
-    APP_ENTRY("edit", "text editor", &solar_os_edit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "edit <file>", 2, 2),
-    APP_ENTRY("hexedit", "two-pane hex editor", &solar_os_hexedit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "hexedit <file>", 2, 2),
+    APP_ENTRY("edit", "text editor", &solar_os_edit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, EDIT_USAGE, EDIT_MIN_ARGC, EDIT_MAX_ARGC),
+    APP_ENTRY("hexedit", "two-pane hex editor", &solar_os_hexedit_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, HEXEDIT_USAGE, 2, EDIT_MAX_ARGC),
 #endif
 #if SOLAR_OS_PACKAGE_APP_DOCS
     APP_ENTRY("help", "browse the SolarOS manual", &solar_os_docs_app, SOLAR_OS_APP_CAP_TEXT | SOLAR_OS_APP_CAP_DISPLAY | SOLAR_OS_APP_CAP_PORT, "help [TOPIC|status|update|reset]", 1, 2),
@@ -867,7 +880,8 @@ static bool app_registry_is_web_url(const char *target)
 {
     return target != NULL &&
         (strncmp(target, "http://", 7U) == 0 ||
-         strncmp(target, "https://", 8U) == 0);
+         strncmp(target, "https://", 8U) == 0 ||
+         strncasecmp(target, "file://", 7U) == 0);
 }
 
 static const solar_os_app_registry_entry_t *app_registry_find_target_opener(

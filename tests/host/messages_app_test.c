@@ -391,6 +391,24 @@ int main(void)
     assert(app_state.count == 16 && app_state.more);
     key(SOLAR_OS_KEY_PAGE_UP); assert(app_state.offset == 16 && app_state.count == 4 && !app_state.more);
     key(SOLAR_OS_KEY_PAGE_DOWN); assert(app_state.offset == 0 && app_state.count == 16);
+    key('v'); key('v');
+    assert(app_state.view == MESSAGES_CONVERSATIONS && app_state.count == 1);
+    key('a');
+    assert(app_state.mode == MESSAGES_ACTIONS && app_state.menu.cursor == 0);
+    text("d");
+    assert(app_state.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION);
+    assert(screen_has("Delete conversation?") && screen_has("Room"));
+    key('n');
+    assert(app_state.count == 1);
+    key('a'); key('\r');
+    assert(app_state.view == MESSAGES_HISTORY);
+    key(SOLAR_OS_KEY_ESCAPE);
+    key('d'); key('y');
+    assert(app_state.mode == MESSAGES_BROWSE && app_state.view == MESSAGES_CONVERSATIONS);
+    assert(screen_has("Conversation deleted"));
+    assert(app_state.count == 0 && solar_os_messaging_provider_find("first") == first);
+    assert(solar_os_messaging_message_get(neighbor, &app_state.detail) == ESP_ERR_NOT_FOUND);
+
     for (cols = 20; cols <= 80; cols += 12) {
         for (rows = 7; rows <= 24; rows += 5) {
             messages_render(); key('?'); key(SOLAR_OS_KEY_END); key(SOLAR_OS_KEY_ESCAPE);

@@ -2,14 +2,15 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class NativeBleKeyboardTest(unittest.TestCase):
     def run_fixture(self, enabled):
-        command = ['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
-                   '-fno-pie', '-no-pie', '-DSOLAR_OS_PACKAGE_SERVICE_BLE=' + str(int(enabled))]
+        command = ['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-O1', '-g', '-fsanitize=address,undefined',
+                   *host_sanitizer_flags(), '-DSOLAR_OS_PACKAGE_SERVICE_BLE=' + str(int(enabled))]
         for path in ('tests/host', 'include', 'src', 'src/services'):
             command += ['-I', str(ROOT / path)]
         with tempfile.TemporaryDirectory() as directory:

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,7 +39,7 @@ class SynthPointerTest(unittest.TestCase):
             path, binary = Path(directory, 'synth.c'), Path(directory, 'synth')
             path.write_text(code)
             subprocess.run([
-                'cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-g', '-O1',
+                'cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-g', '-O1',
                 '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
                 '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'src/services'),
                 '-I', str(ROOT / 'include'),

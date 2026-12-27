@@ -9,6 +9,7 @@ from test_shutdown_policy import run_c
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 from solaros_board_manifest import (
     ManifestError, generate_header, load_board_manifest, load_driver_catalog,
     required_packages, validate_board,
@@ -194,6 +195,7 @@ typedef struct {
     bool stop_requested, worker_done, have_button;
     uint8_t state;
     int edge_queue, input_source;
+    uint8_t clockwise_key, counter_clockwise_key;
     unsigned clockwise, counter_clockwise, dropped;
 } solar_os_rotary_device_t;
 static solar_os_rotary_device_t device;
@@ -220,6 +222,8 @@ int main(void) {
         unsigned b = (physical[i] >> (pin_b == 41 ? 0 : 1)) & 1;
         edges[i] = (uint8_t)((b << 1) | a);
     }
+    device.clockwise_key = SOLAR_OS_KEY_DOWN;
+    device.counter_clockwise_key = SOLAR_OS_KEY_UP;
     rotary_worker(&device);
     assert(device.worker_done && written == 2 && !device.dropped);
     assert(keys[0] == SOLAR_OS_KEY_UP && keys[1] == SOLAR_OS_KEY_DOWN);
@@ -353,7 +357,7 @@ int main(void) {
     press(); poll(true, 50); release(); assert(chars == 3 && pairs == 1);
 }
 ''', "-I", str(ROOT / "src/services"), "-I", str(ROOT / "include"),
-              "-fsanitize=address,undefined", "-no-pie")
+              "-fsanitize=address,undefined", *host_sanitizer_flags())
 
     def test_optional_encoder_push_debounce_held_start_read_errors_and_poll_rate(self):
         source = (ROOT / "src/services/solar_os_rotary_encoder.c").read_text()
@@ -421,7 +425,7 @@ int main(void) {
     assert(d.button_pressed && d.button_armed);
     return 0;
 }
-''', "-fsanitize=address,undefined", "-no-pie")
+''', "-fsanitize=address,undefined", *host_sanitizer_flags())
 
 
 if __name__ == "__main__":

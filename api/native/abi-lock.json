@@ -664,6 +664,17 @@
     "SOLAR_OS_NATIVE_FILES_ABI": "1U",
     "SOLAR_OS_NATIVE_FILES_BASE_SIZE": "offsetof ( solar_os_native_files_api_v1_t , state_directory )",
     "SOLAR_OS_NATIVE_FILES_SERVICE": "\"storage.files\"",
+    "SOLAR_OS_NATIVE_FILE_APPEND": "32U",
+    "SOLAR_OS_NATIVE_FILE_CREATE": "4U",
+    "SOLAR_OS_NATIVE_FILE_EXCLUSIVE": "8U",
+    "SOLAR_OS_NATIVE_FILE_IO_ABI": "1U",
+    "SOLAR_OS_NATIVE_FILE_IO_SERVICE": "\"fs.io\"",
+    "SOLAR_OS_NATIVE_FILE_READ": "1U",
+    "SOLAR_OS_NATIVE_FILE_SEEK_CURRENT": "1U",
+    "SOLAR_OS_NATIVE_FILE_SEEK_END": "2U",
+    "SOLAR_OS_NATIVE_FILE_SEEK_START": "0U",
+    "SOLAR_OS_NATIVE_FILE_TRUNCATE": "16U",
+    "SOLAR_OS_NATIVE_FILE_WRITE": "2U",
     "SOLAR_OS_NATIVE_FONT_PACKS_ABI": "1U",
     "SOLAR_OS_NATIVE_FONT_PACKS_SERVICE": "\"display.fonts\"",
     "SOLAR_OS_NATIVE_FOREGROUND_ABI": "1U",
@@ -758,6 +769,7 @@
     "SOLAR_OS_NATIVE_JOB_BACKGROUND": "0U",
     "SOLAR_OS_NATIVE_JOB_INTERACTIVE": "1U",
     "SOLAR_OS_NATIVE_JOB_LIFECYCLE_ABI": "1U",
+    "SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX": "96U",
     "SOLAR_OS_NATIVE_JSON_ABI": "1U",
     "SOLAR_OS_NATIVE_JSON_ARRAY": "2U",
     "SOLAR_OS_NATIVE_JSON_BOOL": "4U",
@@ -918,6 +930,8 @@
     "SOLAR_OS_NATIVE_PLAYGROUND_SERVICE": "\"playground\"",
     "SOLAR_OS_NATIVE_PLAYLIST_ABI": "1U",
     "SOLAR_OS_NATIVE_PLAYLIST_SERVICE": "\"media.playlist\"",
+    "SOLAR_OS_NATIVE_PLUMB_ABI": "1U",
+    "SOLAR_OS_NATIVE_PLUMB_SERVICE": "\"plumb\"",
     "SOLAR_OS_NATIVE_POINTER_ABSOLUTE": "0U",
     "SOLAR_OS_NATIVE_POINTER_MOVE": "0U",
     "SOLAR_OS_NATIVE_POINTER_PRESS": "1U",
@@ -1120,6 +1134,7 @@
     "SOLAR_OS_NATIVE_STREAM_MIXED": "3U",
     "SOLAR_OS_NATIVE_STREAM_PROVIDER_ABI": "1U",
     "SOLAR_OS_NATIVE_STREAM_PROVIDER_SERVICE": "\"stream.provider\"",
+    "SOLAR_OS_NATIVE_STREAM_RECORD": "5U",
     "SOLAR_OS_NATIVE_STREAM_SCALAR": "0U",
     "SOLAR_OS_NATIVE_STREAM_SERVICE": "\"stream\"",
     "SOLAR_OS_NATIVE_STREAM_SHARED": "0U",
@@ -1246,8 +1261,11 @@
     "SOLAR_OS_OSC_SEND": "0U",
     "SOLAR_OS_OSC_SOURCE_CONTROL": "1U",
     "SOLAR_OS_OSC_SOURCE_NAME_MAX": "48U",
+    "SOLAR_OS_OSC_SOURCE_PARAMETER": "2U",
+    "SOLAR_OS_OSC_SOURCE_PARAMETER_NORMALIZED": "3U",
     "SOLAR_OS_OSC_SOURCE_STREAM": "0U",
     "SOLAR_OS_OSC_VALUE_EVENT": "1U",
+    "SOLAR_OS_OSC_VALUE_RECORD": "2U",
     "SOLAR_OS_OSC_VALUE_SCALAR": "0U",
     "SOLAR_OS_OTA_ARTIFACT_URL_MAX": "220",
     "SOLAR_OS_OTA_AVAILABLE_FLAVOR_MAX": "32",
@@ -1291,9 +1309,11 @@
     "SOLAR_OS_RADIO_SYNC_WORD_MAX": "8",
     "SOLAR_OS_ROBOT_ABI": "3U",
     "SOLAR_OS_ROBOT_JOINT_API_SIZE": "offsetof ( solar_os_robot_api_v3_t , model_load )",
+    "SOLAR_OS_ROBOT_JOINT_COMMAND_API_SIZE": "offsetof ( solar_os_robot_api_v3_t , joint_position_output )",
     "SOLAR_OS_ROBOT_JOINT_MAX": "8U",
     "SOLAR_OS_ROBOT_JOINT_NAME_MAX": "24U",
     "SOLAR_OS_ROBOT_LIBRARY": "\"robot\"",
+    "SOLAR_OS_ROBOT_MODEL_DEVICE_API_SIZE": "offsetof ( solar_os_robot_api_v3_t , joint_command_input )",
     "SOLAR_OS_ROBOT_MODEL_DEVICE_MAX": "16U",
     "SOLAR_OS_ROBOT_MODEL_EXTENSION_MAX": "( 32U * 1024U )",
     "SOLAR_OS_ROBOT_MODEL_JOINT_MAX": "63U",
@@ -1691,6 +1711,9 @@
     "solar_os_native_expr_abi.h": [
       "solar_os_native_service_abi.h"
     ],
+    "solar_os_native_file_io_abi.h": [
+      "solar_os_native_service_abi.h"
+    ],
     "solar_os_native_font_packs_abi.h": [
       "solar_os_native_service_abi.h"
     ],
@@ -1886,6 +1909,9 @@
       "solar_os_native_service_abi.h"
     ],
     "solar_os_native_playground_abi.h": [
+      "solar_os_native_service_abi.h"
+    ],
+    "solar_os_native_plumb_abi.h": [
       "solar_os_native_service_abi.h"
     ],
     "solar_os_native_port_provider_abi.h": [
@@ -2467,6 +2493,12 @@
       "scoped": false,
       "type": "solar_os_native_expr_api_v1_t"
     },
+    "file_io": {
+      "abi": 1,
+      "name": "fs.io",
+      "scoped": false,
+      "type": "solar_os_native_file_io_api_v1_t"
+    },
     "files": {
       "abi": 1,
       "name": "storage.files",
@@ -2868,6 +2900,12 @@
       "name": "media.playlist",
       "scoped": false,
       "type": "solar_os_native_playlist_api_v1_t"
+    },
+    "plumb": {
+      "abi": 1,
+      "name": "plumb",
+      "scoped": false,
+      "type": "solar_os_native_plumb_api_v1_t"
     },
     "port_provider": {
       "abi": 1,
@@ -4865,7 +4903,8 @@
         "int ( * provider_register ) ( const solar_os_native_clock_provider_v1_t * , solar_os_native_handle_t * )",
         "int ( * provider_close ) ( solar_os_native_handle_t )",
         "bool ( * resolve_timezone ) ( const char * , char * , size_t , char * , size_t )",
-        "bool ( * timezone_is_raw_posix ) ( const char * )"
+        "bool ( * timezone_is_raw_posix ) ( const char * )",
+        "int ( * system_epoch_ms ) ( uint64_t * )"
       ]
     },
     "solar_os_native_clock_provider_v1_t": {
@@ -5447,6 +5486,26 @@
     },
     "solar_os_native_expr_error_v1_t": {
       "declaration": "struct { uint32_t position ; char message [ SOLAR_OS_NATIVE_EXPR_ERROR_MAX ] ; } solar_os_native_expr_error_v1_t"
+    },
+    "solar_os_native_file_io_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "int ( * open ) ( const char * , uint32_t , solar_os_native_handle_t * )",
+        "int ( * close ) ( solar_os_native_handle_t )",
+        "int ( * read ) ( solar_os_native_handle_t , void * , size_t , size_t * )",
+        "int ( * write ) ( solar_os_native_handle_t , const void * , size_t , size_t * )",
+        "int ( * seek ) ( solar_os_native_handle_t , int64_t , uint32_t , uint64_t * )",
+        "int ( * sync ) ( solar_os_native_handle_t )",
+        "int ( * file_stat ) ( solar_os_native_handle_t , solar_os_native_file_stat_v1_t * )",
+        "int ( * path_stat ) ( const char * , solar_os_native_file_stat_v1_t * )",
+        "int ( * set_times ) ( const char * , int64_t , int64_t )",
+        "int ( * directory_open ) ( const char * , solar_os_native_handle_t * )",
+        "int ( * directory_read ) ( solar_os_native_handle_t , char * , size_t , bool * )",
+        "int ( * directory_close ) ( solar_os_native_handle_t )"
+      ]
+    },
+    "solar_os_native_file_stat_v1_t": {
+      "declaration": "struct { uint64_t bytes , device , inode ; int64_t accessed_seconds , modified_seconds , changed_seconds ; uint32_t mode , links , uid , gid ; } solar_os_native_file_stat_v1_t"
     },
     "solar_os_native_file_t": {
       "declaration": "struct solar_os_native_file solar_os_native_file_t"
@@ -7064,6 +7123,18 @@
         "int ( * remove ) ( solar_os_native_handle_t , size_t )"
       ]
     },
+    "solar_os_native_plumb_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "int ( * dispatch ) ( const solar_os_native_plumb_request_v1_t * , solar_os_native_plumb_result_v1_t * )"
+      ]
+    },
+    "solar_os_native_plumb_request_v1_t": {
+      "declaration": "struct { const char * to ; const char * url ; const char * path ; const char * wdir ; const char * position ; const char * body ; size_t body_length ; bool focus ; } solar_os_native_plumb_request_v1_t"
+    },
+    "solar_os_native_plumb_result_v1_t": {
+      "declaration": "struct { char target [ 11 ] ; int verdict ; } solar_os_native_plumb_result_v1_t"
+    },
     "solar_os_native_port_info_v1_t": {
       "declaration": "struct { char name [ 16 ] , label [ 32 ] , owner [ 24 ] ; uint32_t capabilities , claimed , operations ; } solar_os_native_port_info_v1_t"
     },
@@ -7662,6 +7733,9 @@
         "bool ( * should_cancel ) ( solar_os_native_script_control_v1_t * )",
         "bool ( * wait_stopped ) ( solar_os_native_script_predicate_fn , void * , uint32_t , uint32_t )"
       ]
+    },
+    "solar_os_native_secret_job_descriptor_v1_t": {
+      "declaration": "struct { solar_os_native_detailed_job_descriptor_v1_t detailed ; const char * secret_options ; } solar_os_native_secret_job_descriptor_v1_t"
     },
     "solar_os_native_sensor_info_v1_t": {
       "declaration": "struct { char name [ 20 ] , driver [ 24 ] ; uint32_t capabilities , state ; } solar_os_native_sensor_info_v1_t"
@@ -8648,7 +8722,10 @@
         "int ( * diff_drive_disable ) ( uint32_t )",
         "int ( * diff_drive_close ) ( uint32_t )",
         "int ( * model_device ) ( uint32_t , uint32_t , solar_os_robot_model_device_t * )",
-        "int ( * model_device_frame ) ( uint32_t , const char * , char * , size_t )"
+        "int ( * model_device_frame ) ( uint32_t , const char * , char * , size_t )",
+        "int ( * joint_command_input ) ( uint32_t , bool ( * ) ( void * , float * , uint64_t * ) , void * )",
+        "int ( * joint_position_output ) ( uint32_t , void ( * ) ( void * , float , uint64_t , uint64_t ) , void * )",
+        "int ( * joint_state_output ) ( uint32_t , void ( * ) ( void * , float , float , bool , uint64_t , uint64_t ) , void * )"
       ]
     },
     "solar_os_robot_diff_drive_command_t": {

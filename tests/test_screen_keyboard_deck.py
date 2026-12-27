@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,7 +38,7 @@ int main(void) {
     free(state);return 0;
 }
 ''')
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "tests/host"), "-idirafter", str(ROOT / "include"),
                 "-I", str(ROOT / "src/services"), str(path / "deck.c"),
                 str(ROOT / "src/services/solar_os_screen_keyboard_layout.c"),

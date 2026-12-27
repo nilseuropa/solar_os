@@ -174,10 +174,11 @@ static void model_command(solar_os_context_t *ctx, int argc, char **argv)
             static const char *kinds[] = {"fixed", "revolute", "continuous", "prismatic"};
             for (uint32_t i = 0; i < info.joints && err == ESP_OK; ++i) {
                 solar_os_robot_model_joint_info_t joint;
-                err = solar_os_robot_model_get_joint(i, &joint);
-                if (err == ESP_OK) solar_os_shell_io_printf(io, "%s: %s %s -> %s position=%.9g known=%u\n",
+                const char *source;
+                err = solar_os_robot_model_get_joint_state(i, &joint, &source);
+                if (err == ESP_OK) solar_os_shell_io_printf(io, "%s: %s %s -> %s position=%.9g known=%u source=%s\n",
                     joint.name, joint.kind < 4 ? kinds[joint.kind] : "unknown", joint.parent, joint.child,
-                    (double)joint.position, (unsigned)joint.position_known);
+                    (double)joint.position, (unsigned)joint.position_known, source);
             }
         } else if (err == ESP_OK) {
             char *xml = solar_os_memory_alloc(info.extension_bytes + 1, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "robot.metadata");
@@ -222,7 +223,7 @@ static void model_command(solar_os_context_t *ctx, int argc, char **argv)
         if (err == ESP_ERR_INVALID_STATE && (!strcmp(argv[1], "load") || !strcmp(argv[1], "unload")))
             solar_os_shell_io_writeln(io, "Run robot stop before replacing or unloading the model");
         if (err == ESP_ERR_INVALID_STATE && !strcmp(argv[1], "set"))
-            solar_os_shell_io_writeln(io, "Bound joints use live feedback; stop the robot before supplying manual model state");
+            solar_os_shell_io_writeln(io, "Stop the robot before supplying manual state for a bound joint");
         if (err == ESP_ERR_INVALID_ARG) solar_os_shell_io_writeln(io, model_usage);
     }
 }

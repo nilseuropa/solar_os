@@ -144,7 +144,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(clock, "clock", solar_os_native_clock_api_v1_t, 1U)
     M(provider_register) \
     M(provider_close) \
     M(resolve_timezone) \
-    M(timezone_is_raw_posix)
+    M(timezone_is_raw_posix) \
+    M(system_epoch_ms)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

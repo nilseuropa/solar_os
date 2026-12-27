@@ -4,6 +4,7 @@ import re
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,7 @@ class EmotionTest(unittest.TestCase):
             sources = sorted(str(p) for p in lua.glob("*.c") if p.name not in ("lua.c", "luac.c"))
             binary = Path(tmp, "lua")
             subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror",
                 "-DSOLAR_OS_PACKAGE_SERVICE_AUDIO=1", "-I", tmp,
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "src/apps"), "-I", str(lua),
                 str(ROOT / "modules/emotion/main/emotion.c"),
@@ -33,7 +34,7 @@ class EmotionTest(unittest.TestCase):
     def test_runtime_ownership_queue_and_teardown(self):
         for enabled in (0, 1):
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only",
                 f"-DSOLAR_OS_PACKAGE_SERVICE_EMOTION={enabled}",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
@@ -51,8 +52,8 @@ class EmotionTest(unittest.TestCase):
             for audio in (0, 1):
                 binary = Path(tmp, "runtime")
                 subprocess.run([
-                    "cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
-                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie",
+                    "cc", *host_sanitizer_flags(), "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                    "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                     "-DTEST_NATIVE_EMOTION_API", "-DSOLAR_OS_PACKAGE_SERVICE_EMOTION=1",
                     f"-DSOLAR_OS_PACKAGE_SERVICE_AUDIO={audio}",
                     "-I", tmp, "-I", str(ROOT / "include"), "-I", str(ROOT / "src/services"),
@@ -65,8 +66,8 @@ class EmotionTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp, "emotion")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-I", str(ROOT / "include"),
                 str(ROOT / "modules/emotion/main/emotion.c"),
                 str(ROOT / "tests/host/emotion_test.c"), "-o", str(binary),

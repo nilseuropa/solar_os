@@ -173,6 +173,7 @@ static unsigned changes;static bool saved;static char target[20];
 static bool parse_size_arg(const char *s,size_t min,size_t max,size_t *v) {
     char *end;unsigned long n=strtoul(s,&end,10);if(!s[0]||*end||n<min||n>max)return false;*v=n;return true;
 }
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *out,const char *s,size_t n) {assert(strlen(s)<n);strcpy(out,s);return strlen(s);}
 static void solar_os_shell_io_printf(solar_os_shell_io_t *io,const char *fmt,...) {
     va_list args;va_start(args,fmt);vsnprintf(io->text,sizeof(io->text),fmt,args);va_end(args);

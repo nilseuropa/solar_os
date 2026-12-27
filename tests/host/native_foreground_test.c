@@ -53,9 +53,11 @@ typedef struct { solar_os_native_app_manifest_v2_t manifest; atomic_bool active;
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 static int foreground_slots_lock;
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *in, size_t size) {
     size_t n=strlen(in); if(size) {size_t k=n<size-1?n:size-1; memcpy(out,in,k);out[k]=0;} return n;
 }
+#endif
 typedef struct {
     const foreground_slot_t *slot;
     _Atomic(TaskHandle_t) worker;

@@ -5,6 +5,7 @@
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1510,18 +1511,20 @@ static bool shell_zip_match(solar_os_context_t *ctx,
 
 typedef struct {
     solar_os_shell_io_t *term;
-    bool list;
+    const char *verb;
 } shell_zip_progress_t;
 
 typedef struct {
     solar_os_shell_io_t *term;
     const char *archive;
+    const char *destination;
     const char **sources;
     size_t source_count;
     bool store_only;
-    volatile bool done;
+    atomic_bool done;
     esp_err_t result;
-} shell_zip_create_request_t;
+    int saved_errno;
+} shell_zip_request_t;
 
 static const char *shell_zip_method_name(uint16_t method)
 {
@@ -1535,68 +1538,62 @@ static const char *shell_zip_method_name(uint16_t method)
     }
 }
 
-static void shell_zip_progress(const solar_os_zip_event_info_t *info, void *user)
+static void shell_zip_list_entry(const solar_os_zip_event_info_t *info, void *user)
 {
-    shell_zip_progress_t *progress = (shell_zip_progress_t *)user;
-    solar_os_shell_io_t *term = progress != NULL ? progress->term : NULL;
-
-    if (term == NULL || info == NULL) {
-        return;
-    }
-
-    if (progress->list) {
-        solar_os_shell_io_table_printf(term,
-                                 "%10" PRIu32 "  %-7s  %s\n",
-                                 info->uncompressed_size,
-                                 shell_zip_method_name(info->method),
-                                 info->archive_name);
-        return;
-    }
-
-    switch (info->event) {
-    case SOLAR_OS_ZIP_EVENT_ADD:
-        solar_os_shell_io_printf(term, "adding: %s\n", info->archive_name);
-        break;
-    case SOLAR_OS_ZIP_EVENT_DIRECTORY:
-        solar_os_shell_io_printf(term, "adding: %s\n", info->archive_name);
-        break;
-    case SOLAR_OS_ZIP_EVENT_EXTRACT:
-        solar_os_shell_io_printf(term, "extracting: %s\n", info->archive_name);
-        break;
-    case SOLAR_OS_ZIP_EVENT_LIST:
-        break;
-    }
+    solar_os_shell_io_table_printf(user, "%10" PRIu32 "  %-7s  %s\n",
+        info->uncompressed_size, shell_zip_method_name(info->method), info->archive_name);
 }
 
-static void shell_zip_create_task(void *arg)
+static void shell_zip_entry_start(const char *name, void *user)
 {
-    shell_zip_create_request_t *request = (shell_zip_create_request_t *)arg;
+    shell_zip_progress_t *progress = user;
+    solar_os_shell_io_t *term = progress->term;
+    solar_os_shell_io_printf(term, "%s: ", progress->verb);
+
+    const char *start = name;
+    for (const char *p = name; *p; ++p) {
+        const unsigned char ch = *p;
+        if (ch < 32U || ch == 127U) {
+            solar_os_shell_io_write_len(term, start, (size_t)(p - start));
+            solar_os_shell_io_put_char(term, '?');
+            start = p + 1U;
+        }
+    }
+    solar_os_shell_io_writeln(term, start);
+    solar_os_shell_io_flush(term);
+}
+
+static void shell_zip_task(void *arg)
+{
+    shell_zip_request_t *request = arg;
+    const bool extract = request->destination != NULL;
     shell_zip_progress_t progress = {
         .term = request->term,
-        .list = false,
-    };
-    const solar_os_zip_options_t options = {
-        .store_only = request->store_only,
-        .progress = shell_zip_progress,
-        .user = &progress,
+        .verb = extract ? "extracting" : "adding",
     };
 
-    request->result = solar_os_zip_create(request->archive,
-                                          request->sources,
-                                          request->source_count,
-                                          &options);
-    request->done = true;
+    if (extract) {
+        const solar_os_unzip_options_t options = {.entry_start = shell_zip_entry_start, .user = &progress};
+        request->result = solar_os_zip_extract(request->archive, request->destination, &options);
+    } else {
+        const solar_os_zip_options_t options = {
+            .store_only = request->store_only,
+            .entry_start = shell_zip_entry_start,
+            .user = &progress,
+        };
+        request->result = solar_os_zip_create(request->archive, request->sources, request->source_count, &options);
+    }
+    request->saved_errno = errno;
+    atomic_store(&request->done, true);
     solar_os_task_delete_internal(NULL);
 }
 
-static esp_err_t shell_zip_run_create_task(shell_zip_create_request_t *request)
+static esp_err_t shell_zip_run_task(shell_zip_request_t *request)
 {
     TaskHandle_t task = NULL;
-    request->done = false;
-    request->result = ESP_FAIL;
 
     const BaseType_t created = solar_os_task_create_pinned_internal(
-        shell_zip_create_task,
+        shell_zip_task,
         "solar_os_zip",
         SHELL_ZIP_TASK_STACK,
         request,
@@ -1612,9 +1609,10 @@ static esp_err_t shell_zip_run_create_task(shell_zip_create_request_t *request)
     if (poll_ticks == 0) {
         poll_ticks = 1;
     }
-    while (!request->done) {
+    while (!atomic_load(&request->done)) {
         vTaskDelay(poll_ticks);
     }
+    if (request->result != ESP_OK) errno = request->saved_errno;
     return request->result;
 }
 
@@ -1747,14 +1745,14 @@ void solar_os_shell_cmd_zip(solar_os_context_t *ctx, int argc, char **argv)
     }
 
     if (!source_list.had_error) {
-        shell_zip_create_request_t request = {
+        shell_zip_request_t request = {
             .term = term,
             .archive = archive,
             .sources = source_list.sources,
             .source_count = source_list.count,
             .store_only = store_only,
         };
-        const esp_err_t err = shell_zip_run_create_task(&request);
+        const esp_err_t err = shell_zip_run_task(&request);
         if (err != ESP_OK) {
             shell_zip_print_error(term, "zip", err);
         }
@@ -1800,26 +1798,18 @@ void solar_os_shell_cmd_unzip(solar_os_context_t *ctx, int argc, char **argv)
         return;
     }
 
-    shell_zip_progress_t progress = {
-        .term = term,
-        .list = list_only,
-    };
-
     esp_err_t err = ESP_OK;
     if (list_only) {
         solar_os_shell_io_table_writeln(term, "    Length  Method   Name");
-        err = solar_os_zip_list(archive, shell_zip_progress, &progress);
+        err = solar_os_zip_list(archive, shell_zip_list_entry, term);
     } else {
         char dest[SHELL_PATH_MAX];
         const char *dest_arg = argc - first_arg == 2 ? argv[first_arg + 1] : NULL;
         if (!solar_os_shell_resolve_path_for_command(ctx, term, "unzip", dest_arg, dest, sizeof(dest))) {
             return;
         }
-        const solar_os_unzip_options_t options = {
-            .progress = shell_zip_progress,
-            .user = &progress,
-        };
-        err = solar_os_zip_extract(archive, dest, &options);
+        shell_zip_request_t request = {.term = term, .archive = archive, .destination = dest};
+        err = shell_zip_run_task(&request);
     }
 
     if (err != ESP_OK) {

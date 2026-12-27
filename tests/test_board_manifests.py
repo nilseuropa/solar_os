@@ -594,6 +594,46 @@ class BoardManifestTest(unittest.TestCase):
         self.assertIn('.driver = "esp32-camera", .name = "camera0"',
                       generate_header(board, self.drivers))
 
+    def test_xiao_robot_connectors_and_fixed_peripherals(self) -> None:
+        board = load_board_manifest(self.manifest_dir / "seeed_xiao_robot.toml")
+        validate_board(board, self.drivers)
+        devices = {device["name"]: device for device in board["devices"]}
+        pins = {pin["gpio"]: pin for pin in board["pins"]}
+        expected = {
+            "servo1": ("pwm-servo", {"signal": 42, "min_us": 500, "max_us": 2500}),
+            "servo2": ("pwm-servo", {"signal": 8, "min_us": 500, "max_us": 2500}),
+            "servo3": ("pwm-servo", {"signal": 1, "min_us": 500, "max_us": 2500}),
+            "servo4": ("pwm-servo", {"signal": 7, "min_us": 500, "max_us": 2500}),
+            "m1-enc": ("pcnt-encoder", {"a": 4, "b": 41, "mode": 4}),
+            "m2-enc": ("pcnt-encoder", {"a": 13, "b": 9, "mode": 4}),
+            "rgb": ("neopixel", {"data": 40, "count": 1}),
+        }
+        for name, (driver, bindings) in expected.items():
+            with self.subTest(name=name):
+                self.assertEqual(devices[name]["driver"], driver)
+                self.assertEqual(devices[name]["bindings"], bindings)
+                self.assertTrue(devices[name]["detachable"])
+        self.assertEqual(devices["m1"]["bindings"], {"in1": 3, "in2": 2})
+        self.assertEqual(devices["m2"]["bindings"], {"in1": 11, "in2": 12})
+        self.assertEqual(devices["imu0"]["bindings"], {"i2c": "i2c0", "addr": 0x6a})
+        for name in ("m1", "m2", "imu0"):
+            self.assertFalse(devices[name].get("detachable", False))
+        self.assertEqual([bus["name"] for bus in board["buses"]], ["i2c0", "uart0"])
+        for connector in ("IIC1", "IIC2"):
+            self.assertEqual([entry["gpio"] for entry in board["connectors"]
+                              if entry["connector"] == connector and "gpio" in entry], [6, 5])
+        for pin in (5, 6, 38, 39):
+            self.assertEqual(pins[pin]["policy"], "fixed")
+        for pin in (43, 44):
+            self.assertEqual(pins[pin]["policy"], "releasable")
+            self.assertTrue(pins[pin]["expansion"])
+        self.assertEqual(board["defines"]["SOLAR_OS_BOARD_PIN_KEY"], "GPIO_NUM_38")
+        self.assertEqual(board["defines"]["SOLAR_OS_BOARD_PIN_DEDICATED_PWM"], "GPIO_NUM_39")
+        self.assertEqual(board["defines"]["SOLAR_OS_BOARD_HEADLESS_PREFER_CDC"], "1")
+        self.assertLessEqual({"gc9112", "lsm6ds3trc", "pcnt_encoder", "expansion_pwm_servo",
+                              "expansion_neopixel", "service_uart"},
+                             set(required_packages(board, self.drivers)))
+
     def test_waveshare_s3_cam_revision_11_pin_contract(self) -> None:
         board = load_board_manifest(self.manifest_dir / "waveshare_esp32_s3_cam.toml",
                                     self.manifest_dir)

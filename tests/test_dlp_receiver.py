@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,8 +21,8 @@ class DlpReceiverTest(unittest.TestCase):
                 production_functions(source, ("draw_image", "present_image")))
             binary = Path(directory) / "timing"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-I" + directory, "-I" + str(ROOT / "src/services"),
                 "-I" + str(ROOT / "protocol/display_link/include"),
                 "-I", str(ROOT / "include"),
@@ -35,8 +36,8 @@ class DlpReceiverTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "raster"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_DLP=1",
                 "-I" + str(ROOT / "src"), "-I" + str(ROOT / "tests/host"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "include"),
@@ -50,8 +51,8 @@ class DlpReceiverTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "receiver"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_DLP=1", "-pthread",
                 "-I" + str(ROOT / "src"), "-I" + str(ROOT / "tests/host"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "include"),

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import re
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,9 +35,9 @@ class MediaDialogTest(unittest.TestCase):
                 'recorder_begin_filename_edit', 'recorder_handle_filename_text', 'recorder_handle_filename_key')))
             binary = stage / "media_dialog_test"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
-                "-fno-pie", "-no-pie", f"-I{stage}",
+                *host_sanitizer_flags(), f"-I{stage}",
                 f"-I{ROOT / 'tests/host'}", f"-I{ROOT / 'src'}", f"-I{ROOT / 'src/services'}", f"-I{ROOT / 'src/apps'}",
                 "-idirafter", str(ROOT / "include"),
                 str(ROOT / "tests/host/media_editor_apps_test.c"), "-o", str(binary),

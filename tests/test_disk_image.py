@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -18,7 +19,7 @@ class DiskImageTest(unittest.TestCase):
             (stage / "disk_command.inc").write_text(production_functions(source, ("solar_os_shell_cmd_disk",)))
             binary = stage / "disk_command"
             for host in (0, 1):
-                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                                 f"-DSOLAR_OS_PACKAGE_DRIVER_STORAGE_QEMU_HOST={host}",
                                 "-I", str(stage), "-I", str(ROOT / "tests/host"),
                                 str(ROOT / "tests/host/disk_command_test.c"), "-o", str(binary)], check=True)
@@ -63,7 +64,7 @@ int main(void) {
 }
 """)
             binary = stage / "allocation"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             str(stage / "allocation.c"), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
@@ -110,7 +111,7 @@ esp_err_t esp_vfs_fat_register_cfg(const esp_vfs_fat_conf_t *conf, FATFS **fs);
 esp_err_t esp_vfs_fat_unregister_path(const char *path);
 """)
             binary = stage / "disk_image"
-            subprocess.run(["cc", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra",
                             "-Werror", "-Wno-unused-parameter", "-D_GNU_SOURCE",
                             "-ffunction-sections", "-fdata-sections", "-fstack-usage", "-pthread",
                             "-include", str(ROOT / "tests/host/compat.h"),

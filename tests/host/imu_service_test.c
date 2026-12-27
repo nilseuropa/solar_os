@@ -96,7 +96,7 @@ int main(void)
     assert(first.reads == 0 && second.reads == 0); /* Registering never samples. */
     solar_os_stream_info_t endpoint;
     assert(solar_os_stream_get_info("imu.imu-a", &endpoint) == ESP_OK);
-    assert(endpoint.type == SOLAR_OS_STREAM_TYPE_BYTES && endpoint.direction == SOLAR_OS_STREAM_DIRECTION_SOURCE);
+    assert(endpoint.type == SOLAR_OS_STREAM_TYPE_RECORD && endpoint.direction == SOLAR_OS_STREAM_DIRECTION_SOURCE);
     assert(!strcmp(endpoint.format, SOLAR_OS_IMU_STREAM_FORMAT) && !strcmp(endpoint.device, "imu-a"));
     solar_os_stream_handle_t reader = SOLAR_OS_STREAM_HANDLE_INIT, other = SOLAR_OS_STREAM_HANDLE_INIT;
     assert(solar_os_stream_open(endpoint.id, "reader", &reader) == ESP_OK);
@@ -113,6 +113,10 @@ int main(void)
     assert(solar_os_stream_read_csv(&other, &options, &record) == ESP_OK);
     assert(record.has_data && record.uptime_ms == 123 && strstr(record.line, "123456,1,1.25,2,3,") == record.line);
     assert(first.reads == 2);
+    solar_os_stream_record_schema_t schema;solar_os_stream_record_t imu_record;
+    assert(solar_os_stream_record_schema(endpoint.id,&schema)==ESP_OK && schema.count==10);
+    assert(solar_os_stream_read_record(endpoint.id,&options,&imu_record)==ESP_OK);
+    assert(imu_record.timestamp_us==123456 && imu_record.valid==7 && imu_record.values[0].real==1.25f);
     assert(solar_os_stream_close_ex(&reader) == ESP_OK);
     assert(solar_os_imu_unregister(first.name) == ESP_ERR_INVALID_STATE);
     assert(solar_os_stream_close_ex(&other) == ESP_OK);
@@ -131,7 +135,7 @@ int main(void)
     assert(sample.timestamp_us == 123456U);
     assert(sample.valid == SOLAR_OS_IMU_CAP_ACCELERATION);
     assert(fabsf(sample.acceleration_m_s2[0] - first.acceleration) < 0.001F);
-    assert(first.reads == 3U);
+    assert(first.reads == 4U);
 
     assert(solar_os_imu_read_sample(second.name, 250U, &sample) == ESP_OK);
     assert(sample.valid == (SOLAR_OS_IMU_CAP_ACCELERATION |

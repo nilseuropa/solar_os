@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "modules/tiny386/main"
@@ -22,7 +23,7 @@ class Tiny386CpuTest(unittest.TestCase):
             outputs = []
             for name, implementation in (("reference", reference), ("optimized", SOURCE / "vendor/i386.c")):
                 binary = stage / name
-                subprocess.run(["cc", "-std=gnu99", "-O2", "-g",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu99", "-O2", "-g",
                                 "-I", str(SOURCE), "-I", str(SOURCE / "vendor"),
                                 f'-DCORE_SOURCE="{implementation}"',
                                 str(ROOT / "tests/host/tiny386_cpu_test.c"),

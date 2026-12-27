@@ -40,12 +40,14 @@ static int context, delivered, prompts, result_shell;
 static const solar_os_app_t *blocked_stop;
 static unsigned owner_calls;
 
+#if !defined(__APPLE__)
 static size_t strlcpy(char *dest, const char *source, size_t size)
 {
     size_t len = strlen(source);
     if (size) snprintf(dest, size, "%s", source);
     return len;
 }
+#endif
 static const solar_os_app_t *solar_os_shell_app(void) { return &shell; }
 static bool app_is_resumable(const solar_os_app_t *app) { return app->resumable; }
 static bool app_is_shell_inline(const solar_os_app_t *app) { (void)app; return false; }

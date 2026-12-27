@@ -199,7 +199,10 @@ static esp_err_t solar_os_download_file(const solar_os_http_request_options_t *r
     char actual[65]; hash(payloads[i], actual);
     assert(size == maximum && size == strlen(payloads[i]) && !strcmp(actual, sha256));
     esp_err_t err = solar_os_storage_write_file(path, payloads[i], size, false);
-    if (progress) progress(size, size, user);
+    if (progress) {
+        progress(0, size, user);
+        progress(size, size, user);
+    }
     return err;
 }
 static esp_err_t module_install_bundle(solar_os_module_catalog_t *catalog, size_t root,
@@ -272,7 +275,7 @@ static solar_os_module_upgrade_plan_t *plan_for(const char *id)
 { unsigned before = downloads, before_fetch = fetches; solar_os_module_upgrade_plan_t *plan = NULL; assert(solar_os_module_upgrade_plan(id, NULL, &plan, detail, sizeof(detail)) == ESP_OK); assert(plan && fetches == before_fetch && downloads == before); return plan; }
 static bool cancel(void *user) { (void)user; return cancel_requested; }
 static void cancel_after_download(uint32_t bytes, uint32_t total, void *user)
-{ (void)bytes; (void)total; (void)user; cancel_requested = true; }
+{ (void)user; if (bytes == total) cancel_requested = true; }
 
 static void test_versions_and_receipts(void)
 {
@@ -326,15 +329,31 @@ static void expect_old_pair(void)
     assert(solar_os_module_package_receipt(SOLAR_OS_MODULE_TYPE_LIBRARY, "engine", &receipt) == ESP_OK && !strcmp(receipt.version, "1.0.0"));
     assert(access("modules/apps/demo.elf.tmp", F_OK) && access("modules/libraries/engine.elf.json.tmp", F_OK));
 }
+static void check_pair_progress(uint32_t bytes, uint32_t total, void *user)
+{
+    unsigned *events = user;
+    assert(*events < 4U);
+    const unsigned index = *events / 2U;
+    const uint32_t size = published.packages[1U - index].artifact_size;
+    const bool downloaded = *events % 2U != 0U;
+    assert(downloads == index + downloaded);
+    assert(total == size && bytes == (downloaded ? size : 0U));
+    ++*events;
+}
 static void test_dependency_transactions(void)
 {
     setup_pair(); solar_os_module_upgrade_plan_t *plan = plan_for("demo");
     assert(plan->count == 2 && plan->entries[0].package_index == 1 && plan->entries[1].package_index == 0);
     solar_os_module_upgrade_plan_t *other = NULL;
     assert(solar_os_module_upgrade_plan(NULL, NULL, &other, detail, sizeof(detail)) == ESP_ERR_INVALID_STATE && !other);
+    unsigned events = 0;
+    const solar_os_module_install_options_t progress = {.progress = check_pair_progress, .user = &events};
     active[1] = true; size_t done;
-    assert(solar_os_module_upgrade_apply(plan, NULL, &done, detail, sizeof(detail)) == ESP_ERR_INVALID_STATE && !downloads);
-    active[1] = false; assert(solar_os_module_upgrade_apply(plan, NULL, &done, detail, sizeof(detail)) == ESP_OK && done == 2);
+    assert(solar_os_module_upgrade_apply(plan, &progress, &done, detail, sizeof(detail)) == ESP_ERR_INVALID_STATE);
+    assert(!downloads && !events);
+    active[1] = false;
+    assert(solar_os_module_upgrade_apply(plan, &progress, &done, detail, sizeof(detail)) == ESP_OK && done == 2);
+    assert(events == 4);
     assert(downloads == 2 && validations == 2); solar_os_module_upgrade_plan_free(plan);
     expect_file("modules/apps/demo.elf", "new demo"); expect_file("modules/libraries/engine.elf", "new library");
     for (unsigned failure = 1; failure <= 8; ++failure) {

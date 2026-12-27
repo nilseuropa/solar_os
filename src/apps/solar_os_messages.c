@@ -20,7 +20,8 @@ typedef enum { MESSAGES_CONVERSATIONS, MESSAGES_UNREAD, MESSAGES_OUTBOX, MESSAGE
 typedef enum {
     MESSAGES_BROWSE, MESSAGES_FILTER, MESSAGES_CLASSES, MESSAGES_FORM,
     MESSAGES_EDIT_FIELD, MESSAGES_DETAIL, MESSAGES_CONNECTION_DETAIL,
-    MESSAGES_CONFIRM_REMOVE, MESSAGES_CONFIRM_DELETE, MESSAGES_CONFIRM_CANCEL,
+    MESSAGES_CONFIRM_REMOVE, MESSAGES_CONFIRM_DELETE, MESSAGES_CONFIRM_DELETE_CONVERSATION,
+    MESSAGES_CONFIRM_CANCEL,
     MESSAGES_HELP, MESSAGES_ACTIONS, MESSAGES_WORKER_COMMAND,
 } messages_mode_t;
 
@@ -31,7 +32,7 @@ typedef struct {
     messages_mode_t mode;
     solar_os_tui_viewport_t providers, browser, menu;
     solar_os_messaging_provider_id_t selected, form_instance, pending_instance;
-    solar_os_conversation_id_t conversation;
+    solar_os_conversation_id_t conversation, pending_conversation;
     solar_os_message_key_t pending_message;
     solar_os_messaging_conversation_t conversations[SOLAR_OS_MESSAGING_CONVERSATION_CAPACITY];
     union {
@@ -58,14 +59,15 @@ static void *messages_app_state;
 
 static const char *const messages_help[] = {
     "Tab: Instances / Connections / Messages", "Up/Down: select; Enter: open",
-    "f: choose instance / All instances", "a: actions; Esc: back; q: quit",
+    "f: choose instance / All instances", "a opens Actions. Press the listed key.",
+    "Esc goes back, q quits",
     "Instances: n add; e edit; d remove", "Forms: Enter edit; s save; Esc discard",
     "Secret fields: unchanged keeps saved value", "Submit an empty secret to clear it",
     "Connections: c connect; x disconnect", "Enter shows worker status and errors",
     "Connections: s starts the instance worker", "Link: enter worker name and settings",
     "Messages: v conversations/unread/outbox", "Enter conversation: browse history",
     "Enter message: read full text", "c: open existing Chat and return here",
-    "d: delete one selected message", "x: cancel selected pending send",
+    "d: delete selected conversation or message", "x: cancel selected pending send",
     "r: mark selected conversation read", "Page Up: older; Page Down: newer",
     "Pending sends must be cancelled to delete", "Deletion affects local history only",
 };
@@ -289,14 +291,33 @@ static void messages_browser_line(size_t index, char *line, size_t capacity)
 
 static const char *const messages_instance_actions[] = {"n Add instance", "e Edit settings", "d Remove instance"};
 static const char *const messages_connection_actions[] = {"c Connect / enable", "s Start worker", "x Disconnect / disable", "i Connection details"};
-static const char *const messages_browser_actions[] = {"o Open selected item", "c Open Chat", "v Change message view",
-    "d Delete selected message", "x Cancel pending send", "r Mark conversation read"};
+static const char *const messages_conversation_actions[] = {
+    "o Open history", "c Open Chat", "v Change message view",
+    "d Delete conversation", "r Mark conversation read",
+};
+static const char *const messages_browser_actions[] = {
+    "o Open selected item", "c Open Chat", "v Change message view",
+    "d Delete selected message", "x Cancel pending send", "r Mark conversation read",
+};
 
 static const char *const *messages_actions(size_t *count)
 {
     if (messages_app.tab == MESSAGES_INSTANCES) { *count = 3; return messages_instance_actions; }
     if (messages_app.tab == MESSAGES_CONNECTIONS) { *count = 4; return messages_connection_actions; }
-    *count = 6; return messages_browser_actions;
+    if (messages_app.view == MESSAGES_CONVERSATIONS) {
+        *count = sizeof(messages_conversation_actions) / sizeof(messages_conversation_actions[0]);
+        return messages_conversation_actions;
+    }
+    *count = sizeof(messages_browser_actions) / sizeof(messages_browser_actions[0]);
+    return messages_browser_actions;
+}
+
+static bool messages_confirming(void)
+{
+    return messages_app.mode == MESSAGES_CONFIRM_REMOVE ||
+        messages_app.mode == MESSAGES_CONFIRM_DELETE ||
+        messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION ||
+        messages_app.mode == MESSAGES_CONFIRM_CANCEL;
 }
 
 static bool messages_form_has_name(void)
@@ -483,7 +504,7 @@ static void messages_render(void)
         return;
     }
     const char *help = "a Actions  ? Help  Tab tabs";
-    bool confirm = messages_app.mode == MESSAGES_CONFIRM_DELETE || messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_CANCEL;
+    const bool confirm = messages_confirming();
     solar_os_tui_viewport_t *viewport = &messages_app.menu;
     size_t count = 0;
     if (messages_app.mode == MESSAGES_BROWSE) {
@@ -503,7 +524,11 @@ static void messages_render(void)
                 else messages_provider_line(index, line, sizeof(line));
             } else if (messages_app.mode == MESSAGES_DETAIL) messages_detail_line(index, line, sizeof(line), cols);
             else if (messages_app.mode == MESSAGES_CONNECTION_DETAIL) messages_connection_line(index, line, sizeof(line));
-            else if (confirm) {
+            else if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION) {
+                if (index == 0) strlcpy(line, "Delete conversation?", sizeof(line));
+                else if (index == 1) messages_browser_line(messages_app.browser.cursor, line, sizeof(line));
+                else strlcpy(line, "Erase all local history", sizeof(line));
+            } else if (confirm) {
                 if (index == 0) strlcpy(line, messages_app.mode == MESSAGES_CONFIRM_REMOVE ? "Remove instance?" :
                     messages_app.mode == MESSAGES_CONFIRM_DELETE ? "Delete this local message?" : "Cancel this pending send?", sizeof(line));
                 else if (index == 1 && messages_app.mode == MESSAGES_CONFIRM_REMOVE) snprintf(line, sizeof(line), "%s", solar_os_messaging_provider_name(messages_app.pending_instance));
@@ -522,7 +547,10 @@ static void messages_render(void)
         help = "s Start  c Enable  x Disable";
     else if (messages_app.mode == MESSAGES_DETAIL) help = "d Delete  c Chat  Esc back";
     else if (confirm) help = "y Confirm  n/Esc cancel";
+    else if (messages_app.mode == MESSAGES_ACTIONS) help = "Enter or action key";
     else if (messages_app.mode != MESSAGES_BROWSE) help = "Up/Down  Enter select  Esc back";
+    else if (messages_app.tab == MESSAGES_BROWSER && messages_app.view == MESSAGES_CONVERSATIONS)
+        help = cols < 34 ? "d Delete  a Actions" : "d Delete  a Actions  ? Help  Tab tabs";
     solar_os_tui_write_cell(&messages_app.tui, rows - 2, 0, cols, messages_app.feedback, SOLAR_OS_TUI_ATTR_NORMAL);
     solar_os_tui_write_cell(&messages_app.tui, rows - 1, 0, cols, help, SOLAR_OS_TUI_ATTR_INVERSE);
     solar_os_tui_refresh(&messages_app.tui);
@@ -721,6 +749,12 @@ static void messages_action(solar_os_context_t *ctx, uint8_t ch)
             solar_os_conversation_id_t conversation = messages_selected_conversation();
             if (conversation) messages_result("Read", solar_os_messaging_mark_read(conversation));
             messages_refresh();
+        } else if (ch == 'd' && messages_app.view == MESSAGES_CONVERSATIONS) {
+            solar_os_conversation_id_t conversation = messages_selected_conversation();
+            if (conversation) {
+                messages_app.pending_conversation = conversation;
+                messages_mode(MESSAGES_CONFIRM_DELETE_CONVERSATION);
+            }
         } else if (ch == 'd' || ch == 'x') {
             solar_os_message_key_t key = messages_selected_key();
             if (key) {
@@ -778,28 +812,57 @@ static void messages_edit_event(solar_os_context_t *ctx, const solar_os_event_t 
 static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
 {
     bool enter = ch == '\r' || ch == '\n';
-    bool confirm = messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_DELETE || messages_app.mode == MESSAGES_CONFIRM_CANCEL;
+    const bool confirm = messages_confirming();
     if (ch == SOLAR_OS_KEY_ESCAPE || ch == SOLAR_OS_KEY_LEFT || (confirm && (ch == 'n' || ch == 'N'))) {
         solar_os_messaging_settings_clear(&messages_app.settings);
         messages_mode(MESSAGES_BROWSE); messages_refresh(); return;
     }
     if (confirm && (ch == 'y' || ch == 'Y')) {
         esp_err_t error;
-        if (messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_DELETE) {
+        if (messages_app.mode != MESSAGES_CONFIRM_CANCEL) {
+            const char *detail = "Removing local message";
+            if (messages_app.mode == MESSAGES_CONFIRM_REMOVE)
+                detail = solar_os_messaging_provider_name(messages_app.pending_instance);
+            else if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION)
+                detail = "Removing local history";
             (void)solar_os_tui_text_popup(&messages_app.tui, NULL, "Deleting...",
-                messages_app.mode == MESSAGES_CONFIRM_REMOVE ?
-                    solar_os_messaging_provider_name(messages_app.pending_instance) : "Removing local message", NULL);
+                detail, NULL);
             solar_os_tui_refresh(&messages_app.tui);
         }
         if (messages_app.mode == MESSAGES_CONFIRM_REMOVE) error = solar_os_messaging_instance_remove(messages_app.pending_instance);
         else if (messages_app.mode == MESSAGES_CONFIRM_DELETE) error = solar_os_messaging_message_delete(messages_app.pending_message);
-        else error = solar_os_messaging_cancel(messages_app.pending_message);
-        if (error == ESP_ERR_INVALID_STATE && messages_app.mode == MESSAGES_CONFIRM_DELETE)
+        else if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION) {
+            solar_os_messaging_conversation_t conversation;
+            error = solar_os_messaging_conversation_get(messages_app.pending_conversation, &conversation);
+            if (error == ESP_OK)
+                error = solar_os_messaging_conversation_remove(conversation.provider, conversation.provider_key);
+        } else error = solar_os_messaging_cancel(messages_app.pending_message);
+        if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION) {
+            if (error == ESP_OK)
+                strlcpy(messages_app.feedback, "Conversation deleted", sizeof(messages_app.feedback));
+            else if (error == ESP_ERR_INVALID_STATE)
+                strlcpy(messages_app.feedback, "Check storage and cancel pending sends", sizeof(messages_app.feedback));
+            else messages_result("Delete conversation", error);
+        } else if (error == ESP_ERR_INVALID_STATE && messages_app.mode == MESSAGES_CONFIRM_DELETE)
             strlcpy(messages_app.feedback, "Message pending; cancel its send first", sizeof(messages_app.feedback));
         else messages_result("Update", error);
         messages_mode(MESSAGES_BROWSE); messages_refresh(); return;
     }
     if (confirm) return;
+    if (messages_app.mode == MESSAGES_ACTIONS) {
+        size_t count;
+        const char *const *actions = messages_actions(&count);
+        for (size_t i = 0; i < count; i++) {
+            uint8_t action = (uint8_t)actions[i][0];
+            if (ch == action || (enter && i == messages_app.menu.cursor)) {
+                messages_mode(MESSAGES_BROWSE);
+                messages_action(ctx, action);
+                return;
+            }
+        }
+        (void)solar_os_tui_viewport_key(&messages_app.menu, ch, count, messages_rows(), false);
+        return;
+    }
     if (messages_app.mode == MESSAGES_DETAIL) {
         if (ch == 'd' || ch == 'x' || ch == 'c' || ch == 'r') {
             messages_action(ctx, ch);
@@ -831,10 +894,6 @@ static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
                 secret ? "" : messages_app.settings.data.values[messages_app.edit_field], sizeof(messages_app.edit));
             messages_app.input = (solar_os_tui_input_state_t){.cursor = strlen(messages_app.edit)};
             messages_app.mode = MESSAGES_EDIT_FIELD;
-        } else if (messages_app.mode == MESSAGES_ACTIONS) {
-            size_t count; const char *const *actions = messages_actions(&count);
-            uint8_t action = (uint8_t)actions[index][0];
-            messages_mode(MESSAGES_BROWSE); messages_action(ctx, action);
         }
         return;
     }

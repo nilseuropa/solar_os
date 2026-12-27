@@ -1,13 +1,21 @@
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "solar_os.h"
 #include "solar_os_gfx.h"
 #include "solar_os_http_client.h"
 #include "solar_os_key_codes.h"
 #include "solar_os_mjpeg.h"
+#include "solar_os_plumb.h"
+#define SOLAR_OS_PACKAGE_JOB_PLUMB 1
+#include "solar_os_storage.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui_widgets.h"
 #include "solar_os_utf8.h"
@@ -30,9 +38,13 @@ static struct solar_os_gfx canvas = {320, 240};
 static solar_os_context_t context;
 static web_line_t lines[20];
 static web_item_t items[2];
+static web_link_t links[2];
 static web_control_t controls[1];
 static int cancelled, discarded, reset_count, opened, parsed, created;
 static bool uplink_ready = true, worker_stops = true;
+static bool plumb_running;
+static unsigned plumb_calls;
+static char plumb_url[WEB_URL_MAX];
 static BaseType_t create_result = pdPASS;
 static web_event_t queued_event;
 static bool event_queued;
@@ -40,7 +52,8 @@ static solar_os_gfx_icon_t drawn_icons[3];
 static size_t icon_count;
 static solar_os_gfx_font_t current_font;
 
-size_t strlcpy(char *out, const char *in, size_t capacity)
+#if !defined(__APPLE__)
+static size_t strlcpy(char *out, const char *in, size_t capacity)
 {
     const size_t len = strlen(in);
     if (capacity > 0) {
@@ -49,6 +62,13 @@ size_t strlcpy(char *out, const char *in, size_t capacity)
         out[copied] = '\0';
     }
     return len;
+}
+#endif
+
+esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len)
+{
+    assert(arg[0] == '/');
+    return strlcpy(path, arg, path_len) < path_len ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
@@ -146,6 +166,25 @@ static int xQueueReceive(QueueHandle_t queue, web_event_t *event, unsigned wait)
     return pdPASS;
 }
 
+static bool solar_os_plumb_service_key(uint8_t key)
+{
+    return plumb_running && key == 0x10;
+}
+static int solar_os_plumb_service_dispatch(const solar_os_plumb_request_v1_t *request,
+    solar_os_plumb_result_v1_t *result)
+{
+    assert(request->focus && request->url);
+    strlcpy(plumb_url, request->url, sizeof(plumb_url));
+    ++plumb_calls;
+    *result = (solar_os_plumb_result_v1_t){.target = "web", .verdict = SOLAR_OS_PLUMB_DROPPED_BUSY};
+    return SOLAR_OS_PLUMB_ERR_FAILED;
+}
+static const char *solar_os_plumb_service_message(int status, const solar_os_plumb_result_v1_t *result)
+{
+    (void)status; (void)result;
+    return "busy";
+}
+
 #include "web_interaction.inc"
 
 static void reset(void)
@@ -157,6 +196,9 @@ static void reset(void)
     context.gfx = &canvas;
     web.lines = lines;
     web.items = items;
+    web.links = links;
+    plumb_running = false;
+    plumb_calls = 0;
     web.controls = controls;
     web.events = &queued_event;
     web.selected_item = -1;
@@ -199,6 +241,59 @@ static void done(void)
     event_queued = true;
     const solar_os_event_t tick = {.type = SOLAR_OS_EVENT_TICK};
     assert(web_event(&context, &tick));
+}
+
+static void test_local_files(void)
+{
+    reset();
+    char folder[] = "/tmp/solaros-web-XXXXXX";
+    assert(mkdtemp(folder) != NULL);
+    char path[128];
+    snprintf(path, sizeof(path), "%s/Hello #100%%.HTML", folder);
+    const uint8_t html[] = "<h1>Hello</h1>";
+    FILE *file = fopen(path, "wb");
+    assert(file != NULL);
+    assert(fwrite(html, 1, sizeof(html) - 1U, file) == sizeof(html) - 1U);
+    assert(fclose(file) == 0);
+
+    char url[WEB_URL_MAX] = "file://";
+    assert(web_url_append_encoded(url, sizeof(url), path, true));
+    assert(strstr(url, "/Hello%20%23100%25.HTML") != NULL);
+
+    uplink_ready = false;
+    key(0x0c);
+    type(url);
+    key('\r');
+    assert(strcmp(web.url, url) == 0 && web.loading && created == 1);
+    done();
+    assert(web.loaded && strstr(web.status, "File,") == web.status);
+    assert(web_reload(&context) && web.loading && created == 2);
+
+    char resource[WEB_URL_MAX];
+    assert(web_resolve_url("FILE://localhost/docs/sub/page.htm?ignored=/query#x/y",
+                           "../img/p.png", resource, sizeof(resource)));
+    assert(strcmp(resource, "FILE://localhost/docs/img/p.png") == 0);
+    assert(!web_resolve_url("https://example.org/page", url, resource, sizeof(resource)));
+    assert(!web_resolve_url(url, "//remote.invalid/p.png", resource, sizeof(resource)));
+    assert(!web_resolve_url(url, "subfolder/image.png", resource, 12));
+    assert(web_resolve_url("file:///docs/index.html", "/manual/page.htm",
+                           resource, sizeof(resource)));
+    assert(strcmp(resource, "file:///manual/page.htm") == 0);
+
+    const size_t url_len = strlen(url);
+    assert(strlcpy(url + url_len, "?ignored#anchor", sizeof(url) - url_len) < sizeof(url) - url_len);
+    uint8_t data[sizeof(html) - 1U];
+    size_t read = 0;
+    bool truncated = true;
+    assert(web_read_file(url, data, sizeof(data), &read, &truncated) == ESP_OK);
+    assert(read == sizeof(data) && !truncated && memcmp(data, html, read) == 0);
+    assert(web_read_file(url, data, 3, &read, &truncated) == ESP_OK);
+    assert(read == 3 && truncated);
+    assert(web_read_file("file:///bad%00.html", data, sizeof(data), &read, &truncated) == ESP_ERR_INVALID_ARG);
+    assert(web_read_file("file:///bad%2.html", data, sizeof(data), &read, &truncated) == ESP_ERR_INVALID_ARG);
+    assert(unlink(path) == 0);
+    assert(rmdir(folder) == 0);
+    assert(web_read_file(url, data, sizeof(data), &read, &truncated) == ESP_ERR_NOT_FOUND);
 }
 
 static void test_address(void)
@@ -408,6 +503,30 @@ static void test_zoom_and_focus(void)
     assert(strcmp(web.address, "http://old/") == 0);
 }
 
+static void test_plumb_shortcut(void)
+{
+    reset();
+    const solar_os_event_t chord = {.type = SOLAR_OS_EVENT_CHAR, .data.ch = 0x10};
+    (void)web_event(&context, &chord);
+    assert(plumb_calls == 0);
+    plumb_running = true;
+    key(0x10);
+    assert(plumb_calls == 1 && strcmp(plumb_url, web.url) == 0);
+    key(0x0c);
+    key(0x15);
+    assert(web.address_editing && web.address[0] == '\0' && plumb_calls == 1);
+    (void)web_event(&context, &chord);
+    assert(plumb_calls == 1);
+    key(SOLAR_OS_KEY_ESCAPE);
+    web.item_count = web.link_count = 1;
+    web.selected_item = 0;
+    items[0] = (web_item_t){.type = WEB_ITEM_LINK, .index = 0};
+    strlcpy(links[0].href, "/next", sizeof(links[0].href));
+    key(0x10);
+    assert(plumb_calls == 2 && !strcmp(plumb_url, "http://old/next"));
+    assert(!strcmp(web.url, plumb_url) && web.loading);
+}
+
 static void test_short_display(void)
 {
     reset();
@@ -424,11 +543,13 @@ static void test_short_display(void)
 
 int main(void)
 {
+    test_local_files();
     test_address();
     test_utf8_editing();
     test_toolbar_and_links();
     test_stop_and_history();
     test_zoom_and_focus();
     test_short_display();
+    test_plumb_shortcut();
     return 0;
 }

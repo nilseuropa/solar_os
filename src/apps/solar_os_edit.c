@@ -16,6 +16,7 @@
 #include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_utf8.h"
 #include "solar_os_tui_cells.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_storage.h"
 #include "solar_os_syntax.h"
 #include "solar_os_terminal.h"
@@ -1367,6 +1368,65 @@ static esp_err_t editor_open_file(void)
     return ESP_OK;
 }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+static void edit_apply_position(size_t value, size_t column, bool line_col)
+{
+    if (line_col && editor.mode == EDITOR_MODE_TEXT) {
+        editor.cursor = editor_index_for_line(value - 1);
+        for (size_t skipped = 1; editor.cursor < editor.len &&
+             editor.buffer[editor.cursor] != '\n' && skipped < column; skipped++) {
+            editor.cursor = solar_os_utf8_grapheme_next(editor.buffer, editor.len, editor.cursor);
+        }
+    } else if (!line_col) {
+        editor.cursor = value < editor.len ? value : editor.len;
+        if (editor.mode == EDITOR_MODE_TEXT) {
+            while (editor.cursor > 0 && editor.cursor < editor.len &&
+                   ((unsigned char)editor.buffer[editor.cursor] & 0xc0U) == 0x80U) {
+                editor.cursor--;
+            }
+        }
+    }
+}
+
+static bool edit_consume_open(solar_os_context_t *ctx)
+{
+    if (editor.dirty || editor.mode != EDITOR_MODE_TEXT) return false;
+    solar_os_plumb_workspace_t *work = solar_os_plumb_service_take_open("edit");
+    if (!work) return false;
+    size_t length = 0;
+    const char *path = solar_os_plumb_find(&work->message, "path", &length);
+    char resolved[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    if (!path || !length || length >= sizeof(resolved)) {
+        solar_os_memory_free(work);
+        editor_set_message("plumb: invalid open path");
+        return false;
+    }
+    memcpy(resolved, path, length);
+    resolved[length] = '\0';
+    const char *line = solar_os_plumb_find(&work->message, "line", NULL);
+    const char *col = solar_os_plumb_find(&work->message, "col", NULL);
+    const char *cursor = solar_os_plumb_find(&work->message, "cursor", NULL);
+    const bool have_cursor = cursor != NULL;
+    size_t offset = have_cursor ? strtoul(cursor, NULL, 10) : 0;
+    size_t row = line ? strtoul(line, NULL, 10) : 0;
+    size_t column = col ? strtoul(col, NULL, 10) : 1;
+    solar_os_memory_free(work);
+    if (solar_os_storage_resolve_path(resolved, editor.path, sizeof(editor.path)) != ESP_OK) {
+        editor_set_message("plumb: invalid path");
+        return false;
+    }
+    strlcpy(editor.display_name, resolved, sizeof(editor.display_name));
+    editor.syntax = solar_os_syntax_language_for_path(editor.path);
+    if (editor_open_file() != ESP_OK) {
+        solar_os_context_finish(ctx, 1, editor.message);
+        return true;
+    }
+    if (row) edit_apply_position(row, column, true);
+    else if (have_cursor) edit_apply_position(offset, 0, false);
+    return true;
+}
+#endif
+
 static esp_err_t edit_start(solar_os_context_t *ctx)
 {
     memset(&editor, 0, sizeof(editor));
@@ -1398,9 +1458,23 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
     }
     editor_capture_text_size();
 
-    if (argc != 2) {
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (argc == 1 && editor.mode == EDITOR_MODE_TEXT && edit_consume_open(ctx)) {
+        editor_render(ctx);
+        return ESP_OK;
+    }
+#endif
+    if (argc != 2
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+        && argc != 3
+#endif
+    ) {
         char usage[sizeof(editor.message)];
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+        snprintf(usage, sizeof(usage), "usage: %s <file> [+LINE:COL|+CURSOR]", editor_app_name());
+#else
         snprintf(usage, sizeof(usage), "usage: %s <file>", editor_app_name());
+#endif
         solar_os_context_finish(ctx, 2, usage);
         return ESP_OK;
     }
@@ -1435,6 +1509,22 @@ static esp_err_t edit_start(solar_os_context_t *ctx)
         return ESP_OK;
     }
 
+    /* Optional open position from plumb: +LINE:COL or a +CURSOR byte
+     * offset. Applied once over state restoration; afterwards normal
+     * editing resumes. */
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (argc == 3) {
+        size_t value = 0;
+        size_t column = 0;
+        const solar_os_plumb_position_kind_t position =
+            solar_os_plumb_parse_position(solar_os_context_argv(ctx, 2), &value,
+                &column);
+        if (position != SOLAR_OS_PLUMB_POSITION_NONE) {
+            edit_apply_position(value, column, position == SOLAR_OS_PLUMB_POSITION_LINE_COL);
+        }
+    }
+#endif
+
     editor_render(ctx);
     return ESP_OK;
 }
@@ -1453,6 +1543,9 @@ static void edit_stop(solar_os_context_t *ctx)
 
 static void edit_resume(solar_os_context_t *ctx)
 {
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (editor.buffer) (void)edit_consume_open(ctx);
+#endif
     editor_render(ctx);
 }
 
@@ -1702,6 +1795,39 @@ static bool editor_hex_event(solar_os_context_t *ctx, uint8_t key)
     return true;
 }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+static void editor_plumb_selection(solar_os_context_t *ctx)
+{
+    if (!editor_has_selection()) {
+        editor_set_message("plumb: select a path or URL");
+        editor_render(ctx);
+        return;
+    }
+    size_t start, end;
+    editor_selection_bounds(&start, &end);
+    char text[SOLAR_OS_PLUMB_VALUE_MAX + 1];
+    if (end - start >= sizeof(text) || memchr(editor.buffer + start, '\0', end - start)) {
+        editor_set_message("plumb: selection too long or invalid");
+        editor_render(ctx);
+        return;
+    }
+    memcpy(text, editor.buffer + start, end - start);
+    text[end - start] = '\0';
+    char cwd[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+    const char *slash = strrchr(editor.path, '/');
+    size_t length = slash ? (size_t)(slash - editor.path) : 0;
+    if (length >= sizeof(cwd)) { editor_set_message("plumb: path too long"); editor_render(ctx); return; }
+    memcpy(cwd, editor.path, length);
+    cwd[length] = '\0';
+    solar_os_plumb_request_v1_t request;
+    if (!solar_os_plumb_text_request(text, cwd, &request)) { editor_set_message("plumb: no selection"); editor_render(ctx); return; }
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_service_dispatch(&request, &result);
+    editor_set_message(solar_os_plumb_service_message(status, &result));
+    editor_render(ctx);
+}
+#endif
+
 static bool edit_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
     if (event == NULL) {
@@ -1746,6 +1872,12 @@ static bool edit_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         return editor_handle_search_input(ctx, (uint8_t)ch);
     }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (solar_os_plumb_service_key((uint8_t)ch)) {
+        editor_plumb_selection(ctx);
+        return true;
+    }
+#endif
     switch ((uint8_t)ch) {
     case SOLAR_OS_KEY_ESCAPE:
     case 0x11:
