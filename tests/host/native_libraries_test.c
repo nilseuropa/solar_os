@@ -9,6 +9,7 @@
 #include "solar_os_native_image.h"
 #include "solar_os_jobs.h"
 #include "solar_os_memory.h"
+#include "solar_os_shell_io.h"
 _Thread_local int solar_test_task_identity;
 static atomic_int allocations, images, loads, shutdowns;
 static int fail_allocation, fail_load, bad_registration, fail_shutdown, fail_reclaimer;
@@ -108,6 +109,9 @@ void solar_os_native_image_close(void *image)
     ((fake_image_t *)image)->live = false;
     atomic_fetch_sub(&images, 1); solar_os_memory_free(image);
 }
+solar_os_shell_io_t *solar_os_context_shell_io(solar_os_context_t *ctx) { (void)ctx; return NULL; }
+esp_err_t solar_os_shell_io_write_len(solar_os_shell_io_t *io, const char *text, size_t len)
+{ (void)io; (void)text; (void)len; return ESP_ERR_NOT_SUPPORTED; }
 esp_err_t solar_os_jobs_register_dynamic(const char *id, const char *summary, const solar_os_job_t *job)
 {
     if (!expected_job_name) return ESP_ERR_NOT_SUPPORTED;
