@@ -154,7 +154,8 @@ static esp_err_t close_stream(void *user)
     /* Connections that queued up meanwhile wait for the next owner; removing
      * the endpoint closes the listener and drops them. */
     close_peer(s);
-    s->failed = false;
+    /* Reject outstanding I/O until open_stream() starts the next claim. */
+    s->failed = true;
     unlock();
     return ESP_OK;
 }
