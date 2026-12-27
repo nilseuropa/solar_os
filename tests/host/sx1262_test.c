@@ -25,6 +25,7 @@ static uint8_t gfsk_bw;
 static uint8_t lora_ldro = 0xff;
 static uint8_t lora_sf, lora_length, standby_mode;
 static bool fail_packet_params;
+static bool fail_tx_abort;
 static int regulator = -1;
 static bool antenna_tx, fail_antenna;
 static unsigned antenna_calls;
@@ -75,7 +76,10 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
     assert(!asleep && !stuck_busy);
     if (tx[0] == SX1262_OP_SET_DIO3_AS_TCXO_CTRL) tcxo_commands++;
     if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 9) gfsk_bw = tx[5];
-    if (tx[0] == SX1262_OP_SET_STANDBY) standby_mode = tx[1];
+    if (tx[0] == SX1262_OP_SET_STANDBY) {
+        if (fail_tx_abort) return ESP_FAIL;
+        standby_mode = tx[1];
+    }
     if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 5) {
         lora_sf = tx[1];
         lora_ldro = tx[4];
@@ -110,7 +114,7 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
     }
     if (tx[0] == SX1262_OP_GET_IRQ_STATUS) {
         assert(len == 4);
-        rx[3] = SX1262_IRQ_TX_DONE;
+        rx[3] = fail_tx_abort ? 0 : SX1262_IRQ_TX_DONE;
     }
     return ESP_OK;
 }
@@ -234,6 +238,15 @@ int main(void)
     assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK);
     assert(rx_gain == 0x96);
 
+    /* Warm sleep loses boosted gain. A retune enters RX without rewriting it. */
+    sleep_radio(&dev);
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_STANDBY) == ESP_OK);
+    config.spreading_factor = 9;
+    assert(sx1262_configure(&dev, &config) == ESP_OK);
+    config.frequency_hz += 125000;
+    assert(sx1262_tune_rx(&dev, config.frequency_hz, &settle_ms) == ESP_OK);
+    assert(rx_gain == saved_rx_gain && dev.config.rx_gain == config.rx_gain);
+
     /* Changing only SF keeps the oscillator running and recalculates LDRO. */
     config.spreading_factor = 11;
     before = transfers;
@@ -253,6 +266,15 @@ int main(void)
     before = transfers;
     assert(sx1262_configure(&dev, &config) == ESP_OK && transfers == before + 4);
     assert(lora_sf == 7 && lora_ldro == 0 && lora_length == config.payload_length);
+
+    /* If aborting a timed-out TX fails, RX must retry standby before writing gain. */
+    fail_tx_abort = true;
+    assert(sx1262_send(&dev, &tx_packet, 1) == ESP_ERR_TIMEOUT);
+    fail_tx_abort = false;
+    assert(dev.state == SOLAR_OS_RADIO_STATE_UNKNOWN);
+    before = transfers;
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK);
+    assert(opcodes[before] == SX1262_OP_SET_STANDBY);
 
     /* A partial write leaves the old status intact but forces a full retry. */
     fail_packet_params = true;

@@ -728,6 +728,7 @@ esp_err_t sx1262_set_state(sx1262_t *dev, solar_os_radio_state_t state)
         const uint8_t param = 0x04U; /* warm start, retain config, no RTC wakeup */
         err = sx1262_transact(dev, SX1262_OP_SET_SLEEP, &param, 1, NULL, 0);
         if (err == ESP_OK) {
+            dev->config_valid = false; /* Warm sleep does not retain RxGain. */
             dev->state = SOLAR_OS_RADIO_STATE_SLEEP;
             err = sx1262_rx_enable(dev, false);
         }
@@ -919,8 +920,9 @@ esp_err_t sx1262_send(sx1262_t *dev, const solar_os_radio_packet_t *packet, uint
             }
             vTaskDelay(pdMS_TO_TICKS(SX1262_POLL_INTERVAL_MS));
         }
-        (void)sx1262_set_standby(dev, SX1262_STANDBY_RC);
-        dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
+        if (sx1262_set_standby(dev, SX1262_STANDBY_RC) != ESP_OK) {
+            dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
+        }
     }
 
     sx1262_unlock(dev);
