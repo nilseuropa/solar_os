@@ -159,8 +159,52 @@ int main(void)
     client = connect_to(port);
     assert(send(client, sent, sizeof(sent), 0) == sizeof(sent));
     assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_OK && count == sizeof(sent));
-    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    /* A client that connects while another is served waits for the next
+     * owner. One that gave up while waiting was passed over above. */
+    int waiting = connect_to(port);
+    assert(send(waiting, sent, 3, 0) == 3);
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_ERR_TIMEOUT && !count);
     close(client);
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_FAIL);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    assert(solar_os_stream_open_ex("tcp0", "next-owner", &options, &handle) == ESP_OK);
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_OK && count == 3);
+    assert(!memcmp(sent, received, 3));
+    /* A waiting client that resets its connection must not fail the next
+     * owner, who still takes the client after it. */
+    int reset = connect_to(port);
+    const struct linger abort_on_close = {.l_onoff = 1, .l_linger = 0};
+    assert(!setsockopt(reset, SOL_SOCKET, SO_LINGER, &abort_on_close, sizeof(abort_on_close)));
+    close(reset);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    close(waiting);
+    assert(solar_os_stream_open_ex("tcp0", "after-reset", &options, &handle) == ESP_OK);
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_ERR_TIMEOUT && !count);
+    waiting = connect_to(port);
+    assert(send(waiting, sent, 5, 0) == 5);
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_OK && count == 5);
+    /* A waiting client that sent data and closed still delivers that data. */
+    int departed = connect_to(port);
+    assert(send(departed, sent, 7, 0) == 7);
+    close(departed);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    close(waiting);
+    assert(solar_os_stream_open_ex("tcp0", "after-data", &options, &handle) == ESP_OK);
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_OK && count == 7);
+    assert(!memcmp(sent, received, 7));
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_FAIL);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    /* A client that closed only its sending side still receives. */
+    int receiver = connect_to(port);
+    assert(!shutdown(receiver, SHUT_WR));
+    assert(solar_os_stream_open_ex("tcp0", "sender", &options, &handle) == ESP_OK);
+    assert(solar_os_stream_write(&handle, sent, sizeof(sent), 0, &count) == ESP_OK && count == sizeof(sent));
+    assert(recv(receiver, received, sizeof(received), MSG_WAITALL) == sizeof(received));
+    assert(!memcmp(sent, received, sizeof(sent)));
+    /* Its end of file ends the session once data was exchanged. */
+    assert(solar_os_stream_read(&handle, received, sizeof(received), 0, &count) == ESP_FAIL);
+    assert(solar_os_stream_close_ex(&handle) == ESP_OK);
+    close(receiver);
     assert(solar_os_tcp_stream_remove("tcp0") == ESP_OK);
     assert(solar_os_stream_get_info("tcp0", &info) == ESP_ERR_NOT_FOUND);
     assert(solar_os_tcp_stream_remove("tcp0") == ESP_ERR_NOT_FOUND);

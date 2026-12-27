@@ -20,6 +20,7 @@ typedef struct {
     char latency_owner[SOLAR_OS_PORT_OWNER_MAX];
     int listener, peer;
     bool failed, latency_lease, outbound, connecting;
+    bool fresh; /* Accepted peer that has not exchanged a byte yet. */
     struct sockaddr_in remote;
 } tcp_stream_t;
 
@@ -52,6 +53,7 @@ static bool would_wait(void)
 static void close_peer(tcp_stream_t *s)
 {
     s->connecting = false;
+    s->fresh = false;
     if (s->peer >= 0) {
         (void)shutdown(s->peer, SHUT_RDWR);
         close(s->peer);
@@ -62,6 +64,8 @@ static void close_peer(tcp_stream_t *s)
         s->latency_lease = false;
     }
 }
+
+#define ACCEPT_SKIP_MAX 4U /* Departed peers passed over in one attempt. */
 
 /* Never replace a disconnected peer within an owner's protocol session. */
 static esp_err_t accept_peer(tcp_stream_t *s)
@@ -104,18 +108,31 @@ static esp_err_t accept_peer(tcp_stream_t *s)
             s->latency_lease = solar_os_wifi_latency_acquire(s->latency_owner) == ESP_OK;
         return ESP_OK;
     }
-    int fd = accept(s->listener, NULL, NULL);
-    if (fd < 0) return would_wait() ? ESP_ERR_TIMEOUT : ESP_FAIL;
-    int enabled = 1;
-    if (!nonblocking(fd) || setsockopt(fd, IPPROTO_TCP, TCP_NODELAY,
-            &enabled, sizeof(enabled)) < 0) {
-        close(fd);
-        s->failed = true;
-        return ESP_FAIL;
+    /* A connection that was reset while it waited is passed over. lwIP already
+     * refuses the socket option on one, so that is not the owner's failure
+     * either. End of file is left to read_stream(): the peer may have closed
+     * only its sending side and still expect data. */
+    for (unsigned skipped = 0; skipped < ACCEPT_SKIP_MAX; skipped++) {
+        int fd = accept(s->listener, NULL, NULL);
+        if (fd < 0) return would_wait() ? ESP_ERR_TIMEOUT : ESP_FAIL;
+        int enabled = 1;
+        if (!nonblocking(fd) || setsockopt(fd, IPPROTO_TCP, TCP_NODELAY,
+                &enabled, sizeof(enabled)) < 0) {
+            close(fd);
+            continue;
+        }
+        uint8_t probe;
+        const ssize_t peeked = recv(fd, &probe, 1, MSG_PEEK);
+        if (peeked < 0 && !would_wait()) {
+            close(fd);
+            continue;
+        }
+        s->peer = fd;
+        s->fresh = true;
+        s->latency_lease = solar_os_wifi_latency_acquire(s->latency_owner) == ESP_OK;
+        return ESP_OK;
     }
-    s->peer = fd;
-    s->latency_lease = solar_os_wifi_latency_acquire(s->latency_owner) == ESP_OK;
-    return ESP_OK;
+    return ESP_ERR_TIMEOUT;
 }
 
 static esp_err_t open_stream(void *user)
@@ -123,6 +140,9 @@ static esp_err_t open_stream(void *user)
     tcp_stream_t *s = user;
     lock();
     s->failed = false;
+    /* Take a waiting client now, which also clears reset ones out of the
+     * listener's queue. Outbound endpoints still connect on first I/O. */
+    if (!s->outbound) (void)accept_peer(s);
     unlock();
     return ESP_OK;
 }
@@ -131,13 +151,9 @@ static esp_err_t close_stream(void *user)
 {
     tcp_stream_t *s = user;
     lock();
+    /* Connections that queued up meanwhile wait for the next owner; removing
+     * the endpoint closes the listener and drops them. */
     close_peer(s);
-    /* Discard queued connections from the previous owner as well. */
-    for (unsigned i = 0; s->listener >= 0 && i < 4; i++) {
-        int fd = accept(s->listener, NULL, NULL);
-        if (fd < 0) break;
-        close(fd);
-    }
     s->failed = false;
     unlock();
     return ESP_OK;
@@ -152,16 +168,19 @@ static esp_err_t read_stream(void *user, uint8_t *data, size_t len,
     *read_len = 0;
     if (!len) return ESP_OK;
     lock();
-    esp_err_t err = accept_peer(s);
-    if (err == ESP_OK) {
+    esp_err_t err = ESP_ERR_TIMEOUT;
+    for (unsigned skipped = 0; skipped < ACCEPT_SKIP_MAX; skipped++) {
+        err = accept_peer(s);
+        if (err != ESP_OK) break;
         ssize_t n = recv(s->peer, data, len, 0);
-        if (n > 0) *read_len = (size_t)n;
-        else if (n < 0 && would_wait()) err = ESP_ERR_TIMEOUT;
-        else {
-            s->failed = true;
-            close_peer(s);
-            err = ESP_FAIL;
-        }
+        if (n > 0) { *read_len = (size_t)n; s->fresh = false; break; }
+        err = ESP_ERR_TIMEOUT;
+        if (n < 0 && would_wait()) break;
+        /* The owner has exchanged nothing with this peer, so its departure is
+         * not a session failure: take the next one. */
+        const bool departed = s->fresh;
+        close_peer(s);
+        if (!departed) { s->failed = true; err = ESP_FAIL; break; }
     }
     unlock();
     return err;
@@ -182,7 +201,7 @@ static esp_err_t write_stream(void *user, const uint8_t *data, size_t len, size_
         flags |= MSG_NOSIGNAL;
 #endif
         ssize_t n = send(s->peer, data, len, flags);
-        if (n > 0) *written = (size_t)n;
+        if (n > 0) { *written = (size_t)n; s->fresh = false; }
         else if (!(n < 0 && would_wait())) {
             s->failed = true;
             close_peer(s);
