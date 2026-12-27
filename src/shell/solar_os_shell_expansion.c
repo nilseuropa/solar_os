@@ -42,7 +42,7 @@
 static const char * const expansion_subcommands[] = {
     "status", "layout", "scan", "drivers", "devices", "bus", "attach", "detach", "export",
 };
-static const char * const expansion_bus_subcommands[] = {"create", "attach", "detach", "remove"};
+static const char * const expansion_bus_subcommands[] = {"create", "attach", "detach", "remove", "xfer"};
 
 static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
 {
@@ -2263,7 +2263,7 @@ static void expansion_print_hex(solar_os_shell_io_t *term, const uint8_t *data, 
 static void expansion_cmd_bus_xfer(solar_os_shell_io_t *term, int argc, char **argv)
 {
     if (argc < 5) {
-        solar_os_shell_diag_missing(term, "expansion bus xfer", "<addr>",
+        solar_os_shell_diag_missing(term, "expansion bus xfer", argc < 4 ? "<i2c-bus>" : "<addr>",
                                     "expansion bus xfer <i2c-bus> <addr> [w <hex>] [d <ms>] [r <count>] ...");
         return;
     }
@@ -2406,7 +2406,7 @@ static void expansion_cmd_bus(solar_os_shell_io_t *term, int argc, char **argv)
         solar_os_shell_io_printf(term, "attached bus %s\n", argv[3]);
         return;
     }
-    if (strcmp(argv[2], "xfer") == 0) {
+    if (argc >= 3 && strcmp(argv[2], "xfer") == 0) {
         expansion_cmd_bus_xfer(term, argc, argv);
         return;
     }
@@ -2450,13 +2450,13 @@ static void expansion_cmd_bus(solar_os_shell_io_t *term, int argc, char **argv)
     }
     if (argc < 3) {
         solar_os_shell_diag_missing(term, "expansion bus", "subcommand",
-                                    "expansion bus <create|attach|detach|remove> ...");
+                                    "expansion bus <create|attach|detach|remove|xfer> ...");
     } else {
         const char *suggestion = solar_os_shell_suggest(argv[2], expansion_bus_subcommands,
                                                         sizeof(expansion_bus_subcommands) /
                                                             sizeof(expansion_bus_subcommands[0]));
         solar_os_shell_diag_unknown(term, "expansion bus", "subcommand", argv[2], suggestion,
-                                    "expansion bus <create|attach|detach|remove> ...");
+                                    "expansion bus <create|attach|detach|remove|xfer> ...");
     }
 }
 
