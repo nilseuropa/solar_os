@@ -60,6 +60,10 @@ static esp_err_t i2c_bus_device(i2c_master_bus_handle_t handle,
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
         .device_address = address,
         .scl_speed_hz = speed_hz,
+        /* Hynitron touch controllers clock-stretch for well over the driver
+         * default while preparing reads; the Arduino driver all reference
+         * firmwares use tolerates far longer stretches. */
+        .scl_wait_us = 50000,
     };
 
     return i2c_master_bus_add_device(handle, &dev_config, dev_handle);
@@ -392,6 +396,22 @@ esp_err_t i2c_bus_transmit(uint8_t address, const uint8_t *data, size_t len)
     return i2c_bus_transmit_impl(NULL, 0, address, data, len, true);
 }
 
+esp_err_t i2c_bus_transmit_locked(uint8_t address, const uint8_t *data, size_t len)
+{
+    if (address > 0x7fU || data == NULL || len == 0) return ESP_ERR_INVALID_ARG;
+    if (bus_handle == NULL) return ESP_ERR_INVALID_STATE;
+    i2c_master_dev_handle_t dev_handle;
+    esp_err_t ret = i2c_bus_device(bus_handle, active_config.speed_hz, address, &dev_handle);
+    if (ret == ESP_OK) {
+        ret = i2c_master_transmit(dev_handle, data, len, I2C_XFER_TIMEOUT_MS);
+        const esp_err_t rm_ret = i2c_master_bus_rm_device(dev_handle);
+        if (ret == ESP_OK) {
+            ret = rm_ret;
+        }
+    }
+    return ret;
+}
+
 esp_err_t i2c_bus_transmit_handle(i2c_master_bus_handle_t handle,
                                   uint32_t speed_hz,
                                   uint8_t address,
@@ -445,6 +465,22 @@ static esp_err_t i2c_bus_receive_impl(i2c_master_bus_handle_t handle,
 esp_err_t i2c_bus_receive(uint8_t address, uint8_t *data, size_t len)
 {
     return i2c_bus_receive_impl(NULL, 0, address, data, len, true);
+}
+
+esp_err_t i2c_bus_receive_locked(uint8_t address, uint8_t *data, size_t len)
+{
+    if (address > 0x7fU || data == NULL || len == 0) return ESP_ERR_INVALID_ARG;
+    if (bus_handle == NULL) return ESP_ERR_INVALID_STATE;
+    i2c_master_dev_handle_t dev_handle;
+    esp_err_t ret = i2c_bus_device(bus_handle, active_config.speed_hz, address, &dev_handle);
+    if (ret == ESP_OK) {
+        ret = i2c_master_receive(dev_handle, data, len, I2C_XFER_TIMEOUT_MS);
+        const esp_err_t rm_ret = i2c_master_bus_rm_device(dev_handle);
+        if (ret == ESP_OK) {
+            ret = rm_ret;
+        }
+    }
+    return ret;
 }
 
 esp_err_t i2c_bus_receive_handle(i2c_master_bus_handle_t handle,
