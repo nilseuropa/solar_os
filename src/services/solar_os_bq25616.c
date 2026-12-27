@@ -11,6 +11,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "solar_os_charger.h"
+#include "solar_os_sync.h"
 
 /* TI BQ25616 charger, SLUSC89.
  *
@@ -58,6 +59,9 @@ typedef struct {
 
 static const char *TAG = "bq25616";
 static EXT_RAM_BSS_ATTR bq25616_device_t devices[BQ25616_DEVICE_MAX];
+/* Held for a whole attach or detach, so that two of them never pick, fill or
+ * clear the same slot. Callbacks use the per-device mutex instead. */
+static EXT_RAM_BSS_ATTR solar_os_lifecycle_t lifecycle;
 
 /* Charge current and voltage follow the board's ISET and VSET networks, so the
  * charger service advertises zero-width ranges: the setters below reject every
@@ -217,12 +221,11 @@ static esp_err_t configure_input_pin(int pin)
     return gpio_config(&config);
 }
 
-esp_err_t solar_os_bq25616_attach(
+static esp_err_t attach_locked(
     const char *name,
     const solar_os_expansion_binding_t *bindings,
     size_t binding_count)
 {
-    if (name == NULL || name[0] == '\0') return ESP_ERR_INVALID_ARG;
     bq25616_device_t *device = NULL;
     for (size_t i = 0; i < BQ25616_DEVICE_MAX; i++) {
         if (devices[i].active && strcmp(devices[i].name, name) == 0)
@@ -263,6 +266,8 @@ esp_err_t solar_os_bq25616_attach(
         return ret;
     }
     device->enabled = true;
+    /* Registration publishes the callbacks, so the device must be ready. */
+    device->active = true;
 
     const solar_os_charger_registration_t registration = {
         .name = name,
@@ -278,15 +283,25 @@ esp_err_t solar_os_bq25616_attach(
         memset(device, 0, sizeof(*device));
         return ret;
     }
-    device->active = true;
     ESP_LOGI(TAG, "%s attached: CE GPIO%d level %d, power GPIO%d",
              name, device->enable_pin, device->enable_level, device->power_pin);
     return ESP_OK;
 }
 
-esp_err_t solar_os_bq25616_detach(const char *name)
+esp_err_t solar_os_bq25616_attach(
+    const char *name,
+    const solar_os_expansion_binding_t *bindings,
+    size_t binding_count)
 {
-    if (name == NULL) return ESP_ERR_INVALID_ARG;
+    if (name == NULL || name[0] == '\0') return ESP_ERR_INVALID_ARG;
+    if (!solar_os_lifecycle_enter(&lifecycle)) return ESP_ERR_NO_MEM;
+    const esp_err_t ret = attach_locked(name, bindings, binding_count);
+    solar_os_lifecycle_leave(&lifecycle);
+    return ret;
+}
+
+static esp_err_t detach_locked(const char *name)
+{
     for (size_t i = 0; i < BQ25616_DEVICE_MAX; i++) {
         bq25616_device_t *device = &devices[i];
         if (!device->active || strcmp(device->name, name) != 0) continue;
@@ -300,4 +315,13 @@ esp_err_t solar_os_bq25616_detach(const char *name)
         return ESP_OK;
     }
     return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t solar_os_bq25616_detach(const char *name)
+{
+    if (name == NULL) return ESP_ERR_INVALID_ARG;
+    if (!solar_os_lifecycle_enter(&lifecycle)) return ESP_ERR_NO_MEM;
+    const esp_err_t ret = detach_locked(name);
+    solar_os_lifecycle_leave(&lifecycle);
+    return ret;
 }

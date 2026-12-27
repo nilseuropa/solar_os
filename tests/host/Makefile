@@ -1288,6 +1288,15 @@ bq25616_service_test: bq25616_service_test.c $(ROOT)/src/services/solar_os_bq256
 		$(ROOT)/src/services/solar_os_bq25616.c -o $@
 all: bq25616_service_test
 
+TARGETS += bq25616_attach_race_test
+
+bq25616_attach_race_test: bq25616_attach_race_test.c $(ROOT)/src/services/solar_os_bq25616.c \
+		$(ROOT)/src/services/solar_os_bq25616.h $(ROOT)/src/services/solar_os_charger.c \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) -pthread -o $@
+all: bq25616_attach_race_test
+
 TARGETS += charger_command_test
 charger_command_test: charger_command_test.c $(ROOT)/src/shell/solar_os_shell_charger.c \
 		$(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
@@ -1909,6 +1918,7 @@ test: $(TARGETS)
 	./charger_service_test
 	./bq27220_test
 	./bq25616_service_test
+	./bq25616_attach_race_test
 	./sticky_power_wiring_test
 	./qmi8658_test
 	./drv2605_test
