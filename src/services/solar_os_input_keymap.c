@@ -239,10 +239,10 @@ esp_err_t solar_os_input_keymap_process(solar_os_input_keymap_handle_t handle,
         uint8_t modifiers = t.modifiers;
         const uint8_t composed = solar_os_input_composition_apply(key);
         if (composed != key) {
-            /* A board chord consumed its Alt: the composed key must not
-             * re-enter the Alt paths (desktop shortcut capture, ALT_PREFIX
-             * emission) nor advertise the pre-chord usage to guests. */
-            modifiers &= (uint8_t)~SOLAR_OS_INPUT_MOD_ALT;
+            /* The board chord replaces the original key and its modifiers,
+             * as on the T-Deck Plus keyboard. A shifted page chord must not
+             * extend an editor's selection or re-enter the Alt paths. */
+            modifiers = 0U;
             usage = SOLAR_OS_INPUT_USAGE_NONE;
         }
         key = composed;

@@ -274,6 +274,60 @@ int main(void) {
         # Alt+<letter> menu verbs for everything except h/j/k/l.
         self.assertIn("SOLAR_OS_INPUT_MOD_LEFT_ALT", chords)
 
+    def test_tdeck_max_keyboard_navigation_chords(self):
+        from tests.test_foreground_presenter import production_functions
+        from tests.test_shutdown_policy import run_c
+        for model in ("t_deck_max", "t_deck_plus"):
+            board = load_board_manifest(ROOT / "boards/manifests" / f"{model}.toml",
+                                        ROOT / "boards/manifests")
+            chords = board["defines"]["SOLAR_OS_BOARD_INPUT_CHORDS"]
+            source = r'''
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "solar_os_keys.h"
+#include "solar_os_input_types_v1.h"
+typedef struct { uint8_t modifiers, input_key, output_key; } solar_os_input_chord_t;
+'''
+            source += f"#define SOLAR_OS_BOARD_INPUT_CHORDS {chords}\n"
+            source += "static const solar_os_input_chord_t board_chords[] = SOLAR_OS_BOARD_INPUT_CHORDS;\n"
+            source += production_functions(
+                (ROOT / "src/services/solar_os_input_composition.c").read_text(),
+                ("solar_os_input_composition_apply_with_modifiers",))
+            source += r'''
+int main(void) {
+    const uint8_t alt = SOLAR_OS_INPUT_MOD_LEFT_ALT;
+    const uint8_t page = alt | SOLAR_OS_INPUT_MOD_LEFT_SHIFT;
+'''
+            if model == "t_deck_max":
+                source += r'''
+    assert(solar_os_input_composition_apply_with_modifiers('h', alt) == SOLAR_OS_KEY_LEFT);
+    assert(solar_os_input_composition_apply_with_modifiers('j', alt) == SOLAR_OS_KEY_DOWN);
+    assert(solar_os_input_composition_apply_with_modifiers('k', alt) == SOLAR_OS_KEY_UP);
+    assert(solar_os_input_composition_apply_with_modifiers('l', alt) == SOLAR_OS_KEY_RIGHT);
+    assert(solar_os_input_composition_apply_with_modifiers('K', page) == SOLAR_OS_KEY_PAGE_UP);
+    assert(solar_os_input_composition_apply_with_modifiers('J', page) == SOLAR_OS_KEY_PAGE_DOWN);
+    assert(solar_os_input_composition_apply_with_modifiers('k', page) == SOLAR_OS_KEY_PAGE_UP);
+    assert(solar_os_input_composition_apply_with_modifiers('j', page) == SOLAR_OS_KEY_PAGE_DOWN);
+'''
+            else:
+                source += r'''
+    assert(solar_os_input_composition_apply_with_modifiers('h', alt) == 'h');
+    assert(solar_os_input_composition_apply_with_modifiers('j', alt) == 'j');
+    assert(solar_os_input_composition_apply_with_modifiers('k', alt) == 'k');
+    assert(solar_os_input_composition_apply_with_modifiers('l', alt) == 'l');
+    assert(solar_os_input_composition_apply_with_modifiers('K', page) == 'K');
+    assert(solar_os_input_composition_apply_with_modifiers('J', page) == 'J');
+    assert(solar_os_input_composition_apply_with_modifiers(SOLAR_OS_KEY_UP, alt) == SOLAR_OS_KEY_PAGE_UP);
+    assert(solar_os_input_composition_apply_with_modifiers(SOLAR_OS_KEY_DOWN, alt) == SOLAR_OS_KEY_PAGE_DOWN);
+'''
+            source += r'''
+    assert(solar_os_input_composition_apply_with_modifiers('h', 0) == 'h');
+    return 0;
+}
+'''
+            run_c(source, "-I", str(ROOT / "src/services"))
+
     def test_a7682e_power_supply_and_key_pulse(self):
         from tests.test_shutdown_policy import function, run_c
         source = r'''
