@@ -23,6 +23,8 @@ static uint8_t rx_gain = 0x94;
 static bool fail_gain;
 static uint8_t gfsk_bw;
 static uint8_t lora_ldro = 0xff;
+static uint8_t lora_sf, lora_length, standby_mode;
+static bool fail_packet_params;
 static int regulator = -1;
 static bool antenna_tx, fail_antenna;
 static unsigned antenna_calls;
@@ -73,7 +75,15 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
     assert(!asleep && !stuck_busy);
     if (tx[0] == SX1262_OP_SET_DIO3_AS_TCXO_CTRL) tcxo_commands++;
     if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 9) gfsk_bw = tx[5];
-    if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 5) lora_ldro = tx[4];
+    if (tx[0] == SX1262_OP_SET_STANDBY) standby_mode = tx[1];
+    if (tx[0] == SX1262_OP_SET_MODULATION_PARAMS && len == 5) {
+        lora_sf = tx[1];
+        lora_ldro = tx[4];
+    }
+    if (tx[0] == SX1262_OP_SET_PACKET_PARAMS && len == 7) {
+        if (fail_packet_params) return ESP_FAIL;
+        lora_length = tx[4];
+    }
     if (tx[0] == SX1262_OP_SET_REGULATOR_MODE) { assert(len == 2); regulator = tx[1]; }
     if (tx[0] == SX1262_OP_GET_RSSI_INST) {
         assert(len == 3 && tx[1] == 0 && tx[2] == 0);
@@ -223,6 +233,40 @@ int main(void)
     fail_gain = false;
     assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK);
     assert(rx_gain == 0x96);
+
+    /* Changing only SF keeps the oscillator running and recalculates LDRO. */
+    config.spreading_factor = 11;
+    before = transfers;
+    assert(sx1262_configure(&dev, &config) == ESP_OK);
+    assert(dev.state == SOLAR_OS_RADIO_STATE_STANDBY && standby_mode == SX1262_STANDBY_XOSC);
+    assert(transfers == before + 4 && opcodes[before] == SX1262_OP_SET_STANDBY);
+    assert(opcodes[before + 1] == SX1262_OP_SET_MODULATION_PARAMS && lora_sf == 11 && lora_ldro == 1);
+    assert(opcodes[before + 2] == SX1262_OP_SET_PACKET_PARAMS);
+    assert(opcodes[before + 3] == SX1262_OP_CLEAR_IRQ_STATUS);
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK);
+    assert(standby_mode == SX1262_STANDBY_XOSC && rx_gain == saved_rx_gain);
+
+    /* TX programmed a short packet. Restore the receive length on the way back. */
+    const solar_os_radio_packet_t tx_packet = {.len = 1, .data = {0x42}};
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_OK && lora_length == 1);
+    config.spreading_factor = 7;
+    before = transfers;
+    assert(sx1262_configure(&dev, &config) == ESP_OK && transfers == before + 4);
+    assert(lora_sf == 7 && lora_ldro == 0 && lora_length == config.payload_length);
+
+    /* A partial write leaves the old status intact but forces a full retry. */
+    fail_packet_params = true;
+    config.spreading_factor = 9;
+    assert(sx1262_configure(&dev, &config) == ESP_FAIL && dev.config.spreading_factor == 7);
+    fail_packet_params = false;
+    const unsigned calibrations = tcxo_commands;
+    assert(sx1262_configure(&dev, &config) == ESP_OK && tcxo_commands == calibrations + 1);
+    config.spreading_factor = 11;
+    config.low_data_rate = SOLAR_OS_RADIO_LOW_DATA_RATE_OFF;
+    assert(sx1262_configure(&dev, &config) == ESP_OK && tcxo_commands == calibrations + 2);
+    assert(lora_ldro == 0);
+    config.low_data_rate = SOLAR_OS_RADIO_LOW_DATA_RATE_AUTO;
+
     /* Low-data-rate optimize is on wherever a LoRa symbol lasts longer than
      * 16 ms, as the other LoRa drivers and LoRa peers decide it. */
     static const struct { uint8_t sf; uint32_t bw_hz; uint8_t ldro; } ldro_cases[] = {
@@ -255,7 +299,6 @@ int main(void)
     /* A fast band scan can start directly after transmitting in standby. */
     dev.set_antenna_tx = set_antenna;
     dev.antenna_ctx = &antenna_tx;
-    const solar_os_radio_packet_t tx_packet = {.len = 1, .data = {0x42}};
     assert(sx1262_send(&dev, &tx_packet, 100) == ESP_OK);
     assert(antenna_tx && antenna_calls == 1 && dev.state == SOLAR_OS_RADIO_STATE_STANDBY);
     const uint32_t scan_frequency = dev.config.frequency_hz + 125000U;
