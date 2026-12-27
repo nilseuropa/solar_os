@@ -3401,15 +3401,19 @@ review = "f47b24822dd9d80a177853f6864493c5d9a8634ed72ca3b1e9b8f7ea4b9e2f7c"
 
 [internal.solar_os_buses_init]
 reason = "The bus registry installs board wiring and rolls back reserved resources on initialization failure. Bus discovery and transfers ensure initialization."
-review = "a64a1977e17c8e095878593e145c645c41bbf513ec0937ca573f11f063a40ede"
+review = "76bd877fe34f6a8d887a8a1ec755fe6469259bfa587dac04399db6450152fd84"
 
 [internal.solar_os_bus_release_owner]
 reason = "Expansion rollback retires all leases owned by one of its device instances. Portable clients close their own bus handles."
-review = "0e76d3585dbfdd7145635389f994479f385b626a86c30ad6f045143d685a10b8"
+review = "3ac752944ac14b1e818004e9a9d674cd70ed63b130f4c6d28a40aeb65a70b551"
+
+[internal.solar_os_bus_i2c_with_device]
+reason = "Built-in chip drivers run timing-sensitive command sequences with a native ESP-IDF device handle under the named bus lease and controller lock. Portable clients use the public bus transfer operations."
+review = "aa1cf90e561a12bc7db11495bfe24ad7dc2a835479a9078aff03b8ed0799f85a"
 
 [internal.solar_os_bus_i2c_get_handle]
 reason = "The built-in camera and codec drivers borrow the native ESP-IDF I2C object for their vendor libraries. Portable drivers use the public bus configuration and transfer operations."
-review = "1ee13ea0597663e579e78ceb8c0815050d24c33ca38497a47fcdb0aa6435aa2f"
+review = "374fafb78d2764365796101dff6985e5c41205b24d85eb47ec3524daa11b75e3"
 
 [internal.solar_os_credentials_init]
 reason = "Boot or a built-in provider initializes the credential cache and loads persisted records before serving requests."

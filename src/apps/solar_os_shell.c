@@ -1169,7 +1169,7 @@ static const char * const expansion_subcommands[] = {
     "attach",
     "detach",
 };
-static const char * const expansion_bus_subcommands[] = {"create", "attach", "detach", "remove"};
+static const char * const expansion_bus_subcommands[] = {"create", "attach", "detach", "remove", "xfer"};
 #if SOLAR_OS_PACKAGE_JOB_MIDI
 static const char * const midi_subcommands[] = {
     "status", "monitor", "note-on", "note-off", "cc", "program", "send",
@@ -2793,6 +2793,7 @@ static const char * const path_expansion_bus_create[] = {"expansion", "bus", "cr
 static const char * const path_expansion_bus_attach[] = {"expansion", "bus", "attach"};
 static const char * const path_expansion_bus_detach[] = {"expansion", "bus", "detach"};
 static const char * const path_expansion_bus_remove[] = {"expansion", "bus", "remove"};
+static const char * const path_expansion_bus_xfer[] = {"expansion", "bus", "xfer"};
 static const char * const path_expansion_attach[] = {"expansion", "attach"};
 static const char * const path_expansion_detach[] = {"expansion", "detach"};
 static const char * const path_expansion_export[] = {"expansion", "export"};
@@ -4163,6 +4164,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_BUSES(path_expansion_bus_attach),
     SHELL_COMPLETION_BUSES(path_expansion_bus_detach),
     SHELL_COMPLETION_BUSES(path_expansion_bus_remove),
+    SHELL_COMPLETION_BUSES(path_expansion_bus_xfer),
     SHELL_COMPLETION_EXPANSION_DRIVERS(path_expansion_attach),
     SHELL_COMPLETION_EXPANSION_DEVICES(path_expansion_detach),
     SHELL_COMPLETION_PATH(path_expansion_export, false),
