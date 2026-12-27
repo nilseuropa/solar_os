@@ -9,7 +9,8 @@
 #include "solar_os_board.h"
 
 #define I2C_XFER_TIMEOUT_MS 100
-#define I2C_DEFAULT_SCL_WAIT_US 50000U
+/* Zero preserves the SDK's default on each controller. */
+#define I2C_DEFAULT_SCL_WAIT_US 0U
 
 static const char *TAG = "i2c_bus";
 

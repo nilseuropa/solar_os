@@ -246,6 +246,7 @@ static void test_board_controllers(void)
     assert(solar_os_bus_i2c_set_speed("i2c0", 400000) == ESP_OK);
     uint8_t data = 1;
     assert(i2c_bus_transmit(0x6c, &data, 1) == ESP_OK && last_speed == 400000);
+    assert(last_scl_wait_us == 0);
     assert(solar_os_bus_detach("i2c0") == ESP_OK);
     assert(i2c_bus_get_handle() == NULL && pin_resets == 2 && deletes == 1);
     assert(solar_os_bus_i2c_probe("i2c1", 0x51) == ESP_OK && last_port == 1);
