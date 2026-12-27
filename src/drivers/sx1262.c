@@ -472,16 +472,9 @@ static void sx1262_image_calibration_bytes(uint32_t freq_hz, uint8_t *freq1, uin
 
 static esp_err_t sx1262_set_lora_sync_word(sx1262_t *dev, uint8_t sync_word)
 {
-    /* SX126x stores the LoRa sync word split across two nibble-mapped
-     * registers rather than as a plain byte. 0x34 selects the LoRaWAN
-     * "public" mapping; anything else (0x12 by convention, used by the
-     * built-in meshcore/lora profiles here) selects the "private" mapping. */
-    uint8_t msb, lsb;
-    if (sync_word == 0x34U) {
-        msb = 0x34U; lsb = 0x44U;
-    } else {
-        msb = 0x14U; lsb = 0x24U;
-    }
+    /* Each register carries one sync nibble above the control bits (0x4). */
+    const uint8_t msb = (sync_word & 0xF0U) | 0x04U;
+    const uint8_t lsb = ((sync_word & 0x0FU) << 4) | 0x04U;
     esp_err_t err = sx1262_write_register(dev, SX1262_REG_LORA_SYNC_WORD_MSB, &msb, 1);
     if (err != ESP_OK) {
         return err;
