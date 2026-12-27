@@ -54,16 +54,17 @@ for setup.
 Use `git` to version text files and scripts, review diffs, create branches,
 and synchronize small projects with GitHub, Bitbucket or another Git server.
 Public repositories can be cloned over HTTPS without signing in; authenticated
-fetch and push use the device's SSH key. Git is included in the full flavor on
-boards with Wi-Fi and PSRAM. See [Git version control](doc/manual/git.md) for
-setup and workflows.
+fetch and push use the device's SSH key. Install Git with `pkg install git` on
+supported ESP32-S3 boards with Wi-Fi and PSRAM. A custom build can enable the
+`git` firmware group. See [Git version control](doc/manual/git.md) for setup
+and workflows.
 
 ## C development on the device
 
-The `full` flavor includes the `cc` command and TinyCC compiler on ESP32-S3
+Install the `cc` command and TinyCC compiler with `pkg install cc` on ESP32-S3
 boards with PSRAM. Compile a source file with `cc hello.c -o hello.elf`, then
-run it with `load hello.elf`. Other builds can enable the `cc` firmware group
-or install it with `pkg install cc`. See
+run it with `load hello.elf`. A custom build can enable the `cc` firmware group.
+See
 [C development](doc/manual/c.md)
 for a complete example, project builds, and SDK browsing.
 

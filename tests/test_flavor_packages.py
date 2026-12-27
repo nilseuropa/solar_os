@@ -1,6 +1,7 @@
 import importlib.util
 from pathlib import Path
 import sys
+import tempfile
 import tomllib
 import unittest
 
@@ -30,6 +31,12 @@ class FlavorPackagesTest(unittest.TestCase):
 
     def test_git_requires_wifi_and_psram(self):
         _, _, groups, packages = self.resolve("full")
+        self.assertFalse(packages["app_git"])
+        self.assertNotIn("solaros_git", generate_flavor_config.collect_requires(self.catalog, groups, packages))
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "git.toml"
+            path.write_text("[groups]\ngit = true\n")
+            _, _, groups, packages = generate_flavor_config.load_flavor(path, self.catalog)
         self.assertTrue(packages["app_git"])
         for capabilities in ({"wifi", "psram"}, {"wifi"}, {"psram"}, set()):
             with self.subTest(capabilities=capabilities):

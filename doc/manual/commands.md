@@ -302,7 +302,7 @@ job for periodic polling.
 | `pkg` | `pkg remove <module>` | Remove an installed native module. |
 | `pkg` | `pkg unload <module>` | Unload an unused library, stopped job, or detached driver while keeping its installed file. |
 | `load` | `load <file.elf> [args...]` | Validate, relocate, run, and unload one native ELF module from storage. |
-| `cc` | `cc [--help]`; `cc <source.c> [more.c ...] [-I directory] [-o output.elf]`; `cc build [cc.toml]`; `cc sdk list\|show HEADER\|export NEW_DIRECTORY` | Compile native C applications and browse SDK headers. Included in `full` on ESP32-S3 boards with PSRAM; other builds can enable the `cc` group or install `cc`. Bare `cc` and `cc --help` display usage successfully. See [C development](c.md). |
+| `cc` | `cc [--help]`; `cc <source.c> [more.c ...] [-I directory] [-o output.elf]`; `cc build [cc.toml]`; `cc sdk list\|show HEADER\|export NEW_DIRECTORY` | Compile native C applications and browse SDK headers. Install with `pkg install cc` on ESP32-S3 boards with PSRAM or enable the `cc` group in custom firmware. Bare `cc` and `cc --help` display usage successfully. See [C development](c.md). |
 | `board` | `board` | Print board ID, name, and capabilities. |
 | `identity` | `identity [status]` | Show the configured user and hostname. |
 | `identity` | `identity user <name>` | Save the SolarOS user and default SSH/SCP username in NVS. |
@@ -1294,7 +1294,7 @@ netscan wintermute 22
 | `sshkey` | `sshkey gen [-f] [2048\|3072\|4096]` | Generate `/.ssh/id_rsa` and `/.ssh/id_rsa.pub` (default: RSA-3072). |
 | `sshkey` | `sshkey pub` | Print the default public key. |
 | `sshkey` | `sshkey rm` | Remove the default key pair. |
-| `git` | `git help` | Version projects locally, over SSH or anonymous HTTPS. See [Git](git.md). |
+| `git` | `git help` | Version projects locally, over SSH or anonymous HTTPS. Install with `pkg install git`. See [Git](git.md). |
 
 OTA resolves the artifact for the compiled board and target flavor from the
 configured release index, verifies the signed index, verifies firmware SHA-256,

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Git and the C compiler are available as installable native modules. The
+  `full` flavor omits both by default to recover app-partition space. Custom
+  flavors can enable the `git` and `cc` groups.
 - Plumb is an opt-in background job with disk-based route configuration and
   Ctrl+P application shortcuts. It routes files and URLs on demand through
   the existing session service, bounds request memory, and releases job-owned

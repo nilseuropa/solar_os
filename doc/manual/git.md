@@ -5,13 +5,14 @@ section = "network"
 summary = "Version small projects locally and synchronize Git repositories over SSH or anonymous HTTPS"
 aliases = ["version-control"]
 keywords = "git clone branch diff commit pull push fetch github bitbucket ssh https"
-packages_any = ["app_git"]
+packages_any = []
 +++
 # Git version control
 
 Use `git` to version text files, Python scripts, Lua applications and other small
-projects on device storage. Git is included in the full flavor on boards with
-Wi-Fi and PSRAM. Local commands work offline, and repositories use the standard
+projects on device storage. Install Git on compatible ESP32-S3 boards with
+Wi-Fi and PSRAM using `pkg install git`. Custom firmware can also enable the
+`git` group to compile the command into the image. Local commands work offline, and repositories use the standard
 `.git` format supported by desktop Git. Commands work in display and port shells.
 
 ## Clone a public project

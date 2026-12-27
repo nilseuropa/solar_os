@@ -52,9 +52,9 @@ component also satisfies an exact dependency. Close or unload active modules
 before replacing them.
 
 For ESP32-S3 boards with PSRAM, the optional `cc` firmware group includes the C
-command and TinyCC provider in the image. The `full` flavor enables it by
-default on supported boards. Other flavors can enable `cc = true` under
-`[groups]`; set it to `false` in a custom flavor to omit it. The built-in command
+command and TinyCC provider in the image. Custom flavors can enable `cc = true`
+under `[groups]`. Install the compiler on the standard `full` flavor using
+`pkg install cc`. The built-in command
 needs no installed compiler ELFs and supports the same projects, SDK headers and
 limits as the external packages. Code stays in firmware flash; private compiler
 state is placed in PSRAM when external BSS is enabled. The compiler heap and

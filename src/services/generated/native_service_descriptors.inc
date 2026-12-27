@@ -32,6 +32,7 @@
 {"fs", 1U, 0U},
 {"plumb", 1U, 0U},
 {"storage.volumes", 1U, 0U},
+{"fs.io", 1U, 0U},
 {"settings.blob", 1U, 0U},
 {"osc", 1U, 0U},
 {"net", 1U, 0U},

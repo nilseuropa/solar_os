@@ -53,6 +53,7 @@
 #include "solar_os_native_espnow_abi.h"
 #include "solar_os_native_expansion_abi.h"
 #include "solar_os_native_expr_abi.h"
+#include "solar_os_native_file_io_abi.h"
 #include "solar_os_native_font_packs_abi.h"
 #include "solar_os_native_fs_abi.h"
 #include "solar_os_native_gateway_abi.h"

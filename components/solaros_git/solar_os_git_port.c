@@ -3,20 +3,27 @@
 #include "process.h"
 #include "str.h"
 #include "util.h"
+#ifdef SOLAR_OS_GIT_NATIVE
+#include "git_native.h"
+#else
 #include "esp_random.h"
+#endif
 #include "git2/config.h"
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(SOLAR_OS_GIT_NATIVE)
 #include "zutil.h"
 #endif
 #include <pwd.h>
 #include <utime.h>
+#ifdef SOLAR_OS_GIT_NATIVE
+int utime(const char *path, const struct utimbuf *times);
+#endif
 
 #undef rename
 
 void *solar_os_git_workspace_alloc(size_t size) { return git__malloc(size); }
 void solar_os_git_workspace_release(uint32_t **workspace) { git__free(*workspace); }
 
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(SOLAR_OS_GIT_NATIVE)
 voidpf ZLIB_INTERNAL zcalloc(voidpf opaque, unsigned items, unsigned size)
 {
     (void)opaque;
@@ -137,8 +144,12 @@ int solar_os_git_futimes(int fd, const struct timeval times[2])
 
 int solar_os_git_getentropy(void *data, size_t len)
 {
+#ifdef SOLAR_OS_GIT_NATIVE
+    return solar_os_git_native_getentropy(data, len);
+#else
     esp_fill_random(data, len);
     return 0;
+#endif
 }
 
 int solar_os_git_getpwuid_r(uid_t uid, struct passwd *pwd, char *buf,

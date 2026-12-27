@@ -28,7 +28,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [camera command](commands.hardware.md) — Initialize on first use; show sensor, settings, owner, leases, captures, and last error.
 - [can command](commands.hardware.md) — List the attached classic CAN controller and bitrate. See Classic CAN.
 - [cat command](commands.md) — Print a small text file.
-- [cc command](commands.md) — Compile native C applications and browse SDK headers. Included in full on ESP32-S3 boards with PSRAM; other builds can enable the cc group or install cc. Bare cc and cc --help display usage successfully. See C development.
+- [cc command](commands.md) — Compile native C applications and browse SDK headers. Install with pkg install cc on ESP32-S3 boards with PSRAM or enable the cc group in custom firmware. Bare cc and cc --help display usage successfully. See C development.
 - [cd command](commands.md) — Change current shell directory.
 - [charger command](commands.hardware.md) — List registered battery chargers, concrete drivers, and valid configuration ranges.
 - [clear command](commands.md) — Clear the active shell terminal.
@@ -56,7 +56,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [fg command](commands.md) — Resume a display session or a port-owned app on its owning terminal. Without an ID, restore the calling port shell's most recently suspended app.
 - [gateway command](commands.md) — Show gateway configuration, connection state, and traffic counters.
 - [gesture command](commands.md) — List gesture-capable sensors and touchscreens, readiness, and the gesture kinds each source advertises.
-- [git command](git.md) — Version projects locally, over SSH or anonymous HTTPS. See Git.
+- [git command](git.md) — Version projects locally, over SSH or anonymous HTTPS. Install with pkg install git. See Git.
 - [gnss command](commands.hardware.md) — List registered GNSS receivers and their concrete drivers.
 - [gpio command](commands.hardware.md) — List board GPIOs with their pin policy and the line ranges of attached GPIO controllers.
 - [haptic command](commands.hardware.md) — List registered haptic devices, their concrete drivers, and supported effect range.
