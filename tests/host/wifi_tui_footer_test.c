@@ -44,8 +44,17 @@ const char *solar_os_wifi_state_name(solar_os_wifi_state_t state)
 esp_err_t solar_os_wifi_stop(void) { return ESP_OK; }
 esp_err_t solar_os_wifi_disconnect(void) { return ESP_OK; }
 esp_err_t solar_os_wifi_scan_cancel_async(void) { return ESP_OK; }
-esp_err_t solar_os_wifi_repeater_start(void) { return ESP_OK; }
-esp_err_t solar_os_wifi_repeater_stop(void) { return ESP_OK; }
+esp_err_t solar_os_wifi_repeater_start(void)
+{
+    if (!wifi.connected && wifi.state != SOLAR_OS_WIFI_STATE_CONNECTING) {
+        const esp_err_t err = begin_connect();
+        if (err != ESP_OK) return err;
+    }
+    wifi.repeater_enabled = true;
+    return ESP_OK;
+}
+esp_err_t solar_os_wifi_repeater_stop(void)
+{ wifi.repeater_enabled = false; return ESP_OK; }
 esp_err_t solar_os_wifi_ap_stop(void) { return ESP_OK; }
 esp_err_t solar_os_wifi_ap_forget(void) { return ESP_OK; }
 esp_err_t solar_os_wifi_forget_ssid(const char *ssid) { (void)ssid; return ESP_OK; }
@@ -232,6 +241,33 @@ static void check_failures(void)
     assert(!strcmp(footer, HELP));
 }
 
+static void check_repeater(void)
+{
+    connect_result = ESP_OK;
+    state_after_connect = SOLAR_OS_WIFI_STATE_CONNECTING;
+    begin(WIFI_TUI_REPEATER);
+    expect("repeater connecting", "connecting home", HELP);
+    check_reason(SOLAR_OS_WIFI_STATE_DISCONNECTED, WIFI_REASON_AUTH_FAIL,
+                 "connect failed: check the password");
+    check_reason(SOLAR_OS_WIFI_STATE_CONNECTING, WIFI_REASON_AUTH_FAIL, HELP);
+    check_reason(SOLAR_OS_WIFI_STATE_CONNECTED, 0U, HELP);
+
+    /* Enabling the repeater when the station is already online is a completed action. */
+    wifi.repeater_enabled = false;
+    wifi.connected = wifi.has_ip = true;
+    press_enter();
+    assert(!strcmp(footer, "repeater on"));
+    press_enter();
+    assert(!strcmp(footer, "repeater off; station retained"));
+
+    /* Stopping a repeater clears an outstanding upstream failure. */
+    begin(WIFI_TUI_REPEATER);
+    check_reason(SOLAR_OS_WIFI_STATE_DISCONNECTED, WIFI_REASON_AUTH_FAIL,
+                 "connect failed: check the password");
+    press_enter();
+    assert(!strcmp(footer, "repeater off; station retained"));
+}
+
 int main(void)
 {
     wifi_tui_state = calloc(1U, sizeof(wifi_tui_state_t));
@@ -245,6 +281,7 @@ int main(void)
     }
 
     check_failures();
+    check_repeater();
 
     /* An attempt that cannot start is a result, so it stays on screen. */
     connect_result = ESP_FAIL;

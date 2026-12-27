@@ -953,9 +953,13 @@ static void wifi_tui_apply_selected(void)
         const esp_err_t err = status.repeater_enabled ?
             solar_os_wifi_repeater_stop() : solar_os_wifi_repeater_start();
         if (err == ESP_OK) {
-            wifi_tui_set_status(status.repeater_enabled ?
-                                "repeater off; station retained" :
-                                "repeater on");
+            if (status.repeater_enabled) {
+                wifi_tui_set_status("repeater off; station retained");
+            } else if (!status.connected || !status.has_ip) {
+                wifi_tui_follow_attempt();
+            } else {
+                wifi_tui_set_status("repeater on");
+            }
         } else if (err == ESP_ERR_NOT_FOUND) {
             wifi_tui_set_status("no saved upstream");
         } else {
