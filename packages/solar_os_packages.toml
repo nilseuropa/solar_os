@@ -2882,7 +2882,7 @@ capabilities = ["i2c"]
 [packages.sim7670]
 label = "expansion.sim7670"
 targets = ["esp32", "esp32s3"]
-expansion_drivers = ["solar_os_sim7670_expansion_driver"]
+expansion_drivers = ["solar_os_sim7670_expansion_driver", "solar_os_a7682e_expansion_driver"]
 depends = [
   "service_expansion",
   "service_gnss",

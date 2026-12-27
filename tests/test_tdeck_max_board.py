@@ -262,6 +262,64 @@ int main(void) {
         # Alt+<letter> menu verbs for everything except h/j/k/l.
         self.assertIn("SOLAR_OS_INPUT_MOD_LEFT_ALT", chords)
 
+    def test_a7682e_power_supply_and_key_pulse(self):
+        from tests.test_shutdown_policy import function, run_c
+        source = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+typedef int esp_err_t;
+typedef struct { int line; } solar_os_gpio_line_ref_t;
+typedef struct {
+    bool a7682e, powered;
+    solar_os_gpio_line_ref_t power_line, powerkey_line;
+} solar_os_sim7670_device_t;
+#define ESP_OK 0
+#define ESP_RETURN_ON_ERROR(expr, tag, msg) do { \
+    esp_err_t result = (expr); if (result != ESP_OK) return result; \
+} while (0)
+#define pdMS_TO_TICKS(ms) (ms)
+#define A7682E_POWER_STABILIZE_MS 100U
+#define A7682E_POWERKEY_ON_MS 500U
+#define A7682E_POWER_ON_SETTLE_MS 10000U
+#define SIM7670_POWER_ON_SETTLE_MS 5000U
+static unsigned events[16], event_count;
+static esp_err_t solar_os_gpio_line_write(const solar_os_gpio_line_ref_t *line, bool high) {
+    events[event_count++] = 100000U + (unsigned)line->line * 2U + high;
+    return ESP_OK;
+}
+static void vTaskDelay(unsigned ms) { events[event_count++] = ms; }
+static void clear_power_dependent_state_locked(solar_os_sim7670_device_t *device) {
+    assert(!device->powered);
+}
+'''
+        for name in ("pulse_powerkey", "enable_supply_locked", "disable_supply_locked"):
+            source += function("src/services/solar_os_sim7670.c", name)
+        source += r'''
+int main(void) {
+    solar_os_sim7670_device_t device = {
+        .a7682e = true, .power_line = {0}, .powerkey_line = {8},
+    };
+    assert(enable_supply_locked(&device) == ESP_OK && device.powered);
+    assert(event_count == 6);
+    assert(events[0] == 100001 && events[1] == 100);
+    assert(events[2] == 100017 && events[3] == 500);
+    assert(events[4] == 100016 && events[5] == 10000);
+    assert(disable_supply_locked(&device) == ESP_OK && !device.powered);
+    assert(event_count == 8 && events[6] == 100016 && events[7] == 100000);
+
+    device.a7682e = false;
+    event_count = 0;
+    assert(enable_supply_locked(&device) == ESP_OK && device.powered);
+    assert(event_count == 2 && events[0] == 100001 && events[1] == 5000);
+    assert(disable_supply_locked(&device) == ESP_OK && !device.powered);
+    assert(event_count == 3 && events[2] == 100000);
+    return 0;
+}
+'''
+        run_c(source)
+
     def test_uc8253_driver_uses_the_vendor_command_sequence(self):
         source = (ROOT / "src/drivers/epd_uc8253.c").read_text()
         # Panel setting, power on, data planes, refresh, power off, deep sleep
