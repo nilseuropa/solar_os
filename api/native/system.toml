@@ -2919,43 +2919,43 @@ review = "8e6aca359b2446dcc04b0a91f42152e0502f89bd4b68be22945a63965b3d5a0a"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
-review = "7d1b4890a0f0fb6bd21aff8360203cac162b1412698330df90827983cd8a1a94"
+review = "5cf75c204f3943f8f0a47aa6d1237ba1979f928964cc78e5b48eabf4fcf20308"
 
 [internal.solar_os_native_handle_acquire]
 reason = "Core providers borrow a typed token state under a registry reference while executing a service operation."
-review = "e85a43cc2a3c5a15b911e092142d5a92b0eddf1b4cc4a18349dea1d55395c7ec"
+review = "02a3e9e2f5d182319ffae99d890cab116f06339755daf80179d294d16815e506"
 
 [internal.solar_os_native_handle_release]
 reason = "Core providers release a token registry reference after using host-private state."
-review = "e7d4f8471145a723e9834a86aca40fb3877c56d2230fd206268edd4984603995"
+review = "542cd0e54ed67820fd25a5f61ec2be565419be145d76b7a23a3a004a924fee23"
 
 [internal.solar_os_native_handle_close]
 reason = "The Core token registry retires a slot and invokes its internal destructor. The owning service exposes type-specific close operations."
-review = "e8810e2e52b053598b2ad45cfc96152df6f6389f082b5360865a9c66f03b103c"
+review = "3e96a145162bf236b1c64012527d54c83bb9ff183e258de8d383355d57a719f7"
 
 [internal.solar_os_native_handle_close_kind]
 reason = "Core service close paths verify the token type before retiring its slot."
-review = "6cc131119e585d75cc474a7ec3779f06eebb44fb331f0aff564b8ba11b666cf6"
+review = "245f428ea0ddef43003cb40842b492a20ebf266d34785e74206d1a658e9b8217"
 
 [internal.solar_os_native_handle_count]
 reason = "This registry diagnostic counts private token slots and is used by host lifecycle tests."
-review = "e5e4408bfb784deeea75da92c761db0d508cc58daae897bc3dcc43fb62f9964a"
+review = "29b5e40ae5ea9921b558f285ffc74e21a88130b5417d780df966ba0441577276"
 
 [internal.solar_os_native_handle_create_owned]
 reason = "Core providers tie a registry slot to an opaque host lifecycle identity. Applications obtain tokens from their scoped service."
-review = "7b168c9f9f1f9d6226b75cf3865941b7c180d33230bdcfbf21ea21b24bbe0761"
+review = "31e0a461f156af54faf88104de78bc1ed625a19b89f6ee03f033aa047a6c274e"
 
 [internal.solar_os_native_handle_acquire_owned]
 reason = "Core providers verify the owning lifecycle identity while borrowing typed state."
-review = "95f8b535591088b62959a274fcb72cea1379be5a98716f70823c92e405d3497c"
+review = "5cf5103f36b4947b1ba83a85650608bb3be13ee8b5340958dfce37483799f6da"
 
 [internal.solar_os_native_handle_close_owned]
 reason = "Core providers verify the owning lifecycle identity before closing typed state."
-review = "97ab1be6d868a2cf3a447d64031d4c06a2529bdc5d1c9c0e5a06cca026e4c6bc"
+review = "380cf28b2881dbab1092077ff08b88943aa92b3bbf5f0037298d930340092aea"
 
 [internal.solar_os_native_handle_close_owner]
 reason = "Core quiesces and closes remaining scoped handles before freeing the owning application context."
-review = "b1db2d6d248f5f7e397d8c7562080d7073eb3a656039988eea5294aafb0bf5b9"
+review = "c5424f9e1fd3baae62fc00d7f49c81607f343f8f8f0032a65cf78c868b835c6b"
 
 [internal.solar_os_disk_image_close_owner]
 reason = "The native foreground host closes images owned by its private context before freeing that context."
@@ -4431,11 +4431,11 @@ review = "11feeb6d3262bab26b182f7b268403b3edc6e3d921476f79e28d83cd774385c6"
 
 [internal.solar_os_native_handle_acquire_exclusive]
 reason = "A Core ABI adapter reserves its typed state for one operation. Its public service reports busy when another operation or cleanup holds the same handle."
-review = "54b0cd5389c37cf89f9a03879c7ebcf18ccc930bf89f0ba00dccf42efa8a78d1"
+review = "7e4107f63622bbee12f347b829f080792445c702bd8eb3968ea55cbfa14bfaa5"
 
 [internal.solar_os_native_handle_release_exclusive]
 reason = "A Core ABI adapter ends its exclusive borrow after a synchronous operation and enables the owning service to close the handle."
-review = "1f75e113ae6d890350d90a5dee7997fd6fe2e737bf005f6d9a8dad4ce230f0a2"
+review = "68dbed8ea54d96b0d20f721a4e219defd894e29f777bdad36bb7098d9fc01151"
 
 [internal.solar_os_mpeg_set_cancel]
 reason = "The decoder polls a private cancellation callback while parsing and seeking. Public open, seek and decode provide call-scoped cancellation."
@@ -4679,11 +4679,11 @@ review = "1e5177ad5743f1717912bc6826c44fca0fa50d31b2c3f23ebaced49435389905"
 
 [internal.solar_os_native_handle_create_exclusive]
 reason = "Reserves a private host token with an exclusive borrow, before any cleanup or concurrent adapter call can observe it."
-review = "2e543d35a18fb03ba1990eb9cc29b76968b563b49c6e791d383fb6ff6f4fadb4"
+review = "c473ce5f1371f78f645368aba812e5d351bba2082ab7c4077036e5b99dcaaa10"
 
 [internal.solar_os_native_handle_close_exclusive]
 reason = "Ends a private host callback borrow and consumes the token in one transition. Public operations retire their own typed handles."
-review = "222303cc4db68d8ebcb660de3c0726f9afa6cd6b0ef6b2ff03271c8a146aea10"
+review = "b9ca070cde543a334c2540b11e964cfc6000cbb14afcb623bb211bb2b442dc1b"
 
 [internal.solar_os_irc_init]
 reason = "Boot restores persisted IRC provider instances and registers the shared messaging class. IRC service operations initialize the registry as needed."
@@ -5216,19 +5216,3 @@ review = "4e2dfda0f98d0a2be0ad1dae9aadaf2f417dba3bc1a9791ebb338ca0b9a39746"
 [internal.solar_os_inference_backend_external_stack]
 reason = "Private inference worker stack policy for models using an open SD-backed source."
 review = "64a7cbc26dae82e78df2d428d4f539df79ec5f3ededf2401f357e3f59ac4b180"
-
-[internal.solar_os_ed25519_public]
-reason = "SC2 derives its identity keys through this shared implementation. Modules must not depend on its internal C interface."
-review = "65fa8b07a969c4ea191b79b841bf8f44287902392a2c3cd179f168132bfda76b"
-
-[internal.solar_os_ed25519_sign]
-reason = "SC2 signs multi-part messages through this shared implementation. Modules must not depend on its internal C interface."
-review = "9bef0de741373b5a432cfe57e5cefacfd5ad66562967d0428e1c4a6af5f4c112"
-
-[internal.solar_os_ed25519_verify]
-reason = "SC2 verifies multi-part messages through this shared implementation. Modules must not depend on its internal C interface."
-review = "ef02336884b4f451b3cc5fe6a70ffd5cad3d98de5397b3576e335275f1fbc844"
-
-[internal.solar_os_ed25519_check_public]
-reason = "SC2 tells an unusable public key from a bad signature with this check. Verification already includes it."
-review = "dcf60d4a661a597b1d60713dcfd5caebc6937212d081b009b1ea77ebb2f0d608"

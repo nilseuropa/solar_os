@@ -1329,6 +1329,8 @@ sources = [
   "services/solar_os_native_json.c",
   "services/solar_os_native_core.c",
   "services/solar_os_native_crypto_ops.c",
+  "services/solar_os_native_crypto_primitives.c",
+  "services/solar_os_ed25519.c",
   "services/solar_os_native_fs.c",
   "services/solar_os_native_file_io.c",
   "services/solar_os_native_saved_config.c",
@@ -1375,7 +1377,7 @@ sources = [
   "services/solar_os_native_power_provider.c",
   "services/solar_os_native_motion.c",
 ]
-requires = ["bootloader_support", "bt", "esp_timer", "nvs_flash", "pthread"]
+requires = ["bootloader_support", "bt", "esp_timer", "nvs_flash", "pthread", "wireguard_lwip"]
 
 [packages.service_native_modules]
 core = true
@@ -4431,10 +4433,10 @@ sources = [
   "../protocol/sc2/src/sc2_wordlist_en.c",
   "../protocol/sc2/src/sc2_x25519.c",
   "../protocol/sc2/src/sc2_x3dh.c",
-  "services/solar_os_ed25519.c",
 ]
 # X25519 and ChaCha20-Poly1305 come from the WireGuard component, which is
-# linked once whether or not service_wireguard is selected.
+# linked once whether or not service_wireguard is selected. Ed25519 comes
+# from service_system_api, which every build has.
 # No PSRAM requirement: work memory prefers PSRAM and falls back to internal
 # RAM, and builds without CONFIG_SPIRAM use the SC2_LOW_RAM profile (peak
 # work memory about 16 KiB, see protocol/sc2/README.md). The Messaging

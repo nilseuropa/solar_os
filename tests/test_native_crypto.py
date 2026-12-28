@@ -1,10 +1,14 @@
-"""Constants of the Ed25519 code, recomputed from the curve definition."""
+"""Native crypto service primitives and the Ed25519 code they share with SC2."""
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 import unittest
+from host_cc import host_sanitizer_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ROOT / "src/services"
+WG = ROOT / "components/wireguard_lwip/src"
 P = 2**255 - 19
 D = -121665 * pow(121666, -1, P) % P
 
@@ -22,6 +26,24 @@ def field(limbs):
 
 
 class NativeCryptoTest(unittest.TestCase):
+    def test_published_vectors_and_arguments(self):
+        with tempfile.TemporaryDirectory() as directory:
+            flags = [*host_sanitizer_flags(), "-std=c11", "-g", "-O1"]
+            objects = []
+            for name in ("x25519", "chacha20", "poly1305-donna"):
+                objects.append(str(Path(directory) / f"{name}.o"))
+                subprocess.run(["cc", *flags, "-w", "-I" + str(WG), "-c",
+                                str(WG / f"crypto/refc/{name}.c"), "-o", objects[-1]], check=True)
+            binary = Path(directory) / "native_crypto"
+            subprocess.run(["cc", *flags, "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
+                            "-fno-sanitize-recover=all", "-DSOLAR_OS_SDK_PSA_CRYPTO=1",
+                            *("-I" + str(path) for path in (ROOT / "tests/host/native_crypto_stubs", ROOT / "tests/host",
+                                                            WG, ROOT / "include", ROOT / "src", SERVICES)),
+                            str(ROOT / "tests/host/native_crypto_test.c"),
+                            str(SERVICES / "solar_os_native_crypto_primitives.c"), str(SERVICES / "solar_os_ed25519.c"),
+                            *objects, "-lcrypto", "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=60)
+
     def test_ed25519_constants_and_base_table(self):
         text = (SERVICES / "solar_os_ed25519_tables.h").read_text(encoding="utf-8")
         text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
