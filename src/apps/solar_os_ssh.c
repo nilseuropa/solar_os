@@ -2,6 +2,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <limits.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -235,6 +236,7 @@ static void ssh_reset_terminal_modes(solar_os_terminal_t *term)
     solar_os_terminal_set_inverse(term, false);
     solar_os_terminal_set_cursor_visible(term, true);
     solar_os_terminal_utf8_reset(term);
+    solar_os_terminal_set_scroll_region(term, 0, solar_os_terminal_rows(term) - 1);
     ssh_app.active_charset = 0;
     ssh_app.charset[0] = SSH_CHARSET_ASCII;
     ssh_app.charset[1] = SSH_CHARSET_ASCII;
@@ -493,6 +495,24 @@ static void ssh_handle_csi(solar_os_terminal_t *term, char final)
             break;
         }
         break;
+    case 'r':
+        if (ssh_app.csi.private_prefix == 0 &&
+            solar_os_terminal_set_scroll_region(term,
+                (size_t)count - 1,
+                (size_t)ssh_csi_param(1, (int)solar_os_terminal_rows(term)) - 1)) {
+            solar_os_terminal_set_cursor(term, 0, 0);
+        }
+        break;
+    case 'L':
+    case 'M':
+    case 'S':
+    case 'T':
+        if (ssh_app.csi.private_prefix == 0) {
+            const bool down = final == 'L' || final == 'T';
+            const bool from_cursor = final == 'L' || final == 'M';
+            solar_os_terminal_scroll_lines(term, down ? -count : count, from_cursor);
+        }
+        break;
     case 'X': {
         const size_t saved_row = row;
         const size_t saved_col = col;
@@ -656,8 +676,23 @@ static void ssh_feed_output_char(solar_os_terminal_t *term, char ch)
         } else if ((unsigned char)ch == 0x0f) {
             solar_os_terminal_utf8_reset(term);
             ssh_app.active_charset = 0;
+        } else if (ch == '\n' || ch == '\v' || ch == '\f') {
+            solar_os_terminal_utf8_reset(term);
+            solar_os_terminal_index(term, false);
+        } else if (ch == '\b' || ch == '\t') {
+            solar_os_terminal_utf8_reset(term);
+            const size_t cols = solar_os_terminal_cols(term);
+            size_t col = solar_os_terminal_cursor_col(term);
+            if (ch == '\b') {
+                if (col >= cols) col = cols - 1;
+                if (col > 0) col--;
+            } else {
+                col = (col / 8 + 1) * 8;
+                if (col >= cols) col = cols - 1;
+            }
+            solar_os_terminal_set_cursor(term, solar_os_terminal_cursor_row(term), col);
         } else if ((unsigned char)ch == 0x7f) {
-            solar_os_terminal_backspace(term);
+            solar_os_terminal_utf8_reset(term);
         } else if ((unsigned char)ch < 0x20) {
             solar_os_terminal_utf8_reset(term);
             solar_os_terminal_put_char(term, ch);
@@ -684,11 +719,13 @@ static void ssh_feed_output_char(solar_os_terminal_t *term, char ch)
             ssh_restore_cursor(term);
             ssh_app.ansi_state = SSH_ANSI_NORMAL;
         } else if (ch == 'D') {
-            solar_os_terminal_newline(term);
+            solar_os_terminal_index(term, false);
             ssh_app.ansi_state = SSH_ANSI_NORMAL;
         } else if (ch == 'E') {
             solar_os_terminal_newline(term);
-            solar_os_terminal_set_cursor(term, solar_os_terminal_cursor_row(term), 0);
+            ssh_app.ansi_state = SSH_ANSI_NORMAL;
+        } else if (ch == 'M') {
+            solar_os_terminal_index(term, true);
             ssh_app.ansi_state = SSH_ANSI_NORMAL;
         } else if (ch == 'c') {
             solar_os_terminal_clear(term);
@@ -715,7 +752,9 @@ static void ssh_feed_output_char(solar_os_terminal_t *term, char ch)
             }
             const size_t index = (size_t)ssh_app.csi.param_count - 1;
             if (index < sizeof(ssh_app.csi.params) / sizeof(ssh_app.csi.params[0])) {
-                ssh_app.csi.params[index] = (ssh_app.csi.params[index] * 10) + (ch - '0');
+                const int digit = ch - '0';
+                const int value = ssh_app.csi.params[index];
+                ssh_app.csi.params[index] = value <= (INT_MAX - digit) / 10 ? value * 10 + digit : INT_MAX;
                 ssh_app.csi.have_value = true;
             }
         } else if (ch == ';' || ch == ':') {
