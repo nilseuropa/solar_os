@@ -105,6 +105,24 @@ esp_err_t sy6970_deinit(sy6970_t *device)
     return ESP_OK;
 }
 
+static bool vbus_present(uint8_t state)
+{
+    /* 0 is no input and 7 is OTG, where the chip itself drives VBUS. */
+    const uint8_t vbus = (state & VBUS_STATUS_MASK) >> 5;
+    return vbus != 0U && vbus != 7U;
+}
+
+esp_err_t sy6970_read_input_present(sy6970_t *device, bool *present)
+{
+    if (!device_valid(device) || present == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint8_t state;
+    const esp_err_t ret = read_u8(device, REG_STATUS, &state);
+    if (ret == ESP_OK) *present = vbus_present(state);
+    return ret;
+}
+
 esp_err_t sy6970_read_status(sy6970_t *device, sy6970_status_t *status)
 {
     if (!device_valid(device) || status == NULL) {
@@ -125,10 +143,9 @@ esp_err_t sy6970_read_status(sy6970_t *device, sy6970_status_t *status)
     if (ret != ESP_OK) {
         return ret;
     }
-    const uint8_t vbus = (state & VBUS_STATUS_MASK) >> 5;
     *status = (sy6970_status_t) {
         .enabled = (control & CHARGE_ENABLE_MASK) != 0U,
-        .input_present = vbus != 0U && vbus != 7U,
+        .input_present = vbus_present(state),
         .power_good = (state & POWER_GOOD_MASK) != 0U,
         .state = (sy6970_charge_state_t)((state & CHARGE_STATUS_MASK) >> 3),
         .input_current_limit_ma = SY6970_INPUT_CURRENT_MIN_MA +

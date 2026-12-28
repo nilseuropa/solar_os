@@ -91,9 +91,11 @@ static esp_err_t with_status(void *ctx, solar_os_charger_status_t *status)
 
 static esp_err_t read_input_present(void *ctx, bool *present)
 {
-    solar_os_charger_status_t status;
-    const esp_err_t ret = with_status(ctx, &status);
-    if (ret == ESP_OK) *present = status.input_present;
+    bq25896_device_t *device = ctx;
+    if (device == NULL || !device->active) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(device->mutex, portMAX_DELAY);
+    const esp_err_t ret = bq25896_read_input_present(&device->chip, present);
+    xSemaphoreGive(device->mutex);
     return ret;
 }
 

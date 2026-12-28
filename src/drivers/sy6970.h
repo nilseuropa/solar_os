@@ -55,7 +55,11 @@ typedef struct {
 
 esp_err_t sy6970_init(sy6970_t *device, const sy6970_io_t *io);
 esp_err_t sy6970_deinit(sy6970_t *device);
+/* Also reads REG0C. On the BQ2589x that clears the latched faults; treat this
+ * chip the same way. */
 esp_err_t sy6970_read_status(sy6970_t *device, sy6970_status_t *status);
+/* Reads the status register alone and leaves the faults for read_status. */
+esp_err_t sy6970_read_input_present(sy6970_t *device, bool *present);
 esp_err_t sy6970_set_enabled(sy6970_t *device, bool enabled);
 esp_err_t sy6970_set_input_current_limit(sy6970_t *device,
                                          uint16_t current_ma);
