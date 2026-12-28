@@ -210,8 +210,12 @@ fixes with SolarOS updates.
 
 Prefer `aead_seal` for new formats. The plain ciphers do not detect changes to
 the data. Never use the same key and nonce for two messages. Erase secrets with
-`wipe` when they are no longer needed. For TLS connections, use the `net`
-service.
+`wipe` when they are no longer needed.
+
+For TLS, use the `net` service. `tls_connect` trusts the certificate bundle in
+the firmware. `tls_connect_ca` is for servers with their own certificate
+authority: the module supplies the CA as PEM text and the server name to verify,
+which may differ from the address it connects to.
 
 Use `cc sdk list`, `cc sdk show HEADER`, and `cc sdk export NEW_DIRECTORY` to
 browse or export the headers installed on the device. See [C compiler](c.md).

@@ -146,6 +146,18 @@ static int net_tls(solar_os_native_handle_t id, const char *host, uint16_t port,
     solar_os_native_handle_release(id);
     return result;
 }
+static int net_tls_ca(solar_os_native_handle_t id, const char *address, uint16_t port,
+    const char *server_name, const char *ca_pem, uint32_t timeout, uint32_t *channel)
+{
+    if (!channel) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *channel = 0;
+    native_net_context_t *state = solar_os_native_handle_acquire(id, SOLAR_OS_NATIVE_HANDLE_NET);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    const int result = net_result(state, solar_os_net_session_tls_connect_ca(state->channels, address, port,
+        server_name, ca_pem, timeout, channel));
+    solar_os_native_handle_release(id);
+    return result;
+}
 static int net_udp(solar_os_native_handle_t id,uint16_t port,uint32_t *channel)
 {
     if (!channel) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
@@ -249,7 +261,7 @@ static const solar_os_native_net_api_v1_t net_api={
     .tcp_connect=net_tcp,.udp_open=net_udp,.websocket_connect=net_websocket,
     .send=net_send,.receive=net_receive,.channel_close=net_channel_close,
     .close_all=net_close_all,.status=net_status,.websocket_opcode_name=net_opcode_name, .tls_connect=net_tls,
-    .tcp_begin = net_tcp_begin, .tcp_poll = net_tcp_poll,
+    .tcp_begin = net_tcp_begin, .tcp_poll = net_tcp_poll, .tls_connect_ca = net_tls_ca,
 #endif
 };
 #endif

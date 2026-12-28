@@ -6939,7 +6939,8 @@
         "const char * ( * websocket_opcode_name ) ( uint32_t )",
         "int ( * tls_connect ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )",
         "int ( * tcp_begin ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )",
-        "int ( * tcp_poll ) ( solar_os_native_handle_t , uint32_t , bool * )"
+        "int ( * tcp_poll ) ( solar_os_native_handle_t , uint32_t , bool * )",
+        "int ( * tls_connect_ca ) ( solar_os_native_handle_t , const char * , uint16_t , const char * , const char * , uint32_t , uint32_t * )"
       ]
     },
     "solar_os_native_net_receive_v1_t": {

@@ -2489,7 +2489,9 @@ solar_os_net_session_tcp_poll = ["net.tcp_poll"]
 solar_os_net_session_tls_connect = ["net.tls_connect"]
 solar_os_net_session_tls_send = ["net.send"]
 solar_os_net_session_tls_receive = ["net.receive"]
+solar_os_net_session_tls_connect_ca = ["net.tls_connect_ca"]
 solar_os_tls_connect = ["net.tls_connect"]
+solar_os_tls_connect_ca = ["net.tls_connect_ca"]
 solar_os_tls_read = ["net.receive"]
 solar_os_tls_close = ["net.channel_close", "net.close_all", "net.close"]
 solar_os_net_session_udp_open = ["net.udp_open"]
@@ -4287,7 +4289,7 @@ review = "71ad83ca67e67e43b8d37d445adb70b0f2d7561c5d48a99e697905c9a0eee5e9"
 
 [internal.solar_os_tls_write]
 reason = "Private one-record transport primitive used by Core to implement managed net sends and by libgit2's partial stream callback. The public byte channel takes responsibility for sending the entire buffer or retiring the channel on failure."
-review = "94c11199307ccd7302dc32188098d0045d018877a854c1d5872442924b44b80b"
+review = "b0ed68b9250b7c0a3f570bed295fbd9606d7e59b27baaa868fdbb84c5b5e2764"
 
 [internal.solar_os_jobs_register_dynamic]
 reason = "Core inserts private scheduler descriptors for the native job loader and Core-managed pipeline workers. Portable job packages use the versioned register_job lifecycle."
@@ -4807,7 +4809,7 @@ review = "063c1da59ed343174d06528d30d5eebbd0e5d7ddd14cbf971c01390da29ccf5e"
 
 [internal.solar_os_tls_upgrade_socket]
 reason = "The firmware SMTP client transfers an owned raw socket to the TLS transport only after STARTTLS succeeds."
-review = "3b3d30ff6f826161b3f643cb76c0f30ff715f547215d0595f4084d388423f3cb"
+review = "49e672b6a89681117aca927be75e2265e9463610e89d095f808407d5e04d70a6"
 
 [internal.solar_os_audio_set_boost]
 reason = "The audio shell command toggles the firmware-wide playback gain."

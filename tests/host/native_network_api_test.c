@@ -68,6 +68,12 @@ esp_err_t solar_os_net_session_tls_connect(solar_os_net_session_t *state, const 
     *out = 4;
     return ESP_OK;
 }
+esp_err_t solar_os_net_session_tls_connect_ca(solar_os_net_session_t *state, const char *address,
+    uint16_t port, const char *server_name, const char *ca_pem, uint32_t timeout, uint32_t *out)
+{
+    assert(!strcmp(server_name, "service.test") && !strcmp(ca_pem, "pem"));
+    return solar_os_net_session_tls_connect(state, address, port, timeout, out);
+}
 esp_err_t solar_os_net_session_udp_open(solar_os_net_session_t *state,uint16_t port,uint32_t *out)
 { assert(port==55);state->channels|=2;*out=2;return ESP_OK; }
 esp_err_t solar_os_net_session_websocket_connect(solar_os_net_session_t *state,const char *url,const char *subprotocol,uint32_t timeout,uint32_t *out)
@@ -196,6 +202,8 @@ int main(void)
     assert(!api->receive(context, channel, SOLAR_OS_NATIVE_NET_TLS, tls_data, sizeof(tls_data), 37, &tls));
     assert(tls.bytes == 4 && !tls.flags && !memcmp(tls_data, "data", 4));
     assert(!api->status(context, &status) && status.channels == 4);
+    assert(!api->channel_close(context, channel));
+    assert(!api->tls_connect_ca(context, "peer", 443, "service.test", "pem", 37, &channel) && channel == 4);
     assert(!api->channel_close(context, channel));
 
     waiting=false;block_receive=true;
