@@ -12,13 +12,14 @@ from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 LIB = ROOT / "protocol/sc2"
-ED = ROOT / "src/vendor/ed25519"
+SERVICES = ROOT / "src/services"
+SHA = ROOT / "src/vendor/ed25519"
 WG = ROOT / "components/wireguard_lwip/src"
 HOST = ROOT / "tests/host"
-VENDOR = [ED / "fe.c", ED / "ge.c", ED / "sc.c", ED / "sha512.c",
+VENDOR = [SERVICES / "solar_os_ed25519.c", SHA / "sha512.c",
           WG / "crypto/refc/x25519.c", WG / "crypto/refc/chacha20.c",
           WG / "crypto/refc/chacha20poly1305.c", WG / "crypto/refc/poly1305-donna.c", WG / "crypto.c"]
-INCLUDES = ["-I" + str(LIB / "include"), "-I" + str(LIB / "vectors"), "-I" + str(ED),
+INCLUDES = ["-I" + str(LIB / "include"), "-I" + str(LIB / "vectors"), "-I" + str(SERVICES), "-I" + str(SHA),
             "-I" + str(WG / "crypto/refc"), "-I" + str(WG), "-idirafter", str(ROOT / "include")]
 SANITIZE = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer", "-g", "-O1"]
 
@@ -33,8 +34,8 @@ class Sc2ProtocolTest(unittest.TestCase):
             objects = []
             for src in VENDOR:
                 obj = Path(directory) / (src.stem + ".o")
-                # orlp ref10 code left-shifts negative values (implementation-defined in practice),
-                # so shift checks are disabled for the vendor objects only.
+                # Vendor code left-shifts negative values (implementation-defined in practice),
+                # so shift checks are disabled for these objects only.
                 subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-w", *SANITIZE, "-fno-sanitize=shift", *INCLUDES,
                                 "-c", str(src), "-o", str(obj)], check=True)
                 objects.append(str(obj))
@@ -69,7 +70,7 @@ class Sc2ProtocolTest(unittest.TestCase):
                             "-I" + str(LIB / "include"), str(src)], check=True)
 
     def test_no_sdk_or_core_includes(self):
-        allowed_vendor = {"crypto/refc/chacha20poly1305.h", "ge.h", "sc.h", "sha512.h", "crypto/refc/x25519.h", "crypto.h"}
+        allowed_vendor = {"crypto/refc/chacha20poly1305.h", "solar_os_ed25519.h", "crypto/refc/x25519.h", "crypto.h"}
         for path in list((LIB / "src").glob("*.c")) + list((LIB / "include").glob("*.h")):
             text = path.read_text()
             # Crypto dependency headers are allowed inside the opt-in branches.

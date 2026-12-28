@@ -4431,10 +4431,7 @@ sources = [
   "../protocol/sc2/src/sc2_wordlist_en.c",
   "../protocol/sc2/src/sc2_x25519.c",
   "../protocol/sc2/src/sc2_x3dh.c",
-  "vendor/ed25519/fe.c",
-  "vendor/ed25519/ge.c",
-  "vendor/ed25519/sc.c",
-  "vendor/ed25519/sha512.c",
+  "services/solar_os_ed25519.c",
 ]
 # X25519 and ChaCha20-Poly1305 come from the WireGuard component, which is
 # linked once whether or not service_wireguard is selected.

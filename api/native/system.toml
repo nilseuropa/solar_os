@@ -5216,3 +5216,19 @@ review = "4e2dfda0f98d0a2be0ad1dae9aadaf2f417dba3bc1a9791ebb338ca0b9a39746"
 [internal.solar_os_inference_backend_external_stack]
 reason = "Private inference worker stack policy for models using an open SD-backed source."
 review = "64a7cbc26dae82e78df2d428d4f539df79ec5f3ededf2401f357e3f59ac4b180"
+
+[internal.solar_os_ed25519_public]
+reason = "SC2 derives its identity keys through this shared implementation. Modules must not depend on its internal C interface."
+review = "65fa8b07a969c4ea191b79b841bf8f44287902392a2c3cd179f168132bfda76b"
+
+[internal.solar_os_ed25519_sign]
+reason = "SC2 signs multi-part messages through this shared implementation. Modules must not depend on its internal C interface."
+review = "9bef0de741373b5a432cfe57e5cefacfd5ad66562967d0428e1c4a6af5f4c112"
+
+[internal.solar_os_ed25519_verify]
+reason = "SC2 verifies multi-part messages through this shared implementation. Modules must not depend on its internal C interface."
+review = "ef02336884b4f451b3cc5fe6a70ffd5cad3d98de5397b3576e335275f1fbc844"
+
+[internal.solar_os_ed25519_check_public]
+reason = "SC2 tells an unusable public key from a bad signature with this check. Verification already includes it."
+review = "dcf60d4a661a597b1d60713dcfd5caebc6937212d081b009b1ea77ebb2f0d608"
