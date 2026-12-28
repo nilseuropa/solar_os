@@ -1168,6 +1168,8 @@ esp_err_t solar_os_scp_start(const solar_os_scp_config_t *config,
     memcpy(paths + local_bytes, config->remote_path, remote_bytes);
     session->local_path = paths;
     session->remote_path = paths + local_bytes;
+    session->port = config->port > 0 ? config->port : SOLAR_OS_SCP_DEFAULT_PORT;
+    session->remote_glob = config->remote_glob;
     session->events = solar_os_queue_create(SOLAR_OS_SCP_EVENT_QUEUE_LEN,
                                              sizeof(solar_os_scp_event_t));
     if (session->events == NULL) {
