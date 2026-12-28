@@ -392,6 +392,21 @@ table = "volumes_api"
 parent = "root"
 getter = "solar_os_native_fs_get_service"
 
+[[service]]
+id = "file_io"
+name = "fs.io"
+abi = 1
+header = "solar_os_native_file_io_abi.h"
+type = "solar_os_native_file_io_api_v1_t"
+scoped = false
+provider = "file_io"
+table = "file_io_api"
+
+[[provider]]
+parent = "root"
+getter = "solar_os_native_file_io_get_service"
+header = "solar_os_native_file_io.h"
+
 [[provider]]
 parent = "root"
 getter = "solar_os_native_plumb_get_service"

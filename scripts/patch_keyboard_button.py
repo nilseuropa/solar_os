@@ -60,7 +60,7 @@ def patch(component: Path) -> None:
     pending = {}
     for relative, replacements in edits.items():
         path = component / relative
-        source = path.read_text()
+        source = path.read_text(encoding="utf-8")
         for old, new in replacements:
             if new in source:
                 continue
@@ -71,8 +71,8 @@ def patch(component: Path) -> None:
             source = source.replace(old, new)
         pending[path] = source
     for path, source in pending.items():
-        if path.read_text() != source:
-            path.write_text(source)
+        if path.read_text(encoding="utf-8") != source:
+            path.write_text(source, encoding="utf-8")
 
 
 if __name__ == "__main__":

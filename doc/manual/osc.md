@@ -196,12 +196,14 @@ osc query xiao:9000 parameters
 osc query xiao:9000 bindings
 osc query xiao:9000 subscriptions
 osc query xiao:9000 streams imu.imu0
+osc query xiao:9000 records imu.imu0
 osc query xiao:9000 parameters diff_drive.base.wheel_radius
 osc query tcp://xiao:9000 streams
 ```
 
 Listing queries enumerate the live registry. Adding a name shows the full
-descriptor for that resource. The shell correlates replies to each request
+descriptor for that resource. Use `records STREAM` to discover a composed
+record's field layout. The shell correlates replies to each request
 and retries UDP queries on timeout. Ctrl+C cancels the command.
 
 | Request address | Type tags | Arguments | Reply address |
@@ -332,8 +334,8 @@ up to 16 simultaneous served subscriptions independent of its 16 configured
 bindings. The `peer=` filter and inbound rate limit apply to management
 requests and received subscription data.
 
-Direct subscriptions accept readable scalar and event streams and live
-parameters. For scalar sources, the worker uses non-consuming observation
+Direct subscriptions accept readable scalar, event and record streams and
+live parameters. For scalar sources, the worker uses non-consuming observation
 when the provider supports it, otherwise opens, reads and closes a normal
 source handle. Existing stream sharing and ownership rules apply. Audio,
 video, byte streams and write-only sinks cannot be subscribed over this OSC
@@ -345,6 +347,8 @@ on change by default. Use `send=always` for periodic data even when the value
 is constant. `rate=0.1..100` Hz and `delta=` follow outgoing binding semantics.
 Event subscriptions default to both sampled edges and accept
 `edge=rising|falling|both`; their first sample establishes the baseline.
+Record subscriptions default to periodic updates and accept the same
+`mask=`, `timestamp=`, and `validity=` options as record publishers.
 Named binding subscriptions inherit the existing send settings and end if
 that binding is removed. Receive bindings cannot be subscribed. Direct
 subscriptions accept full registry parameter paths. The current native
@@ -358,11 +362,15 @@ The wire protocol supports standalone management messages on either transport.
 | `/solaros/request/renew` | `,iii` | request ID, subscription ID, lease ms |
 | `/solaros/request/unsubscribe` | `,ii` | request ID, subscription ID |
 
-Kind is `binding`, `stream`, `parameter` or `parameter-normalized`. For
+Kind is `binding`, `stream`, `record`, `parameter` or `parameter-normalized`. For
 `binding`, source is the configured binding name; the address and sampling
 options are ignored. Direct subscriptions use an exact OSC address, interval
 10..10000 ms, non-negative delta, send-always flag 0 or 1, and edge -1 for
-default, 0 for rising, 1 for falling or 2 for both. The lease is 1000..60000 ms.
+default, 0 for rising, 1 for falling or 2 for both. The lease is 1000..60000 ms. A record subscription can append an int32
+layout argument (`,isssifiiii`) selecting fields in bits 0–15, source
+uptime in bit 16, bundle timetag in bit 17 and validity in bit 18. Set bit 30
+for an explicitly chosen layout. The default selects all fields and includes
+both timestamps and validity.
 
 All three requests reply to `/solaros/reply/subscription` with `,iii` (request
 ID, status, subscription ID). Status 0 means success. Other values are
@@ -565,10 +573,12 @@ job stop osc
 osc bindings
 osc send <[tcp://]host:port> <address> <value> [value ...] [--rate 1..100] [--duration seconds]
 osc query <[tcp://]host:port> node|streams|parameters|bindings|subscriptions [name]
+osc query <[tcp://]host:port> records <stream>
 osc get <[tcp://]host:port> <path> [--normalized]
 osc set <[tcp://]host:port> <path> <value> [--normalized]
 osc subscribe <[tcp://]host:port> binding <name>
-osc subscribe <[tcp://]host:port> stream|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]
+osc subscribe <[tcp://]host:port> stream|record|parameter|parameter-normalized <source> <address> [rate=hz] [delta=value] [send=change|always] [edge=rising|falling|both]
+    record options: [mask=bits] [timestamp=none|arg|bundle|both] [validity=on|off]
 osc subscriptions
 osc unsubscribe <subscription-id>
 osc monitor [address]
@@ -577,7 +587,7 @@ osc bind <name> parameter|parameter-normalized <path> <address> [rate=hz] [delta
 osc bind <name> publisher <stream> <address> [rate=hz] [delta=value] [send=change|always]
 osc bind <name> publisher <event-stream> <address> edge=rising|falling|both [rate=hz]
 osc bind <name> control <control> <address> [rate=hz] [send=change|always]
-osc bind <name> subscriber <scalar-sink> <address> [arg=0..7]
+osc bind <name> subscriber <scalar-or-record-sink> <address> [arg=0..7 for scalar streams]
 osc unbind <name>
 osc clear
 ```

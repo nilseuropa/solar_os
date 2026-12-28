@@ -16,8 +16,8 @@ and targets ESP32-S3 boards with PSRAM.
 
 ## Get the compiler
 
-The `full` flavor includes the compiler. On other firmware, enable the `cc`
-group in a custom build or install the command and its matching library:
+Install the command and its matching TinyCC library from the module catalog.
+Custom firmware can also enable the `cc` group.
 
 ```text
 pkg install cc
@@ -142,8 +142,8 @@ for supported language features and library functions.
 
 ## Quick reference
 
-On ESP32-S3 boards with PSRAM, the full flavor includes `cc`. Other builds can
-select the `cc` firmware group or install it with `pkg install cc`. Inspect
+On ESP32-S3 boards with PSRAM, install the compiler with `pkg install cc`.
+Custom builds can select the `cc` firmware group. Inspect
 `pkg system` for compiled packages. `cc` and `cc --help` show usage. Compile with
 `cc hello.c -o hello.elf`, then run `load hello.elf`. Use `cc build [cc.toml]`
 for projects; paths belong to the project file's directory. `cc sdk list`,

@@ -4,8 +4,8 @@
 applications. On firmware without the built-in compiler, install it with
 `pkg install cc`; its matching `tinycc` library is installed automatically.
 
-The `full` flavor includes the `cc` group by default on ESP32-S3 boards with
-PSRAM. Other flavors can enable it in a custom build. It links this command and
+Custom firmware can enable the `cc` group on ESP32-S3 boards with PSRAM.
+It links this command and
 the TinyCC provider into the image using the same sources and ABI. This form
 requires no installed compiler packages. An installed `cc` command
 can also acquire the built-in `tinycc` provider through normal library leases.

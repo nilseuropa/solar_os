@@ -13,7 +13,7 @@ def configure_builtin_cc():
     # The standalone emulator has no SolarOS flavor header.
     enabled = env.GetProjectOption('custom_solaros_builtin_cc', '') == 'true'
     if not enabled and (not config.is_file() or
-                        '#define SOLAR_OS_PACKAGE_APP_CC 1' not in config.read_text()):
+                        '#define SOLAR_OS_PACKAGE_APP_CC 1' not in config.read_text(encoding='utf-8')):
         return
     root = Path(env.GetProjectOption('custom_solaros_firmware_project', str(project)))
     if not root.is_absolute(): root = project / root

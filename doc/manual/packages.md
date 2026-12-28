@@ -51,27 +51,33 @@ when its size and SHA-256 match the signed catalog. A matching compiled
 component also satisfies an exact dependency. Close or unload active modules
 before replacing them.
 
-For ESP32-S3 boards with PSRAM, the optional `cc` firmware group includes the C
-command and TinyCC provider in the image. The `full` flavor enables it by
-default on supported boards. Other flavors can enable `cc = true` under
-`[groups]`; set it to `false` in a custom flavor to omit it. The built-in command
-needs no installed compiler ELFs and supports the same projects, SDK headers and
-limits as the external packages. Code stays in firmware flash; private compiler
-state is placed in PSRAM when external BSS is enabled. The compiler heap and
-joined worker stack are allocated on demand. The built-in provider takes
-precedence over an installed `tinycc` library; leases protect it until clients
-finish, and unloading releases its runtime snapshot without removing firmware
-code. See [C development](c.md).
-
-Python and Lua are also compiled into the firmware when their `python` and
-`lua` groups are selected. The `full` flavor enables both on boards with PSRAM;
-custom flavors can omit either runtime independently. Inspect `pkg system`
-for `app.python`, `app.lua`, and `app.cc` in the running image.
-
 Each artifact is validated and replaced separately. If a later download fails,
 successfully installed dependencies remain available and the previous requested
 module is preserved. Removing a library can leave its consumers unable to run;
 reinstall the consumer to restore its declared dependencies.
+
+## Optional development tools
+
+On supported ESP32-S3 boards with PSRAM, install the Git client and C
+compiler when needed:
+
+```text
+pkg install git
+pkg install cc
+```
+
+The standard `full` flavor leaves Git and TinyCC on the module catalog
+to make more firmware flash available. The compiler automatically installs
+its matching `tinycc` library. Custom flavors can include either tool in
+firmware with `git = true` or `cc = true` under `[groups]`.
+Built-in tools take precedence over their downloaded copies.
+
+Python and Lua remain included in `full` on eligible boards with PSRAM.
+Custom flavors can select each runtime independently. Run `pkg system`
+to see which tools are compiled into the current image.
+
+See [Git](git.md), [C development](c.md), [Python](python.md), and
+[Lua](lua.md).
 
 ## Choose features
 
@@ -81,6 +87,7 @@ workers, engines and drivers:
 
 | Group | Use | Guide |
 | --- | --- | --- |
+| `git` | Include the Git client in firmware on ESP32-S3 boards with PSRAM. | [Git](git.md) |
 | `cc` | Compile native C applications with the built-in command and TinyCC provider on ESP32-S3 boards with PSRAM. | [C development](c.md) |
 | `inference_backend` | Include the ESP-DL engine in firmware; otherwise install the `espdl` library. | [Model inference](inference.md) |
 | `zoo` | Browse and install model bundles. | [Zoo](apps.md#zoo) |
@@ -135,14 +142,15 @@ Package source ownership and service internals are documented in the
 
 SolarOS provides four firmware profiles. `core` supplies the runtime, shell,
 system ABI, package installer on supported targets, and required board hardware.
-`full` adds a broad selection of services, applications and drivers.
+`full` adds a broad selection of services, applications and drivers. Git
+and the C compiler are available as optional native downloads.
 `classic` is the default profile for
 classic ESP32 targets, including boards with 4 MiB flash.
 `writerdeck` is the compact profile used by e-paper boards with smaller
 application partitions.
 
 `classic` includes Python, Playground, Editor, Pager, and every eligible core
-service. Its smaller selection leaves space for required board drivers and the
+service, including BLE and Telnet where supported. Its smaller selection leaves space for required board drivers and the
 PSRAM cache workaround on older ESP32 revisions. ODROID-GO includes its buttons
 and ADC D-pad. VGA32 includes its default PS/2 keyboard attachment.
 

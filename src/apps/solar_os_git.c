@@ -13,7 +13,11 @@
 #include "git2.h"
 #include "git2/sys/errors.h"
 #include "git2/sys/alloc.h"
+#ifdef SOLAR_OS_GIT_NATIVE
+#include "git_native.h"
+#else
 #include "solar_os_memory.h"
+#endif
 #ifdef ESP_PLATFORM
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -24,7 +28,14 @@ static atomic_flag git_busy = ATOMIC_FLAG_INIT;
 
 static void cooperate(void)
 {
-#ifdef ESP_PLATFORM
+#if defined(SOLAR_OS_GIT_NATIVE)
+    static uint64_t last_yield;
+    uint64_t now = solar_os_git_native.foreground->time_us();
+    if (now - last_yield >= 20000U) {
+        last_yield = now;
+        solar_os_git_native.foreground->sleep_ms(1);
+    }
+#elif defined(ESP_PLATFORM)
     static SOLAR_OS_GIT_STATE_BSS int64_t last_yield;
     int64_t now = esp_timer_get_time();
     if (now - last_yield >= 20000) {
@@ -698,7 +709,7 @@ int solar_os_git_run(const char *cwd, int argc, char **argv,
         git_libgit2_opts(GIT_OPT_SET_MWINDOW_SIZE, (size_t)65536);
         git_libgit2_opts(GIT_OPT_SET_MWINDOW_MAPPED_LIMIT, (size_t)524288);
         git_libgit2_opts(GIT_OPT_SET_CACHE_MAX_SIZE, (ssize_t)262144);
-#ifdef ESP_PLATFORM
+#if defined(ESP_PLATFORM) || defined(SOLAR_OS_GIT_NATIVE)
         /* Mounted VFS volumes have no Unix user ownership. */
         git_libgit2_opts(GIT_OPT_SET_OWNER_VALIDATION, 0);
 #endif

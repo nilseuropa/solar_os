@@ -1043,6 +1043,7 @@ Controls:
   exits. When the file has pending changes, answer `Y` to save and exit or `N`
   to discard the changes and exit.
 - `Ctrl++` and `Ctrl+-` adjust editor text size for the active session.
+- `Ctrl+P` sends selected path or URL text to the running [Plumb](plumb.md) job.
 
 ## hexedit
 
@@ -1071,6 +1072,7 @@ Controls:
 - `Ctrl+S` saves in place. `Ctrl+Q`, `Esc`, or the app-exit key exits without
   saving pending changes.
 - `Ctrl++` and `Ctrl+-` adjust editor text size for the active session.
+- `Ctrl+P` sends selected path or URL text to the running [Plumb](plumb.md) job.
 
 ## launcher
 
@@ -1169,6 +1171,7 @@ Controls:
 - Arrows navigate panes.
 - `Tab` switches active pane.
 - `Enter` opens directories or launches known files.
+- `Ctrl+P` routes the selected file through the running [Plumb](plumb.md) job.
 - `Ctrl+S` or `Alt+S` starts Midnight Commander-style quick search in the active
   pane. Typing selects matching filename prefixes immediately; `*` and `?` are
   wildcards, and matching ignores ASCII letter case. Press either shortcut again
@@ -1286,7 +1289,7 @@ Two-pane SFTP file manager with the same panes, file operations, progress, and
 key bindings as `ftp`. The left pane is local mounted storage and the right
 pane is a remote SSH server's SFTP subsystem. It uses the shared SSH transport,
 known-host policy, host aliases, and password or public-key authentication.
-The [FTP filename limits and omission warnings](#ftp) apply to both panes.
+The [FTP filename limits and omission warnings](apps.md#ftp) apply to both panes.
 
 Usage:
 

@@ -18,7 +18,7 @@ if not GetOption("clean"):
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(f"SolarOS native API check failed: {error}") from error
     config = Path(env.subst("$BUILD_DIR")) / "generated/solar_os/solar_os_config.h"
-    if re.search(r"^#define SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES 1$", config.read_text(), re.M):
+    if re.search(r"^#define SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES 1$", config.read_text(encoding="utf-8"), re.M):
         sys.path.insert(0, str(project / "scripts"))
         from patch_native_elf import patch
         try:

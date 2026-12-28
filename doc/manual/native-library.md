@@ -47,9 +47,9 @@ library before reinstalling it.
 largest free block before and after cleanup. Active leases prevent reclamation.
 Application sessions, including suspended foreground apps, keep their state.
 
-`cc` compiles C sources into native SolarOS executables. It is included in the
-`full` flavor on ESP32-S3 boards with PSRAM. Other builds can select the `cc`
-firmware group or install it with `pkg install cc`. Run `cc` or `cc --help`
+`cc` compiles C sources into native SolarOS executables. Install it with
+`pkg install cc` on ESP32-S3 boards with PSRAM. Custom builds can select the
+`cc` firmware group. Run `cc` or `cc --help`
 to display usage successfully. Compile with `cc main.c -o main.elf`, then run
 `load main.elf`; use `cc build [cc.toml]` for projects and `cc sdk list` to
 discover headers.
@@ -136,11 +136,10 @@ consumer lease while a background worker is executing library code.
 
 ## Compile C on the device
 
-The `full` flavor includes the `cc` command and TinyCC provider on every
-supported ESP32-S3 board with PSRAM. Check `pkg system` for the compiled
-`app.cc` package. Other flavors can enable the `cc` group in a custom build,
-or use `pkg install cc` to install the command and its matching `tinycc`
-library from the signed catalog. The built-in form needs no compiler packages
+On supported ESP32-S3 boards with PSRAM, use `pkg install cc` to install the
+command and its matching `tinycc` library from the signed catalog. Custom
+flavors can enable the `cc` group. Check `pkg system` for the compiled
+`app.cc` package. The built-in form needs no compiler packages
 on storage. See [firmware packages and flavors](packages.md).
 
 Run `cc` or `cc --help` to show usage. Both return success without starting a

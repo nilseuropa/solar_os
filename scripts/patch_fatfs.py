@@ -56,8 +56,8 @@ def extended_vfs(source, paths):
 
 
 def write_changed(path, text):
-    if not path.exists() or path.read_text() != text:
-        path.write_text(text)
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
 
 
 def main():
@@ -66,9 +66,9 @@ def main():
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
-    paths = (Path(__file__).resolve().parents[1] / "patches/fatfs/vfs_paths.inc").read_text()
-    write_changed(args.output / "ffconf.h", extended_config((args.fatfs / "src/ffconf.h").read_text()))
-    write_changed(args.output / "vfs_fat.c", extended_vfs((args.fatfs / "vfs/vfs_fat.c").read_text(), paths))
+    paths = (Path(__file__).resolve().parents[1] / "patches/fatfs/vfs_paths.inc").read_text(encoding="utf-8")
+    write_changed(args.output / "ffconf.h", extended_config((args.fatfs / "src/ffconf.h").read_text(encoding="utf-8")))
+    write_changed(args.output / "vfs_fat.c", extended_vfs((args.fatfs / "vfs/vfs_fat.c").read_text(encoding="utf-8"), paths))
 
 
 if __name__ == "__main__":

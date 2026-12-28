@@ -29,7 +29,7 @@ def mask(source: str) -> str:
     return TOKENS.sub(lambda m: ''.join('\n' if c == '\n' else ' ' for c in m[0]), source)
 
 def sites(path: Path) -> list[dict]:
-    code = mask(path.read_text())
+    code = mask(path.read_text(encoding='utf-8'))
     result = []
     for match in APIS.finditer(code):
         api = match[1]
@@ -63,8 +63,8 @@ def source_paths(root: Path) -> list[Path]:
     return paths
 
 def inventory(root: Path) -> tuple[dict, list[str]]:
-    exceptions = json.loads((root / 'packages/memory_contracts.json').read_text())
-    catalog = tomllib.loads((root / 'packages/solar_os_packages.toml').read_text())
+    exceptions = json.loads((root / 'packages/memory_contracts.json').read_text(encoding='utf-8'))
+    catalog = tomllib.loads((root / 'packages/solar_os_packages.toml').read_text(encoding='utf-8'))
     files, errors = {}, []
     for path in source_paths(root):
         relative = path.relative_to(root).as_posix()
@@ -88,7 +88,7 @@ def inventory(root: Path) -> tuple[dict, list[str]]:
             relative = path.relative_to(root).as_posix()
             if relative in owned or relative not in files: continue
             owned.add(relative)
-            for included in INCLUDE.findall(path.read_text()):
+            for included in INCLUDE.findall(path.read_text(encoding='utf-8')):
                 local = path.parent / included
                 if local.is_file() and local.resolve().is_relative_to(root):
                     todo.append(local.resolve())
@@ -105,7 +105,7 @@ def main() -> int:
     report, errors = inventory(args.repository.resolve())
     if args.json:
         args.json.parent.mkdir(parents=True, exist_ok=True)
-        args.json.write_text(json.dumps(report, indent=2) + '\n')
+        args.json.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     for error in errors: print(error)
     print(f"Memory contracts: {len(report['packages'])} packages, "
           f"{len(report['files'])} source files, "

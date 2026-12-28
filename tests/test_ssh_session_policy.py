@@ -11,7 +11,9 @@ class SshSessionPolicyTest(unittest.TestCase):
         app_definition = SSH_SOURCE.split(
             "const solar_os_app_t solar_os_ssh_app =", 1
         )[1]
-        self.assertIn(".flags = SOLAR_OS_APP_FLAG_RESUMABLE,", app_definition)
+        flags = app_definition.split(".flags =", 1)[1].split(",", 1)[0]
+        self.assertIn("SOLAR_OS_APP_FLAG_RESUMABLE", flags)
+        self.assertIn("SOLAR_OS_APP_FLAG_TEXT_EVENTS", flags)
         self.assertNotIn("SOLAR_OS_APP_FLAG_SHELL_INLINE", app_definition)
 
     def test_ssh_uses_the_shared_tui_exit_contract(self):
