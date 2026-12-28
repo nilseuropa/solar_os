@@ -20,11 +20,15 @@ class WifiSleepTest(unittest.TestCase):
 #define ESP_ERR_WIFI_NOT_CONNECT 2
 #define WIFI_REPEATER_RECONNECT_INITIAL_MS 1000U
 #define WIFI_REPEATER_RECONNECT_MAX_MS 30000U
+#define WIFI_STATION_RECONNECT_MAX_MS 60000U
 enum { SOLAR_OS_WIFI_STATE_DISCONNECTED, SOLAR_OS_WIFI_STATE_CONNECTING,
        SOLAR_OS_WIFI_STATE_IDLE };
 static bool wifi_initialized = true, wifi_started = true, wifi_sta_enabled = true;
 static bool wifi_suspended, wifi_connected, repeater, timer_active;
 static bool wifi_saved_scan_running, wifi_saved_scan_cancelled;
+static bool wifi_async_scan_running, wifi_sync_scan_running;
+static bool wifi_connectionless_active, wifi_connectionless_channel_auto;
+static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
 static uint8_t wifi_resume_reconnect_attempts = 3;
 static uint8_t wifi_disconnect_reason;
 static uint32_t wifi_repeater_reconnect_delay_ms = 1000;
@@ -47,7 +51,8 @@ static esp_err_t esp_timer_start_once(void *timer, uint64_t delay) {
 static void wifi_repeater_schedule_reconnect(void);
 '''
         harness += production_functions(source, (
-            "wifi_cancel_saved_scan",
+            "wifi_scan_running_locked", "wifi_cancel_saved_scan",
+            "wifi_station_leave_locked", "wifi_station_leave",
             "wifi_repeater_cancel_reconnect", "wifi_repeater_reconnect_callback",
             "wifi_repeater_schedule_reconnect", "solar_os_wifi_disconnect"))
         harness += r'''
@@ -116,6 +121,7 @@ static bool wifi_sleep_was_started, wifi_sleep_sta_enabled;
 static bool wifi_sleep_ap_enabled, wifi_sleep_reconnect_sta;
 static bool wifi_ap_running, wifi_nat_active, wifi_connectionless_active;
 static bool wifi_saved_scan_cancelled;
+static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
 static unsigned wifi_ap_station_count;
 static uint8_t wifi_connectionless_channel;
 static uint8_t wifi_resume_reconnect_attempts;
@@ -158,7 +164,8 @@ static esp_err_t esp_wifi_set_channel(unsigned channel, int secondary)
         harness += production_functions(source, ("wifi_set_started_state",))
         harness += "\nstatic void deliver_station_stop(void) {\n" + stop_event + "}\n"
         harness += production_functions(source, (
-            "wifi_cancel_saved_scan", "wifi_desired_mode", "wifi_apply_mode", "solar_os_wifi_prepare_sleep",
+            "wifi_cancel_saved_scan", "wifi_station_leave_locked", "wifi_station_leave",
+            "wifi_desired_mode", "wifi_apply_mode", "solar_os_wifi_prepare_sleep",
             "solar_os_wifi_resume", "solar_os_wifi_stop"))
         harness += r'''
 static void connected(void) {
@@ -198,6 +205,13 @@ int main(void) {
     unsigned before = connects;
     assert(solar_os_wifi_prepare_sleep() == ESP_OK);
     assert(solar_os_wifi_resume() == ESP_OK && connects == before && wifi_started);
+    /* A station waiting between automatic reconnects tries again after wake. */
+    wifi_station_wanted = wifi_station_established = true;
+    before = connects;
+    assert(solar_os_wifi_prepare_sleep() == ESP_OK);
+    assert(solar_os_wifi_resume() == ESP_OK && connects == before + 1);
+    assert(wifi_station_wanted && wifi_station_established);
+    wifi_station_wanted = wifi_station_established = false;
     /* An AP-only radio resumes without enabling station mode. */
     wifi_sta_enabled = false; wifi_ap_enabled = true;
     assert(solar_os_wifi_prepare_sleep() == ESP_OK);
@@ -219,7 +233,9 @@ int main(void) {
     connected();
     deliver_station_stop();
     assert(!wifi_started && wifi_sta_enabled);
+    wifi_station_wanted = wifi_station_established = true;
     assert(solar_os_wifi_stop() == ESP_OK && !wifi_sta_enabled && !wifi_ap_enabled);
+    assert(!wifi_station_wanted && !wifi_station_established);
     connected();
     assert(solar_os_wifi_prepare_sleep() == ESP_OK);
     start_failures = 1;

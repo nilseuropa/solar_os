@@ -1184,6 +1184,12 @@ saved networks, they scan in the background and select the visible saved SSID
 with the strongest signal. The preferred profile breaks ties and is used when
 the scan finds no saved SSID. `wifi connect <ssid>` selects a specific network.
 
+If a working station connection drops, SolarOS reconnects to the same network by
+itself, waiting 1 second at first and up to 60 seconds between attempts. It
+stops trying after `wifi disconnect`, `wifi off`, or forgetting the network. A
+network that has not worked since it was selected is not retried, because its
+password may be wrong.
+
 WireGuard accepts one IPv4 interface address, one peer, one optional numeric
 IPv4 DNS server, and at most eight IPv4 `AllowedIPs` prefixes. IPv6 addresses,
 multiple peers, interface hooks, and configuration keys outside the documented
