@@ -1936,6 +1936,7 @@ test: $(TARGETS)
 	./modem_service_test
 	./haptic_service_test
 	./charger_service_test
+	./charger_command_test
 	./charger_sole_input_test
 	./charger_input_query_test
 	./bq27220_test
