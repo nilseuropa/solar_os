@@ -168,8 +168,8 @@ def main(argv=None) -> int:
         return 1
     text = header(layouts)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    if not args.output.is_file() or args.output.read_text() != text:
-        args.output.write_text(text)
+    if not args.output.is_file() or args.output.read_text(encoding="utf-8") != text:
+        args.output.write_text(text, encoding="utf-8")
     return 0
 
 

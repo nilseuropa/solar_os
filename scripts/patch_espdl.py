@@ -25,7 +25,7 @@ def patch_workers(component: Path) -> None:
     source = component / "dl/module/src/dl_module_base.cpp"
     replace(source, "#include <string.h>\n",
         '#include <string.h>\n#include "esp_heap_caps.h"\n#include <new>\n')
-    text = source.read_text()
+    text = source.read_text(encoding="utf-8")
     if WORKER_INCLUDE not in text:
         pool = re.search(r"namespace \{\n.*?\n\} // namespace\n", text, re.S)
         dispatch = re.search(r"void module_forward_dual_core\(.*?\n\}\n", text, re.S)
@@ -33,7 +33,7 @@ def patch_workers(component: Path) -> None:
             if not match or hashlib.sha256(match[0].encode()).hexdigest() != expected:
                 raise ValueError("ESP-DL source changed; review overlay: worker runtime")
         text = text.replace(dispatch[0], "").replace(pool[0], WORKER_INCLUDE + "\n")
-        source.write_text(text)
+        source.write_text(text, encoding="utf-8")
     include = Path(__file__).parent / "espdl/worker_runtime.inc"
     destination = source.with_name("solar_os_dl_workers.inc")
     if not destination.exists() or destination.read_bytes() != include.read_bytes():
@@ -48,7 +48,7 @@ def patch_flash_kernels(component: Path, placement: str = "flash") -> None:
     # Already-flash kernels and other target ISAs are untouched.
     for folder in ("dl/base/isa/tie728", "dl/tool/isa/tie728"):
         for path in (component / folder).glob("*.S"):
-            source = path.read_text()
+            source = path.read_text(encoding="utf-8")
             if placement == "flash":
                 changed = re.sub(r"(?m)^([ \t]*)\.section \.iram1[ \t]*$",
                     r"\1.text # SolarOS: cached flash SIMD kernel", source)
@@ -58,20 +58,20 @@ def patch_flash_kernels(component: Path, placement: str = "flash") -> None:
             else:
                 raise ValueError("kernel placement must be flash or iram")
             if changed != source:
-                path.write_text(changed)
+                path.write_text(changed, encoding="utf-8")
 
 
 def replace(path: Path, old: str, new: str) -> None:
-    source = path.read_text()
+    source = path.read_text(encoding="utf-8")
     if new in source:
         return
     if source.count(old) != 1:
         raise ValueError(f"ESP-DL source changed; review overlay: {path.name}")
-    path.write_text(source.replace(old, new))
+    path.write_text(source.replace(old, new), encoding="utf-8")
 
 
 def patch(component: Path, kernel_placement: str = "flash") -> None:
-    manifest = (component / "idf_component.yml").read_text()
+    manifest = (component / "idf_component.yml").read_text(encoding="utf-8")
     if not re.search(r'''(?m)^version:\s*["']?3\.3\.13["']?\s*$''', manifest):
         raise ValueError("SolarOS ESP-DL overlay requires pinned version 3.3.13")
     replace(component / "dl/model/include/dl_model_base.hpp", OLD, NEW)
