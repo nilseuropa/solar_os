@@ -560,10 +560,8 @@ bool solar_os_battery_has_provider(void)
  * its registry and every driver protects its own device. */
 static bool battery_external_power_from_charger(bool *present)
 {
-    solar_os_charger_info_t info;
     bool input = false;
-    if (solar_os_charger_count() != 1U || !solar_os_charger_get(0U, &info) ||
-        solar_os_charger_read_input_present(info.name, &input) != ESP_OK) {
+    if (solar_os_charger_read_sole_input_present(&input) != ESP_OK) {
         return false;
     }
     *present = input;

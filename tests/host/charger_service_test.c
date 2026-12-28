@@ -87,7 +87,7 @@ int main(void)
                   "fast-charge") == 0);
     /* The input query is optional and separate from the full status. */
     bool present = false;
-    assert(solar_os_charger_read_input_present("charger0", &present) ==
+    assert(solar_os_charger_read_sole_input_present(&present) ==
            ESP_ERR_NOT_SUPPORTED);
     assert(solar_os_charger_unregister("charger0") == ESP_OK);
     solar_os_charger_ops_t input_ops = ops;
@@ -96,12 +96,16 @@ int main(void)
     with_input.ops = &input_ops;
     assert(solar_os_charger_register(&with_input) == ESP_OK);
     fake.status.input_present = true;
-    assert(solar_os_charger_read_input_present("charger0", &present) == ESP_OK && present);
+    assert(solar_os_charger_read_sole_input_present(&present) == ESP_OK && present);
     fake.status.input_present = false;
-    assert(solar_os_charger_read_input_present("charger0", &present) == ESP_OK && !present);
-    assert(solar_os_charger_read_input_present("charger0", NULL) == ESP_ERR_INVALID_ARG);
-    assert(solar_os_charger_read_input_present("missing", &present) == ESP_ERR_NOT_FOUND);
+    assert(solar_os_charger_read_sole_input_present(&present) == ESP_OK && !present);
+    assert(solar_os_charger_read_sole_input_present(NULL) == ESP_ERR_INVALID_ARG);
+    with_input.name = "charger1";
+    assert(solar_os_charger_register(&with_input) == ESP_OK);
+    assert(solar_os_charger_read_sole_input_present(&present) == ESP_ERR_INVALID_STATE);
+    assert(solar_os_charger_unregister("charger1") == ESP_OK);
     assert(solar_os_charger_unregister("charger0") == ESP_OK);
+    assert(solar_os_charger_read_sole_input_present(&present) == ESP_ERR_NOT_FOUND);
     assert(solar_os_charger_count() == 0U);
     puts("charger service registry tests: ok");
     return 0;

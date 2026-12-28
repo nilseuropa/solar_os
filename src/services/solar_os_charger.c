@@ -55,6 +55,17 @@ static bool value_valid(const solar_os_charger_range_t *range, uint16_t value)
         ((uint32_t)value - range->minimum) % range->step == 0U;
 }
 
+/* The caller holds charger_mutex. */
+static void take_ref(size_t index, charger_ref_t *ref)
+{
+    charger_devices[index].refs++;
+    ref->index = index;
+    ref->generation = charger_devices[index].generation;
+    ref->info = charger_devices[index].info;
+    ref->ops = charger_devices[index].ops;
+    ref->ctx = charger_devices[index].ctx;
+}
+
 static esp_err_t acquire(const char *name, charger_ref_t *ref)
 {
     if (!name_valid(name) || ref == NULL) {
@@ -71,17 +82,37 @@ static esp_err_t acquire(const char *name, charger_ref_t *ref)
             strcmp(charger_devices[i].info.name, name) != 0) {
             continue;
         }
-        charger_devices[i].refs++;
-        ref->index = i;
-        ref->generation = charger_devices[i].generation;
-        ref->info = charger_devices[i].info;
-        ref->ops = charger_devices[i].ops;
-        ref->ctx = charger_devices[i].ctx;
+        take_ref(i, ref);
         xSemaphoreGive(charger_mutex);
         return ESP_OK;
     }
     xSemaphoreGive(charger_mutex);
     return ESP_ERR_NOT_FOUND;
+}
+
+/* Counts and takes the reference under one lock, so that a charger registered
+ * in between cannot be mistaken for the only one. */
+static esp_err_t acquire_sole(charger_ref_t *ref)
+{
+    const esp_err_t mutex_ret = ensure_mutex();
+    if (mutex_ret != ESP_OK) {
+        return mutex_ret;
+    }
+    size_t count = 0U;
+    size_t index = 0U;
+    xSemaphoreTake(charger_mutex, portMAX_DELAY);
+    for (size_t i = 0; i < CHARGER_DEVICE_MAX; i++) {
+        if (charger_devices[i].active) {
+            count++;
+            index = i;
+        }
+    }
+    if (count == 1U) {
+        take_ref(index, ref);
+    }
+    xSemaphoreGive(charger_mutex);
+    return count == 1U ? ESP_OK :
+        count == 0U ? ESP_ERR_NOT_FOUND : ESP_ERR_INVALID_STATE;
 }
 
 static void release(const charger_ref_t *ref)
@@ -236,13 +267,13 @@ esp_err_t solar_os_charger_read_status(const char *name,
     return ret;
 }
 
-esp_err_t solar_os_charger_read_input_present(const char *name, bool *present)
+esp_err_t solar_os_charger_read_sole_input_present(bool *present)
 {
     if (present == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     charger_ref_t ref;
-    const esp_err_t acquire_ret = acquire(name, &ref);
+    const esp_err_t acquire_ret = acquire_sole(&ref);
     if (acquire_ret != ESP_OK) {
         return acquire_ret;
     }
