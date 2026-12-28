@@ -598,6 +598,10 @@ static void terminal_apply_settings(solar_os_terminal_t *terminal, bool clear_sc
     const size_t rows = geometry.rows;
     const int baseline_offset = geometry.baseline_offset;
 
+    if (terminal->rows != rows) {
+        terminal->scroll_top = 0;
+        terminal->scroll_end = 0;
+    }
     terminal->cols = cols;
     terminal->rows = rows;
     terminal->char_width = (uint8_t)char_width;
@@ -782,6 +786,34 @@ static void scrollback_push(solar_os_terminal_t *terminal,
     }
 }
 
+static void terminal_shift_rows(solar_os_terminal_t *terminal,
+                                size_t top, size_t end, int count)
+{
+    const size_t height = end - top;
+    size_t shift = (size_t)(count < 0 ? -(int64_t)count : count);
+    if (shift > height) {
+        shift = height;
+    }
+    const size_t src = count > 0 ? top + shift : top;
+    const size_t dst = count > 0 ? top : top + shift;
+    const size_t blank = count > 0 ? end - shift : top;
+    const size_t remaining = height - shift;
+
+    if (remaining > 0) {
+        memmove(terminal->lines[dst], terminal->lines[src], remaining * sizeof(terminal->lines[0]));
+        memmove(terminal->bold[dst], terminal->bold[src], remaining * sizeof(terminal->bold[0]));
+        memmove(terminal->italic[dst], terminal->italic[src], remaining * sizeof(terminal->italic[0]));
+        memmove(terminal->underline[dst], terminal->underline[src], remaining * sizeof(terminal->underline[0]));
+        memmove(terminal->inverse[dst], terminal->inverse[src], remaining * sizeof(terminal->inverse[0]));
+    }
+    memset(terminal->lines[blank], 0, shift * sizeof(terminal->lines[0]));
+    memset(terminal->bold[blank], 0, shift * sizeof(terminal->bold[0]));
+    memset(terminal->italic[blank], 0, shift * sizeof(terminal->italic[0]));
+    memset(terminal->underline[blank], 0, shift * sizeof(terminal->underline[0]));
+    memset(terminal->inverse[blank], 0, shift * sizeof(terminal->inverse[0]));
+    solar_os_terminal_mark_dirty(terminal);
+}
+
 static void scroll_up(solar_os_terminal_t *terminal)
 {
     const size_t rows = terminal_rows(terminal);
@@ -792,28 +824,7 @@ static void scroll_up(solar_os_terminal_t *terminal)
                     terminal->italic[0],
                     terminal->underline[0],
                     terminal->inverse[0]);
-    memmove(terminal->lines[0],
-            terminal->lines[1],
-            sizeof(terminal->lines[0]) * (rows - 1));
-    memmove(terminal->bold[0],
-            terminal->bold[1],
-            sizeof(terminal->bold[0]) * (rows - 1));
-    memmove(terminal->italic[0],
-            terminal->italic[1],
-            sizeof(terminal->italic[0]) * (rows - 1));
-    memmove(terminal->underline[0],
-            terminal->underline[1],
-            sizeof(terminal->underline[0]) * (rows - 1));
-    memmove(terminal->inverse[0],
-            terminal->inverse[1],
-            sizeof(terminal->inverse[0]) * (rows - 1));
-    memset(terminal->lines[rows - 1],
-           0,
-           sizeof(terminal->lines[rows - 1]));
-    memset(terminal->bold[rows - 1], 0, sizeof(terminal->bold[rows - 1]));
-    memset(terminal->italic[rows - 1], 0, sizeof(terminal->italic[rows - 1]));
-    memset(terminal->underline[rows - 1], 0, sizeof(terminal->underline[rows - 1]));
-    memset(terminal->inverse[rows - 1], 0, sizeof(terminal->inverse[rows - 1]));
+    terminal_shift_rows(terminal, 0, rows, 1);
     terminal->cursor_row = rows - 1;
     terminal->cursor_col = 0;
 }
@@ -1052,11 +1063,63 @@ void solar_os_terminal_newline(solar_os_terminal_t *terminal)
         return;
     }
 
-    terminal_return_to_live(terminal);
     terminal->cursor_col = 0;
-    if (terminal->cursor_row + 1 >= terminal_rows(terminal)) {
-        scroll_up(terminal);
-    } else {
+    solar_os_terminal_index(terminal, false);
+}
+
+bool solar_os_terminal_set_scroll_region(solar_os_terminal_t *terminal, size_t top, size_t bottom)
+{
+    if (terminal == NULL || bottom >= terminal_rows(terminal) || top > bottom ||
+        (top == bottom && terminal_rows(terminal) > 1)) {
+        return false;
+    }
+    terminal->scroll_top = top;
+    terminal->scroll_end = bottom + 1 == terminal_rows(terminal) ? 0 : bottom + 1;
+    return true;
+}
+
+void solar_os_terminal_scroll_lines(solar_os_terminal_t *terminal, int count, bool from_cursor)
+{
+    if (terminal == NULL || count == 0) {
+        return;
+    }
+    const size_t end = terminal->scroll_end ? terminal->scroll_end : terminal_rows(terminal);
+    const size_t top = from_cursor ? terminal->cursor_row : terminal->scroll_top;
+    if (top < terminal->scroll_top || top >= end) {
+        return;
+    }
+    terminal_return_to_live(terminal);
+    terminal_shift_rows(terminal, top, end, count);
+}
+
+void solar_os_terminal_index(solar_os_terminal_t *terminal, bool reverse)
+{
+    if (terminal == NULL) {
+        return;
+    }
+    terminal_return_to_live(terminal);
+    const size_t rows = terminal_rows(terminal);
+    const size_t cols = terminal_cols(terminal);
+    const size_t end = terminal->scroll_end ? terminal->scroll_end : rows;
+    if (terminal->cursor_col >= cols) {
+        terminal->cursor_col = cols - 1;
+    }
+
+    if (reverse) {
+        if (terminal->cursor_row == terminal->scroll_top) {
+            solar_os_terminal_scroll_lines(terminal, -1, false);
+        } else if (terminal->cursor_row > 0) {
+            terminal->cursor_row--;
+        }
+    } else if (terminal->cursor_row + 1 == end) {
+        if (terminal->scroll_top == 0 && end == rows) {
+            const size_t col = terminal->cursor_col;
+            scroll_up(terminal);
+            terminal->cursor_col = col;
+        } else {
+            solar_os_terminal_scroll_lines(terminal, 1, false);
+        }
+    } else if (terminal->cursor_row + 1 < rows) {
         terminal->cursor_row++;
     }
 

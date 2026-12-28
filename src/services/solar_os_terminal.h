@@ -11,6 +11,12 @@
 
 void solar_os_terminal_clear(solar_os_terminal_t *terminal);
 void solar_os_terminal_newline(solar_os_terminal_t *terminal);
+/* Zero-based, inclusive scroll margins. Index moves vertically without a CR. */
+bool solar_os_terminal_set_scroll_region(solar_os_terminal_t *terminal, size_t top, size_t bottom);
+void solar_os_terminal_index(solar_os_terminal_t *terminal, bool reverse);
+/* Positive counts scroll up, negative counts scroll down. When from_cursor
+ * is true, only the rows from the cursor through the bottom margin move. */
+void solar_os_terminal_scroll_lines(solar_os_terminal_t *terminal, int count, bool from_cursor);
 void solar_os_terminal_backspace(solar_os_terminal_t *terminal);
 void solar_os_terminal_put_printable(solar_os_terminal_t *terminal, char ch);
 void solar_os_terminal_put_codepoint(solar_os_terminal_t *terminal, uint32_t codepoint);
