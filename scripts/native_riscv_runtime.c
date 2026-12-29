@@ -4,6 +4,22 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+int __clzsi2(uint32_t value)
+{
+    int count = 32;
+    while (value) {
+        value >>= 1;
+        --count;
+    }
+    return count;
+}
+
+int __clzdi2(uint64_t value)
+{
+    uint32_t high = (uint32_t)(value >> 32);
+    return high ? __clzsi2(high) : 32 + __clzsi2((uint32_t)value);
+}
+
 static uint64_t divide_unsigned(uint64_t numerator, uint64_t denominator,
                                 uint64_t *remainder)
 {
