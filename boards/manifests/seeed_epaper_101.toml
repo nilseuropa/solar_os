@@ -1,13 +1,14 @@
 schema = 1
 
 [board]
-id = "seeed_101"
+id = "seeed_epaper_101"
 name = "Seeed Studio ePaper 101 Dev Kit"
 vendor = "Seeed Studio"
 module = "ESP32-S31NRV32 (32 MB flash / 32 MB PSRAM)"
 
 [target]
 mcu = "esp32s31"
+platformio_board = "seeed_epaper_101"
 
 [build]
 drivers = ["display_e0470a10", "cdc_usb_serial_jtag", "i2c_esp_idf", "gpio_esp_idf", "adc_esp_idf",
@@ -34,18 +35,18 @@ SOLAR_OS_BOARD_DISPLAY_WIDTH = "684"
 SOLAR_OS_BOARD_DISPLAY_HEIGHT = "1216"
 SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH = "684"
 SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT = "1216"
-SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R0"
+SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R2"
 SOLAR_OS_BOARD_DISPLAY_DEFAULT_ORIENTATION = "0"
 SOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE = "3"
 SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY = "1"
 SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_1"
 SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_2"
 SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_3"
-SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_49"
-SOLAR_OS_BOARD_KEY_OPEN_DRAIN = "1"
-SOLAR_OS_BOARD_KEY_WAKE_DISABLED = "1"
-SOLAR_OS_BOARD_KEY_SHORT_ACTION = "SOLAR_OS_POWER_KEY_ACTION_OFF"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_5"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_SHORT_ACTION = "SOLAR_OS_POWER_KEY_ACTION_SLEEP"
 SOLAR_OS_BOARD_KEY_LONG_ACTION = "SOLAR_OS_POWER_KEY_ACTION_SHUTDOWN"
+SOLAR_OS_BOARD_PIN_BLE_PAIR = "GPIO_NUM_12"
 SOLAR_OS_BOARD_POWEROFF_PROVIDER = '"power-latch"'
 SOLAR_OS_BOARD_POWER_LATCH_HOLD_LINE = '"gpiox0:3"'
 SOLAR_OS_BOARD_POWER_LATCH_CLOCK_LINE = '"gpiox0:4"'
@@ -54,7 +55,7 @@ SOLAR_OS_BOARD_STATUS_LED_ACTIVE_LEVEL = "0"
 SOLAR_OS_BOARD_BACKLIGHT_ENABLED_ON_BOOT = "0"
 # Keep both frontlight PWM inputs, panel VCOM and source output disabled.
 SOLAR_OS_BOARD_BOOT_OUTPUTS = '{{.pin = GPIO_NUM_9, .level = 0}, {.pin = GPIO_NUM_10, .level = 0}, {.pin = GPIO_NUM_11, .level = 0}, {.pin = GPIO_NUM_54, .level = 0}}'
-SOLAR_OS_BOARD_BUTTONS = '{{.pin = GPIO_NUM_12, .name = "UP", .key = SOLAR_OS_KEY_UP, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_13, .name = "DOWN", .key = SOLAR_OS_KEY_DOWN, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_5, .name = "REFRESH", .key = SOLAR_OS_KEY_F5, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}}'
+SOLAR_OS_BOARD_BUTTONS = '{{.pin = GPIO_NUM_12, .name = "UP", .key = SOLAR_OS_KEY_UP, .active_low = true, .emit_on_release = true, .pull = SOLAR_OS_BUTTON_PULL_UP, .long_press_ms = 2000}, {.pin = GPIO_NUM_13, .name = "DOWN", .key = SOLAR_OS_KEY_DOWN, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_49, .name = "PWR", .key = SOLAR_OS_KEY_ENTER, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_NONE}}'
 
 [[buses]]
 name = "i2c0"
@@ -95,7 +96,7 @@ bindings = { warm = 9, cool = 10, power = "gpiox0:8" }
 [[devices]]
 driver = "ft6336"
 name = "touch0"
-bindings = { i2c = "i2c0", addr = 0x38, reset = 50, irq = 51, rotation = 0, width = 684, height = 1216 }
+bindings = { i2c = "i2c0", addr = 0x38, reset = 50, irq = 51, rotation = 2, width = 684, height = 1216 }
 
 [[devices]]
 driver = "pcf8563"
@@ -252,7 +253,7 @@ role = "XL9535 interrupt"
 [[pins]]
 gpio = 5
 policy = "fixed"
-role = "Refresh button"
+role = "REFRESH system KEY (sleep/wake and shutdown)"
 
 [[pins]]
 gpio = 6
@@ -468,7 +469,7 @@ role = "EPD PGOOD"
 [[pins]]
 gpio = 49
 policy = "fixed"
-role = "Power button and open-drain power path"
+role = "PWR Enter button and hardware power path"
 
 [[pins]]
 gpio = 50

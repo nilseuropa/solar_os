@@ -554,6 +554,8 @@ list(APPEND SOLAR_OS_SRCS ${SOLAR_OS_PACKAGE_SRCS})
 list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_PACKAGE_REQUIRES})
 if(IDF_TARGET STREQUAL "esp32s31")
     list(APPEND SOLAR_OS_REQUIRES esp_driver_i2s)
+    # The DSP service uses its portable implementation on the S31.
+    list(REMOVE_ITEM SOLAR_OS_REQUIRES espressif__esp-dsp)
 endif()
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     list(APPEND SOLAR_OS_REQUIRES esp_hal_i2s solaros_ssh2)

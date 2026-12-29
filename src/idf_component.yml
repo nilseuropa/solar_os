@@ -9,8 +9,6 @@ dependencies:
       - if: "target == esp32s3"
   espressif/keyboard_button:
     version: "==1.0.2"
-    rules:
-      - if: "target != esp32s31"
   idf:
     version: ">=5.5.0"
   espressif/cjson:
@@ -33,8 +31,6 @@ dependencies:
         version: "==1.6.2"
   espressif/onewire_bus:
     version: "~1.1.1"
-    rules:
-      - if: "target != esp32s31"
   espressif/esp-dsp:
     version: "~1.8.0"
     rules:
