@@ -350,7 +350,7 @@ static esp_err_t file_read(void *context, size_t offset, void *buffer, size_t le
     return ESP_OK;
 }
 
-static void test_real_elf_file(const char *path)
+static void test_real_elf_file(const char *path, uint16_t machine)
 {
     FILE *file = fopen(path, "rb");
     assert(file != NULL);
@@ -367,7 +367,7 @@ static void test_real_elf_file(const char *path)
     const esp_err_t err = solar_os_native_elf_validate(
         data,
         (size_t)file_size,
-        SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA,
+        machine,
         &full,
         detail,
         sizeof(detail));
@@ -376,7 +376,7 @@ static void test_real_elf_file(const char *path)
     }
     assert(err == ESP_OK);
     file_reader_t reader = {.file = file};
-    assert(solar_os_native_elf_discover(file_read, &reader, (size_t)file_size, 94U,
+    assert(solar_os_native_elf_discover(file_read, &reader, (size_t)file_size, machine,
         &discovered, detail, sizeof(detail)) == ESP_OK);
     assert(discovered.foreground == full.foreground);
     assert(!memcmp(&discovered.app, &full.app, sizeof(full.app)));
@@ -387,7 +387,7 @@ static void test_real_elf_file(const char *path)
 
 int main(int argc, char **argv)
 {
-    assert(argc == 1 || argc == 2);
+    assert(argc >= 1 && argc <= 3);
     test_valid_elf();
     test_foreground_manifest();
     test_discovery();
@@ -396,8 +396,10 @@ int main(int argc, char **argv)
     test_rejects_entry_outside_text();
     test_rejects_invalid_symbol_name();
     test_rejects_missing_solaros_abi_import();
-    if (argc == 2) {
-        test_real_elf_file(argv[1]);
+    if (argc >= 2) {
+        const uint16_t machine = argc == 3 ? (uint16_t)atoi(argv[2]) : SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA;
+        assert(machine == SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA || machine == SOLAR_OS_NATIVE_ELF_MACHINE_RISCV);
+        test_real_elf_file(argv[1], machine);
     }
     puts("native ELF validation tests passed");
     return 0;

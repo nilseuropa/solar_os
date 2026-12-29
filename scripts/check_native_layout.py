@@ -103,15 +103,16 @@ def compile_layout(root,compiler,frontend,target="esp32s3"):
     source=''.join('#include "'+name+'"\n' for name in sorted(headers))
     source+='uint32_t solar_os_native_abi_layout[] = {\n'+',\n'.join(expression for _,expression in checks)+'\n};\n'
     source+='int main(int argc,char **argv){(void)argc;(void)argv;return solar_os_native_abi_layout[0]==0;}\n'
-    p4 = target == 'esp32p4'
-    flags = ['-march=rv32imafc_zicsr_zifencei', '-mabi=ilp32f'] if p4 else []
+    riscv = target in ('esp32p4', 'esp32s31')
+    march = 'rv32imafcb_zicsr_zifencei' if target == 'esp32s31' else 'rv32imafc_zicsr_zifencei'
+    flags = ['-march=' + march, '-mabi=ilp32f'] if riscv else []
     with tempfile.TemporaryDirectory() as directory:
         source_path=Path(directory,'layout.c');gcc=Path(directory,'gcc.o');tcc=Path(directory,'tcc.o');source_path.write_text(source)
         subprocess.run([str(compiler),*flags,'-std=c11','-c','-I',str(root/'modules/experimental/tinycc/sdk'),
             '-I',str(root/'include'),str(source_path),'-o',str(gcc)],check=True)
-        firmware=object_values(gcc,243 if p4 else 94)
+        firmware=object_values(gcc,243 if riscv else 94)
         if len(firmware)!=len(checks):raise ValueError('layout probe length mismatch')
-        if not p4:
+        if not riscv:
             pin=json.loads((root/'modules/experimental/tinycc/upstream.json').read_text())['revision']
             subprocess.run([str(frontend),str(source_path),str(tcc),str(root/'modules/experimental/tinycc/sdk'),
                 str(root/'.pio/tinycc/source'/('tinycc-'+pin)/'include'),str(root/'include')],check=True)
@@ -120,20 +121,20 @@ def compile_layout(root,compiler,frontend,target="esp32s3"):
             mismatches=[name for (name,_),a,b in zip(checks,firmware,modules) if a!=b]
             if mismatches:raise ValueError('firmware GCC and OS C frontend disagree: '+', '.join(mismatches))
     # The published ABI layout is shared with the existing Xtensa baseline;
-    # P4 GCC must agree with it before modules use these public structures.
+    # RISC-V GCC must agree with it before modules use these public structures.
     return {'target':'xtensa-esp32s3-ilp32-le','tables':tables,'values':{name:value for (name,_),value in zip(checks,firmware)}}
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=ROOT)
-    parser.add_argument('--target',choices=('esp32s3','esp32p4'),default='esp32s3')
+    parser.add_argument('--target',choices=('esp32s3','esp32p4','esp32s31'),default='esp32s3')
     parser.add_argument('--compiler',type=Path)
     parser.add_argument('--frontend',type=Path)
     parser.add_argument('--update-baseline',action='store_true')
     parser.add_argument('--baseline',type=Path,help='Also verify a previous release/base-branch layout')
     args=parser.parse_args(argv);root=args.root.resolve();path=root/BASELINE
-    if args.target=='esp32p4':
+    if args.target in ('esp32p4','esp32s31'):
         if args.update_baseline or args.frontend:
             parser.error('use ESP32-S3 GCC and its OS C frontend to update the shared baseline')
         compiler=args.compiler or Path.home()/'.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
@@ -146,8 +147,8 @@ def main(argv=None):
     if args.update_baseline:path.write_text(json.dumps(current,indent=2,sort_keys=True)+'\n')
     elif not path.is_file() or json.loads(path.read_text())!=current:
         raise ValueError('new public layouts need review: run check_native_layout.py --update-baseline')
-    if args.target=='esp32p4':
-        print(f'native layout: {len(current["values"])} ESP32-P4 GCC sizes/alignments/offsets agree with the shared baseline')
+    if args.target in ('esp32p4','esp32s31'):
+        print(f'native layout: {len(current["values"])} {args.target} GCC sizes/alignments/offsets agree with the shared baseline')
     else:
         print(f'native layout: {len(current["values"])} sizes/alignments/offsets agree between firmware GCC, OS C frontend and target baseline')
 

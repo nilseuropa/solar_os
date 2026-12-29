@@ -139,9 +139,11 @@ Run `python3 scripts/build_native_component.py --manifest path/module.toml
 --output build/component` to produce both a firmware archive and the manifest's
 ELF artifact. `--mode builtin` or `--mode external` selects one output. The
 default compiler follows the manifest's `target`. A module may list additional
-supported MCUs in `targets`, selected with `--target esp32p4` (for example, the
-`hello` module). ESP32 archives use `--mode builtin`. External ELF loading
-supports ESP32-S3 and ESP32-P4 with target-specific binaries. Building external
+supported MCUs in `targets`, selected with `--target esp32p4` or
+`--target esp32s31` (for example, the `hello` module). ESP32 archives use
+`--mode builtin`. The SDK builder creates target-specific ESP32-S3, ESP32-P4,
+and ESP32-S31 ELF artifacts. External ELF loading currently supports ESP32-S3
+and ESP32-P4 firmware. Building external
 output also requires a host C compiler for the OS ELF
 validator. Sources, local includes and archives must stay within the module
 directory. Archives may supply precompiled dependencies. C and freestanding
@@ -187,8 +189,8 @@ The ABI lock records public declarations. The Xtensa layout baseline records
 sizes, alignments and member offsets. Use `--update-lock` with the SDK generator
 and `--update-baseline` with `scripts/check_native_layout.py` to record compatible
 additions. Check them with the SDK generator's `--check` and the layout script.
-Use `scripts/check_native_layout.py --target esp32p4` to confirm that the P4
-GCC layouts still match the shared baseline.
+Use `scripts/check_native_layout.py --target esp32p4` or `--target esp32s31`
+to confirm that RISC-V GCC layouts still match the shared baseline.
 
 `api/native/system.toml` maps Core declarations to public operations and names
 reviewed private interfaces. For a review, export the declaration inventory with

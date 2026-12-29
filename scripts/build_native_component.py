@@ -67,7 +67,7 @@ def load_spec(manifest, target=None):
     default_target = meta.get('target')
     targets = meta.get('targets', [default_target])
     if (not isinstance(targets, list) or not targets or default_target not in targets or
-            any(item not in ('esp32', 'esp32s3', 'esp32p4') for item in targets)):
+            any(item not in ('esp32', 'esp32s3', 'esp32p4', 'esp32s31') for item in targets)):
         raise ValueError('unsupported component target')
     target = target or default_target
     if target not in targets:
@@ -157,9 +157,9 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
         raise ValueError('use the GCC toolchain for the component target')
     prefix = str(cc)[:-3]
     machine = subprocess.check_output([str(cc), '-dumpmachine'], text=True).strip()
-    riscv = spec.target == 'esp32p4'
-    target_flags = (['-march=rv32imafc_zicsr_zifencei', '-mabi=ilp32f', '-mno-relax']
-                    if riscv else [])
+    riscv = spec.target in ('esp32p4', 'esp32s31')
+    march = 'rv32imafcb_zicsr_zifencei' if spec.target == 'esp32s31' else 'rv32imafc_zicsr_zifencei'
+    target_flags = (['-march=' + march, '-mabi=ilp32f', '-mno-relax'] if riscv else [])
     # A firmware archive must not accidentally contain code for another MCU.
     machines = {'riscv32-esp-elf'} if riscv else {'xtensa-esp-elf', 'xtensa-' + spec.target + '-elf'}
     if machine not in machines:
@@ -286,7 +286,7 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--cc')
     parser.add_argument('--cxx')
-    parser.add_argument('--target', choices=('esp32', 'esp32s3', 'esp32p4'))
+    parser.add_argument('--target', choices=('esp32', 'esp32s3', 'esp32p4', 'esp32s31'))
     parser.add_argument('--mode', choices=('both', 'builtin', 'external'), default='both')
     parser.add_argument('--list-inputs', action='store_true')
     parser.add_argument('--describe', action='store_true')
@@ -305,7 +305,7 @@ def main():
     if not args.output:
         parser.error('--output is required')
     default_cc = (Path.home() / '.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
-                  if spec.target == 'esp32p4' else
+                  if spec.target in ('esp32p4', 'esp32s31') else
                   Path.home() / '.platformio/packages/toolchain-xtensa-esp-elf/bin' / ('xtensa-' + spec.target + '-elf-gcc'))
     report = build(spec, args.output, args.cc or default_cc, cxx=args.cxx,
                    builtin=args.mode != 'external', external=args.mode != 'builtin')

@@ -40,5 +40,7 @@ class NativeApiLayoutTest(unittest.TestCase):
 
     @unittest.skipUnless((Path.home()/'.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc').is_file(),
         'P4 firmware toolchain required')
-    def test_p4_gcc_matches_shared_layout(self):
-        layout.main(['--target','esp32p4'])
+    def test_riscv_gcc_matches_shared_layout(self):
+        for target in ('esp32p4','esp32s31'):
+            with self.subTest(target=target):
+                layout.main(['--target',target])
