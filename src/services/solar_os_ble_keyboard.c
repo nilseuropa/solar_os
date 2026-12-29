@@ -19,7 +19,12 @@ void ble_store_config_init(void);
 #include <stdio.h>
 #include <string.h>
 
+#include "sdkconfig.h"
+#if defined(CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE)
+#include "esp_hosted.h"
+#else
 #include "esp_bt.h"
+#endif
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_hid_common.h"
@@ -374,6 +379,10 @@ esp_err_t solar_os_ble_keyboard_apply_boot_policy(void)
     }
     disabled_boot_memory_release_attempted = true;
 
+#if defined(CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE)
+    /* A remote controller has no Bluetooth controller heap on this host. */
+    disabled_boot_memory_release_result = ESP_OK;
+#else
 #if defined(SOC_BT_CLASSIC_SUPPORTED) && SOC_BT_CLASSIC_SUPPORTED
     const esp_bt_mode_t release_mode = ESP_BT_MODE_BTDM;
     const char *release_mode_name = "BTDM";
@@ -394,6 +403,7 @@ esp_err_t solar_os_ble_keyboard_apply_boot_policy(void)
                  (unsigned)released,
                  release_mode_name);
     }
+#endif
 
     return disabled_boot_memory_release_result;
 }
@@ -1987,6 +1997,77 @@ static void host_task(void *arg)
     solar_os_task_delete_internal(NULL);
 }
 
+#if defined(CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE)
+static bool hosted_controller_owned;
+#endif
+
+static esp_err_t ble_host_init(void)
+{
+#if defined(CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE)
+    ESP_RETURN_ON_ERROR(esp_hosted_init(), TAG, "Hosted transport init failed");
+    ESP_RETURN_ON_ERROR(esp_hosted_connect_to_slave(), TAG, "C6 connection failed");
+
+    esp_hosted_coprocessor_fwver_t version;
+    const bool version_known = esp_hosted_get_coprocessor_fwversion(&version) == ESP_OK;
+    bool legacy_controller = false;
+    if (version_known) {
+        SOLAR_OS_LOGI(TAG, "C6 ESP-Hosted firmware %u.%u.%u",
+            (unsigned)version.major1, (unsigned)version.minor1, (unsigned)version.patch1);
+        /* Prior to ESP-Hosted 2.5.2, the slave enabled Bluetooth itself. */
+        legacy_controller = version.major1 < 2 ||
+            (version.major1 == 2 && (version.minor1 < 5 ||
+             (version.minor1 == 5 && version.patch1 < 2)));
+    }
+    if (!legacy_controller) {
+        esp_err_t ret = esp_hosted_bt_controller_init();
+        if (ret == ESP_OK) {
+            ret = esp_hosted_bt_controller_enable();
+            if (ret != ESP_OK) {
+                (void)esp_hosted_bt_controller_deinit(false);
+                return ret;
+            }
+            hosted_controller_owned = true;
+        } else if (version_known) {
+            SOLAR_OS_LOGW(TAG, "C6 Bluetooth init failed: %s", esp_err_to_name(ret));
+            return ret;
+        } else {
+            /* Older factory images may lack the firmware and controller RPCs. */
+            SOLAR_OS_LOGI(TAG, "C6 controller RPC unavailable; trying legacy HCI");
+        }
+    }
+
+    const esp_err_t ret = nimble_port_init();
+    if (ret != ESP_OK && hosted_controller_owned) {
+        (void)esp_hosted_bt_controller_disable();
+        (void)esp_hosted_bt_controller_deinit(false);
+        hosted_controller_owned = false;
+    }
+    return ret;
+#else
+    return nimble_port_init();
+#endif
+}
+
+static esp_err_t ble_host_deinit(void)
+{
+    ESP_RETURN_ON_ERROR(nimble_port_deinit(), TAG, "NimBLE deinit failed");
+#if defined(CONFIG_ESP_HOSTED_ENABLE_BT_NIMBLE)
+    /* Keep the shared SDIO connection and Wi-Fi service active. */
+    if (hosted_controller_owned) {
+        esp_err_t ret = esp_hosted_bt_controller_disable();
+        if (ret != ESP_OK) {
+            SOLAR_OS_LOGW(TAG, "C6 Bluetooth disable failed: %s", esp_err_to_name(ret));
+        }
+        ret = esp_hosted_bt_controller_deinit(false);
+        if (ret != ESP_OK) {
+            SOLAR_OS_LOGW(TAG, "C6 Bluetooth deinit failed: %s", esp_err_to_name(ret));
+        }
+        hosted_controller_owned = false;
+    }
+#endif
+    return ESP_OK;
+}
+
 esp_err_t solar_os_ble_backend_init(void)
 {
     if (initialized) {
@@ -2023,10 +2104,10 @@ esp_err_t solar_os_ble_backend_init(void)
     if (!host_synced || !host_stopped) return ESP_ERR_NO_MEM;
     while (xSemaphoreTake(host_synced, 0) == pdTRUE) {}
     while (xSemaphoreTake(host_stopped, 0) == pdTRUE) {}
-    ESP_RETURN_ON_ERROR(nimble_port_init(), TAG, "NimBLE init failed");
+    ESP_RETURN_ON_ERROR(ble_host_init(), TAG, "BLE host init failed");
     esp_err_t hid_ret = solar_os_ble_hid_init(hidh_callback);
     if (hid_ret != ESP_OK) {
-        (void)nimble_port_deinit();
+        (void)ble_host_deinit();
         return hid_ret;
     }
     ble_hs_cfg.sync_cb = host_sync;
@@ -2052,7 +2133,7 @@ esp_err_t solar_os_ble_backend_init(void)
     }
     if (peripheral_ret != ESP_OK) {
         (void)solar_os_ble_hid_deinit();
-        (void)nimble_port_deinit();
+        (void)ble_host_deinit();
         solar_os_ble_backend_reset();
         return peripheral_ret;
     }
@@ -2061,7 +2142,7 @@ esp_err_t solar_os_ble_backend_init(void)
         CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE, NULL,
         configMAX_PRIORITIES - 4, &host_task_handle, 0, SOLAR_OS_TASK_ROLE_SYSTEM) != pdPASS) {
         (void)solar_os_ble_hid_deinit();
-        (void)nimble_port_deinit();
+        (void)ble_host_deinit();
         solar_os_ble_backend_reset();
         return ESP_ERR_NO_MEM;
     }
@@ -2069,7 +2150,7 @@ esp_err_t solar_os_ble_backend_init(void)
         (void)nimble_port_stop();
         xSemaphoreTake(host_stopped, portMAX_DELAY);
         (void)solar_os_ble_hid_deinit();
-        (void)nimble_port_deinit();
+        (void)ble_host_deinit();
         solar_os_ble_backend_reset();
         return ESP_ERR_TIMEOUT;
     }
@@ -2817,7 +2898,7 @@ esp_err_t solar_os_ble_backend_prepare_sleep(uint32_t timeout_ms)
     xSemaphoreTake(host_stopped, portMAX_DELAY);
     ESP_RETURN_ON_ERROR(solar_os_ble_hid_deinit(), TAG, "HID stop failed");
     solar_os_ble_nimble_host_stopped();
-    ESP_RETURN_ON_ERROR(nimble_port_deinit(), TAG, "NimBLE deinit failed");
+    ESP_RETURN_ON_ERROR(ble_host_deinit(), TAG, "BLE host deinit failed");
     clear_runtime_connection_state("sleep");
     solar_os_ble_service_reset("sleep");
     solar_os_ble_backend_reset();

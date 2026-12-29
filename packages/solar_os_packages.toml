@@ -1524,6 +1524,7 @@ requires = ["esp_event", "esp_netif", "esp_system", "lwip", "nvs_flash", "wiregu
 
 [packages.service_espnow]
 label = "service.espnow"
+targets = ["esp32", "esp32s3"]
 depends = ["service_wifi"]
 sources = [
   "services/solar_os_espnow.c",
@@ -2752,7 +2753,7 @@ capabilities = ["expansion_gpio"]
 
 [packages.service_input_keymap]
 label = "service.input-keymap"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32p4"]
 depends = ["service_json"]
 sources = [
   "services/solar_os_input_keymap.c",
@@ -2992,7 +2993,7 @@ capabilities = ["expansion_spi"]
 
 [packages.expansion_sdmmc]
 label = "expansion.sdmmc"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32p4"]
 expansion_drivers = ["solar_os_sdmmc_expansion_driver"]
 depends = ["service_expansion"]
 sources = [
@@ -3109,7 +3110,7 @@ capabilities = ["i2c", "expansion_i2s"]
 
 [packages.driver_audio_es8311_codecs]
 label = "driver.audio-es8311"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4"]
 expansion_drivers = [
   "solar_os_es8311_es7210_expansion_driver",
   "solar_os_es8311_duplex_expansion_driver",
@@ -3521,7 +3522,7 @@ capabilities = ["pwm", "gpio"]
 # Backlights use chip PWM even when the board exposes no native PWM provider.
 [packages.driver_pwm_port]
 label = "driver.pwm-port"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32p4"]
 sources = ["drivers/pwm_port.c", "drivers/gpio_port.c"]
 requires = ["esp_driver_gpio", "esp_driver_ledc"]
 

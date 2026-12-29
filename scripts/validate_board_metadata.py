@@ -643,7 +643,8 @@ def validate(root: Path, board_ids: tuple[str, ...] = ()) -> list[str]:
     if board_ids:
         requested = set(board_ids)
         paths = [path for path in paths if path.stem in requested]
-        missing = requested - {path.stem for path in paths}
+        manifests = (root / "boards" / "manifests").glob("*.toml")
+        missing = requested - {path.stem for path in paths} - {path.stem for path in manifests}
         errors.extend(f"unknown board: {board_id}" for board_id in sorted(missing))
 
     for path in paths:

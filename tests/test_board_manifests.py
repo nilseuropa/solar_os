@@ -39,6 +39,39 @@ class BoardManifestTest(unittest.TestCase):
         cls.manifest_dir = ROOT / "boards" / "manifests"
         cls.drivers = load_driver_catalog(ROOT / "boards" / "expansion_drivers.toml")
 
+    def test_waveshare_p4_reserves_the_hosted_radio_and_sd_socket(self):
+        sdkconfig = (ROOT / "sdkconfig.defaults.waveshare_esp32_p4_wifi6").read_text().splitlines()
+        # CHIP_PU must remain high after the Hosted high-low-high reset pulse.
+        self.assertIn("CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y", sdkconfig)
+        self.assertNotIn("CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_LOW=y", sdkconfig)
+        self.assertIn("CONFIG_ESP_HOSTED_SDIO_SLOT_1=y", sdkconfig)
+        self.assertIn("CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54", sdkconfig)
+        for profile in ("waveshare_esp32_p4_wifi6", "waveshare_esp32_p4_wifi6_rev1_3"):
+            with self.subTest(profile=profile):
+                board = load_board_manifest(self.manifest_dir / f"{profile}.toml", self.manifest_dir)
+                validate_board(board, self.drivers)
+                self.assertEqual(board["board"]["id"], profile)
+                self.assertEqual(board["target"]["mcu"], "esp32p4")
+                self.assertEqual(board["build"]["psram_bytes"], 32 * 1024 * 1024)
+                self.assertEqual(board["defines"]["SOLAR_OS_BOARD_SDMMC_SLOT"], "SDMMC_HOST_SLOT_0")
+                self.assertEqual(board["defines"]["SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL"], "4")
+                devices = {d["name"]: d for d in board["devices"]}
+                self.assertEqual(devices["storage0"]["bindings"], {
+                    "clk": 43, "cmd": 44, "d0": 39, "d1": 40, "d2": 41, "d3": 42,
+                    "power": 45, "active": 0,
+                })
+                self.assertEqual(devices["audio0"]["driver"], "es8311-duplex")
+                self.assertEqual(devices["audio0"]["bindings"]["pa_line"], 53)
+                self.assertNotIn("pa", devices["audio0"]["bindings"])
+                pins = {p["gpio"]: p for p in board["pins"]}
+                for gpio in (6, 14, 15, 16, 17, 18, 19, 24, 25, 35, 37, 38,
+                             39, 40, 41, 42, 43, 44, 45, 53, 54):
+                    self.assertEqual(pins[gpio]["policy"], "fixed")
+                self.assertTrue(pins[52]["adc"])
+                self.assertEqual(len(board["connectors"]), 40)
+                self.assertLessEqual({"expansion_sdmmc", "driver_audio_es8311_codecs"},
+                                     set(required_packages(board, self.drivers)))
+
     def test_gpio_matrix_board_profile_preserves_all_eighteen_pins(self):
         board = load_board_manifest(self.manifest_dir / "esp32_s3_devkitc1_n16r8.toml", self.manifest_dir)
         pins = [pin["gpio"] for pin in board["pins"] if pin["policy"] == "free"]

@@ -31,6 +31,9 @@
 #include "sdmmc_cmd.h"
 #include "sdkconfig.h"
 #include "solar_os_board.h"
+#ifdef SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL
+#include "sd_pwr_ctrl_by_on_chip_ldo.h"
+#endif
 
 #ifndef SOLAR_OS_PACKAGE_EXPANSION_SDSPI
 #error "solar_os_config.h must define SOLAR_OS_PACKAGE_EXPANSION_SDSPI"
@@ -83,6 +86,20 @@ static int sdspi_runtime_cs = -1;
 #if SOLAR_OS_PACKAGE_EXPANSION_SDMMC
 static int sdmmc_pins[6] = {-1, -1, -1, -1, -1, -1};
 static int sdmmc_power_pin = -1, sdmmc_power_active_level = 1;
+#ifdef SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL
+static sd_pwr_ctrl_handle_t sdmmc_power_ctrl;
+
+static void release_sdmmc_power_ctrl(void)
+{
+    if (sdmmc_power_pin >= 0) {
+        (void)gpio_set_level(sdmmc_power_pin, !sdmmc_power_active_level);
+    }
+    if (sdmmc_power_ctrl != NULL) {
+        (void)sd_pwr_ctrl_del_on_chip_ldo(sdmmc_power_ctrl);
+        sdmmc_power_ctrl = NULL;
+    }
+}
+#endif
 #endif
 #if SOLAR_OS_BOARD_STORAGE_SDSPI
 static sd_card_transport_t transport = SD_CARD_TRANSPORT_SDSPI_BOARD;
@@ -293,6 +310,9 @@ static void sd_card_deinit_host(void)
         } else {
             host.deinit();
         }
+#ifdef SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL
+        release_sdmmc_power_ctrl();
+#endif
     }
 #endif
 }
@@ -310,7 +330,9 @@ static void sd_card_make_slot_config(sdmmc_slot_config_t *slot_config)
     slot_config->d2 = sdmmc_pins[4];
     slot_config->d3 = sdmmc_pins[5];
 #endif
+#ifndef SOLAR_OS_BOARD_SDMMC_EXTERNAL_PULLUPS
     slot_config->flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
+#endif
 }
 #endif
 
@@ -907,22 +929,43 @@ static esp_err_t ensure_card_ready(void)
 #endif
 #if SOLAR_OS_PACKAGE_EXPANSION_SDMMC
     if (transport == SD_CARD_TRANSPORT_SDMMC) {
+        host = (sdmmc_host_t)SDMMC_HOST_DEFAULT();
+#ifdef SOLAR_OS_BOARD_SDMMC_SLOT
+        host.slot = SOLAR_OS_BOARD_SDMMC_SLOT;
+#endif
+#ifdef SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL
+        const sd_pwr_ctrl_ldo_config_t ldo = {
+            .ldo_chan_id = SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL,
+        };
+        ret = sd_pwr_ctrl_new_on_chip_ldo(&ldo, &sdmmc_power_ctrl);
+        if (ret != ESP_OK) {
+            diagnostics_init_error = ret;
+            set_mount_error_status(ret);
+            return ret;
+        }
+        host.pwr_ctrl_handle = sdmmc_power_ctrl;
+#endif
         if (sdmmc_power_pin >= 0) {
             ret = gpio_set_level(sdmmc_power_pin, !sdmmc_power_active_level);
             vTaskDelay(pdMS_TO_TICKS(80));
             if (ret == ESP_OK) ret = gpio_set_level(sdmmc_power_pin, sdmmc_power_active_level);
             vTaskDelay(pdMS_TO_TICKS(120));
             if (ret != ESP_OK) {
+#ifdef SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL
+                release_sdmmc_power_ctrl();
+#endif
                 diagnostics_init_error = ret;
                 set_mount_error_status(ret);
                 return ret;
             }
         }
-        host = (sdmmc_host_t)SDMMC_HOST_DEFAULT();
         sdmmc_slot_config_t slot_config;
         sd_card_make_slot_config(&slot_config);
         ret = host.init();
         if (ret != ESP_OK) {
+#ifdef SOLAR_OS_BOARD_SDMMC_LDO_CHANNEL
+            release_sdmmc_power_ctrl();
+#endif
             diagnostics_init_error = ret;
             set_mount_error_status(ret);
             return ret;

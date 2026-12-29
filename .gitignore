@@ -12,6 +12,7 @@ sdkconfig.old
 sdkconfig.*
 !sdkconfig.defaults
 !sdkconfig.defaults.*
+!tests/host/usb_stubs/sdkconfig.h
 managed_components/
 dependencies.lock
 

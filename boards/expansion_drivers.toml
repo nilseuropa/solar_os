@@ -1936,7 +1936,7 @@ hint = "gpio|controller:line"
 [drivers.sdmmc]
 summary = "SDMMC card"
 package = "expansion_sdmmc"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32p4"]
 capabilities = ["expansion_gpio"]
 board_capabilities = ["sd"]
 board_driver = "storage_expansion"
@@ -4047,7 +4047,7 @@ hint = "gpio|controller:line"
 [drivers.es8311-duplex]
 summary = "ES8311 duplex audio"
 package = "driver_audio_es8311_codecs"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4"]
 capabilities = ["i2c", "expansion_i2s"]
 board_capabilities = ["audio", "audio_input"]
 board_driver = "audio_es8311_duplex"
