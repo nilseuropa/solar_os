@@ -76,6 +76,13 @@ typedef struct {
     char connectionless_owner[SOLAR_OS_WIFI_CONNECTIONLESS_OWNER_MAX];
 } solar_os_wifi_status_t;
 
+/* How a dropped station reconnects by itself. Saved across restarts. */
+typedef struct {
+    bool enabled;
+    uint8_t max_attempts; /* 0: no limit */
+    uint8_t attempts;     /* since the link dropped; only counted under a limit */
+} solar_os_wifi_reconnect_t;
+
 typedef struct {
     char ssid[SOLAR_OS_WIFI_SSID_MAX + 1];
     bool preferred;
@@ -93,6 +100,8 @@ bool solar_os_wifi_enabled_for_next_boot(void);
 /* Whether the Wi-Fi driver is started, so the radio is powered. */
 bool solar_os_wifi_radio_started(void);
 esp_err_t solar_os_wifi_set_enabled_for_next_boot(bool enabled);
+void solar_os_wifi_get_reconnect(solar_os_wifi_reconnect_t *reconnect);
+esp_err_t solar_os_wifi_set_reconnect(bool enabled, uint8_t max_attempts);
 esp_err_t solar_os_wifi_start(void);
 esp_err_t solar_os_wifi_stop(void);
 esp_err_t solar_os_wifi_prepare_sleep(void);

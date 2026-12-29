@@ -41,6 +41,7 @@ static bool wifi_saved_scan_running, wifi_saved_scan_cancelled, wifi_suspended;
 static bool wifi_started, wifi_sta_enabled, wifi_has_ip, wifi_connectionless_active, repeater;
 static bool scan_fails, task_fails, cancel_during_scan, cancel_during_disconnect_wait;
 static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
+static uint8_t wifi_reconnect_attempts;
 static int wifi_state;
 static wifi_profile_t wifi_profiles[] = {
     {.ssid = "preferred", .password = "first-password"},

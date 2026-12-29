@@ -29,6 +29,8 @@ static bool wifi_saved_scan_running, wifi_saved_scan_cancelled;
 static bool wifi_async_scan_running, wifi_sync_scan_running;
 static bool wifi_connectionless_active, wifi_connectionless_channel_auto;
 static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
+static bool wifi_reconnect_enabled = true;
+static uint8_t wifi_reconnect_max_attempts = 15U, wifi_reconnect_attempts;
 static uint8_t wifi_resume_reconnect_attempts = 3;
 static uint8_t wifi_disconnect_reason;
 static uint32_t wifi_repeater_reconnect_delay_ms = 1000;
@@ -53,7 +55,8 @@ static void wifi_repeater_schedule_reconnect(void);
         harness += production_functions(source, (
             "wifi_scan_running_locked", "wifi_cancel_saved_scan",
             "wifi_station_leave_locked", "wifi_station_leave",
-            "wifi_repeater_cancel_reconnect", "wifi_repeater_reconnect_callback",
+            "wifi_repeater_cancel_reconnect", "wifi_reconnect_restore_locked",
+            "wifi_reconnect_station_locked", "wifi_repeater_reconnect_callback",
             "wifi_repeater_schedule_reconnect", "solar_os_wifi_disconnect"))
         harness += r'''
 static void disconnected(void) {

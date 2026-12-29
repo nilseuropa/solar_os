@@ -983,6 +983,7 @@ static const char * const wifi_subcommands[] = {
     "disconnect",
     "known",
     "forget",
+    "reconnect",
     "nat",
     "repeater",
 };
@@ -2552,6 +2553,7 @@ static const char * const path_wifi_ap_on_auth[] = {
 };
 static const char * const path_wifi_connect[] = {"wifi", "connect"};
 static const char * const path_wifi_nat[] = {"wifi", "nat"};
+static const char * const path_wifi_reconnect[] = {"wifi", "reconnect"};
 static const char * const path_wifi_repeater[] = {"wifi", "repeater"};
 static const char * const path_wifi_forget[] = {"wifi", "forget"};
 #if SOLAR_OS_PACKAGE_SERVICE_WIREGUARD
@@ -3959,6 +3961,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_STATIC(path_wifi_ap_on_auth, wifi_ap_auth_values),
     SHELL_COMPLETION_WIFI_SSIDS(path_wifi_connect),
     SHELL_COMPLETION_STATIC(path_wifi_nat, wifi_nat_subcommands),
+    SHELL_COMPLETION_STATIC(path_wifi_reconnect, on_off_values),
     SHELL_COMPLETION_STATIC(path_wifi_repeater, wifi_repeater_subcommands),
     SHELL_COMPLETION_STATIC(path_wifi_forget, wifi_forget_values),
     SHELL_COMPLETION_WIFI_SSIDS(path_wifi_forget),

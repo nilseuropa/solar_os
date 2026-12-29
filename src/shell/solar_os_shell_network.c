@@ -49,11 +49,12 @@ static solar_os_shell_io_t *terminal(solar_os_context_t *ctx)
 
 static const char * const wifi_subcommands[] = {
     "status", "enable", "disable", "on", "off", "scan", "connect", "disconnect", "known",
-    "forget", "repeater", "nat", "ap",
+    "forget", "reconnect", "repeater", "nat", "ap",
 };
 static const char * const wifi_ap_subcommands[] = {"status", "on", "off"};
 static const char * const wifi_nat_subcommands[] = {"status", "on", "off"};
 static const char * const wifi_repeater_subcommands[] = {"on", "off"};
+static const char * const wifi_reconnect_subcommands[] = {"on", "off"};
 
 static void wifi_print_usage(solar_os_shell_io_t *term)
 {
@@ -68,6 +69,7 @@ static void wifi_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "  wifi disconnect");
     solar_os_shell_io_writeln(term, "  wifi known");
     solar_os_shell_io_writeln(term, "  wifi forget [ssid|all]");
+    solar_os_shell_io_writeln(term, "  wifi reconnect [on [attempts]|off]");
     solar_os_shell_io_writeln(term, "  wifi repeater");
     solar_os_shell_io_writeln(term, "  wifi repeater on");
     solar_os_shell_io_writeln(term, "  wifi repeater off");
@@ -103,6 +105,27 @@ static void wifi_print_nat_status(solar_os_shell_io_t *term, const solar_os_wifi
         status->ap_running ? "NAT: waiting for uplink" : "NAT: waiting for access point");
 }
 
+static void wifi_print_reconnect(solar_os_shell_io_t *term)
+{
+    solar_os_wifi_reconnect_t reconnect;
+    solar_os_wifi_get_reconnect(&reconnect);
+
+    if (!reconnect.enabled) {
+        solar_os_shell_io_writeln(term, "Auto reconnect: off");
+    } else if (reconnect.max_attempts == 0U) {
+        solar_os_shell_io_writeln(term, "Auto reconnect: on, no limit");
+    } else if (reconnect.attempts != 0U) {
+        solar_os_shell_io_printf(term,
+                                 "Auto reconnect: on, attempt %u of %u\n",
+                                 (unsigned)reconnect.attempts,
+                                 (unsigned)reconnect.max_attempts);
+    } else {
+        solar_os_shell_io_printf(term,
+                                 "Auto reconnect: on, up to %u attempts\n",
+                                 (unsigned)reconnect.max_attempts);
+    }
+}
+
 static void wifi_print_status(solar_os_shell_io_t *term)
 {
     solar_os_wifi_status_t status;
@@ -134,6 +157,7 @@ static void wifi_print_status(solar_os_shell_io_t *term)
     } else {
         solar_os_shell_io_writeln(term, "Saved: none");
     }
+    wifi_print_reconnect(term);
     if (status.has_saved_ap_config) {
         solar_os_shell_io_printf(term,
                                  "Saved AP: %s (%s)\n",
@@ -445,6 +469,51 @@ static void wifi_cmd_repeater(solar_os_shell_io_t *term, int argc, char **argv)
                                 "wifi repeater [on|off]");
 }
 
+static void wifi_cmd_reconnect(solar_os_shell_io_t *term, int argc, char **argv)
+{
+    static const char usage[] = "wifi reconnect [on [attempts]|off]";
+
+    if (argc == 2) {
+        wifi_print_reconnect(term);
+        return;
+    }
+
+    const bool enabled = strcmp(argv[2], "on") == 0;
+    if (!enabled && strcmp(argv[2], "off") != 0) {
+        const char *suggestion = solar_os_shell_suggest(
+            argv[2],
+            wifi_reconnect_subcommands,
+            sizeof(wifi_reconnect_subcommands) / sizeof(wifi_reconnect_subcommands[0]));
+        solar_os_shell_diag_unknown(term, "wifi reconnect", "subcommand", argv[2],
+                                    suggestion, usage);
+        return;
+    }
+    if (argc > (enabled ? 4 : 3)) {
+        solar_os_shell_diag_unexpected(term, "wifi reconnect", argv[enabled ? 4 : 3], usage);
+        return;
+    }
+
+    solar_os_wifi_reconnect_t reconnect;
+    solar_os_wifi_get_reconnect(&reconnect);
+    unsigned long max_attempts = reconnect.max_attempts;
+    if (argc == 4) {
+        char *end = NULL;
+        max_attempts = strtoul(argv[3], &end, 10);
+        if (argv[3][0] < '0' || argv[3][0] > '9' || *end != '\0' || max_attempts > UINT8_MAX) {
+            solar_os_shell_io_writeln(term,
+                                      "wifi reconnect: attempts must be 0 to 255; 0 means no limit");
+            return;
+        }
+    }
+
+    const esp_err_t err = solar_os_wifi_set_reconnect(enabled, (uint8_t)max_attempts);
+    if (err == ESP_OK) {
+        wifi_print_reconnect(term);
+    } else {
+        solar_os_shell_io_printf(term, "wifi reconnect failed: %s\n", solar_os_shell_error_text(err));
+    }
+}
+
 static void wifi_cmd_connect(solar_os_shell_io_t *term, int argc, char **argv)
 {
     esp_err_t err;
@@ -628,6 +697,11 @@ void solar_os_shell_cmd_wifi(solar_os_context_t *ctx, int argc, char **argv)
 
     if (strcmp(argv[1], "ap") == 0) {
         wifi_cmd_ap(term, argc, argv);
+        return;
+    }
+
+    if (strcmp(argv[1], "reconnect") == 0) {
+        wifi_cmd_reconnect(term, argc, argv);
         return;
     }
 

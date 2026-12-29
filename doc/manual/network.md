@@ -98,7 +98,9 @@ enter its password to connect. `saved stations` lists remembered station
 profiles and can forget them. `saved access points` adds, edits, or removes the
 stored SoftAP configuration, including its password. `repeater` starts or stops
 repeating the current or preferred saved station and shows whether forwarding
-is waiting or active. Routing the AP through another interface is configured
+is waiting or active. `auto reconnect` switches between `off` and `backoff`,
+which retries a dropped station with growing delays up to a limit; set the limit
+with `wifi reconnect on <attempts>`. Routing the AP through another interface is configured
 with `network router`, not the Wi-Fi controls. A script can scan before
 connecting:
 

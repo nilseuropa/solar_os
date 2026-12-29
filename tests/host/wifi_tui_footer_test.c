@@ -13,9 +13,20 @@ static solar_os_wifi_state_t state_after_connect;
 static esp_err_t connect_result;
 static char station[WIFI_TUI_STATUS_MAX];
 static char footer[WIFI_TUI_STATUS_MAX];
+static char reconnect_value[WIFI_TUI_STATUS_MAX];
+static solar_os_wifi_reconnect_t reconnect = {.enabled = true, .max_attempts = 15U};
+static esp_err_t reconnect_result;
 
 /* Wi-Fi service: connecting only starts the attempt, as on the device. */
 void solar_os_wifi_get_status(solar_os_wifi_status_t *status) { *status = wifi; }
+void solar_os_wifi_get_reconnect(solar_os_wifi_reconnect_t *out) { *out = reconnect; }
+esp_err_t solar_os_wifi_set_reconnect(bool enabled, uint8_t max_attempts)
+{
+    if (reconnect_result != ESP_OK) return reconnect_result;
+    reconnect.enabled = enabled;
+    reconnect.max_attempts = max_attempts;
+    return ESP_OK;
+}
 static esp_err_t begin_connect(void)
 {
     if (connect_result != ESP_OK) return connect_result;
@@ -76,6 +87,9 @@ esp_err_t solar_os_tui_write_cell(solar_os_tui_t *tui, size_t row, size_t col, s
 {
     (void)tui; (void)width; (void)attr;
     if (row == WIFI_TUI_STATION + 1U && col > 0U) strlcpy(station, text, sizeof(station));
+    if (row == WIFI_TUI_RECONNECT + 1U && col > 0U) {
+        strlcpy(reconnect_value, text, sizeof(reconnect_value));
+    }
     return ESP_OK;
 }
 esp_err_t solar_os_tui_draw_footer(solar_os_tui_t *tui, const char *status, const char *help)
@@ -268,6 +282,25 @@ static void check_repeater(void)
     assert(!strcmp(footer, "repeater off; station retained"));
 }
 
+/* The row turns reconnecting off and on, and keeps the limit set in the shell. */
+static void check_reconnect(void)
+{
+    connect_result = ESP_OK;
+    begin(WIFI_TUI_RECONNECT);
+    assert(!reconnect.enabled && !strcmp(reconnect_value, "off"));
+    assert(!strcmp(footer, "auto reconnect off"));
+    press_enter();
+    assert(reconnect.enabled && reconnect.max_attempts == 15U);
+    assert(!strcmp(reconnect_value, "backoff, 15 tries"));
+    assert(!strcmp(footer, "auto reconnect on"));
+    reconnect.max_attempts = 0U;
+    tick();
+    assert(!strcmp(reconnect_value, "backoff, no limit"));
+    reconnect_result = ESP_FAIL;
+    press_enter();
+    assert(reconnect.enabled && !strcmp(footer, "error"));
+}
+
 int main(void)
 {
     wifi_tui_state = calloc(1U, sizeof(wifi_tui_state_t));
@@ -282,6 +315,7 @@ int main(void)
 
     check_failures();
     check_repeater();
+    check_reconnect();
 
     /* An attempt that cannot start is a result, so it stays on screen. */
     connect_result = ESP_FAIL;

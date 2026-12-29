@@ -31,6 +31,11 @@ class WifiReconnectTest(unittest.TestCase):
 #define WIFI_REPEATER_RECONNECT_INITIAL_MS 1000U
 #define WIFI_REPEATER_RECONNECT_MAX_MS 30000U
 #define WIFI_STATION_RECONNECT_MAX_MS 60000U
+#define WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS 15U
+#define WIFI_POLICY_NVS_NAMESPACE "policy"
+#define WIFI_POLICY_NVS_RECONNECT_KEY "on"
+#define WIFI_POLICY_NVS_RECONNECT_MAX_KEY "max"
+#define ESP_ERR_NVS_NOT_FOUND 0x1102
 #define SOLAR_OS_WIFI_SSID_MAX 32
 #define SOLAR_OS_WIFI_PASSWORD_MAX 64
 #define pdMS_TO_TICKS(ms) (ms)
@@ -46,6 +51,9 @@ static bool wifi_saved_scan_running, wifi_saved_scan_cancelled;
 static bool wifi_async_scan_running, wifi_sync_scan_running;
 static bool wifi_connectionless_active, wifi_connectionless_channel_auto;
 static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
+static bool wifi_reconnect_loaded, wifi_reconnect_enabled = true;
+static uint8_t wifi_reconnect_max_attempts = WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS;
+static uint8_t wifi_reconnect_attempts;
 static uint8_t wifi_resume_reconnect_attempts, wifi_disconnect_reason;
 static uint32_t wifi_repeater_reconnect_delay_ms = WIFI_REPEATER_RECONNECT_INITIAL_MS;
 static void *wifi_repeater_reconnect_timer = (void *)1;
@@ -56,6 +64,30 @@ static wifi_profile_t wifi_profiles[2];
 static size_t wifi_profile_count;
 static unsigned connects, disconnects;
 static uint64_t delay_us;
+
+typedef struct { bool enabled; uint8_t max_attempts, attempts; } solar_os_wifi_reconnect_t;
+/* Two saved values; -1 is absent. Writes count only once committed. */
+typedef int nvs_handle_t;
+enum { NVS_READONLY, NVS_READWRITE };
+static int saved[2] = {-1, -1}, pending[2];
+static bool commit_fails;
+static esp_err_t nvs_open(const char *name, int mode, nvs_handle_t *nvs) {
+    (void)name; *nvs = 1;
+    if (mode == NVS_READONLY && saved[0] < 0 && saved[1] < 0) return ESP_ERR_NVS_NOT_FOUND;
+    pending[0] = saved[0]; pending[1] = saved[1]; return ESP_OK;
+}
+static esp_err_t nvs_get_u8(nvs_handle_t nvs, const char *key, uint8_t *value) {
+    (void)nvs; const int found = saved[strcmp(key, "max") == 0];
+    if (found < 0) return ESP_ERR_NVS_NOT_FOUND;
+    *value = (uint8_t)found; return ESP_OK;
+}
+static esp_err_t nvs_set_u8(nvs_handle_t nvs, const char *key, uint8_t value)
+{ (void)nvs; pending[strcmp(key, "max") == 0] = value; return ESP_OK; }
+static esp_err_t nvs_commit(nvs_handle_t nvs) {
+    (void)nvs; if (commit_fails) return ESP_FAIL;
+    saved[0] = pending[0]; saved[1] = pending[1]; return ESP_OK;
+}
+static void nvs_close(nvs_handle_t nvs) { (void)nvs; }
 
 static void wifi_lock(void) { assert(!locked); locked = true; }
 static void wifi_unlock(void) { assert(locked); locked = false; }
@@ -95,8 +127,10 @@ static void wifi_repeater_schedule_reconnect(void);
         harness += production_functions(source, (
             "wifi_scan_running_locked", "wifi_cancel_saved_scan",
             "wifi_find_profile_index_locked", "wifi_repeater_cancel_reconnect",
+            "wifi_reconnect_restore_locked", "wifi_reconnect_station_locked",
             "wifi_station_leave_locked", "wifi_station_leave", "wifi_yield_reconnect_to_scan",
             "wifi_repeater_reconnect_callback", "wifi_repeater_schedule_reconnect",
+            "wifi_load_reconnect", "solar_os_wifi_get_reconnect", "solar_os_wifi_set_reconnect",
             "wifi_disconnect_for_reconfig", "solar_os_wifi_connect",
             "solar_os_wifi_disconnect", "solar_os_wifi_forget_ssid",
             "solar_os_wifi_forget_all"))
@@ -115,6 +149,14 @@ static void online(void) {
 }
 static void fire(void)
 { assert(timer_active); timer_active = false; wifi_repeater_reconnect_callback(NULL); }
+/* Fails every attempt until none is scheduled and returns how many were made. */
+static unsigned give_up(void) {
+    const unsigned before = connects;
+    while (timer_active) { fire(); drop(); assert(connects - before <= 300U); }
+    return connects - before;
+}
+static solar_os_wifi_reconnect_t setting(void)
+{ solar_os_wifi_reconnect_t r; solar_os_wifi_get_reconnect(&r); return r; }
 static void join(void) { assert(solar_os_wifi_connect("home", "password") == ESP_OK); }
 
 int main(void)
@@ -193,6 +235,52 @@ int main(void)
     wifi_suspended = true; fire(); assert(connects == before && !timer_active);
     wifi_suspended = false; wifi_sta_enabled = false;
     wifi_repeater_schedule_reconnect(); fire(); assert(connects == before && !timer_active);
+    wifi_sta_enabled = true;
+
+    /* By default it gives up after 15 attempts. */
+    assert(setting().enabled && setting().max_attempts == 15U);
+    join(); online(); drop();
+    assert(give_up() == 15U && setting().attempts == 15U);
+    /* Connecting again starts a new count. */
+    join(); online(); assert(setting().attempts == 0U);
+    /* A scan is not an attempt, nor is an attempt that a scan interrupts. */
+    drop(); wifi_async_scan_running = true; fire(); wifi_async_scan_running = false;
+    assert(setting().attempts == 0U);
+    for (unsigned i = 0; i < 15U; i++) { fire(); drop(); if (i < 14U) assert(timer_active); }
+    assert(!timer_active);
+    join(); online(); drop();
+    for (unsigned i = 0; i < 14U; i++) { fire(); drop(); }
+    fire(); wifi_yield_reconnect_to_scan(); assert(timer_active);
+    drop(); assert(give_up() == 1U);
+
+    /* A new limit applies at once to a link that is down, and is saved. */
+    assert(solar_os_wifi_set_reconnect(true, 2U) == ESP_OK && timer_active);
+    assert(delay_us == 1000000 && give_up() == 2U);
+    wifi_reconnect_loaded = false; wifi_reconnect_max_attempts = 15U;
+    assert(setting().enabled && setting().max_attempts == 2U);
+    /* Off stops a waiting retry and keeps the limit. */
+    join(); online(); drop(); assert(timer_active);
+    assert(solar_os_wifi_set_reconnect(false, 2U) == ESP_OK && !timer_active);
+    drop(); assert(!timer_active);
+    wifi_reconnect_loaded = false; wifi_reconnect_enabled = true;
+    assert(!setting().enabled && setting().max_attempts == 2U);
+    /* Repeater mode and waking from sleep restore the link even so. */
+    repeater = true; drop(); assert(timer_active);
+    for (unsigned i = 0; i < 20U; i++) { fire(); drop(); assert(timer_active); }
+    assert(solar_os_wifi_set_reconnect(false, 2U) == ESP_OK && timer_active);
+    repeater = false; assert(give_up() == 0U);
+    wifi_resume_reconnect_attempts = 3U; drop(); assert(give_up() == 3U);
+    /* A setting that cannot be saved is not applied. */
+    commit_fails = true;
+    assert(solar_os_wifi_set_reconnect(true, 9U) == ESP_FAIL && !timer_active);
+    assert(!setting().enabled && setting().max_attempts == 2U);
+    commit_fails = false;
+    /* Zero means no limit. */
+    assert(solar_os_wifi_set_reconnect(true, 0U) == ESP_OK && timer_active);
+    for (unsigned i = 0; i < 300U; i++) { fire(); drop(); assert(timer_active); }
+    /* Turning it on does not revive a link the user closed. */
+    assert(solar_os_wifi_disconnect() == ESP_OK);
+    assert(solar_os_wifi_set_reconnect(true, 15U) == ESP_OK && !timer_active);
     assert(!locked);
 }
 '''
