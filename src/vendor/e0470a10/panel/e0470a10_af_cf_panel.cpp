@@ -172,6 +172,10 @@ struct E0470A10AfCfPanel::Scan {
     // The streamed path uses the first 32 blocks as two rings. The raw marker
     // test and buffered reference path use the full allocation.
     FrameBuffer phase_rows_{nullptr, heap_caps_free};
+    // Lookup-based phases are prepared in PSRAM before the real-time scan.
+    // The DMA callback still reads only the internal ring.
+    FrameBuffer encoded_phase_{nullptr, heap_caps_free};
+    bool stream_preencoded_ = false;
     std::size_t block_bytes_ = 0;
     // Written by one producer, read only after both workers signal completion.
     struct EncoderTiming {
@@ -743,6 +747,19 @@ esp_err_t E0470A10AfCfPanel::Scan::scan_streamed_phase(const A10Waveforms::Table
     ESP_RETURN_ON_ERROR(start_stream_workers(), kTag, "start scan producers");
     ESP_RETURN_ON_ERROR(stream_encoder_.prepare(transitions_.get(), table, phase, window_, binary_history_), kTag,
                         "prepare line encoder");
+    stream_preencoded_ = stream_encoder_.uses_lookup();
+    if (stream_preencoded_) {
+        if (!encoded_phase_) {
+            encoded_phase_.reset(static_cast<std::uint8_t*>(heap_caps_calloc(
+                kScanBlockCount, block_bytes_, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
+            ESP_RETURN_ON_FALSE(encoded_phase_, ESP_ERR_NO_MEM, kTag, "allocate encoded phase");
+        }
+        const auto& timing = EpaperSource::a10_line_timing();
+        auto* payload = encoded_phase_.get() + timing.dma_payload_offset_bytes;
+        for (std::size_t line = 0; line < kGateLineCount; line += kLinesPerBlock) {
+            stream_encoder_.encode_block(line, payload + line * timing.dma_line_bytes, timing.dma_line_bytes);
+        }
+    }
     for (auto& queue : stream_workers_) {
         queue.published.store(0, std::memory_order_relaxed);
         queue.consumed.store(0, std::memory_order_relaxed);
@@ -887,9 +904,14 @@ esp_err_t E0470A10AfCfPanel::Scan::produce_stream_blocks(std::size_t producer)
             break;
         }
         const auto slot = producer * kStreamQueueBlocks + published % kStreamQueueBlocks;
-        auto* payload = phase_rows_.get() + slot * block_bytes_ + timing.dma_payload_offset_bytes;
+        auto* block_data = phase_rows_.get() + slot * block_bytes_;
         const auto encode_begin_us = esp_timer_get_time();
-        stream_encoder_.encode_block(block * kLinesPerBlock, payload, timing.dma_line_bytes);
+        if (stream_preencoded_) {
+            std::memcpy(block_data, encoded_phase_.get() + block * block_bytes_, block_bytes_);
+        } else {
+            stream_encoder_.encode_block(block * kLinesPerBlock, block_data + timing.dma_payload_offset_bytes,
+                                         timing.dma_line_bytes);
+        }
         stream_block_owners_[block].store(producer + 1, std::memory_order_release);
         queue.published.store(++published, std::memory_order_release);
         const auto elapsed_us = esp_timer_get_time() - encode_begin_us;

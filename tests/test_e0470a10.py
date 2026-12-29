@@ -39,22 +39,23 @@ static uint8_t canvas[CANVAS_BYTES], frame[EPD_E0470A10_FRAME_BYTES];
 int main(void)
 {
     device_t d = {.canvas = canvas, .frame = frame, .mode = EPD_E0470A10_GC16};
+    memset(canvas, 0xff, sizeof(canvas));
     memset(frame, 0xff, sizeof(frame));
     set_pixel(&d, WIDTH - 1, HEIGHT - 1, 0);
-    assert(canvas[CANVAS_BYTES - (CANVAS_STRIDE - WIDTH) - 1] == 0x80);
+    assert(canvas[CANVAS_BYTES - (CANVAS_STRIDE - WIDTH) - 1] == 0x7f);
     assert(frame[sizeof(frame) - 1] == 0xf0);
-    memset(canvas + WIDTH, 0xff, CANVAS_STRIDE - WIDTH);
+    memset(canvas + WIDTH, 0, CANVAS_STRIDE - WIDTH);
     pack_canvas(&d);
     assert(frame[EPD_E0470A10_STRIDE] == 0xff);
     assert(frame[sizeof(frame) - 1] == 0xf0);
     d.u8g2.cb = U8G2_R1;
     set_pixel(&d, 0, WIDTH - 1, 4);
-    assert(frame[0] == 0x4f && canvas[0] == 1);
+    assert(frame[0] == 0x4f && canvas[0] == 0xfe);
     d.mode = EPD_E0470A10_DU;
     set_pixel(&d, 0, WIDTH - 1, 7);
     assert(frame[0] == 0x0f);
     set_pixel(&d, 0, WIDTH - 1, 8);
-    assert(frame[0] == 0xff && canvas[0] == 0);
+    assert(frame[0] == 0xff && canvas[0] == 0xff);
     assert(gray565(0) == 0 && gray565(0xffff) == 15);
     uint8_t pixels[] = {1};
     solar_os_display_raster_t raster = {.data = pixels, .source_stride = 1,

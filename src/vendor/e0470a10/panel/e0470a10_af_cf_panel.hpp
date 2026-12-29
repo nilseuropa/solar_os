@@ -138,7 +138,7 @@ private:
 
     esp_err_t prepare_power(const Config& config);
 
-    unsigned prefill_lines_ = 32;
+    unsigned prefill_lines_ = 128;
     struct Scan;
     std::unique_ptr<Scan> scan_;
     PowerConfig power_{};

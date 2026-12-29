@@ -52,6 +52,7 @@ public:
     // line's DMA padding. line_stride_bytes includes the padding.
     void encode_block(std::size_t first_line, std::uint8_t* out_payload,
                       std::size_t line_stride_bytes) const;
+    bool uses_lookup() const { return packing_ == Packing::Lookup; }
 
 private:
     std::array<std::array<std::uint8_t, 256>, 4> lookup_;

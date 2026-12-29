@@ -2,6 +2,7 @@
 
 #include "epd_e0470a10.h"
 #include "esp_log.h"
+#include "solar_os_board.h"
 #include "solar_os_board_display.h"
 #include "solar_os_display.h"
 #include "solar_os_expansion.h"
@@ -11,6 +12,9 @@
 #include "solar_os_sensors.h"
 
 #define DRIVER "e0470a10"
+#ifndef SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION
+#define SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION U8G2_R0
+#endif
 #define WIDTH EPD_E0470A10_WIDTH
 #define HEIGHT EPD_E0470A10_HEIGHT
 #define CANVAS_STRIDE ((WIDTH + 7U) & ~7U)
@@ -68,13 +72,14 @@ static esp_err_t write_register(void *context, uint8_t reg, uint8_t value)
 
 static void pack_canvas(device_t *d)
 {
+    // Primary display canvases use set bits for white, matching the other EPD adapters.
     for (unsigned y = 0; y < HEIGHT; ++y) {
         const uint8_t *columns = d->canvas + (size_t)(y / 8U) * CANVAS_STRIDE;
         uint8_t *row = d->frame + (size_t)y * EPD_E0470A10_STRIDE;
         const unsigned bit = 1U << (y & 7U);
         for (unsigned x = 0; x < WIDTH; x += 2U) {
-            row[x / 2U] = (columns[x] & bit ? 0 : 0xf0) |
-                          (columns[x + 1U] & bit ? 0 : 0x0f);
+            row[x / 2U] = (columns[x] & bit ? 0xf0 : 0) |
+                          (columns[x + 1U] & bit ? 0x0f : 0);
         }
     }
 }
@@ -183,7 +188,7 @@ static void set_pixel(device_t *d, unsigned x, unsigned y, uint8_t gray)
     else *byte = (*byte & 0x0fU) | (gray << 4U);
     uint8_t *column = d->canvas + (size_t)(ny / 8U) * CANVAS_STRIDE + nx;
     const uint8_t bit = 1U << (ny & 7U);
-    *column = gray < 8 ? *column | bit : *column & ~bit;
+    *column = gray >= 8 ? *column | bit : *column & ~bit;
 }
 
 static esp_err_t present_frame(solar_os_board_display_t *display, const solar_os_display_raster_t *frame)
@@ -226,7 +231,7 @@ static esp_err_t present_frame(solar_os_board_display_t *display, const solar_os
         const uint8_t gray = quantize(d, frame->format == SOLAR_OS_DISPLAY_FORMAT_RGB565 ?
             gray565(frame->background_rgb565) : indexed ? palette[frame->background_index] :
             (((frame->background_index != 0) != frame->palette_inverted) ? 0 : 15));
-        memset(d->canvas, gray < 8 ? 0xff : 0, CANVAS_BYTES);
+        memset(d->canvas, gray >= 8 ? 0xff : 0, CANVAS_BYTES);
         memset(d->frame, gray * 17U, EPD_E0470A10_FRAME_BYTES);
     } else if (d->previous_valid) {
         memcpy(d->frame, d->previous, EPD_E0470A10_FRAME_BYTES);
@@ -351,17 +356,19 @@ static esp_err_t attach(void *user, const char *name, const solar_os_expansion_b
             d->power.line = b->value;
         }
     }
-    d->canvas = solar_os_memory_calloc(1, CANVAS_BYTES, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "e0470a10.canvas");
+    d->canvas = solar_os_memory_alloc(CANVAS_BYTES, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "e0470a10.canvas");
     d->frame = solar_os_memory_alloc(EPD_E0470A10_FRAME_BYTES, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "e0470a10.frame");
     d->previous = solar_os_memory_alloc(EPD_E0470A10_FRAME_BYTES, SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "e0470a10.previous");
     d->lock = xSemaphoreCreateMutex();
     if (!d->canvas || !d->frame || !d->previous || !d->lock) { free_device(d); return ESP_ERR_NO_MEM; }
+    memset(d->canvas, 0xff, CANVAS_BYTES);
     esp_err_t err = epd_e0470a10_create(&config, &d->panel);
     if (err == ESP_OK) {
         d->info = (u8x8_display_info_t){.tile_width = CANVAS_STRIDE / 8U, .tile_height = HEIGHT / 8U,
             .pixel_width = WIDTH, .pixel_height = HEIGHT};
         u8g2_SetupDisplay(&d->u8g2, display_cb, u8x8_dummy_cb, u8x8_dummy_cb, u8x8_dummy_cb);
-        u8g2_SetupBuffer(&d->u8g2, d->canvas, HEIGHT / 8U, u8g2_ll_hvline_vertical_top_lsb, U8G2_R0);
+        u8g2_SetupBuffer(&d->u8g2, d->canvas, HEIGHT / 8U, u8g2_ll_hvline_vertical_top_lsb,
+                         SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION);
         d->display = (solar_os_board_display_t){
             .ops = &ops, .driver = d, .driver_name = DRIVER, .controller = "E0470A10-AF-CF",
             .u8g2 = &d->u8g2, .width = WIDTH, .height = HEIGHT, .ready = true, .epaper = true,
