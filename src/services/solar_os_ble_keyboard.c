@@ -525,10 +525,11 @@ static void advance_pairing(solar_os_ble_pairing_stage_t stage, const char *keyb
     portENTER_CRITICAL(&pairing_progress_lock);
     solar_os_ble_pairing_progress_t progress =
         pairing_history[pairing_sequence % BLE_KEYBOARD_PAIRING_HISTORY];
+    // A successful HID open can complete without an encryption-change callback.
+    // Accept READY once the current pairing has reached CONNECTING.
     const bool hid_stage = stage >= SOLAR_OS_BLE_PAIR_SECURING && stage <= SOLAR_OS_BLE_PAIR_READY;
     if (pairing_history_count != 0U && solar_os_ble_pairing_stage_active(progress.stage) &&
         (!hid_stage || progress.stage >= SOLAR_OS_BLE_PAIR_CONNECTING) &&
-        (stage != SOLAR_OS_BLE_PAIR_READY || progress.stage == SOLAR_OS_BLE_PAIR_SETUP) &&
         (stage > progress.stage ||
          (stage == SOLAR_OS_BLE_PAIR_PASSKEY && progress.stage == stage && progress.passkey != passkey))) {
         progress.stage = stage;
