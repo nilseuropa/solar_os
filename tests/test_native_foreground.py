@@ -40,26 +40,6 @@ class NativeForegroundTest(unittest.TestCase):
                             "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
-    def test_logical_arrows_through_doom_input_tics(self):
-        module = ROOT / "modules/doom/main"
-        with tempfile.TemporaryDirectory() as tmp:
-            native_key_pulse_includes(tmp)
-            defines = (module / "vendor/prboom/include/doomdef.h").read_text()
-            Path(tmp, "doom_keydefs.inc").write_text('\n'.join(
-                re.findall(r'^#define KEYD_.*', defines, re.M)))
-            Path(tmp, "doom_input.inc").write_text(production_functions(
-                (module / "video.c").read_text(),
-                ("post", "solar_os_doom_reset_keys", "translate", "I_StartTic")))
-            binary = Path(tmp, "doom-keys")
-            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
-                            "-Wno-sign-compare", "-DTEST_DOOM_INPUT",
-                            "-I", tmp, "-I", str(ROOT / "include"),
-                            "-I", str(ROOT / "tests/host"),
-                            "-I", str(module / "vendor/prboom/include"),
-                            str(ROOT / "tests/host/native_foreground_keys_test.c"),
-                            "-o", str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
-
     def test_cooperative_checkpoints_preserve_timed_waits(self):
         source = (ROOT / "src/services/solar_os_native_foreground.c").read_text()
         interval = re.search(r"^#define FOREGROUND_COOPERATE_INTERVAL_US .*", source, re.M).group()
