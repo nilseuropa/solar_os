@@ -126,7 +126,7 @@ def sdk_headers():
 def inputs(spec):
     # Track local included headers as well as explicit object/archive inputs.
     return tuple(sorted({spec.manifest, Path(__file__).resolve(),
-        ROOT / 'scripts/pack_native_sdk.py', ROOT / 'modules/espdl/verify.py',
+        ROOT / 'scripts/pack_native_sdk.py', ROOT / 'scripts/native_riscv_runtime.c', ROOT / 'modules/espdl/verify.py',
         ROOT / 'modules/espdl/layout.ld', *spec.sources, *spec.archives,
         ROOT / 'scripts/native_component_check.c', ROOT / 'src/services/solar_os_native_elf.c',
         ROOT / 'src/services/solar_os_native_elf.h', ROOT / 'src/services/solar_os_native_app_manifest.h',
@@ -151,6 +151,14 @@ def symbols(nm, path, defined=False):
     return {line.split()[0] for line in output.splitlines() if line.strip()}
 
 
+def riscv_target_flags(target):
+    if target not in ('esp32p4', 'esp32s31'):
+        return []
+    # Use the instruction subset common to both P4 silicon revisions.
+    march = 'rv32imafcb_zicsr_zifencei' if target == 'esp32s31' else 'rv32imafc_zicsr_zifencei'
+    return ['-march=' + march, '-mabi=ilp32f', '-mno-relax']
+
+
 def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
     cc = Path(shutil.which(str(cc)) or cc).resolve()
     if not cc.name.endswith('gcc'):
@@ -158,8 +166,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
     prefix = str(cc)[:-3]
     machine = subprocess.check_output([str(cc), '-dumpmachine'], text=True).strip()
     riscv = spec.target in ('esp32p4', 'esp32s31')
-    march = 'rv32imafcb_zicsr_zifencei' if spec.target == 'esp32s31' else 'rv32imafc_zicsr_zifencei'
-    target_flags = (['-march=' + march, '-mabi=ilp32f', '-mno-relax'] if riscv else [])
+    target_flags = riscv_target_flags(spec.target)
     # A firmware archive must not accidentally contain code for another MCU.
     machines = {'riscv32-esp-elf'} if riscv else {'xtensa-esp-elf', 'xtensa-' + spec.target + '-elf'}
     if machine not in machines:
@@ -200,6 +207,10 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
                 if not any(path.is_relative_to(root) for root in (sdk, spec.manifest.parent, cc.parent.parent)):
                     raise ValueError('component includes a non-SDK header outside its module: ' + str(path))
             objects.append(obj)
+        if riscv:
+            runtime_object = stage / 'native_riscv_runtime.o'
+            run(cc, *flags, '-std=gnu11', '-c', ROOT / 'scripts/native_riscv_runtime.c', '-o', runtime_object)
+            objects.append(runtime_object)
         libgcc = subprocess.check_output([str(cc), *target_flags, '-print-libgcc-file-name'], text=True).strip()
         raw = stage / 'component.raw.o'
         run(cc, *target_flags, '-r', '-nostdlib', '-Wl,-u,' + spec.entry, '-Wl,--start-group', *objects,

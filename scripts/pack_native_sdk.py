@@ -55,8 +55,8 @@ def section_data(manifest, source_root=None):
 
 
 def pack_elf(data,manifest,source_root=None):
-    if len(data)<52 or data[:7]!=b'\x7fELF\1\1\1' or struct.unpack_from('<HH',data,16)!=(3,94):
-        raise ValueError('SDK input must be little-endian Xtensa ELF32 ET_DYN')
+    if len(data)<52 or data[:7]!=b'\x7fELF\1\1\1' or struct.unpack_from('<HH',data,16) not in ((3,94),(3,243)):
+        raise ValueError('SDK input must be little-endian Xtensa or RISC-V ELF32 ET_DYN')
     table=struct.unpack_from('<I',data,32)[0]
     entry_size,count,names=struct.unpack_from('<HHH',data,46)
     if entry_size!=40 or not 1<count<128 or names>=count or table+count*40>len(data):

@@ -1,6 +1,6 @@
 # Tiny386 foreground app
 
-External ESP32-S3 SolarOS app using [tiny386](https://github.com/hchunhui/tiny386)
+External SolarOS app using [tiny386](https://github.com/hchunhui/tiny386)
 at `9ed786b4dd9698306dccdb7595858dee10949994`. BSD-3-Clause and upstream MIT
 notices are retained in `main/vendor`. The port uses SolarOS memory, timing,
 display, input and file services; it initializes no board peripherals.
@@ -20,7 +20,8 @@ guest, and close the guest before mounting it to edit its files.
 
 ## Build and launch
 
-Build with ESP-IDF 6.1 for ESP32-S3:
+Build with ESP-IDF 6.1 for ESP32-S3, ESP32-P4 or ESP32-S31. Select the
+MCU with `idf.py set-target`; the example uses ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3

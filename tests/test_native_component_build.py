@@ -102,6 +102,54 @@ class NativeComponentSpecTest(unittest.TestCase):
 
 
 class RiscvNativeComponentBuildTest(unittest.TestCase):
+    def test_position_independent_arithmetic_helpers(self):
+        harness = r'''
+#include <assert.h>
+#include <stdint.h>
+uint64_t __udivdi3(uint64_t, uint64_t);
+uint64_t __umoddi3(uint64_t, uint64_t);
+int64_t __divdi3(int64_t, int64_t);
+int64_t __moddi3(int64_t, int64_t);
+float __floatundisf(uint64_t);
+float __floatdisf(int64_t);
+
+static void check(uint64_t a, uint64_t b) {
+    assert(__udivdi3(a, b) == a / b);
+    assert(__umoddi3(a, b) == a % b);
+    assert(__floatundisf(a) == (float)a);
+    int64_t x = (int64_t)a, y = (int64_t)b;
+    if (x != INT64_MIN || y != -1) {
+        assert(__divdi3(x, y) == x / y);
+        assert(__moddi3(x, y) == x % y);
+    }
+    assert(__floatdisf(x) == (float)x);
+}
+
+int main(void) {
+    const uint64_t edges[] = {0, 1, 3, 0xffffff, 0x1000000, 0x1000001,
+        0x1000003, UINT32_MAX, UINT64_C(1) << 32, INT64_MAX,
+        UINT64_C(1) << 63, UINT64_MAX - 1, UINT64_MAX};
+    for (unsigned i = 0; i < sizeof(edges) / sizeof(*edges); ++i)
+        for (unsigned j = 1; j < sizeof(edges) / sizeof(*edges); ++j)
+            check(edges[i], edges[j]);
+    uint64_t state = 0xbeef;
+    for (unsigned i = 0; i < 10000; ++i) {
+        state = state * UINT64_C(6364136223846793005) + 1;
+        uint64_t a = state;
+        state = state * UINT64_C(6364136223846793005) + 1;
+        check(a, state | 1);
+    }
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'runtime-test'
+            subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                            '-fno-builtin', '-x', 'c', '-',
+                            str(ROOT / 'scripts/native_riscv_runtime.c'), '-o', str(binary)],
+                           input=harness, text=True, check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_hello_builds_for_each_supported_target(self):
         manifest = ROOT / 'modules/examples/hello/module.toml'
         self.assertEqual(load_spec(manifest).target, 'esp32s3')

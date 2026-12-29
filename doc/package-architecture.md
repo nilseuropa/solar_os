@@ -90,6 +90,44 @@ are installed as [external foreground apps](manual/native-app.md) through the mo
 catalog and require native-module support in the firmware. They do not add
 firmware flavor groups.
 
+## Native module MCU compatibility
+
+CID publishes target-specific artifacts from the `targets` array in each
+module manifest. The ESP32-S3 catalog lives at the firmware version's root;
+ESP32-P4 and ESP32-S31 catalogs use the `esp32p4/` and `esp32s31/`
+subdirectories. Each catalog is signed independently. Classic ESP32 has no
+native ELF loader.
+
+The following inventory covers the official modules, including supervised
+community packages. Compatibility here means that a target artifact can be
+built and passes native ELF validation. Installation also requires firmware
+with the native-module service, executable PSRAM, the declared host services,
+and the module's board capabilities. In particular, graphical foreground apps
+require a display, and the Himax provider requires the HX6538 camera for use.
+ESP32-S31 artifacts are build-validated; S31 firmware still needs the native
+loader and executable-PSRAM configuration before these packages can run.
+
+| Modules | ESP32-S3 | ESP32-P4 / ESP32-S31 |
+| --- | --- | --- |
+| `hello` | Supported | Supported |
+| `amiga`, `apple2`, `c64`, `gameboy`, `mac`, `tiny386` | Supported | Supported |
+| `emotion`, `processor-himax` | Supported | Supported |
+| `uxn`, `uxncli` | Supported | Supported |
+| `cc`, `tinycc` | Supported | Xtensa code generator; requires a RISC-V backend |
+| `lua`, `robot` | Supported | Require position-independent C/math runtime support |
+| `git`, `livescript` | Supported | Require an adapted native build and position-independent toolchain libraries |
+| `aogmaneo`, `espdl`, `jet` | Supported | Require a RISC-V native C++ runtime and provider build |
+| `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
+| `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
+
+RISC-V native modules link position-independent code, with private integer
+arithmetic and integer-to-float compiler helpers where needed. The SDK's
+static `libm` and `libstdc++` archives contain absolute relocations that cannot
+currently be linked into these shared ELFs. The listed S3-only modules retain
+their existing target declarations until their RISC-V artifacts pass the same
+validation. Built-in components are independently selected by the firmware
+package resolver.
+
 ## Compiled native components
 
 A native module can declare its built-in form in its existing `module.toml`:

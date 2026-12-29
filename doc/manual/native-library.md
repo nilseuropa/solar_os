@@ -10,8 +10,9 @@ agent_reference_sections = true
 # Native libraries
 
 A native library supplies a reusable, versioned C API to native apps, jobs, or
-firmware services. Libraries require ESP32-S3 with executable PSRAM and the
-native-module service. Each loaded library has one shared instance.
+firmware services. Libraries require a compatible MCU artifact, executable
+PSRAM and the native-module service. Each loaded library has one shared
+instance.
 
 ## Quick reference
 

@@ -1,8 +1,9 @@
 # Emotion library
 
-Optional ESP32-S3 native library for procedural facial expressions and short
+Optional native library for procedural facial expressions and short
 synthesized reaction sounds. It requires the SolarOS native-module service and
-executable PSRAM. It contains authored eye geometry, without image or audio assets.
+executable PSRAM. Artifacts are available for ESP32-S3, ESP32-P4 and ESP32-S31.
+It contains authored eye geometry, without image or audio assets.
 
 The versioned C contract is `include/solar_os_emotion_abi.h`. Acquire library
 `emotion`, ABI 1, through the native `library` service. Allocate `state_bytes`
@@ -30,7 +31,8 @@ Set `animate=0` to suppress idle movement and automatic blinks.
 `sound` produces chunk-independent mono S16 samples for chirp, giggle, sigh,
 and alert cues. Playback, volume, and output ownership belong to the host.
 
-Build with the ESP-IDF environment used for other external modules:
+Build with the ESP-IDF environment used for other external modules. Select the
+MCU with `idf.py set-target`; the example uses ESP32-S3:
 
 ```sh
 idf.py -B ../../.pio/emotion-module set-target esp32s3
