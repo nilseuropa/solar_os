@@ -10,7 +10,7 @@ packages_any = []
 # Git version control
 
 Use `git` to version text files, Python scripts, Lua applications and other small
-projects on device storage. Install Git on compatible ESP32-S3 boards with
+projects on device storage. Install Git on compatible boards with
 Wi-Fi and PSRAM using `pkg install git`. Custom firmware can also enable the
 `git` group to compile the command into the image. Local commands work offline, and repositories use the
 standard `.git` format supported by desktop Git. Commands work in display and port shells.
