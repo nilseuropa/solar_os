@@ -85,3 +85,7 @@ target_link_options(${solar_os_elf} PRIVATE
     "-Wl,--wrap=heap_caps_malloc_default" "-Wl,--wrap=heap_caps_realloc_default")
 include(patches/nimble/overlay.cmake)
 include(patches/fatfs/overlay.cmake)
+get_property(solar_os_e0470a10 GLOBAL PROPERTY SOLAR_OS_E0470A10)
+if(solar_os_e0470a10)
+    include(patches/e0470a10/overlay.cmake)
+endif()

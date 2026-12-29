@@ -586,6 +586,11 @@ if(SOLAR_OS_PACKAGE_SERVICE_SC2)
     )
 endif()
 
+if(SOLAR_OS_PACKAGE_EXPANSION_E0470A10)
+    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "vendor/e0470a10/panel" "vendor/e0470a10/pmic")
+    set_property(GLOBAL PROPERTY SOLAR_OS_E0470A10 ON)
+endif()
+
 if(SOLAR_OS_PACKAGE_BHI260AP)
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "vendor/bhy2")
 endif()
@@ -613,6 +618,11 @@ idf_component_register(
     REQUIRES ${SOLAR_OS_REQUIRES}
     LDFRAGMENTS ${SOLAR_OS_LINKER_FRAGMENTS}
 )
+
+if(SOLAR_OS_PACKAGE_EXPANSION_E0470A10)
+    target_add_binary_data(${COMPONENT_LIB} "vendor/e0470a10/panel/E0470_epdw.bin" BINARY)
+    target_link_options(${COMPONENT_LIB} INTERFACE "LINKER:--wrap=gdma_start")
+endif()
 
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SOLAR_OS_SDK_PSA_CRYPTO=1)

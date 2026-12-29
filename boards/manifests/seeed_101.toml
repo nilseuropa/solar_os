@@ -10,10 +10,10 @@ module = "ESP32-S31NRV32 (32 MB flash / 32 MB PSRAM)"
 mcu = "esp32s31"
 
 [build]
-drivers = ["cdc_usb_serial_jtag", "i2c_esp_idf", "gpio_esp_idf", "adc_esp_idf",
+drivers = ["display_e0470a10", "cdc_usb_serial_jtag", "i2c_esp_idf", "gpio_esp_idf", "adc_esp_idf",
     "storage_expansion", "rtc_pcf8563", "sensors_sht40", "battery_expansion", "audio_es8311_duplex",
     "pointer_ft6336"]
-capabilities = ["cdc", "psram", "gfx", "gpio", "adc", "i2c", "expansion_gpio",
+capabilities = ["display", "cdc", "psram", "gfx", "gpio", "adc", "i2c", "expansion_gpio",
     "expansion_i2c", "buttons", "wifi", "ble", "sd", "rtc", "temperature",
     "humidity", "battery", "expansion_i2s", "audio", "audio_input", "status_led", "key", "pointer"]
 required_packages = ["system_shell", "app_io", "service_gpio", "service_buttons", "service_wifi",
@@ -28,6 +28,16 @@ i2s_ports = ["I2S_NUM_1"]
 
 [defines]
 SOLAR_OS_BOARD_HEADLESS_PREFER_CDC = "1"
+SOLAR_OS_BOARD_DEFAULT_PORT_SHELL = '"cdc0"'
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"E0470A10-AF-CF"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "684"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "1216"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH = "684"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT = "1216"
+SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R0"
+SOLAR_OS_BOARD_DISPLAY_DEFAULT_ORIENTATION = "0"
+SOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE = "3"
+SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY = "1"
 SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_1"
 SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_2"
 SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_3"
@@ -71,6 +81,11 @@ name = "gpiox0"
 # supplies, frontlight and border controls off.
 # Start the latch clock and data low. Leave detect, charger CE and interrupts as inputs.
 bindings = { i2c = "i2c1", addr = 0x24, output = 0x3044, direction = 0xc026 }
+
+[[devices]]
+driver = "e0470a10"
+name = "display0"
+bindings = { d0 = 44, d1 = 43, d2 = 42, d3 = 40, d4 = 39, d5 = 38, d6 = 37, d7 = 35, xcl = 52, xstl = 55, xle = 53, xoe = 54, ckv = 46, spv = 47, mode = 45, vcom = 11, i2c = "i2c0", power = "gpiox0:9", vcom-mv = -1200 }
 
 [[devices]]
 driver = "pwm-frontlight"

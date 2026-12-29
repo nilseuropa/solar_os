@@ -52,6 +52,12 @@
       },
       "reason": "Driver-owned frame, DMA or timing-worker storage: retain the capabilities and fixed lifetime selected at each call."
     },
+    "src/drivers/epd_e0470a10.cpp": {
+      "calls": {
+        "new": 1
+      },
+      "reason": "Placement construction of the C++ panel and PMIC state in pinned SolarOS internal memory; destruction precedes the shared allocator free."
+    },
     "src/drivers/epd_parallel.c": {
       "calls": {
         "heap_caps_aligned_alloc": 1

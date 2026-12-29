@@ -648,7 +648,7 @@ members = ["expansion_it8951"]
 [groups.epd_parallel]
 label = "Raw parallel e-paper display"
 category = "Expansion hardware"
-members = ["expansion_epd_parallel"]
+members = ["expansion_epd_parallel", "expansion_e0470a10"]
 
 [groups.ssd1677]
 label = "SSD1677 e-paper display"
@@ -2347,6 +2347,28 @@ sources = [
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
 capabilities = ["gfx", "psram"]
+
+[packages.expansion_e0470a10]
+label = "expansion.e0470a10"
+targets = ["esp32s31"]
+expansion_drivers = ["solar_os_e0470a10_expansion_driver"]
+depends = ["service_expansion", "service_sensors"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/epd_e0470a10.cpp",
+  "services/solar_os_e0470a10.c",
+  "vendor/e0470a10/panel/e0470a10_af_cf_panel.cpp",
+  "vendor/e0470a10/panel/ckv_rmt.cpp",
+  "vendor/e0470a10/panel/phase_line_encoder.cpp",
+  "vendor/e0470a10/panel/source_lcdcam.cpp",
+  "vendor/e0470a10/panel/source_line_timing.cpp",
+  "vendor/e0470a10/panel/transition_pie.S",
+  "vendor/e0470a10/panel/epdw.cpp",
+  "vendor/e0470a10/pmic/sy7696b.cpp",
+]
+requires = ["esp_driver_dma", "esp_driver_gpio", "esp_driver_rmt", "esp_hal_lcd", "esp_lcd",
+            "esp_rom", "esp_timer", "u8g2"]
+capabilities = ["gfx", "psram", "expansion_gpio", "expansion_i2c"]
 
 [packages.expansion_epd_parallel]
 label = "expansion.epd-parallel"
