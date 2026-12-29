@@ -37,3 +37,8 @@ class NativeApiLayoutTest(unittest.TestCase):
         and (ROOT/'.pio/tinycc/solar-tcc').is_file(),'firmware toolchain and OS C frontend required')
     def test_real_target_compilers_agree_with_released_layout(self):
         layout.main([])
+
+    @unittest.skipUnless((Path.home()/'.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc').is_file(),
+        'P4 firmware toolchain required')
+    def test_p4_gcc_matches_shared_layout(self):
+        layout.main(['--target','esp32p4'])

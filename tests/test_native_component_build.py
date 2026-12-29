@@ -101,6 +101,26 @@ class NativeComponentSpecTest(unittest.TestCase):
             self.assertIn(manifest.parent / 'local.h', inputs(load_spec(manifest)))
 
 
+class P4NativeComponentBuildTest(unittest.TestCase):
+    def test_hello_builds_for_each_supported_target(self):
+        manifest = ROOT / 'modules/examples/hello/module.toml'
+        self.assertEqual(load_spec(manifest).target, 'esp32s3')
+        self.assertEqual(load_spec(manifest, 'esp32p4').target, 'esp32p4')
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            load_spec(manifest, 'esp32')
+        compiler = Path.home() / '.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
+        if not compiler.is_file():
+            self.skipTest('RISC-V compiler is installed by the P4 firmware job')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            report = build(load_spec(manifest, 'esp32p4'), output, compiler,
+                           builtin=False, external=True)
+            self.assertEqual(report['target'], 'esp32p4')
+            self.assertEqual(report['imports'], ['solar_os_native_host_v1'])
+            data = (output / report['artifacts']['external']).read_bytes()
+            self.assertEqual(data[18:20], b'\xf3\x00')  # EM_RISCV
+
+
 @unittest.skipUnless(CC.is_file(), 'Xtensa compiler is installed by firmware job')
 class NativeComponentBuildTest(unittest.TestCase):
     @classmethod

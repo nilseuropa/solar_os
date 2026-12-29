@@ -90,8 +90,11 @@ for the C6 download procedure.
 Use `gpio list` to inspect the header GPIOs. Reserved onboard hardware pins
 cannot be assigned as expansion GPIO. Use `expansion bus create` to allocate
 a SPI or UART bus on free header pins. MIPI-DSI panels, MIPI-CSI cameras and
-the high-speed USB OTG connector require additional drivers. Native loadable
-ELF modules and ESP-NOW are unavailable on this profile.
+the high-speed USB OTG connector require additional drivers. ESP-NOW is
+unavailable on this profile. Native modules use ESP32-P4 RISC-V ELF artifacts
+from a target-specific signed package catalog. The P4 firmware allows execution
+in the PSRAM heap for native modules while keeping the other ESP-IDF memory
+protections enabled.
 
 The Waveshare ESP32-S3-CAM V1.1 shell runs on USB-C through `cdc0`.
 The J11 UART header shares GPIO43 and GPIO44 with the microSD slot, so keep

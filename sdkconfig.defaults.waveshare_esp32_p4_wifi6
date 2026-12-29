@@ -12,6 +12,9 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_SPEED_200M=y
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=0
+# Signed native modules execute in the PSRAM heap. Keep the CPU's internal
+# RAM, flash and peripheral protections enabled, but allow PSRAM execution.
+# CONFIG_SPIRAM_PRE_CONFIGURE_MEMORY_PROTECTION is not set
 # Boot diagnostics and the headless shell use the USB-C CH343 bridge.
 CONFIG_ESP_CONSOLE_UART_DEFAULT=y
 # CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG is not set

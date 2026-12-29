@@ -1373,7 +1373,7 @@ sources = [
   "services/solar_os_native_elf.c",
 ]
 requires = ["espressif__elf_loader", "esp_mm", "esp_timer", "nvs_flash", "pthread"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4"]
 capabilities = ["psram"]
 
 [packages.service_docs]

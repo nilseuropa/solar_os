@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check public Xtensa C layouts with both firmware GCC and the OS C frontend.
+"""Check public C layouts with firmware GCC and the Xtensa OS C frontend.
 
 The layout baseline describes the target C ABI, independently of board/flavor
 configuration. Updates allow new types and append-only table tails; existing
@@ -67,10 +67,10 @@ def specification(root):
     return headers,checks,tables
 
 
-def object_values(path):
+def object_values(path, machine=94):
     data=path.read_bytes()
-    if data[:6]!=b'\x7fELF\x01\x01' or struct.unpack_from('<H',data,18)[0]!=94:
-        raise ValueError('layout probe is not a little-endian ELF32 Xtensa object')
+    if data[:6]!=b'\x7fELF\x01\x01' or struct.unpack_from('<H',data,18)[0]!=machine:
+        raise ValueError('layout probe is not a matching little-endian ELF32 object')
     offset=struct.unpack_from('<I',data,32)[0];entry_size,count=struct.unpack_from('<HH',data,46)
     sections=[struct.unpack_from('<10I',data,offset+index*entry_size) for index in range(count)]
     for section in sections:
@@ -98,41 +98,58 @@ def compatibility_errors(old,new):
     return errors
 
 
-def compile_layout(root,compiler,frontend):
+def compile_layout(root,compiler,frontend,target="esp32s3"):
     headers,checks,tables=specification(root)
     source=''.join('#include "'+name+'"\n' for name in sorted(headers))
     source+='uint32_t solar_os_native_abi_layout[] = {\n'+',\n'.join(expression for _,expression in checks)+'\n};\n'
     source+='int main(int argc,char **argv){(void)argc;(void)argv;return solar_os_native_abi_layout[0]==0;}\n'
-    pin=json.loads((root/'modules/experimental/tinycc/upstream.json').read_text())['revision']
+    p4 = target == 'esp32p4'
+    flags = ['-march=rv32imafc_zicsr_zifencei', '-mabi=ilp32f'] if p4 else []
     with tempfile.TemporaryDirectory() as directory:
         source_path=Path(directory,'layout.c');gcc=Path(directory,'gcc.o');tcc=Path(directory,'tcc.o');source_path.write_text(source)
-        subprocess.run([str(compiler),'-std=c11','-c','-I',str(root/'modules/experimental/tinycc/sdk'),
+        subprocess.run([str(compiler),*flags,'-std=c11','-c','-I',str(root/'modules/experimental/tinycc/sdk'),
             '-I',str(root/'include'),str(source_path),'-o',str(gcc)],check=True)
-        subprocess.run([str(frontend),str(source_path),str(tcc),str(root/'modules/experimental/tinycc/sdk'),
-            str(root/'.pio/tinycc/source'/('tinycc-'+pin)/'include'),str(root/'include')],check=True)
-        firmware,modules=object_values(gcc),object_values(tcc)
-    if len(firmware)!=len(checks) or len(modules)!=len(checks):raise ValueError('layout probe length mismatch')
-    mismatches=[name for (name,_),a,b in zip(checks,firmware,modules) if a!=b]
-    if mismatches:raise ValueError('firmware GCC and OS C frontend disagree: '+', '.join(mismatches))
+        firmware=object_values(gcc,243 if p4 else 94)
+        if len(firmware)!=len(checks):raise ValueError('layout probe length mismatch')
+        if not p4:
+            pin=json.loads((root/'modules/experimental/tinycc/upstream.json').read_text())['revision']
+            subprocess.run([str(frontend),str(source_path),str(tcc),str(root/'modules/experimental/tinycc/sdk'),
+                str(root/'.pio/tinycc/source'/('tinycc-'+pin)/'include'),str(root/'include')],check=True)
+            modules=object_values(tcc)
+            if len(modules)!=len(checks):raise ValueError('layout probe length mismatch')
+            mismatches=[name for (name,_),a,b in zip(checks,firmware,modules) if a!=b]
+            if mismatches:raise ValueError('firmware GCC and OS C frontend disagree: '+', '.join(mismatches))
+    # The published ABI layout is shared with the existing Xtensa baseline;
+    # P4 GCC must agree with it before modules use these public structures.
     return {'target':'xtensa-esp32s3-ilp32-le','tables':tables,'values':{name:value for (name,_),value in zip(checks,firmware)}}
 
 
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root',type=Path,default=ROOT)
-    parser.add_argument('--compiler',type=Path,default=Path.home()/'.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc')
+    parser.add_argument('--target',choices=('esp32s3','esp32p4'),default='esp32s3')
+    parser.add_argument('--compiler',type=Path)
     parser.add_argument('--frontend',type=Path)
     parser.add_argument('--update-baseline',action='store_true')
     parser.add_argument('--baseline',type=Path,help='Also verify a previous release/base-branch layout')
     args=parser.parse_args(argv);root=args.root.resolve();path=root/BASELINE
-    current=compile_layout(root,args.compiler,args.frontend or root/'.pio/tinycc/solar-tcc')
+    if args.target=='esp32p4':
+        if args.update_baseline or args.frontend:
+            parser.error('use ESP32-S3 GCC and its OS C frontend to update the shared baseline')
+        compiler=args.compiler or Path.home()/'.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
+    else:
+        compiler=args.compiler or Path.home()/'.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc'
+    current=compile_layout(root,compiler,args.frontend or root/'.pio/tinycc/solar-tcc',args.target)
     for previous in ([path] if path.is_file() else [])+([args.baseline] if args.baseline else []):
         errors=compatibility_errors(json.loads(previous.read_text()),current)
         if errors:raise ValueError('\n'.join(errors))
     if args.update_baseline:path.write_text(json.dumps(current,indent=2,sort_keys=True)+'\n')
     elif not path.is_file() or json.loads(path.read_text())!=current:
         raise ValueError('new public layouts need review: run check_native_layout.py --update-baseline')
-    print(f'native layout: {len(current["values"])} sizes/alignments/offsets agree between firmware GCC, OS C frontend and target baseline')
+    if args.target=='esp32p4':
+        print(f'native layout: {len(current["values"])} ESP32-P4 GCC sizes/alignments/offsets agree with the shared baseline')
+    else:
+        print(f'native layout: {len(current["values"])} sizes/alignments/offsets agree between firmware GCC, OS C frontend and target baseline')
 
 
 if __name__=='__main__':
