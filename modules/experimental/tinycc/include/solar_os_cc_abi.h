@@ -8,6 +8,8 @@
 #define SOLAR_OS_CC_OUTPUT_MAX (2U * 1024U * 1024U)
 #define SOLAR_OS_CC_HEAP_MAX (2U * 1024U * 1024U)
 #define SOLAR_OS_CC_SOURCE_FILES_MAX 8U
+#define SOLAR_OS_CC_TIMEOUT_DEFAULT_MS 2000U
+#define SOLAR_OS_CC_TIMEOUT_MAX_MS 120000U
 
 typedef struct {
     const char *name;
@@ -35,7 +37,7 @@ typedef struct {
     uint32_t header_count;
     const char *entry; /* NULL selects main. */
     uint32_t heap_limit; /* 0 selects 2 MiB; otherwise 64 KiB..2 MiB. */
-    uint32_t timeout_ms; /* 0 selects 2000 ms; otherwise 1..20000 ms. */
+    uint32_t timeout_ms; /* 0 selects 2000 ms; otherwise 1..120000 ms. */
     solar_os_native_cancel_fn cancel;
     void *cancel_user;
     /* Append-only extension. Older request prefixes remain supported. */

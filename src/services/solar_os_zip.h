@@ -11,10 +11,14 @@
 extern "C" {
 #endif
 
+/* Receives the archive member's name before its contents are processed. */
+typedef void (*solar_os_zip_entry_start_cb_t)(const char *name, void *user);
+
 typedef struct {
     bool store_only;
     solar_os_zip_progress_cb_t progress;
     void *user;
+    solar_os_zip_entry_start_cb_t entry_start;
 } solar_os_zip_options_t;
 
 typedef struct {
@@ -23,6 +27,7 @@ typedef struct {
     /* Checked between entries and while copying/decompressing data. */
     const volatile bool *cancel_flag;
     bool (*cancelled)(void *user);
+    solar_os_zip_entry_start_cb_t entry_start;
 } solar_os_unzip_options_t;
 
 esp_err_t solar_os_zip_create(const char *archive_path,

@@ -8,6 +8,7 @@ import zlib
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,7 +21,7 @@ class DisplaydColorTest(unittest.TestCase):
                 "displayd_send_raw_frame", "displayd_raw_handler", "displayd_rgb_handler")))
             binary = Path(tmp, "displayd_raw")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", tmp, str(ROOT / "tests/host/displayd_color_http_test.c"),
                 "-o", str(binary),

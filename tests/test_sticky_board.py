@@ -33,6 +33,7 @@ typedef struct {
 static gt911_sample_t sample;
 static solar_os_input_pointer_event_t event;
 static unsigned events;
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *out, const char *in, size_t size) {
     size_t length=strlen(in);assert(length<size);memcpy(out,in,length+1);return length;
 }

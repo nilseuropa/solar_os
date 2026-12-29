@@ -45,7 +45,11 @@ esp_err_t spi_device_polling_transmit(spi_device_handle_t handle, spi_transactio
 esp_err_t spi_device_acquire_bus(spi_device_handle_t handle, unsigned wait)
 { assert(handle);if(wait!=portMAX_DELAY)return ESP_ERR_INVALID_ARG;if(after_acquire)after_acquire();return ESP_OK; }
 void spi_device_release_bus(spi_device_handle_t handle) { assert(handle); }
-esp_err_t gpio_config(const gpio_config_t *config) { assert(config->mode==GPIO_MODE_INPUT);return fail_irq?ESP_FAIL:ESP_OK; }
+esp_err_t gpio_config(const gpio_config_t *config)
+{
+    assert(config->mode == GPIO_MODE_INPUT && config->pull_up_en == GPIO_PULLUP_ENABLE);
+    return fail_irq ? ESP_FAIL : ESP_OK;
+}
 int gpio_get_level(gpio_num_t pin) { assert(pin==15); return irq_high; }
 esp_err_t solar_os_xpt2046_idle(const solar_os_xpt2046_io_t *io)
 { uint8_t tx[3]={0x90,0,0},rx[3];return io->transfer(io->context,tx,rx); }
@@ -74,6 +78,10 @@ static solar_os_expansion_binding_t bindings[] = {
     {.kind=SOLAR_OS_EXPANSION_BINDING_GPIO,.role="irq",.value=15},
     {.kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER,.role="swap_xy",.value=1},
     {.kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER,.role="invert_x",.value=1},
+    {.kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER,.role="min_x",.value=320},
+    {.kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER,.role="max_x",.value=3500},
+    {.kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER,.role="min_y",.value=550},
+    {.kind=SOLAR_OS_EXPANSION_BINDING_PARAMETER,.role="max_y",.value=3600},
 };
 static void empty(void) { assert(!devices && !allocations && !spi_devices && !sources && !task_count); }
 int main(void)
@@ -112,6 +120,16 @@ int main(void)
     fail_join=false;fail_write=true;assert(driver->detach("touch0")==ESP_ERR_NO_MEM && devices && devices->pressed);
     fail_write=false;fail_remove=true;assert(driver->detach("touch0")==ESP_FAIL && devices && !devices->pressed);
     fail_remove=false;assert(driver->detach("touch0")==ESP_OK);empty();
+    assert(driver->attach("touch0", bindings, 10) == ESP_OK);
+    assert(defaults.min_x == 320 && defaults.max_x == 3500 &&
+           defaults.min_y == 550 && defaults.max_y == 3600);
+    assert(driver->detach("touch0") == ESP_OK);
+    bindings[7].value = 320;
+    assert(driver->attach("touch0", bindings, 10) == ESP_ERR_INVALID_ARG);
+    empty();
+    bindings[7].value = 4096;
+    assert(driver->attach("touch0", bindings, 10) == ESP_ERR_INVALID_ARG);
+    empty();
     assert(driver->attach("touch0",bindings,3)==ESP_OK);xpt_device_t *first=devices;
     bindings[1].value=6;strcpy(bindings[2].target,"lcd1");
     assert(driver->attach("touch1",bindings,3)==ESP_OK && devices->next==first);

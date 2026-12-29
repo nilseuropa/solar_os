@@ -72,6 +72,7 @@ int main(void) {
 typedef int esp_err_t;
 typedef struct { int policy; } solar_os_context_t;
 typedef struct { const void *app; const char *name; size_t min_argc, max_argc; } solar_os_app_registry_entry_t;
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *dest, const char *src, size_t size) {
     size_t len = strlen(src); assert(len < size); memcpy(dest, src, len + 1); return len;
 }

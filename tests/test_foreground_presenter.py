@@ -6,6 +6,7 @@ import tomllib
 import unittest
 
 from tests.test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -39,7 +40,7 @@ class ForegroundPresenterTest(unittest.TestCase):
             write_keyboard_layouts(tmp)
             binary = Path(tmp, "focus")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
@@ -64,7 +65,7 @@ class ForegroundPresenterTest(unittest.TestCase):
             write_keyboard_layouts(tmp)
             binary = Path(tmp, "buttons")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1", "-DSOLAR_OS_PACKAGE_SERVICE_BUTTONS=1",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", tmp, "-I", str(ROOT / "tests/host/gpio_controller_stubs"),
@@ -89,7 +90,7 @@ class ForegroundPresenterTest(unittest.TestCase):
                 decoder + production_functions(source, ("rotary_worker",)))
             binary = Path(tmp, "rotary")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp, "-I", str(ROOT / "include"),
                 str(ROOT / "tests/host/rotary_detents_test.c"),
                 "-o", str(binary),
@@ -122,7 +123,7 @@ class ForegroundPresenterTest(unittest.TestCase):
             write_keyboard_layouts(tmp)
             binary = Path(tmp, "trackball")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-DTDECK_TRACKBALL_TEST",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", tmp, "-I", str(ROOT / "tests/host/gpio_controller_stubs"),
@@ -149,7 +150,7 @@ class ForegroundPresenterTest(unittest.TestCase):
             write_keyboard_layouts(tmp)
             binary = Path(tmp, "focus")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-DCL32_KEYBOARD_TEST",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
@@ -171,7 +172,7 @@ class ForegroundPresenterTest(unittest.TestCase):
                          "solar_os_frame_presenter_redraw")))
             binary = Path(tmp, "presenter")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 str(ROOT / "tests/host/frame_presenter_lifecycle_test.c"),
                 "-o", str(binary),
@@ -189,7 +190,7 @@ class ForegroundPresenterTest(unittest.TestCase):
             Path(tmp, "frame_palette.inc").write_text(bayer + "\n" + functions)
             binary = Path(tmp, "palette")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src/services"),
@@ -218,7 +219,7 @@ class ForegroundPresenterTest(unittest.TestCase):
                 state + "\n" + bayer + "\n" + functions)
             binary = Path(tmp, "fitting")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src"),

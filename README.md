@@ -4,28 +4,25 @@ SolarOS is an ESP32 operating environment that provides
 a shell, foreground applications, background jobs, storage, networking,
 hardware services, and scripting surfaces.
 
-**Homage to a simpler life**
+**Homage to a simpler life.**
 
-SolarOS tries to bring back the spirit of the golden era of home computing: turn on a computer, arrive at a shell prompt, and start doing something. Explore, customize, write a program, make a tool, share it with someone.
+SolarOS brings back the spirit of the golden era of home computing. Turn on a computer, arrive at a shell prompt, and start doing something. Explore, customize, write a program, make a tool, share it with someone.
 
-* Modern software accumulates layers of convenience that obscure how it works and what it costs to run. We become accustomed to using - and now generating - software without understanding it.
+Modern software accumulates layers of convenience that obscure how it works and what it costs to run. We have grown accustomed to using, and now generating, software we barely understand.
 
-* SolarOS encourages a more deliberate approach: understand the machine, question the complexity, and take responsibility for the resources your software uses. Scripting makes experimentation approachable; native services provide an efficient foundation. The constraints give us a reason to pay attention.
-
-* The scripting surfaces let users express their ideas, while native services handle demanding work, making efficient execution a shared foundation that users can build on.
-
-**Wastefulness for the sake of convenience is not sustainable.**
-
-It is a continuous exploration of how much useful, understandable, general-purpose computing can be built on deliberately constrained hardware. We already have an abundance of computing power; we can and should make better use of it.  
+SolarOS encourages a more deliberate approach. Understand the machine, question the complexity, and take responsibility for the resources your software uses. Programming tools make experimentation approachable, while efficient native services give everyone a common foundation on which to build their own tools.
 
 **SolarOS is an argument made executable.**
 
-SolarOS argues that useful, general-purpose computing can be built on modest hardware - and that efficiency, understanding, and the ability to shape your own tools should guide its design.
+SolarOS is an ongoing exploration of how much useful, general-purpose computing can be built on deliberately constrained hardware. We already have an abundance of computing power. We can make better use of it by letting efficiency, understanding, and the ability to shape our own tools guide the way we build software.
 
-* The _Solar_ in the name reflects the goal of building an efficient operating environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
+Wastefulness for the sake of convenience is unsustainable. The _Solar_ in the name reflects our goal of building a useful computing environment that can run on solar power. Energy consumption is a design concern alongside memory, storage, and processing time.
 
-* That commitment also extends to the project’s infrastructure: all our servers _( website, HIL pipeline, local expert systems )_ are powered by 100% renewable energy.
+**Frugal computing principles.**
 
+* Use the simplest tool that does the job well. A shell command, a small script, or a manual action may be all that a task requires. Build a capable base system and let people choose the additional tools they need.
+* Make the most of the resources available. Share efficient services across applications, keep background work purposeful, release resources when they are no longer needed, and let the machine sleep whenever possible.
+* Keep hardware useful for longer. Open, understandable software and maintainable designs give people the freedom to repair, adapt, and repurpose their devices as their needs change.
 
 ## User manual
 
@@ -52,16 +49,17 @@ for setup.
 Use `git` to version text files and scripts, review diffs, create branches,
 and synchronize small projects with GitHub, Bitbucket or another Git server.
 Public repositories can be cloned over HTTPS without signing in; authenticated
-fetch and push use the device's SSH key. Git is included in the full flavor on
-boards with Wi-Fi and PSRAM. See [Git version control](doc/manual/git.md) for
-setup and workflows.
+fetch and push use the device's SSH key. Install Git with `pkg install git` on
+supported ESP32-S3 boards with Wi-Fi and PSRAM. A custom build can enable the
+`git` firmware group. See [Git version control](doc/manual/git.md) for setup
+and workflows.
 
 ## C development on the device
 
-The `full` flavor includes the `cc` command and TinyCC compiler on ESP32-S3
+Install the `cc` command and TinyCC compiler with `pkg install cc` on ESP32-S3
 boards with PSRAM. Compile a source file with `cc hello.c -o hello.elf`, then
-run it with `load hello.elf`. Other builds can enable the `cc` firmware group
-or install it with `pkg install cc`. See
+run it with `load hello.elf`. A custom build can enable the `cc` firmware group.
+See
 [C development](doc/manual/c.md)
 for a complete example, project builds, and SDK browsing.
 
@@ -80,6 +78,9 @@ latest results and implement their own display, logging, or application
 behavior. Models and pipelines can outlive the scripts that create them;
 stop or destroy pipelines and explicitly unload models when finished.
 Local cameras are exclusive, so stop another camera owner before opening one.
+Use `camera resolutions` to see which still-image sizes are available for
+JPEG and, on supported sensors, uncompressed RGB565. See
+[Hardware and time commands](doc/manual/commands.hardware.md).
 
 See [Computer vision](doc/manual/vision.md),
 [Model inference](doc/manual/inference.md), and
@@ -93,6 +94,8 @@ and drivers. Use `pkg` to browse a compatible module catalog and install
 modules on storage. Foreground apps appear in the app registry and launch by
 name or through `session create`; resumable apps retain their state when
 switching sessions and release display and audio for the selected app.
+After a firmware update, `pkg` can still list and remove installed modules
+offline. See [Native ELF modules](doc/manual/native-modules.md).
 
 [Apple II Plus](doc/manual/app.apple2.md) and
 [Game Boy](doc/manual/app.gameboy.md) are external foreground apps. Install
@@ -107,11 +110,12 @@ character ROMs, loads user-supplied `.prg` programs, and supports joystick
 controls and SID audio. Check `pkg available` for a compatible catalog package,
 or copy its built ELF to `modules/apps/c64.elf`.
 
-The [Uxn](doc/manual/app.uxn.md) app runs Varvara 79K ROMs. The `uxn` runner
+The [Uxn module](https://github.com/vulcanlogic/solaros-uxn) runs Varvara 79K ROMs. The `uxn` runner
 attaches Screen, Controller, Mouse and File devices for graphical ROMs and
 Files opens `.rom` images with it, while the `uxncli` console runner runs the
 same ROMs against any shell's terminal. Install with `pkg install uxn` and
-`pkg install uxncli`, or copy their built ELFs to `modules/apps/`.
+`pkg install uxncli`, or copy their built ELFs to `modules/apps/`. See the
+[Uxn manual entry](doc/manual/app.uxn.md) for launch commands.
 
 See [Native ELF modules](doc/manual/native-modules.md) for package management,
 and [Native foreground apps](doc/manual/native-app.md) for resource declarations
@@ -139,6 +143,8 @@ pio run -e qdtech_es3n28p
 pio run -e cl_32
 pio run -e t_lora_pager
 pio run -e t_deck_plus
+pio run -e t_deck_max
+pio run -e lilygo_t_hmi
 pio run -e thinknode_m9
 pio run -e waveshare_esp32_s3_sim7670g_4g
 pio run -e waveshare_esp32_s3_epaper_3_97
@@ -306,11 +312,11 @@ components remain applicable and must be preserved in redistributions.
 | [stb_image 2.30 (`013ac3b`)](https://github.com/nothings/stb/commit/013ac3beddff3dbffafd5177e7972067cd2b5083) | PNG, JPEG, GIF, and other image decoding | MIT or public domain/Unlicense. The detailed upstream contributor and feature credits are retained in [`stb_image.h`](components/stb_image/include/stb_image.h). |
 | [U8g2 `e4a5822`](https://github.com/olikraus/u8g2/commit/e4a582214cd4489307917e5decc8d3ee9597eb4a) | Monochrome graphics, text rendering, and selected display drivers | BSD-2-Clause; olikraus and contributors. See the retained [`LICENSE`](components/u8g2/LICENSE), including its separate font notices. |
 | [libwebp `3757b8a`](https://github.com/webmproject/libwebp/commit/3757b8afeb54e305eaef18502812a9a88b7ed662) | WebP decoding | BSD-3-Clause; Google and contributors. See the retained [`AUTHORS`](components/webp_decoder/libwebp/AUTHORS), [`COPYING`](components/webp_decoder/libwebp/COPYING), and [`PATENTS`](components/webp_decoder/libwebp/PATENTS). |
-| [MeshCore `03b6ef4`](https://github.com/meshcore-dev/MeshCore/commit/03b6ef4b0de98fc70b49ef10a6d0d61f8381fb7a) | Mesh packet, identity, contact, channel, and chat protocol subset | Separate notices are retained for MeshCore, `rweather/Crypto`, and Ed25519. See the [provenance and notice index](src/vendor/meshcore/README.solaros.md). |
-| [microReticulum `3087cc7`](https://github.com/zerokelvin-dev/microReticulum/commit/3087cc741f310443d3cb0cd1fb2e5ba6ca86cfc2) with microStore, MsgPack, ArxContainer, ArxTypeTraits, DebugLog and ArduinoJson | Reticulum networking and LXMF messaging | Apache-2.0 for microReticulum and microStore (Chad Attermann and contributors); ISC for the bundled heatshrink; LGPL-2.1-or-later for microStore's Arduino-core `Print.h` and `Stream.h`; MIT for the rest. See [provenance and pins](src/vendor/microreticulum/README.solaros.md) and the retained `LICENSE.*` files. |
+| [solaros-meshcore](https://github.com/vulcanlogic/solaros-meshcore) | External MeshCore radio and BLE companion bundle. | See the module repository. |
+| [solaros-reticulum](https://github.com/vulcanlogic/solaros-reticulum) | External Reticulum and LXMF module with its own vendored sources. | See the module repository. |
 | [Peanut-GB `8e65698`](https://github.com/deltabeard/Peanut-GB/commit/8e656982f08663785794b84823d3e27f856fdb7f) | External Game Boy module emulation and `minigb_apu` audio | MIT; Mahyar Koshkouei, Alex Baines, and contributors. See the retained [provenance and notices](modules/gameboy/main/vendor/peanut_gb/README.solaros.md). |
 | [Reinette II Plus `b272efd`](modules/apple2/README.md) | External Apple II Plus module and 6502 interpreter | MIT; Arthur Ferreira and contributors. See the retained [license and notices](modules/apple2/main/vendor/LICENSE). |
 | [Espressif esp32-doom `085f21b`](modules/doom/README.md) | External DOOM foreground module based on PrBoom 2.5.0 | GPL-2.0-or-later; id Software, PrBoom authors and Espressif. See the retained [license](modules/doom/main/vendor/prboom/COPYING) and [authors](modules/doom/main/vendor/prboom/AUTHORS). |
-| [Uxn `79K`](https://git.sr.ht/~rabbits/uxn) | External Uxn and Uxncli Varvara module core | MIT; Devine Lu Linvega, Andrew Alderwick, and contributors. See the retained [provenance and notices](modules/uxn/main/vendor/uxn/README.solaros.md). |
+| [Uxn `79K`](https://git.sr.ht/~rabbits/uxn) | External Uxn and Uxncli Varvara module core | Devine Lu Linvega, Andrew Alderwick, and contributors. See the retained [provenance and license notice](https://github.com/vulcanlogic/solaros-uxn/blob/main/src/vendor/uxn/README.solaros.md). |
 
  _Third-party code is adapted and modified it where needed, and integrated it into a shared system designed for constrained hardware by the authors of SolarOS._

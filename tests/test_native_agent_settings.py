@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -13,9 +14,9 @@ class NativeAgentSettingsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "agent"
             subprocess.run([
-                "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
-                "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
-                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
+                "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_AGENT=1",
                 "-DESP_ERR_NOT_ALLOWED=0x10d",
                 "-include", str(HOST / "compat.h"),

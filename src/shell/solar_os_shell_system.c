@@ -374,6 +374,10 @@ typedef struct {
     solar_os_shell_io_t *term;
     uint32_t last_reported;
     bool cancelled;
+    const solar_os_module_upgrade_plan_t *upgrade;
+    size_t next_upgrade;
+    unsigned progress_percent;
+    bool progress_open;
 } pkg_install_shell_state_t;
 
 typedef enum {
@@ -437,6 +441,46 @@ static void pkg_install_progress(uint32_t bytes, uint32_t total, void *user)
                              (unsigned)bytes,
                              (unsigned)total);
     solar_os_shell_io_flush(state->term);
+}
+
+static void pkg_upgrade_progress(uint32_t bytes, uint32_t total, void *user)
+{
+    pkg_install_shell_state_t *state = user;
+    solar_os_shell_io_t *term = state->term;
+    if (total == 0U) return;
+    if (bytes == 0U) {
+        if (state->next_upgrade >= state->upgrade->count) return;
+        if (state->progress_open) solar_os_shell_io_newline(term);
+        state->progress_open = false;
+        const solar_os_module_upgrade_entry_t *entry = &state->upgrade->entries[state->next_upgrade++];
+        const solar_os_module_package_t *package = &state->upgrade->catalog->packages[entry->package_index];
+        solar_os_shell_io_printf(term, "[%u/%u] %s %s %s\n", (unsigned)state->next_upgrade,
+            (unsigned)state->upgrade->count, entry->installed ? "Upgrading" : "Installing",
+            package->id, package->version);
+    }
+
+    const unsigned percent = bytes >= total ? 100U : (unsigned)((uint64_t)bytes * 100U / total);
+    if (state->progress_open &&
+        (percent == state->progress_percent || (percent < 100U && percent < state->progress_percent + 5U))) {
+        return;
+    }
+
+    char bar[25];
+    const size_t cols = solar_os_shell_io_cols(term);
+    const char *label = cols == 0U || cols >= 22U ? "Download " : "";
+    const size_t fixed = strlen(label) + sizeof("[] 100%");
+    size_t width = cols == 0U ? sizeof(bar) - 1U : cols > fixed ? cols - fixed : 1U;
+    if (width >= sizeof(bar)) width = sizeof(bar) - 1U;
+    const size_t filled = width * percent / 100U;
+    memset(bar, '#', filled);
+    memset(bar + filled, '-', width - filled);
+    bar[width] = '\0';
+
+    if (state->progress_open) solar_os_shell_io_put_char(term, '\r');
+    solar_os_shell_io_printf(term, "%s[%s] %3u%%", label, bar, percent);
+    solar_os_shell_io_flush(term);
+    state->progress_open = true;
+    state->progress_percent = percent;
 }
 
 static esp_err_t pkg_print_available(solar_os_shell_io_t *term)
@@ -528,7 +572,7 @@ static void pkg_print_upgrade_plan(solar_os_shell_io_t *term,
     for (size_t i = 0; i < plan->count; ++i) {
         const solar_os_module_upgrade_entry_t *entry = &plan->entries[i];
         const solar_os_module_package_t *package = &plan->catalog->packages[entry->package_index];
-        solar_os_shell_io_table_printf(term, "%s %s: %s -> %s (%s)\n",
+        solar_os_shell_io_printf(term, "%s %s: %s -> %s (%s)\n",
             solar_os_module_type_name(package->type), package->id,
             entry->installed ? (entry->previous_version[0] ? entry->previous_version : "unknown") : "not installed",
             package->version, entry->installed ? "available for upgrade" : "required dependency");
@@ -548,14 +592,16 @@ static void pkg_print_upgrade_plan(solar_os_shell_io_t *term,
 
 static bool pkg_confirm_upgrade(solar_os_shell_io_t *term)
 {
-    solar_os_shell_io_write(term, "Apply these changes? [y/N] ");
-    solar_os_shell_io_flush(term);
+    if (solar_os_shell_io_write(term, "Apply these changes? [y/N] ") != ESP_OK ||
+        solar_os_shell_io_flush(term) != ESP_OK) return false;
     for (;;) {
         uint8_t ch;
         size_t count;
         if (pkg_read_input(term, &ch, 1U, &count) != ESP_OK) return false;
         if (!count) { vTaskDelay(pdMS_TO_TICKS(PKG_NETWORK_WAIT_MS)); continue; }
-        if (ch == 'y' || ch == 'Y') { solar_os_shell_io_writeln(term, "y"); return true; }
+        if (ch == 'y' || ch == 'Y') {
+            return solar_os_shell_io_writeln(term, "y") == ESP_OK && solar_os_shell_io_flush(term) == ESP_OK;
+        }
         if (ch == 'n' || ch == 'N' || ch == '\r' || ch == '\n' ||
             ch == 0x03U || ch == 0x1dU || ch == SOLAR_OS_KEY_APP_EXIT || ch == SOLAR_OS_KEY_ESCAPE) {
             solar_os_shell_io_writeln(term, "no"); return false;
@@ -567,8 +613,8 @@ static esp_err_t pkg_update_or_upgrade(pkg_network_worker_t *worker)
 {
     solar_os_shell_io_t *term = worker->term;
     pkg_install_shell_state_t state = {.term = term};
-    const solar_os_module_install_options_t options = {
-        .should_cancel = pkg_install_cancelled, .progress = pkg_install_progress, .user = &state,
+    solar_os_module_install_options_t options = {
+        .should_cancel = pkg_install_cancelled, .user = &state,
     };
     const bool update = worker->action == PKG_NETWORK_UPDATE;
     const char *command = update ? "pkg update" : "pkg upgrade";
@@ -597,14 +643,18 @@ static esp_err_t pkg_update_or_upgrade(pkg_network_worker_t *worker)
     }
     pkg_print_upgrade_plan(term, plan);
     if (!update && plan->count) {
-        err = solar_os_module_upgrade_check(plan, &options, detail, sizeof(detail));
-        if (err == ESP_OK && (worker->assume_yes || pkg_confirm_upgrade(term))) {
+        if (worker->assume_yes || pkg_confirm_upgrade(term)) {
+            if (worker->assume_yes) solar_os_shell_io_writeln(term, "pkg: upgrade confirmed by -y");
             solar_os_shell_io_printf(term, "pkg: upgrading; Ctrl+C, Esc, or %s stops\n",
                                      solar_os_shell_io_app_exit_key(term));
+            solar_os_shell_io_flush(term);
+            state.upgrade = plan;
+            options.progress = pkg_upgrade_progress;
             size_t completed = 0;
             err = solar_os_module_upgrade_apply(plan, &options, &completed, detail, sizeof(detail));
+            if (state.progress_open) solar_os_shell_io_newline(term);
             solar_os_shell_io_printf(term, "pkg: %u module(s) upgraded\n", (unsigned)completed);
-        } else if (err == ESP_OK) {
+        } else {
             solar_os_shell_io_writeln(term, "pkg: upgrade cancelled");
         }
         if (err != ESP_OK) solar_os_shell_diag_esp(term, command, err, detail, NULL);

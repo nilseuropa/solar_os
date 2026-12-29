@@ -1,5 +1,7 @@
 #include "solar_os_player_playlist.h"
 
+#include <string.h>
+
 #include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -35,7 +37,17 @@ bool solar_os_player_playlist_get(size_t index, solar_os_player_track_t *track)
     if (!initialized || !track) return false;
     xSemaphoreTake(playlist_lock, portMAX_DELAY);
     bool found = index < playlist.count;
-    if (found) *track = playlist.entries[index];
+    if (found) solar_os_m3u_display_item(&playlist.entries[index], track);
+    xSemaphoreGive(playlist_lock);
+    return found;
+}
+
+bool solar_os_player_playlist_path(size_t index, char *path, size_t capacity)
+{
+    if (!initialized || !path || capacity == 0U) return false;
+    xSemaphoreTake(playlist_lock, portMAX_DELAY);
+    const bool found = index < playlist.count &&
+        strlcpy(path, playlist.entries[index].path, capacity) < capacity;
     xSemaphoreGive(playlist_lock);
     return found;
 }

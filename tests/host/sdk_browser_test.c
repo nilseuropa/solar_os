@@ -134,7 +134,7 @@ int main(int argc,char **argv)
         assert(!run("export","sdk") && strstr(output,count));
     } else if(!strcmp(argv[2],"robot")) {
         assert(!run("list",NULL));
-        assert(strstr(output,"robot/solar_os_robot_abi.h") && strstr(output,"1.0.0"));
+        assert(strstr(output,"robot/solar_os_robot_abi.h") && strstr(output,"1.2.0"));
         assert(strstr(output,"robot/solar_os_robot_model.h") && strstr(output,"robot/solar_os_robot_diff_drive.h"));
         assert(!run("show","robot/solar_os_robot_abi.h") && strstr(output,"#define SOLAR_OS_ROBOT_ABI 3U"));
         assert(!run("show","robot/solar_os_robot_model.h") && strstr(output,"solar_os_robot_model_info_t"));

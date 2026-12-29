@@ -334,7 +334,7 @@ static esp_err_t messaging_history_tombstone_locked(int32_t index)
     return messaging.storage_error = error;
 }
 
-static esp_err_t messaging_history_compact_locked(void)
+static esp_err_t messaging_history_compact_locked(uint32_t provider, const char *conversation_key)
 {
     char staged[SOLAR_OS_STORAGE_PATH_MAX], backup[SOLAR_OS_STORAGE_PATH_MAX];
     int n = snprintf(staged, sizeof(staged), "%s.compact", messaging.store_path);
@@ -352,6 +352,8 @@ static esp_err_t messaging_history_compact_locked(void)
     for (size_t i = 0; error == ESP_OK && i < messaging.disk_head; i++) {
         if (messaging_history_read_locked(source, i, messaging.record_scratch) < 0) { error = ESP_FAIL; break; }
         if (!messaging.record_scratch->message.key) continue;
+        if (conversation_key && messaging.record_scratch->message.provider == provider &&
+            strcmp(messaging.record_scratch->conversation_key, conversation_key) == 0) continue;
         error = messaging_history_write_locked(target, count++, messaging.record_scratch, true);
     }
     if (messaging_history_fclose(source) && error == ESP_OK) error = ESP_FAIL;
@@ -363,27 +365,38 @@ static esp_err_t messaging_history_compact_locked(void)
     return error;
 }
 
-static esp_err_t messaging_history_clear_locked(uint32_t provider,
-                                                uint32_t conversation, size_t *removed)
+static bool messaging_history_has_pending_locked(uint32_t provider, uint32_t conversation)
 {
-    *removed = 0;
-    if (!messaging.persistent) return ESP_ERR_INVALID_STATE;
-    bool any = false;
+    const size_t first = (messaging.outbox_head + SOLAR_OS_MESSAGING_OUTBOX_CAPACITY -
+        messaging.outbox_count) % SOLAR_OS_MESSAGING_OUTBOX_CAPACITY;
+    for (size_t i = 0; i < messaging.outbox_count; i++) {
+        const solar_os_messaging_outbound_t *o = &messaging.outbox[(first + i) % SOLAR_OS_MESSAGING_OUTBOX_CAPACITY];
+        if ((!provider || o->provider == provider) && (!conversation || o->conversation_id == conversation))
+            return true;
+    }
+    return false;
+}
+
+static bool messaging_history_has_records_locked(uint32_t provider, uint32_t conversation)
+{
     size_t indexed = 0;
     for (size_t i = 0; i < messaging.conversation_count; i++) {
         const solar_os_messaging_conversation_t *c = &messaging.conversations[i];
         messaging_history_navigation_t *n = messaging_history_navigation_locked(c->id, false);
-        if (n) indexed += n->count;
-        if (n && n->count && (!provider || c->provider == provider) && (!conversation || c->id == conversation)) any = true;
+        if (!n) continue;
+        indexed += n->count;
+        if (n->count && (!provider || c->provider == provider) && (!conversation || c->id == conversation))
+            return true;
     }
-    if (!any && indexed == messaging.disk_count) return ESP_OK;
-    for (size_t i = 0; i < messaging.outbox_count; i++) {
-        size_t first = (messaging.outbox_head + SOLAR_OS_MESSAGING_OUTBOX_CAPACITY -
-            messaging.outbox_count) % SOLAR_OS_MESSAGING_OUTBOX_CAPACITY;
-        const solar_os_messaging_outbound_t *o = &messaging.outbox[(first + i) % SOLAR_OS_MESSAGING_OUTBOX_CAPACITY];
-        if ((!provider || o->provider == provider) && (!conversation || o->conversation_id == conversation))
-            return ESP_ERR_INVALID_STATE;
-    }
+    return indexed != messaging.disk_count;
+}
+
+static esp_err_t messaging_history_clear_locked(uint32_t provider, size_t *removed)
+{
+    *removed = 0;
+    if (!messaging.persistent) return ESP_ERR_INVALID_STATE;
+    if (!messaging_history_has_records_locked(provider, 0)) return ESP_OK;
+    if (messaging_history_has_pending_locked(provider, 0)) return ESP_ERR_INVALID_STATE;
     FILE *file = messaging_history_fopen(messaging.store_path, "r+b");
     if (!file) return messaging.storage_error = ESP_FAIL;
     esp_err_t error = ESP_OK;
@@ -391,20 +404,18 @@ static esp_err_t messaging_history_clear_locked(uint32_t provider,
         if (messaging_history_read_locked(file, i, messaging.record_scratch) < 0) { error = ESP_FAIL; break; }
         messaging_store_record_t *r = messaging.record_scratch;
         if (!r->message.key || (provider && r->message.provider != provider)) continue;
-        messaging_history_normalize_locked(r);
-        if (conversation && r->message.conversation_id != conversation) continue;
         memset(r, 0, sizeof(*r));
         error = messaging_history_write_locked(file, i, r, false);
         if (error != ESP_OK) break;
         (*removed)++;
     }
     if (messaging_history_fclose(file) && error == ESP_OK) error = ESP_FAIL;
-    if (error == ESP_OK && *removed) error = messaging_history_compact_locked();
+    if (error == ESP_OK && *removed) error = messaging_history_compact_locked(0, NULL);
     esp_err_t rebuild = *removed ? messaging_history_rebuild_locked() : ESP_OK;
     return messaging.storage_error = error != ESP_OK ? error : rebuild;
 }
 
-static esp_err_t messaging_history_inbox_links_locked(uint32_t conversation,
+static esp_err_t messaging_history_inbox_links_locked(uint32_t provider, const char *conversation_key,
     uint32_t *ids, solar_os_message_key_t *keys, size_t *count)
 {
     *count = 0;
@@ -414,13 +425,12 @@ static esp_err_t messaging_history_inbox_links_locked(uint32_t conversation,
     for (size_t i = messaging.disk_head; i > 0 && *count < SOLAR_OS_INBOX_CAPACITY; i--) {
         if (messaging_history_read_locked(file, i - 1, messaging.record_scratch) < 0) { error = ESP_FAIL; break; }
         messaging_store_record_t *r = messaging.record_scratch;
-        if (!r->message.key || !r->message.inbox_id) continue;
-        messaging_history_normalize_locked(r);
-        if (r->message.conversation_id != conversation) continue;
+        if (!r->message.key || !r->message.inbox_id || r->message.provider != provider ||
+            strcmp(r->conversation_key, conversation_key) != 0) continue;
         ids[*count] = r->message.inbox_id;
         keys[(*count)++] = r->message.key;
     }
-    messaging_history_fclose(file);
+    if (messaging_history_fclose(file) && error == ESP_OK) error = ESP_FAIL;
     return error;
 }
 
@@ -571,7 +581,7 @@ static esp_err_t messaging_history_ensure_locked(void)
     for (messaging_provider_node_t *node = messaging.providers; error == ESP_OK && node; node = node->next) {
         if (!node->status.removed) continue;
         size_t removed;
-        error = messaging_history_clear_locked(node->status.id, 0, &removed);
+        error = messaging_history_clear_locked(node->status.id, &removed);
     }
     return messaging.storage_error = error;
 }

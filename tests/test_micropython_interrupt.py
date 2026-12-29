@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +39,7 @@ class MicroPythonInterruptTest(unittest.TestCase):
                 path.write_text(content)
             binary = Path(tmp, "interrupt")
             subprocess.run([
-                "cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp,
                 str(ROOT / "components/micropython_embed/overrides/port/mphalport.c"),
                 str(ROOT / "tests/host/micropython_interrupt_test.c"),

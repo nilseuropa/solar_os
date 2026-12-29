@@ -1,4 +1,5 @@
 #include "solar_os_writer_buffer.h"
+#include "solar_os_utf8.h"
 
 #include <ctype.h>
 #include <stdlib.h>
@@ -494,33 +495,16 @@ bool solar_os_writer_buffer_redo(solar_os_writer_buffer_t *buffer, size_t *curso
 
 size_t solar_os_writer_utf8_prev(const solar_os_writer_buffer_t *buffer, size_t offset)
 {
-    const size_t len = solar_os_writer_buffer_length(buffer);
-    if (offset > len) {
-        offset = len;
-    }
-    if (offset == 0) {
-        return 0;
-    }
-    offset--;
-    while (offset > 0 &&
-           (((uint8_t)writer_byte_at(buffer, offset) & 0xc0U) == 0x80U)) {
-        offset--;
-    }
-    return offset;
+    if (!buffer || !buffer->data) return 0;
+    return solar_os_utf8_grapheme_previous_split(buffer->data, buffer->gap_start,
+        buffer->data + buffer->gap_end, buffer->capacity - buffer->gap_end, offset);
 }
 
 size_t solar_os_writer_utf8_next(const solar_os_writer_buffer_t *buffer, size_t offset)
 {
-    const size_t len = solar_os_writer_buffer_length(buffer);
-    if (offset >= len) {
-        return len;
-    }
-    offset++;
-    while (offset < len &&
-           (((uint8_t)writer_byte_at(buffer, offset) & 0xc0U) == 0x80U)) {
-        offset++;
-    }
-    return offset;
+    if (!buffer || !buffer->data) return 0;
+    return solar_os_utf8_grapheme_next_split(buffer->data, buffer->gap_start,
+        buffer->data + buffer->gap_end, buffer->capacity - buffer->gap_end, offset);
 }
 
 static bool writer_word_byte(char ch)

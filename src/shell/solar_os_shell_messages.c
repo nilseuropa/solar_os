@@ -22,7 +22,7 @@
 #endif
 
 static const char * const messages_commands[] = {
-    "status", "conversations", "list", "send", "read", "delete",
+    "status", "conversations", "list", "send", "read", "delete", "delete-conversation",
     "clear", "outbox", "cancel", "join", "leave", "query", "connect", "disconnect", "remove", "classes", "instances", "add", "configure",
 };
 
@@ -48,6 +48,7 @@ static void messages_usage(solar_os_shell_io_t *io)
         "  messages send <conversation-id> <text> [--allow-untrusted]");
     solar_os_shell_io_writeln(io, "  messages read <conversation-id>");
     solar_os_shell_io_writeln(io, "  messages delete <message-id>");
+    solar_os_shell_io_writeln(io, "  messages delete-conversation <conversation-id>");
     solar_os_shell_io_writeln(
         io,
         "  messages clear <instance|all>");
@@ -463,6 +464,9 @@ void solar_os_shell_cmd_messages(solar_os_context_t *ctx,
         return;
     }
     if (argc == 2 && strcmp(argv[1], "classes") == 0) {
+        esp_err_t error = solar_os_messaging_discover();
+        if (error != ESP_OK)
+            solar_os_shell_io_printf(io, "messages discovery: %s\n", solar_os_shell_error_text(error));
         char cursor[16] = ""; solar_os_messaging_class_status_t status;
         while (solar_os_messaging_class_next(cursor, &status)) {
             solar_os_shell_io_printf(io, "%s%s\n", status.name, status.creatable ? " (configurable)" : "");
@@ -537,6 +541,18 @@ void solar_os_shell_cmd_messages(solar_os_context_t *ctx,
                                  "messages: %s\n",
                                  error == ESP_OK ? "read" :
                                      solar_os_shell_error_text(error));
+        return;
+    }
+    if (argc == 3 && strcmp(argv[1], "delete-conversation") == 0 &&
+        messages_parse_u32(argv[2], &conversation_id)) {
+        solar_os_messaging_conversation_t conversation;
+        esp_err_t error = solar_os_messaging_conversation_get(conversation_id, &conversation);
+        if (error == ESP_OK)
+            error = solar_os_messaging_conversation_remove(conversation.provider, conversation.provider_key);
+        const char *result = error == ESP_OK ? "conversation deleted" :
+            error == ESP_ERR_INVALID_STATE ? "check storage and cancel pending sends" :
+            solar_os_shell_error_text(error);
+        solar_os_shell_io_printf(io, "messages: %s\n", result);
         return;
     }
     uint64_t message_id = 0;
@@ -627,7 +643,7 @@ void solar_os_shell_cmd_messages(solar_os_context_t *ctx,
                                    "messages",
                                    argc,
                                    argv,
-                                   "messages classes|instances|add|configure|status|conversations|list|send|read|delete|clear|outbox|cancel|join|leave|query|connect|disconnect|remove",
+                                   "messages classes|instances|add|configure|status|conversations|list|send|read|delete|delete-conversation|clear|outbox|cancel|join|leave|query|connect|disconnect|remove",
                                    messages_commands,
                                    sizeof(messages_commands) / sizeof(messages_commands[0]));
 }

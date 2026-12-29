@@ -102,9 +102,11 @@ esp_err_t solar_os_stream_write(solar_os_stream_handle_t *stream, const void *da
 static int solar_os_frame_presenter_deinit(void *p) {assert(p && !state.synth_running && deleted);presented++;return ESP_OK;}
 static void esp_restart(void) {longjmp(restarted,1);}
 static int solar_os_disk_image_close_owner(const void *owner) { (void)owner; return ESP_OK; }
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *in, size_t size) {
     size_t n = strlen(in); if (size) { size_t c = n < size ? n : size - 1; memcpy(out, in, c); out[c] = 0; } return n;
 }
+#endif
 #include "audio.inc"
 static void guest_render(int16_t *samples,size_t frames,uint32_t rate,void *user) {
     assert(image_live && samples && frames==16 && rate==16000 && user==&state && depth==1);calls++;

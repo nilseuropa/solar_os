@@ -34,6 +34,8 @@ typedef struct {
     size_t count;
     /* Owned count-sized allocation; release with catalog_free. */
     solar_os_module_package_t *packages;
+    /* Each member stores its owning package index plus one. Zero is standalone. */
+    uint16_t bundle_owner[SOLAR_OS_MODULE_PACKAGE_COUNT_MAX];
 } solar_os_module_catalog_t;
 
 typedef solar_os_native_package_cancel_fn solar_os_module_package_cancel_fn;

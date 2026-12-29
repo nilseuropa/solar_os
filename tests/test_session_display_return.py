@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -22,7 +23,7 @@ class SessionDisplayReturnTest(unittest.TestCase):
             Path(tmp, "session_display_return.inc").write_text(functions)
             binary = Path(tmp, "session_return")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 str(ROOT / "tests/host/session_display_return_test.c"),
                 "-o", str(binary),

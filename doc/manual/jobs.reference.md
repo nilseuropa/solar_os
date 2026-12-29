@@ -28,6 +28,21 @@ job status [name]
 `jobs` shows state, worker-stack bytes, and resource counts. Use
 `job status NAME` for errors, resource owners, memory placement, and timings.
 
+## plumb
+
+Route files and URLs between applications. Start the optional job explicitly.
+
+```text
+job start plumb
+job start plumb --config /sdcard/plumb.conf
+job status plumb
+job stop plumb
+```
+
+The default key is Ctrl+P. The job reads a custom routing configuration once at
+startup and dispatches requests on demand. See [Plumb](plumb.md) for
+the configuration format and supported app contexts.
+
 ## Job Control
 
 | Command | Description |
@@ -577,28 +592,42 @@ when its queue is idle.
 
 ## osc
 
-OSC 1.0 IPv4 UDP adapter for incoming native-parameter writes, named scalar
-stream receive bindings, and outbound stream, event-stream or control bindings.
+OSC 1.0 IPv4 UDP or TCP adapter for native parameter reads and writes, scalar stream commands,
+outbound stream, parameter and control bindings, discovery and runtime subscriptions.
 
 ```text
-job start osc [listen=port] [target=host:port] [peer=ipv4]
+job start osc [transport=udp|tcp] [listen=port] [target=host:port] [peer=ipv4]
 job status osc
 job stop osc
 ```
 
-The listening port defaults to `9000`. `target=` is optional for an
-incoming-only job and is required before an outbound binding can send.
+The transport defaults to UDP and the listening port defaults to `9000`. `target=` is optional for an
+incoming-only job or for serving subscriptions. It is required for autonomous
+publication of locally configured bindings.
 `peer=` accepts one exact IPv4 address and drops all other incoming sources.
 
-The worker owns one UDP socket and a 6 KiB internal stack. It accepts packets
+The worker has a 6 KiB internal stack. UDP mode owns a listening UDP socket.
+TCP mode owns a listener, up to four incoming connections and an optional
+outbound connection, using OSC 1.0 length-prefixed frames. Job-managed
+subscriptions can use up to four additional shared UDP or TCP peer sockets. It accepts packets
 up to 512 bytes, at most eight parameter or mapped stream updates per packet, immediate bundles
 only, and at most 100 accepted packets per second. Detailed status includes the
 listener, target, peer filter, inbound apply/error counters, outbound
-send/source errors, and the current binding count.
+send/source errors, management replies and errors, and the current binding and
+subscription counts.
+
+Clients can query the node and enumerate or look up the live stream and
+parameter registries, bindings and active subscriptions on the same transport
+and port. The job serves parameter get/set requests and peer-owned subscriptions.
+On a receiver, `osc subscribe` starts the local job if stopped and creates a
+runtime binding that the job renews until unsubscribe or stop. The shell can monitor incoming topics and measure
+received message frequency after subscribing.
+See [Registry discovery](osc.md#registry-discovery).
 
 Receive bindings acquire scalar writers on the first valid packet. Stop releases
 those writers without sending another value; each target retains its own
-timeout or hold policy. Bindings remain configured for the next start.
+timeout or hold policy. Bindings remain configured for the next start and
+all runtime subscriptions are removed.
 
 OSC has no authentication or encryption. Start the job only on a trusted LAN,
 SoftAP, or WireGuard path. Bindings are volatile and can be restored from
@@ -895,7 +924,7 @@ client at a time and passive IPv4 data connections.
 Usage:
 
 ```text
-job start ftpd <folder> [port] [--user USER --password PASSWORD]
+job start ftpd <folder> [port] [--user USER --password PASSWORD | --identity]
 job stop ftpd
 job status ftpd
 ```
@@ -905,6 +934,7 @@ Examples:
 ```text
 job start ftpd /shared
 job start ftpd /shared 2121 --user solaros --password local-secret
+job start ftpd /shared --identity
 ```
 
 Notes:
@@ -912,9 +942,11 @@ Notes:
 - The default port is `21`.
 - Login is anonymous by default. Anonymous clients use `anonymous` or `ftp` as
   the username; the supplied password is ignored.
+- `--identity` authenticates against the device identity user and password. Run
+  `identity password` first. Use either identity or explicit credentials.
 - `--user` and `--password` must be supplied together. They provide plaintext
-  access control, not encryption. The password also remains in local shell
-  history. Use the daemon only on a trusted network.
+  access control, not encryption. The shell history keeps `****` instead of the
+  password. Use the daemon only on a trusted network.
 - FTP `/` is the exported folder. Normalized paths cannot walk above that
   folder, and the export root itself cannot be deleted, replaced, or renamed.
 - Supported operations include directory listing, download, upload, create and
@@ -959,7 +991,7 @@ connection is attached to its own normal SolarOS port-shell session.
 Usage:
 
 ```text
-job start telnetd [port] [--password password]
+job start telnetd [port] [--password password | --identity]
 job stop telnetd
 job status telnetd
 ```
@@ -969,11 +1001,14 @@ Examples:
 ```text
 job start telnetd
 job start telnetd 2323 --password local-secret
+job start telnetd 2323 --identity
 ```
 
 Notes:
 
 - The default port is `23`.
+- `--identity` uses the device identity password. Set it with `identity password`
+  before starting the job. The flag is mutually exclusive with `--password`.
 - One remote client is supported at a time. Additional clients receive a busy
   response and are disconnected.
 - Telnet terminal-type and window-size negotiation select the terminal profile
@@ -987,8 +1022,8 @@ Notes:
   or resource it owns.
 - Remote sessions do not run `/.shell/startup`.
 - Telnet is unencrypted. The optional password limits access but is also sent
-  over the network in plaintext, and the start command remains in the local
-  shell history. Use this service only on a trusted network.
+  over the network in plaintext. The shell history keeps `****` instead of the
+  password. Use this service only on a trusted network.
 
 ## ntp-sync
 
@@ -1172,8 +1207,8 @@ chat
 
 The job requires BLE and PSRAM. The optional PIN requests Secure Connections
 pairing; inspect `job status meshcore-ble` and confirm `encrypted=yes` and
-`bonded=yes`. The PIN is retained only while the job runs, but the start command
-can remain in shell history. The worker reconnects with exponential backoff and
+`bonded=yes`. The PIN is retained only while the job runs, and the start command
+is not kept in shell history. The worker reconnects with exponential backoff and
 coexists with the BLE keyboard; a concurrent keyboard connection attempt can
 delay a reconnect but does not tear down either established link.
 

@@ -78,6 +78,10 @@ esp_err_t solar_os_net_session_tcp_connect(solar_os_net_session_t *session,
                                            uint16_t port,
                                            uint32_t timeout_ms,
                                            uint32_t *out_handle);
+esp_err_t solar_os_net_session_tcp_begin(solar_os_net_session_t *session,
+    const char *host, uint16_t port, bool no_delay, bool keepalive, uint32_t *out_handle);
+esp_err_t solar_os_net_session_tcp_poll(solar_os_net_session_t *session,
+    uint32_t handle, bool *connected);
 esp_err_t solar_os_net_session_udp_open(solar_os_net_session_t *session,
                                        uint16_t local_port,
                                        uint32_t *out_handle);

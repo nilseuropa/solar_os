@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <utime.h>
@@ -19,6 +20,7 @@
 #include "libssh2.h"
 #include "libssh2_sftp.h"
 #include "solar_os_log.h"
+#include "esp_random.h"
 #include "solar_os_memory.h"
 #include "solar_os_queue.h"
 #include "solar_os_ssh_transport.h"
@@ -28,7 +30,6 @@
 #define SOLAR_OS_SFTPSYNC_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
 #define SOLAR_OS_SFTPSYNC_EVENT_QUEUE_LEN 24
 #define SOLAR_OS_SFTPSYNC_BUFFER_SIZE 4096
-#define SOLAR_OS_SFTPSYNC_MAX_DEPTH 8
 #define SOLAR_OS_SFTPSYNC_PROGRESS_STEP 32768U
 
 SOLAR_OS_TASK_REQUIRE_FOREGROUND_STACK(SOLAR_OS_SFTPSYNC_TASK_STACK);
@@ -38,8 +39,8 @@ struct solar_os_sftpsync_session {
     char host[SOLAR_OS_SSH_HOST_MAX];
     char username[SOLAR_OS_SSH_USERNAME_MAX];
     char password[SOLAR_OS_SSH_PASSWORD_MAX];
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
+    const char *local_path;
+    const char *remote_path;
     uint16_t port;
     bool recursive;
     bool dry_run;
@@ -373,24 +374,17 @@ static bool sftpsync_remote_rename(sftpsync_worker_t *worker,
         return false;
     }
 
-    /* Servers without the OpenSSH POSIX rename extension need a v3 fallback. */
-    sftpsync_remote_unlink(worker, destination);
+    /* The fallback must preserve an existing destination if replacement is unavailable. */
     while (!sftpsync_should_stop(worker->session) &&
            (rc = libssh2_sftp_rename_ex(worker->sftp,
                                         source,
                                         strlen(source),
                                         destination,
                                         strlen(destination),
-                                        0)) == LIBSSH2_ERROR_EAGAIN) {
+                                        LIBSSH2_SFTP_RENAME_OVERWRITE)) == LIBSSH2_ERROR_EAGAIN) {
         (void)sftpsync_wait(worker);
     }
     return rc == 0;
-}
-
-static bool sftpsync_temp_path(char *out, size_t out_len, const char *path)
-{
-    const int written = snprintf(out, out_len, "%s.solaros-sftpsync-part", path);
-    return written >= 0 && (size_t)written < out_len;
 }
 
 static bool sftpsync_upload_file(sftpsync_worker_t *worker,
@@ -428,22 +422,21 @@ static bool sftpsync_upload_file(sftpsync_worker_t *worker,
         sftpsync_error(worker->session, "local file open failed");
         return false;
     }
-    char remote_temp[SOLAR_OS_STORAGE_PATH_MAX];
-    if (!sftpsync_temp_path(remote_temp, sizeof(remote_temp), remote_path)) {
+    char name[24];
+    snprintf(name, sizeof(name), ".sftp-%08" PRIx32, esp_random());
+    char *remote_temp = NULL;
+    if (solar_os_storage_alloc_sibling(remote_path, name, &remote_temp) != ESP_OK) {
         fclose(local);
-        sftpsync_error(worker->session, "remote path too long");
+        sftpsync_error(worker->session, "cannot allocate remote staging path");
         return false;
     }
-    LIBSSH2_SFTP_HANDLE *remote = sftpsync_remote_open(worker,
-                                                    remote_temp,
-                                                    LIBSSH2_FXF_WRITE |
-                                                        LIBSSH2_FXF_CREAT |
-                                                        LIBSSH2_FXF_TRUNC,
-                                                    local_st->st_mode & 0777,
-                                                    LIBSSH2_SFTP_OPENFILE);
+    LIBSSH2_SFTP_HANDLE *remote = strcasecmp(remote_temp, remote_path) != 0 ?
+        sftpsync_remote_open(worker, remote_temp, LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL,
+                             local_st->st_mode & 0777, LIBSSH2_SFTP_OPENFILE) : NULL;
     if (remote == NULL) {
+        solar_os_memory_free(remote_temp);
         fclose(local);
-        sftpsync_error(worker->session, "remote file open failed");
+        sftpsync_error(worker->session, "remote staging file open failed");
         return false;
     }
 
@@ -497,6 +490,7 @@ static bool sftpsync_upload_file(sftpsync_worker_t *worker,
         sftpsync_remote_unlink(worker, remote_temp);
         sftpsync_error(worker->session, "upload failed");
     }
+    solar_os_memory_free(remote_temp);
     return ok && !sftpsync_should_stop(worker->session);
 }
 
@@ -505,6 +499,10 @@ static bool sftpsync_download_file(sftpsync_worker_t *worker,
                                 const char *local_path,
                                 const LIBSSH2_SFTP_ATTRIBUTES *remote_st)
 {
+    if (solar_os_storage_check_destination(local_path) != ESP_OK) {
+        sftpsync_error(worker->session, "invalid local destination");
+        return false;
+    }
     struct stat local_st;
     if (stat(local_path, &local_st) == 0 && S_ISREG(local_st.st_mode) &&
         !sftpsync_file_changed(&local_st, remote_st)) {
@@ -525,24 +523,18 @@ static bool sftpsync_download_file(sftpsync_worker_t *worker,
                         size_known ? remote_st->filesize : 0U,
                         size_known);
 
-    char local_temp[SOLAR_OS_STORAGE_PATH_MAX];
-    if (!sftpsync_temp_path(local_temp, sizeof(local_temp), local_path)) {
-        sftpsync_error(worker->session, "local path too long");
-        return false;
-    }
-    LIBSSH2_SFTP_HANDLE *remote = sftpsync_remote_open(worker,
-                                                    remote_path,
-                                                    LIBSSH2_FXF_READ,
-                                                    0,
-                                                    LIBSSH2_SFTP_OPENFILE);
+    LIBSSH2_SFTP_HANDLE *remote = sftpsync_remote_open(worker, remote_path, LIBSSH2_FXF_READ, 0,
+                                                       LIBSSH2_SFTP_OPENFILE);
     if (remote == NULL) {
         sftpsync_error(worker->session, "remote file open failed");
         return false;
     }
-    FILE *local = fopen(local_temp, "wb");
-    if (local == NULL) {
+    char *local_temp = NULL;
+    char *backup = NULL;
+    FILE *local = NULL;
+    if (solar_os_storage_stage_file(local_path, &local_temp, &backup, &local) != ESP_OK) {
         sftpsync_remote_close(worker, remote);
-        sftpsync_error(worker->session, "local file create failed");
+        sftpsync_error(worker->session, "local staging file create failed");
         return false;
     }
 
@@ -580,6 +572,8 @@ static bool sftpsync_download_file(sftpsync_worker_t *worker,
             break;
         }
     }
+    if (size_known && remaining != 0) ok = false;
+    if (ok && solar_os_storage_sync_file(local) != ESP_OK) ok = false;
     if (fclose(local) != 0) {
         ok = false;
     }
@@ -595,7 +589,8 @@ static bool sftpsync_download_file(sftpsync_worker_t *worker,
         ok = utime(local_temp, &times) == 0;
     }
     if (ok) {
-        ok = rename(local_temp, local_path) == 0;
+        ok = solar_os_storage_check_destination(local_path) == ESP_OK &&
+            solar_os_storage_replace_file(local_temp, local_path, backup) == ESP_OK;
     }
     if (ok) {
         if (worker->session->file_size_known) {
@@ -610,161 +605,154 @@ static bool sftpsync_download_file(sftpsync_worker_t *worker,
         (void)unlink(local_temp);
         sftpsync_error(worker->session, "download failed");
     }
+    solar_os_memory_free(local_temp);
+    solar_os_memory_free(backup);
     return ok && !sftpsync_should_stop(worker->session);
 }
 
-static bool sftpsync_upload_path(sftpsync_worker_t *worker,
-                              const char *local_path,
-                              const char *remote_path,
-                              unsigned depth)
+typedef struct sftpsync_directory {
+    struct sftpsync_directory *parent;
+    DIR *local;
+    LIBSSH2_SFTP_HANDLE *remote;
+    size_t local_length;
+    size_t remote_length;
+} sftpsync_directory_t;
+
+static bool sftpsync_prepare_upload(sftpsync_worker_t *worker, const char *local, const char *remote,
+                                    sftpsync_directory_t *directory)
 {
-    if (depth > SOLAR_OS_SFTPSYNC_MAX_DEPTH) {
-        sftpsync_error(worker->session, "directory nesting too deep");
-        return false;
-    }
-    struct stat local_st;
-    if (stat(local_path, &local_st) != 0) {
+    struct stat info;
+    if (stat(local, &info) != 0) {
         sftpsync_error(worker->session, "local path unavailable");
         return false;
     }
-    if (S_ISREG(local_st.st_mode)) {
-        return sftpsync_upload_file(worker, local_path, remote_path, &local_st);
-    }
-    if (!S_ISDIR(local_st.st_mode)) {
-        sftpsync_status(worker->session, "skip non-regular local entry");
-        return true;
-    }
+    if (S_ISREG(info.st_mode)) return sftpsync_upload_file(worker, local, remote, &info);
+    if (!S_ISDIR(info.st_mode)) return true;
     if (!worker->session->recursive) {
         sftpsync_error(worker->session, "directory requires -r or -a");
         return false;
     }
-
-    LIBSSH2_SFTP_ATTRIBUTES remote_st;
-    const int remote_state = sftpsync_remote_stat(worker, remote_path, &remote_st);
-    if (remote_state < 0 ||
-        (remote_state == 1 && !sftpsync_remote_is_dir(&remote_st)) ||
-        (remote_state == 0 && !sftpsync_remote_mkdir(worker, remote_path, local_st.st_mode))) {
+    LIBSSH2_SFTP_ATTRIBUTES attributes;
+    const int state = sftpsync_remote_stat(worker, remote, &attributes);
+    if (state < 0 || (state == 1 && !sftpsync_remote_is_dir(&attributes)) ||
+        (state == 0 && !sftpsync_remote_mkdir(worker, remote, info.st_mode))) {
         sftpsync_error(worker->session, "remote directory unavailable");
         return false;
     }
-
-    DIR *dir = opendir(local_path);
-    if (dir == NULL) {
-        sftpsync_error(worker->session, "local directory open failed");
-        return false;
-    }
-    bool ok = true;
-    struct dirent *entry = NULL;
-    while (ok && !sftpsync_should_stop(worker->session) && (entry = readdir(dir)) != NULL) {
-        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
-            continue;
-        }
-#ifdef DT_LNK
-        if (entry->d_type == DT_LNK) {
-            sftpsync_status(worker->session, "skip local symbolic link");
-            continue;
-        }
-#endif
-        char local_child[SOLAR_OS_STORAGE_PATH_MAX];
-        char remote_child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!sftpsync_join_path(local_child, sizeof(local_child), local_path, entry->d_name) ||
-            !sftpsync_join_path(remote_child, sizeof(remote_child), remote_path, entry->d_name)) {
-            sftpsync_error(worker->session, "path too long");
-            ok = false;
-            break;
-        }
-        ok = sftpsync_upload_path(worker, local_child, remote_child, depth + 1);
-    }
-    closedir(dir);
-    return ok && !sftpsync_should_stop(worker->session);
+    directory->local = opendir(local);
+    if (directory->local == NULL) sftpsync_error(worker->session, "local directory open failed");
+    return directory->local != NULL;
 }
 
-static bool sftpsync_download_path(sftpsync_worker_t *worker,
-                                const char *remote_path,
-                                const char *local_path,
-                                const LIBSSH2_SFTP_ATTRIBUTES *known_remote_st,
-                                unsigned depth)
+static bool sftpsync_prepare_download(sftpsync_worker_t *worker, const char *local, const char *remote,
+                                      const LIBSSH2_SFTP_ATTRIBUTES *attributes,
+                                      sftpsync_directory_t *directory)
 {
-    if (depth > SOLAR_OS_SFTPSYNC_MAX_DEPTH) {
-        sftpsync_error(worker->session, "directory nesting too deep");
-        return false;
-    }
-    LIBSSH2_SFTP_ATTRIBUTES remote_st;
-    if (known_remote_st != NULL) {
-        remote_st = *known_remote_st;
-    } else if (sftpsync_remote_stat(worker, remote_path, &remote_st) != 1) {
-        sftpsync_error(worker->session, "remote path unavailable");
-        return false;
-    }
-    if (sftpsync_remote_is_regular(&remote_st)) {
-        return sftpsync_download_file(worker, remote_path, local_path, &remote_st);
-    }
-    if (!sftpsync_remote_is_dir(&remote_st)) {
-        sftpsync_status(worker->session, "skip non-regular remote entry");
-        return true;
-    }
+    if (sftpsync_remote_is_regular(attributes)) return sftpsync_download_file(worker, remote, local, attributes);
+    if (!sftpsync_remote_is_dir(attributes)) return true;
     if (!worker->session->recursive) {
         sftpsync_error(worker->session, "directory requires -r or -a");
         return false;
     }
 
-    struct stat local_st;
-    if (stat(local_path, &local_st) != 0) {
-        if (!sftpsync_local_mkdir(worker->session, local_path, 0777)) {
-            sftpsync_error(worker->session, "local directory create failed");
-            return false;
-        }
-    } else if (!S_ISDIR(local_st.st_mode)) {
-        sftpsync_error(worker->session, "local target is not a directory");
+    struct stat info;
+    if (solar_os_storage_check_destination(local) != ESP_OK ||
+        (stat(local, &info) != 0 ? !sftpsync_local_mkdir(worker->session, local, 0777) : !S_ISDIR(info.st_mode))) {
+        sftpsync_error(worker->session, "local directory unavailable");
         return false;
     }
+    directory->remote = sftpsync_remote_open(worker, remote, 0, 0, LIBSSH2_SFTP_OPENDIR);
+    if (directory->remote == NULL) sftpsync_error(worker->session, "remote directory open failed");
+    return directory->remote != NULL;
+}
 
-    LIBSSH2_SFTP_HANDLE *dir = sftpsync_remote_open(worker,
-                                                 remote_path,
-                                                 0,
-                                                 0,
-                                                 LIBSSH2_SFTP_OPENDIR);
-    if (dir == NULL) {
-        sftpsync_error(worker->session, "remote directory open failed");
+static void sftpsync_pop_directory(sftpsync_worker_t *worker, sftpsync_directory_t **top)
+{
+    sftpsync_directory_t *current = *top;
+    *top = current->parent;
+    if (current->local != NULL) closedir(current->local);
+    else sftpsync_remote_close(worker, current->remote);
+    solar_os_memory_free(current);
+}
+
+static bool sftpsync_walk(sftpsync_worker_t *worker, const char *local_path, const char *remote_path,
+                          const LIBSSH2_SFTP_ATTRIBUTES *remote_info)
+{
+    const bool upload = remote_info == NULL;
+    char *local = solar_os_memory_alloc(3U * SOLAR_OS_STORAGE_LONG_PATH_MAX,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "sftpsync.paths");
+    if (local == NULL) {
+        sftpsync_error(worker->session, "cannot allocate paths");
         return false;
     }
+    char *remote = local + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    char *name = remote + SOLAR_OS_STORAGE_LONG_PATH_MAX;
+    strcpy(local, local_path);
+    strcpy(remote, remote_path);
+    LIBSSH2_SFTP_ATTRIBUTES attributes;
+    if (!upload) attributes = *remote_info;
+    sftpsync_directory_t *top = NULL;
     bool ok = true;
-    while (ok && !sftpsync_should_stop(worker->session)) {
-        char name[256];
-        LIBSSH2_SFTP_ATTRIBUTES child_st;
-        const int read_len = libssh2_sftp_readdir(dir, name, sizeof(name) - 1, &child_st);
-        if (read_len == LIBSSH2_ERROR_EAGAIN) {
+    bool visit = true;
+    while (ok && (visit || top != NULL) && !sftpsync_should_stop(worker->session)) {
+        if (visit) {
+            sftpsync_directory_t directory = {
+                .parent = top, .local_length = strlen(local), .remote_length = strlen(remote),
+            };
+            ok = upload ? sftpsync_prepare_upload(worker, local, remote, &directory) :
+                sftpsync_prepare_download(worker, local, remote, &attributes, &directory);
+            if (directory.local != NULL || directory.remote != NULL) {
+                sftpsync_directory_t *frame = solar_os_memory_alloc(sizeof(*frame),
+                    SOLAR_OS_MEMORY_EXTERNAL_PREFERRED, "sftpsync.directory");
+                if (frame == NULL) {
+                    if (directory.local != NULL) closedir(directory.local);
+                    else sftpsync_remote_close(worker, directory.remote);
+                    sftpsync_error(worker->session, "cannot allocate directory traversal");
+                    ok = false;
+                } else {
+                    *frame = directory;
+                    top = frame;
+                }
+            }
+            visit = false;
+        }
+        if (!ok || top == NULL) continue;
+        local[top->local_length] = '\0';
+        remote[top->remote_length] = '\0';
+        unsigned char type = 0;
+        const int status = upload ?
+            solar_os_storage_read_dir(top->local, name, SOLAR_OS_STORAGE_LONG_PATH_MAX, &type) :
+            libssh2_sftp_readdir(top->remote, name, SOLAR_OS_STORAGE_LONG_PATH_MAX, &attributes);
+        if (!upload && status == LIBSSH2_ERROR_EAGAIN) {
             (void)sftpsync_wait(worker);
             continue;
         }
-        if (read_len == 0) {
-            break;
-        }
-        if (read_len < 0) {
-            sftpsync_error(worker->session, "remote directory read failed");
-            ok = false;
-            break;
-        }
-        name[read_len] = '\0';
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-            strchr(name, '/') != NULL || strchr(name, '\\') != NULL) {
+        if (status == 0) {
+            sftpsync_pop_directory(worker, &top);
             continue;
         }
-        char remote_child[SOLAR_OS_STORAGE_PATH_MAX];
-        char local_child[SOLAR_OS_STORAGE_PATH_MAX];
-        if (!sftpsync_join_path(remote_child, sizeof(remote_child), remote_path, name) ||
-            !sftpsync_join_path(local_child, sizeof(local_child), local_path, name)) {
-            sftpsync_error(worker->session, "path too long");
+        if (status < 0 || (!upload &&
+            ((size_t)status >= SOLAR_OS_STORAGE_LONG_PATH_MAX || memchr(name, 0, (size_t)status)))) {
+            sftpsync_error(worker->session, "directory read failed");
             ok = false;
             break;
         }
-        ok = sftpsync_download_path(worker,
-                                 remote_child,
-                                 local_child,
-                                 &child_st,
-                                 depth + 1);
+        if (!upload) name[status] = '\0';
+#ifdef DT_LNK
+        if (upload && type == DT_LNK) continue;
+#endif
+        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0) continue;
+        if (strchr(name, '/') || strchr(name, '\\') ||
+            !solar_os_storage_join_child(local, SOLAR_OS_STORAGE_LONG_PATH_MAX, local, name) ||
+            !solar_os_storage_join_child(remote, SOLAR_OS_STORAGE_LONG_PATH_MAX, remote, name)) {
+            sftpsync_error(worker->session, "invalid child path");
+            ok = false;
+            break;
+        }
+        visit = true;
     }
-    sftpsync_remote_close(worker, dir);
+    while (top != NULL) sftpsync_pop_directory(worker, &top);
+    solar_os_memory_free(local);
     return ok && !sftpsync_should_stop(worker->session);
 }
 
@@ -841,7 +829,7 @@ static void sftpsync_session_task(void *arg)
     if (session->direction == SOLAR_OS_SFTPSYNC_UPLOAD) {
         struct stat local_st;
         LIBSSH2_SFTP_ATTRIBUTES remote_st;
-        char remote_target[SOLAR_OS_STORAGE_PATH_MAX];
+        char remote_target[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         strlcpy(remote_target, session->remote_path, sizeof(remote_target));
         if (stat(session->local_path, &local_st) != 0) {
             sftpsync_error(session, "local path unavailable");
@@ -857,10 +845,10 @@ static void sftpsync_session_task(void *arg)
             sftpsync_error(session, "remote path too long");
             goto done;
         }
-        ok = sftpsync_upload_path(&worker, session->local_path, remote_target, 0);
+        ok = sftpsync_walk(&worker, session->local_path, remote_target, NULL);
     } else {
         LIBSSH2_SFTP_ATTRIBUTES remote_st;
-        char local_target[SOLAR_OS_STORAGE_PATH_MAX];
+        char local_target[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         strlcpy(local_target, session->local_path, sizeof(local_target));
         if (sftpsync_remote_stat(&worker, session->remote_path, &remote_st) != 1) {
             sftpsync_error(session, "remote path unavailable");
@@ -876,11 +864,7 @@ static void sftpsync_session_task(void *arg)
             sftpsync_error(session, "local path too long");
             goto done;
         }
-        ok = sftpsync_download_path(&worker,
-                                 session->remote_path,
-                                 local_target,
-                                 &remote_st,
-                                 0);
+        ok = sftpsync_walk(&worker, local_target, session->remote_path, &remote_st);
     }
 
 done:
@@ -909,9 +893,14 @@ esp_err_t solar_os_sftpsync_start(const solar_os_sftpsync_config_t *config,
         return ESP_ERR_INVALID_ARG;
     }
 
+    if (strlen(config->local_path) >= SOLAR_OS_STORAGE_LONG_PATH_MAX ||
+        strlen(config->remote_path) >= SOLAR_OS_STORAGE_LONG_PATH_MAX) return ESP_ERR_INVALID_SIZE;
+
+    const size_t local_bytes = strlen(config->local_path) + 1U;
+    const size_t remote_bytes = strlen(config->remote_path) + 1U;
     solar_os_sftpsync_session_t *session = solar_os_memory_calloc(
         1,
-        sizeof(*session),
+        sizeof(*session) + local_bytes + remote_bytes,
         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
         "sftpsync.session");
     if (session == NULL) {
@@ -924,8 +913,11 @@ esp_err_t solar_os_sftpsync_start(const solar_os_sftpsync_config_t *config,
     strlcpy(session->host, config->host, sizeof(session->host));
     strlcpy(session->username, config->username, sizeof(session->username));
     strlcpy(session->password, config->password != NULL ? config->password : "", sizeof(session->password));
-    strlcpy(session->local_path, config->local_path, sizeof(session->local_path));
-    strlcpy(session->remote_path, config->remote_path, sizeof(session->remote_path));
+    char *paths = (char *)(session + 1);
+    memcpy(paths, config->local_path, local_bytes);
+    memcpy(paths + local_bytes, config->remote_path, remote_bytes);
+    session->local_path = paths;
+    session->remote_path = paths + local_bytes;
     session->events = solar_os_queue_create(SOLAR_OS_SFTPSYNC_EVENT_QUEUE_LEN,
                                              sizeof(solar_os_sftpsync_event_t));
     if (session->events == NULL) {

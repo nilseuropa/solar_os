@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -40,7 +41,7 @@ class ShellWorkTest(unittest.TestCase):
             Path(tmp, "shell_work.inc").write_text(source)
             binary = Path(tmp, "shell-work")
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "src/shell"),
                 "-I", str(ROOT / "src/apps"),

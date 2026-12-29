@@ -11,10 +11,6 @@
 #include "solar_os_shell_parse.h"
 #include "solar_os_terminal.h"
 #include "solar_os_tui_widgets.h"
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-#include "solar_os_lxmf.h"
-#include "solar_os_reticulum.h"
-#endif
 
 #define MESSAGES_PAGE_SIZE SOLAR_OS_MESSAGING_OUTBOX_CAPACITY
 #define MESSAGES_LINE_MAX (SOLAR_OS_TERMINAL_MAX_COLS * 4U + 1U)
@@ -24,7 +20,8 @@ typedef enum { MESSAGES_CONVERSATIONS, MESSAGES_UNREAD, MESSAGES_OUTBOX, MESSAGE
 typedef enum {
     MESSAGES_BROWSE, MESSAGES_FILTER, MESSAGES_CLASSES, MESSAGES_FORM,
     MESSAGES_EDIT_FIELD, MESSAGES_DETAIL, MESSAGES_CONNECTION_DETAIL,
-    MESSAGES_CONFIRM_REMOVE, MESSAGES_CONFIRM_DELETE, MESSAGES_CONFIRM_CANCEL,
+    MESSAGES_CONFIRM_REMOVE, MESSAGES_CONFIRM_DELETE, MESSAGES_CONFIRM_DELETE_CONVERSATION,
+    MESSAGES_CONFIRM_CANCEL,
     MESSAGES_HELP, MESSAGES_ACTIONS, MESSAGES_WORKER_COMMAND,
 } messages_mode_t;
 
@@ -35,7 +32,7 @@ typedef struct {
     messages_mode_t mode;
     solar_os_tui_viewport_t providers, browser, menu;
     solar_os_messaging_provider_id_t selected, form_instance, pending_instance;
-    solar_os_conversation_id_t conversation;
+    solar_os_conversation_id_t conversation, pending_conversation;
     solar_os_message_key_t pending_message;
     solar_os_messaging_conversation_t conversations[SOLAR_OS_MESSAGING_CONVERSATION_CAPACITY];
     union {
@@ -62,14 +59,15 @@ static void *messages_app_state;
 
 static const char *const messages_help[] = {
     "Tab: Instances / Connections / Messages", "Up/Down: select; Enter: open",
-    "f: choose instance / All instances", "a: actions; Esc: back; q: quit",
+    "f: choose instance / All instances", "a opens Actions. Press the listed key.",
+    "Esc goes back, q quits",
     "Instances: n add; e edit; d remove", "Forms: Enter edit; s save; Esc discard",
     "Secret fields: unchanged keeps saved value", "Submit an empty secret to clear it",
     "Connections: c connect; x disconnect", "Enter shows worker status and errors",
     "Connections: s starts the instance worker", "Link: enter worker name and settings",
     "Messages: v conversations/unread/outbox", "Enter conversation: browse history",
     "Enter message: read full text", "c: open existing Chat and return here",
-    "d: delete one selected message", "x: cancel selected pending send",
+    "d: delete selected conversation or message", "x: cancel selected pending send",
     "r: mark selected conversation read", "Page Up: older; Page Down: newer",
     "Pending sends must be cancelled to delete", "Deletion affects local history only",
 };
@@ -233,18 +231,6 @@ static const char *messages_connection_state(const solar_os_messaging_provider_s
     return status->running ? (status->connection_oriented ? "connecting" : "starting") : "stopped";
 }
 
-static esp_err_t messages_instance_settings(const solar_os_messaging_provider_status_t *status)
-{
-    esp_err_t error = solar_os_messaging_settings_read(status->class_name, status->id, 0, &messages_app.settings);
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-    /* The LXMF identity uses the node's shared worker. Existing modules
-     * expose identity settings without a worker name. */
-    if (error == ESP_OK && !messages_app.settings.worker[0] && !strcmp(status->class_name, SOLAR_OS_LXMF_CLASS))
-        strlcpy(messages_app.settings.worker, "reticulum", sizeof(messages_app.settings.worker));
-#endif
-    return error;
-}
-
 static void messages_provider_line(size_t index, char *line, size_t capacity)
 {
     solar_os_messaging_provider_status_t status;
@@ -253,7 +239,7 @@ static void messages_provider_line(size_t index, char *line, size_t capacity)
         snprintf(line, capacity, "%s [%s]", status.name, status.class_name);
         return;
     }
-    esp_err_t error = messages_instance_settings(&status);
+    esp_err_t error = solar_os_messaging_settings_read(status.class_name, status.id, 0, &messages_app.settings);
     const char *state = messages_connection_state(&status);
     if (error == ESP_OK && !messages_app.settings.enabled) state = "disabled";
     else if (error == ESP_OK && !status.connected && !status.running &&
@@ -305,14 +291,33 @@ static void messages_browser_line(size_t index, char *line, size_t capacity)
 
 static const char *const messages_instance_actions[] = {"n Add instance", "e Edit settings", "d Remove instance"};
 static const char *const messages_connection_actions[] = {"c Connect / enable", "s Start worker", "x Disconnect / disable", "i Connection details"};
-static const char *const messages_browser_actions[] = {"o Open selected item", "c Open Chat", "v Change message view",
-    "d Delete selected message", "x Cancel pending send", "r Mark conversation read"};
+static const char *const messages_conversation_actions[] = {
+    "o Open history", "c Open Chat", "v Change message view",
+    "d Delete conversation", "r Mark conversation read",
+};
+static const char *const messages_browser_actions[] = {
+    "o Open selected item", "c Open Chat", "v Change message view",
+    "d Delete selected message", "x Cancel pending send", "r Mark conversation read",
+};
 
 static const char *const *messages_actions(size_t *count)
 {
     if (messages_app.tab == MESSAGES_INSTANCES) { *count = 3; return messages_instance_actions; }
     if (messages_app.tab == MESSAGES_CONNECTIONS) { *count = 4; return messages_connection_actions; }
-    *count = 6; return messages_browser_actions;
+    if (messages_app.view == MESSAGES_CONVERSATIONS) {
+        *count = sizeof(messages_conversation_actions) / sizeof(messages_conversation_actions[0]);
+        return messages_conversation_actions;
+    }
+    *count = sizeof(messages_browser_actions) / sizeof(messages_browser_actions[0]);
+    return messages_browser_actions;
+}
+
+static bool messages_confirming(void)
+{
+    return messages_app.mode == MESSAGES_CONFIRM_REMOVE ||
+        messages_app.mode == MESSAGES_CONFIRM_DELETE ||
+        messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION ||
+        messages_app.mode == MESSAGES_CONFIRM_CANCEL;
 }
 
 static bool messages_form_has_name(void)
@@ -428,7 +433,7 @@ static void messages_connection_line(size_t index, char *line, size_t capacity)
         if (!index) strlcpy(line, "Instance unavailable", capacity);
         return;
     }
-    esp_err_t error = messages_instance_settings(&status);
+    esp_err_t error = solar_os_messaging_settings_read(status.class_name, status.id, 0, &messages_app.settings);
     bool worker = error == ESP_OK && messages_worker(&messages_app.settings);
     switch (index) {
     case 0: snprintf(line, capacity, "%s [%s]", status.name, status.class_name); break;
@@ -499,7 +504,7 @@ static void messages_render(void)
         return;
     }
     const char *help = "a Actions  ? Help  Tab tabs";
-    bool confirm = messages_app.mode == MESSAGES_CONFIRM_DELETE || messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_CANCEL;
+    const bool confirm = messages_confirming();
     solar_os_tui_viewport_t *viewport = &messages_app.menu;
     size_t count = 0;
     if (messages_app.mode == MESSAGES_BROWSE) {
@@ -519,7 +524,11 @@ static void messages_render(void)
                 else messages_provider_line(index, line, sizeof(line));
             } else if (messages_app.mode == MESSAGES_DETAIL) messages_detail_line(index, line, sizeof(line), cols);
             else if (messages_app.mode == MESSAGES_CONNECTION_DETAIL) messages_connection_line(index, line, sizeof(line));
-            else if (confirm) {
+            else if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION) {
+                if (index == 0) strlcpy(line, "Delete conversation?", sizeof(line));
+                else if (index == 1) messages_browser_line(messages_app.browser.cursor, line, sizeof(line));
+                else strlcpy(line, "Erase all local history", sizeof(line));
+            } else if (confirm) {
                 if (index == 0) strlcpy(line, messages_app.mode == MESSAGES_CONFIRM_REMOVE ? "Remove instance?" :
                     messages_app.mode == MESSAGES_CONFIRM_DELETE ? "Delete this local message?" : "Cancel this pending send?", sizeof(line));
                 else if (index == 1 && messages_app.mode == MESSAGES_CONFIRM_REMOVE) snprintf(line, sizeof(line), "%s", solar_os_messaging_provider_name(messages_app.pending_instance));
@@ -538,7 +547,10 @@ static void messages_render(void)
         help = "s Start  c Enable  x Disable";
     else if (messages_app.mode == MESSAGES_DETAIL) help = "d Delete  c Chat  Esc back";
     else if (confirm) help = "y Confirm  n/Esc cancel";
+    else if (messages_app.mode == MESSAGES_ACTIONS) help = "Enter or action key";
     else if (messages_app.mode != MESSAGES_BROWSE) help = "Up/Down  Enter select  Esc back";
+    else if (messages_app.tab == MESSAGES_BROWSER && messages_app.view == MESSAGES_CONVERSATIONS)
+        help = cols < 34 ? "d Delete  a Actions" : "d Delete  a Actions  ? Help  Tab tabs";
     solar_os_tui_write_cell(&messages_app.tui, rows - 2, 0, cols, messages_app.feedback, SOLAR_OS_TUI_ATTR_NORMAL);
     solar_os_tui_write_cell(&messages_app.tui, rows - 1, 0, cols, help, SOLAR_OS_TUI_ATTR_INVERSE);
     solar_os_tui_refresh(&messages_app.tui);
@@ -561,10 +573,8 @@ static void messages_reset_browser(void)
 static void messages_open_form(bool create)
 {
     if (create) {
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-        esp_err_t error = solar_os_lxmf_init();
-        if (error != ESP_OK && error != ESP_ERR_NOT_FOUND) messages_result("Load Reticulum", error);
-#endif
+        esp_err_t error = solar_os_messaging_discover();
+        if (error != ESP_OK) messages_result("Discover providers", error);
         messages_mode(MESSAGES_CLASSES);
         return;
     }
@@ -582,58 +592,24 @@ static void messages_open_form(bool create)
     else messages_result("Settings", error);
 }
 
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-static bool messages_start_job(solar_os_context_t *ctx, const char *name, int argc, char **argv);
-
-enum { RETICULUM_HOST, RETICULUM_PORT, RETICULUM_RADIO, RETICULUM_PROFILE };
-
-static void messages_start_reticulum(solar_os_context_t *ctx)
+static void messages_save_form(void)
 {
-    char (*values)[SOLAR_OS_MESSAGING_SETTING_MAX] = messages_app.settings.data.values;
-    const bool tcp = values[RETICULUM_HOST][0] != '\0';
-    const bool lora = values[RETICULUM_RADIO][0] != '\0';
-    if ((!tcp && !lora) || lora != (values[RETICULUM_PROFILE][0] != '\0')) {
-        strlcpy(messages_app.feedback, "Enter a TCP host or a LoRa radio and profile", sizeof(messages_app.feedback));
-        return;
-    }
-    char *args[6] = {"reticulum"};
-    int count = 1;
-    if (tcp) {
-        args[count++] = values[RETICULUM_HOST];
-        if (values[RETICULUM_PORT][0]) args[count++] = values[RETICULUM_PORT];
-    }
-    if (lora) {
-        args[count++] = "lora";
-        args[count++] = values[RETICULUM_RADIO];
-        args[count++] = values[RETICULUM_PROFILE];
-    }
-    if (messages_start_job(ctx, args[0], count, args)) {
-        solar_os_messaging_settings_clear(&messages_app.settings);
-        messages_mode(MESSAGES_BROWSE);
-        messages_refresh();
-    }
-}
-#endif
-
-static void messages_save_form(solar_os_context_t *ctx)
-{
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-    if (messages_app.worker_form) { messages_start_reticulum(ctx); return; }
-#else
-    (void)ctx;
-#endif
     solar_os_messaging_provider_id_t id = messages_app.form_instance;
-    (void)solar_os_tui_text_popup(&messages_app.tui, NULL, "Saving...", messages_app.form_name, NULL);
-    solar_os_tui_refresh(&messages_app.tui);
+    if (!messages_app.worker_form) {
+        (void)solar_os_tui_text_popup(&messages_app.tui, NULL, "Saving...", messages_app.form_name, NULL);
+        solar_os_tui_refresh(&messages_app.tui);
+    }
     esp_err_t error = solar_os_messaging_settings_write(messages_app.form_class, id, messages_app.form_index,
         messages_app.form_name, &messages_app.settings, &id);
-    messages_result("Save", error);
+    messages_result(messages_app.worker_form ? "Start worker" : "Save", error);
     if (error == ESP_OK) {
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-        if (!messages_app.form_instance && !strcmp(messages_app.form_class, SOLAR_OS_LXMF_CLASS) &&
-            solar_os_jobs_get_by_name("reticulum", &messages_app.job) && messages_app.job.state != SOLAR_OS_JOB_RUNNING)
+        if (messages_app.worker_form &&
+            solar_os_jobs_get_by_name(messages_app.settings.worker, &messages_app.job) &&
+            messages_app.job.state == SOLAR_OS_JOB_WAITING)
+            strlcpy(messages_app.feedback, "Worker waiting for memory", sizeof(messages_app.feedback));
+        if (!messages_app.form_instance && messages_worker(&messages_app.settings) &&
+            messages_app.job.state == SOLAR_OS_JOB_STOPPED)
             strlcpy(messages_app.feedback, "Saved. Start in Connections (s).", sizeof(messages_app.feedback));
-#endif
         solar_os_messaging_settings_clear(&messages_app.settings);
         messages_app.selected = id; messages_mode(MESSAGES_BROWSE); messages_refresh();
     }
@@ -688,45 +664,14 @@ static bool messages_start_job(solar_os_context_t *ctx, const char *name, int ar
     return error == ESP_OK;
 }
 
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-static void messages_open_reticulum_worker(void)
-{
-    if (!solar_os_jobs_get_by_name("reticulum", &messages_app.job)) {
-        strlcpy(messages_app.feedback, "Reticulum worker is not in this build", sizeof(messages_app.feedback));
-        return;
-    }
-    if (messages_app.job.state == SOLAR_OS_JOB_RUNNING || messages_app.job.state == SOLAR_OS_JOB_WAITING) {
-        strlcpy(messages_app.feedback, messages_app.job.state == SOLAR_OS_JOB_RUNNING ?
-            "Reticulum already running" : "Reticulum waiting for memory", sizeof(messages_app.feedback));
-        return;
-    }
-    static const solar_os_messaging_setting_t fields[] = {
-        [RETICULUM_HOST] = {"TCP host", "Reticulum server address, empty for LoRa only", SOLAR_OS_RETICULUM_HOST_MAX + 1},
-        [RETICULUM_PORT] = {"TCP port", "Default 4242", sizeof("65535")},
-        [RETICULUM_RADIO] = {"LoRa radio", "Packet radio name, empty for TCP only", sizeof(((solar_os_reticulum_status_t *)0)->radio)},
-        [RETICULUM_PROFILE] = {"LoRa profile", "Required when using a packet radio", sizeof(((solar_os_reticulum_status_t *)0)->profile)},
-    };
-    solar_os_messaging_settings_clear(&messages_app.settings);
-    solar_os_messaging_settings_form(&messages_app.settings, "Reticulum transport", fields, sizeof(fields) / sizeof(fields[0]));
-    snprintf(messages_app.settings.data.values[RETICULUM_PORT], sizeof(messages_app.settings.data.values[RETICULUM_PORT]),
-        "%u", SOLAR_OS_RETICULUM_DEFAULT_PORT);
-    strlcpy(messages_app.feedback, "Shared by all LXMF instances", sizeof(messages_app.feedback));
-    messages_mode(MESSAGES_FORM);
-    messages_app.worker_form = true;
-}
-#endif
-
 static void messages_start_worker(solar_os_context_t *ctx)
 {
     messages_select_provider();
     solar_os_messaging_provider_status_t status;
     esp_err_t error = solar_os_messaging_provider_get_status(messages_app.selected, &status);
     if (error == ESP_OK)
-        error = messages_instance_settings(&status);
+        error = solar_os_messaging_settings_read(status.class_name, status.id, 0, &messages_app.settings);
     if (error != ESP_OK) { messages_result("Worker settings", error); return; }
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-    if (!strcmp(status.class_name, SOLAR_OS_LXMF_CLASS)) { messages_open_reticulum_worker(); return; }
-#endif
     if (!messages_app.settings.worker[0]) {
         strlcpy(messages_app.feedback, "No worker configured for this instance", sizeof(messages_app.feedback));
         return;
@@ -747,6 +692,33 @@ static void messages_start_worker(solar_os_context_t *ctx)
     }
     char name[sizeof(messages_app.settings.worker)];
     strlcpy(name, messages_app.settings.worker, sizeof(name));
+    error = solar_os_messaging_settings_read(status.class_name, status.id,
+        SOLAR_OS_MESSAGING_WORKER_FORM, &messages_app.settings);
+    if (error == ESP_OK) {
+        if (strcmp(name, messages_app.settings.worker)) {
+            messages_result("Worker settings", ESP_ERR_INVALID_RESPONSE);
+            return;
+        }
+        if (!solar_os_jobs_get_by_name(name, &messages_app.job)) {
+            messages_result("Start worker", ESP_ERR_NOT_FOUND);
+            return;
+        }
+        if (messages_app.job.state == SOLAR_OS_JOB_RUNNING || messages_app.job.state == SOLAR_OS_JOB_WAITING) {
+            strlcpy(messages_app.feedback, "Worker already active", sizeof(messages_app.feedback));
+            return;
+        }
+        messages_app.form_instance = status.id;
+        messages_app.form_index = SOLAR_OS_MESSAGING_WORKER_FORM;
+        strlcpy(messages_app.form_class, status.class_name, sizeof(messages_app.form_class));
+        strlcpy(messages_app.form_name, status.name, sizeof(messages_app.form_name));
+        messages_mode(MESSAGES_FORM);
+        messages_app.worker_form = true;
+        return;
+    }
+    if (error != ESP_ERR_NOT_FOUND && error != ESP_ERR_NOT_SUPPORTED) {
+        messages_result("Worker settings", error);
+        return;
+    }
     char *argv[] = {name};
     messages_start_job(ctx, name, 1, argv);
 }
@@ -777,6 +749,12 @@ static void messages_action(solar_os_context_t *ctx, uint8_t ch)
             solar_os_conversation_id_t conversation = messages_selected_conversation();
             if (conversation) messages_result("Read", solar_os_messaging_mark_read(conversation));
             messages_refresh();
+        } else if (ch == 'd' && messages_app.view == MESSAGES_CONVERSATIONS) {
+            solar_os_conversation_id_t conversation = messages_selected_conversation();
+            if (conversation) {
+                messages_app.pending_conversation = conversation;
+                messages_mode(MESSAGES_CONFIRM_DELETE_CONVERSATION);
+            }
         } else if (ch == 'd' || ch == 'x') {
             solar_os_message_key_t key = messages_selected_key();
             if (key) {
@@ -787,12 +765,18 @@ static void messages_action(solar_os_context_t *ctx, uint8_t ch)
     }
 }
 
-static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
+static void messages_edit_event(solar_os_context_t *ctx, const solar_os_event_t *event)
 {
-    bool enter = ch == '\r' || ch == '\n';
-    if (messages_app.mode == MESSAGES_WORKER_COMMAND) {
-        solar_os_tui_input_action_t action = solar_os_tui_input_key(messages_app.edit, sizeof(messages_app.edit),
-            &messages_app.input, enter ? SOLAR_OS_KEY_ENTER : ch, solar_os_tui_cols(&messages_app.tui) - 2);
+    const bool worker = messages_app.mode == MESSAGES_WORKER_COMMAND;
+    size_t capacity = sizeof(messages_app.edit);
+    if (!worker) {
+        capacity = messages_app.form_name_edit ? sizeof(messages_app.form_name) :
+            messages_app.settings.fields[messages_app.edit_field].capacity;
+    }
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(messages_app.edit, capacity, &messages_app.input, event);
+
+    if (worker) {
         if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
             char command[sizeof(messages_app.edit)];
             char *argv[SOLAR_OS_APP_ARG_MAX];
@@ -812,47 +796,73 @@ static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
         }
         return;
     }
-    if (messages_app.mode == MESSAGES_EDIT_FIELD) {
-        size_t capacity = messages_app.form_name_edit ? sizeof(messages_app.form_name) :
-            messages_app.settings.fields[messages_app.edit_field].capacity;
-        size_t cols = solar_os_tui_cols(&messages_app.tui);
-        solar_os_tui_input_action_t action = solar_os_tui_input_key(messages_app.edit, capacity,
-            &messages_app.input, enter ? SOLAR_OS_KEY_ENTER : ch, cols > 2 ? cols - 2 : 1);
-        if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
-            if (messages_app.form_name_edit) strlcpy(messages_app.form_name, messages_app.edit, sizeof(messages_app.form_name));
-            else {
-                strlcpy(messages_app.settings.data.values[messages_app.edit_field], messages_app.edit,
-                    sizeof(messages_app.settings.data.values[0]));
-                messages_app.settings.data.changed[messages_app.edit_field] = true;
-            }
+    if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
+        if (messages_app.form_name_edit) strlcpy(messages_app.form_name, messages_app.edit, sizeof(messages_app.form_name));
+        else {
+            strlcpy(messages_app.settings.data.values[messages_app.edit_field], messages_app.edit,
+                sizeof(messages_app.settings.data.values[0]));
+            messages_app.settings.data.changed[messages_app.edit_field] = true;
         }
-        if (action == SOLAR_OS_TUI_INPUT_SUBMIT || action == SOLAR_OS_TUI_INPUT_CANCEL) {
-            memset(messages_app.edit, 0, sizeof(messages_app.edit)); messages_app.mode = MESSAGES_FORM;
-        }
-        return;
     }
-    bool confirm = messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_DELETE || messages_app.mode == MESSAGES_CONFIRM_CANCEL;
+    if (action == SOLAR_OS_TUI_INPUT_SUBMIT || action == SOLAR_OS_TUI_INPUT_CANCEL) {
+        memset(messages_app.edit, 0, sizeof(messages_app.edit)); messages_app.mode = MESSAGES_FORM;
+    }
+}
+
+static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
+{
+    bool enter = ch == '\r' || ch == '\n';
+    const bool confirm = messages_confirming();
     if (ch == SOLAR_OS_KEY_ESCAPE || ch == SOLAR_OS_KEY_LEFT || (confirm && (ch == 'n' || ch == 'N'))) {
         solar_os_messaging_settings_clear(&messages_app.settings);
         messages_mode(MESSAGES_BROWSE); messages_refresh(); return;
     }
     if (confirm && (ch == 'y' || ch == 'Y')) {
         esp_err_t error;
-        if (messages_app.mode == MESSAGES_CONFIRM_REMOVE || messages_app.mode == MESSAGES_CONFIRM_DELETE) {
+        if (messages_app.mode != MESSAGES_CONFIRM_CANCEL) {
+            const char *detail = "Removing local message";
+            if (messages_app.mode == MESSAGES_CONFIRM_REMOVE)
+                detail = solar_os_messaging_provider_name(messages_app.pending_instance);
+            else if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION)
+                detail = "Removing local history";
             (void)solar_os_tui_text_popup(&messages_app.tui, NULL, "Deleting...",
-                messages_app.mode == MESSAGES_CONFIRM_REMOVE ?
-                    solar_os_messaging_provider_name(messages_app.pending_instance) : "Removing local message", NULL);
+                detail, NULL);
             solar_os_tui_refresh(&messages_app.tui);
         }
         if (messages_app.mode == MESSAGES_CONFIRM_REMOVE) error = solar_os_messaging_instance_remove(messages_app.pending_instance);
         else if (messages_app.mode == MESSAGES_CONFIRM_DELETE) error = solar_os_messaging_message_delete(messages_app.pending_message);
-        else error = solar_os_messaging_cancel(messages_app.pending_message);
-        if (error == ESP_ERR_INVALID_STATE && messages_app.mode == MESSAGES_CONFIRM_DELETE)
+        else if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION) {
+            solar_os_messaging_conversation_t conversation;
+            error = solar_os_messaging_conversation_get(messages_app.pending_conversation, &conversation);
+            if (error == ESP_OK)
+                error = solar_os_messaging_conversation_remove(conversation.provider, conversation.provider_key);
+        } else error = solar_os_messaging_cancel(messages_app.pending_message);
+        if (messages_app.mode == MESSAGES_CONFIRM_DELETE_CONVERSATION) {
+            if (error == ESP_OK)
+                strlcpy(messages_app.feedback, "Conversation deleted", sizeof(messages_app.feedback));
+            else if (error == ESP_ERR_INVALID_STATE)
+                strlcpy(messages_app.feedback, "Check storage and cancel pending sends", sizeof(messages_app.feedback));
+            else messages_result("Delete conversation", error);
+        } else if (error == ESP_ERR_INVALID_STATE && messages_app.mode == MESSAGES_CONFIRM_DELETE)
             strlcpy(messages_app.feedback, "Message pending; cancel its send first", sizeof(messages_app.feedback));
         else messages_result("Update", error);
         messages_mode(MESSAGES_BROWSE); messages_refresh(); return;
     }
     if (confirm) return;
+    if (messages_app.mode == MESSAGES_ACTIONS) {
+        size_t count;
+        const char *const *actions = messages_actions(&count);
+        for (size_t i = 0; i < count; i++) {
+            uint8_t action = (uint8_t)actions[i][0];
+            if (ch == action || (enter && i == messages_app.menu.cursor)) {
+                messages_mode(MESSAGES_BROWSE);
+                messages_action(ctx, action);
+                return;
+            }
+        }
+        (void)solar_os_tui_viewport_key(&messages_app.menu, ch, count, messages_rows(), false);
+        return;
+    }
     if (messages_app.mode == MESSAGES_DETAIL) {
         if (ch == 'd' || ch == 'x' || ch == 'c' || ch == 'r') {
             messages_action(ctx, ch);
@@ -862,7 +872,7 @@ static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
         }
     } else if (messages_app.mode == MESSAGES_CONNECTION_DETAIL) {
         if (ch == 'c' || ch == 'x' || ch == 's') { messages_action(ctx, ch); return; }
-    } else if (messages_app.mode == MESSAGES_FORM && ch == 's') { messages_save_form(ctx); return; }
+    } else if (messages_app.mode == MESSAGES_FORM && ch == 's') { messages_save_form(); return; }
     else if (enter) {
         size_t index = messages_app.menu.cursor;
         if (index >= messages_menu_count()) return;
@@ -876,7 +886,7 @@ static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
             messages_app.form_instance = 0; messages_app.form_name[0] = 0;
             (void)messages_class_choice(index, NULL, 0, true); messages_mode(MESSAGES_FORM);
         } else if (messages_app.mode == MESSAGES_FORM) {
-            if (index + 1 == messages_menu_count()) { messages_save_form(ctx); return; }
+            if (index + 1 == messages_menu_count()) { messages_save_form(); return; }
             messages_app.form_name_edit = messages_form_has_name() && index == 0;
             messages_app.edit_field = messages_app.form_name_edit ? 0 : index - messages_form_has_name();
             bool secret = !messages_app.form_name_edit && messages_app.settings.fields[messages_app.edit_field].secret;
@@ -884,10 +894,6 @@ static void messages_menu_event(solar_os_context_t *ctx, uint8_t ch)
                 secret ? "" : messages_app.settings.data.values[messages_app.edit_field], sizeof(messages_app.edit));
             messages_app.input = (solar_os_tui_input_state_t){.cursor = strlen(messages_app.edit)};
             messages_app.mode = MESSAGES_EDIT_FIELD;
-        } else if (messages_app.mode == MESSAGES_ACTIONS) {
-            size_t count; const char *const *actions = messages_actions(&count);
-            uint8_t action = (uint8_t)actions[index][0];
-            messages_mode(MESSAGES_BROWSE); messages_action(ctx, action);
         }
         return;
     }
@@ -902,9 +908,7 @@ static esp_err_t messages_start(solar_os_context_t *ctx)
     esp_err_t error = solar_os_messaging_init();
     if (error == ESP_OK) error = solar_os_tui_screen_begin(&messages_app.tui, ctx);
     if (error != ESP_OK) return error;
-#if SOLAR_OS_PACKAGE_SERVICE_LXMF
-    (void)solar_os_lxmf_init();
-#endif
+    (void)solar_os_messaging_discover();
     messages_refresh(); messages_render(); return ESP_OK;
 }
 
@@ -945,12 +949,14 @@ static bool messages_event(solar_os_context_t *ctx, const solar_os_event_t *even
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) return false;
-    uint8_t ch = (uint8_t)event->data.ch;
+    const bool editing = messages_app.mode == MESSAGES_EDIT_FIELD || messages_app.mode == MESSAGES_WORKER_COMMAND;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && (event->type != SOLAR_OS_EVENT_TEXT || !editing)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) { solar_os_context_finish(ctx, 0, NULL); return true; }
     solar_os_tui_screen_key_action_t screen = solar_os_tui_screen_key(&messages_app.tui, ch);
     if (screen == SOLAR_OS_TUI_SCREEN_KEY_CONSUMED) return true;
     if (screen == SOLAR_OS_TUI_SCREEN_KEY_TOGGLED) { messages_render(); return true; }
+    if (editing) { messages_edit_event(ctx, event); messages_render(); return true; }
     if (messages_app.mode != MESSAGES_BROWSE) { messages_menu_event(ctx, ch); messages_render(); return true; }
     if (ch == 'q') { solar_os_context_finish(ctx, 0, NULL); return true; }
     if (ch == '\t') {
@@ -982,7 +988,7 @@ static bool messages_event(solar_os_context_t *ctx, const solar_os_event_t *even
 
 const solar_os_app_t solar_os_messages_app = {
     .name = "messages", .summary = "manage messaging instances, connections, and history",
-    .app_class = SOLAR_OS_APP_CLASS_TUI, .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .app_class = SOLAR_OS_APP_CLASS_TUI, .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = messages_start, .stop = messages_stop, .suspend = messages_suspend,
     .resume = messages_resume, .event = messages_event,
     .state_slot = &messages_app_state, .state_size = sizeof(messages_app_state_t),

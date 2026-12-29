@@ -28,8 +28,10 @@ playground install hello-livescript
 playground run hello-livescript
 ```
 
-See the [LiveScript guide](https://github.com/nilseuropa/solaros-livescript#readme)
-for language and display support.
+On touch-enabled displays, LiveScript touch controls require SolarOS 4.19.8
+or later and LiveScript 0.10.0 or later. LiveScript sessions can also suspend
+and resume when the runtime opts in. See the
+[LiveScript guide](https://github.com/nilseuropa/solaros-livescript#readme).
 
 On ESP32-S3 with PSRAM, Playground can also build C projects using the
 built-in `cc` compiler or the `cc` package. Try `playground install hello-c`

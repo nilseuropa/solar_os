@@ -87,12 +87,12 @@ result on firmware without this service.
 Pass the returned `context` to each method. `resolve_path` captures the
 launching shell's working directory; a null path returns that directory.
 `file_size`, `read_file` and `replace_file` require resolved absolute paths.
-Reads accept offsets up to 2 GiB minus one and at most 64 KiB per call;
-replacement accepts at most 2 MiB. Paths must fit in 160 bytes including
-the terminator. `replace_file` syncs a staging file and uses backup/restore
-to preserve the previous output on ordinary filesystem errors. It reserves
-`.native.tmp` and `.native.bak` siblings. An existing staging file refuses
-replacement. This does not guarantee atomic visibility or power-loss recovery.
+Reads accept offsets up to 2 GiB minus one and at most 64 KiB per call.
+Replacement accepts at most 2 MiB. Current firmware accepts UTF-8 paths up to
+1023 bytes. `replace_file` uses short sibling names for staging and backup.
+It opens the staging file exclusively, syncs its contents, and restores the
+previous output on ordinary filesystem errors. Power loss may leave a
+staging or backup file in the same directory.
 
 The appended `directory_entry`, `make_directories` and `remove_path` methods
 support directory traversal and output cleanup. Request the full table to use
@@ -100,6 +100,10 @@ them; older firmware supports the prefix `SOLAR_OS_NATIVE_STORAGE_BASE_SIZE`.
 `directory_entry` returns one entry in filesystem order and indicates whether
 more follow. `remove_path` removes one file or empty directory and remains
 available after cancellation so a caller can clean up its own unfinished files.
+For names beyond the fixed field in `directory_entry`, use `directory_entry_name`
+when `struct_size` includes it. Pass a null name buffer and zero capacity to
+query the required size, including the terminating NUL. The returned bytes
+are the filesystem name to use in subsequent path operations.
 
 Poll `stop_requested(context)` during long operations. It latches Ctrl+C,
 Ctrl+] and shell shutdown requests from the launching display or port shell.

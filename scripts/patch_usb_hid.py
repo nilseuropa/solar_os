@@ -144,6 +144,6 @@ static void solar_os_hid_finish_disconnects(void)
 
 if __name__ == "__main__":
     src, dest = map(Path, sys.argv[1:])
-    result = patched_source(src.read_text())
-    if not dest.exists() or dest.read_text() != result:
-        dest.write_text(result)
+    result = patched_source(src.read_text(encoding="utf-8"))
+    if not dest.exists() or dest.read_text(encoding="utf-8") != result:
+        dest.write_text(result, encoding="utf-8")

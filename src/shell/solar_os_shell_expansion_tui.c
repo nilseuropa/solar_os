@@ -1913,20 +1913,12 @@ static void expansion_tui_handle_driver_detail(uint8_t key)
     expansion_tui_render();
 }
 
-static void expansion_tui_edit_key(uint8_t key)
+static void expansion_tui_edit_key(const solar_os_event_t *event)
 {
     size_t capacity = 0U;
     char *value = expansion_tui_form_value(expansion_tui.form.cursor, &capacity);
-    char label[48];
-    expansion_tui_form_label(expansion_tui.form.cursor, label, sizeof(label));
-    const size_t cols = solar_os_tui_cols(&expansion_tui.tui);
-    const size_t label_width = strlen(label);
-    const solar_os_tui_input_action_t action = solar_os_tui_input_key(
-        value,
-        capacity,
-        &expansion_tui.input,
-        key == '\r' ? SOLAR_OS_KEY_ENTER : key,
-        cols > label_width ? cols - label_width : 1U);
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(value, capacity, &expansion_tui.input, event);
     if (action == SOLAR_OS_TUI_INPUT_CANCEL ||
         action == SOLAR_OS_TUI_INPUT_SUBMIT) {
         expansion_tui.editing = false;
@@ -1936,11 +1928,11 @@ static void expansion_tui_edit_key(uint8_t key)
     }
 }
 
-static void expansion_tui_handle_attach(uint8_t key)
+static void expansion_tui_handle_attach(uint8_t key, const solar_os_event_t *event)
 {
     const size_t input_count = expansion_tui_form_input_count();
     if (expansion_tui.editing) {
-        expansion_tui_edit_key(key);
+        expansion_tui_edit_key(event);
     } else if (key == SOLAR_OS_KEY_ESCAPE) {
         expansion_tui.view = EXPANSION_TUI_VIEW_DRIVER_DETAIL;
         expansion_tui_set_message("");
@@ -2042,10 +2034,9 @@ static bool expansion_tui_event(solar_os_context_t *ctx,
         expansion_tui_render();
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-    const uint8_t key = (uint8_t)event->data.ch;
+    uint8_t key;
+    if (!solar_os_tui_event_key(event, &key) &&
+        (event->type != SOLAR_OS_EVENT_TEXT || !(expansion_tui.editing))) return false;
     if (key == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(expansion_tui.ctx, 0, NULL);
         return true;
@@ -2076,7 +2067,7 @@ static bool expansion_tui_event(solar_os_context_t *ctx,
         expansion_tui_handle_driver_detail(key);
         break;
     case EXPANSION_TUI_VIEW_ATTACH:
-        expansion_tui_handle_attach(key);
+        expansion_tui_handle_attach(key, event);
         break;
     case EXPANSION_TUI_VIEW_CHOICES:
         expansion_tui_handle_choices(key);
@@ -2099,7 +2090,7 @@ static const solar_os_app_t expansion_tui_app = {
     .name = "expansion",
     .summary = "expansion device manager",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = expansion_tui_start,
     .suspend = expansion_tui_suspend,
     .resume = expansion_tui_resume,

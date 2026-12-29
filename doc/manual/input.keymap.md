@@ -45,7 +45,8 @@ layers (base, symbols, and fn). Omitting `show` also displays the map. `load`
 validates a file before applying it; `reset` restores the source's built-in
 profile.
 
-`gpio-matrix`, `tca8418`, `inputronic-keyboard`, and `lilygo-pager-keyboard` register physical
+`gpio-matrix`, `tca8418`, `inputronic-keyboard`, `lilygo-pager-keyboard`,
+and `t-deck-max-keyboard` register physical
 mapping profiles with modifier, layer, and tap/hold support. Other drivers
 currently appear as `unsupported` until they register a profile. A character
 tap alone does not identify a physical key or provide a real held state.
@@ -215,7 +216,7 @@ pio run -e waveshare_esp32_s3_sim7670g_4g
 ```
 
 The supported profiles are `inputronic-keyboard`, `lilygo-pager-keyboard`,
-and `tca8418`. Profile definitions in `keymaps/profiles/` supply shared key
+`t-deck-max-keyboard`, and `tca8418`. Profile definitions in `keymaps/profiles/` supply shared key
 names and standard mappings to the desktop tool and firmware generator.
 Custom files replace their listed entries in the standard profile. The
 resulting tables are compiled into firmware; a device-side JSON file is not

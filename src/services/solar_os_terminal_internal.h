@@ -44,6 +44,8 @@ struct solar_os_terminal {
     solar_os_terminal_cursor_shape_t rendered_cursor_shape;
     size_t rows;
     size_t cols;
+    size_t scroll_top;
+    size_t scroll_end; /* Exclusive; zero denotes the screen bottom. */
     solar_os_terminal_vrule_t vrules[SOLAR_OS_TERMINAL_MAX_VRULES];
     size_t vrule_count;
     uint16_t orientation_degrees;
@@ -66,8 +68,9 @@ struct solar_os_terminal {
     solar_os_status_bar_t status_bar;
     char footer[SOLAR_OS_TERMINAL_MAX_COLS + 1];
     bool footer_enabled;
-    uint32_t utf8_codepoint;
-    uint8_t utf8_remaining;
+    char utf8_bytes[4];
+    uint8_t utf8_length;
+    uint8_t utf8_expected;
     uint32_t rendered_row_hash[SOLAR_OS_TERMINAL_MAX_ROWS];
     uint32_t rendered_status_hash;
     uint32_t rendered_footer_hash;

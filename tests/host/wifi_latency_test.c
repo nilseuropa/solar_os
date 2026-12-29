@@ -22,8 +22,10 @@ static esp_err_t esp_wifi_set_ps(wifi_ps_type_t mode)
     if (fail_next) { fail_next = false; return ESP_FAIL; }
     current_mode = mode; return ESP_OK;
 }
+#if !defined(__APPLE__)
 static size_t strlcpy(char *dst, const char *src, size_t size)
 { size_t n = strlen(src); if (size) snprintf(dst, size, "%s", src); return n; }
+#endif
 #include "wifi_latency_production.h"
 int main(void)
 {

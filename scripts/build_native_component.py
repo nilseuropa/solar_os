@@ -55,7 +55,7 @@ def local_path(root, name, directory=False):
 
 def load_spec(manifest):
     manifest = Path(manifest).resolve()
-    meta = tomllib.loads(manifest.read_text())
+    meta = tomllib.loads(manifest.read_text(encoding='utf-8'))
     identity = meta.get('id', '')
     if not isinstance(identity, str) or not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,30}', identity):
         raise ValueError('invalid component id')
@@ -217,7 +217,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
         if len(set(mapping.values())) != len(mapping):
             raise ValueError('component symbol namespace collision')
         names = stage / 'symbols.txt'
-        names.write_text(''.join(name + ' ' + replacement + '\n' for name, replacement in sorted(mapping.items())))
+        names.write_text(''.join(name + ' ' + replacement + '\n' for name, replacement in sorted(mapping.items())), encoding='utf-8')
         isolated = stage / 'component.isolated.o'
         run(prefix + 'objcopy', '--redefine-syms=' + str(names), raw, isolated)
         if symbols(prefix + 'nm', isolated) != imports:
@@ -253,7 +253,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
             verify = support_module('component_elf_verify', ROOT / 'modules/espdl/verify.py')
             verify.remove_noop_relocations(artifact)
             report['imports'] = verify.verify(artifact, HOST_IMPORTS)
-            if tomllib.loads(spec.manifest.read_text()).get('sdk', {}).get('headers'):
+            if tomllib.loads(spec.manifest.read_text(encoding='utf-8')).get('sdk', {}).get('headers'):
                 from pack_native_sdk import pack_elf
                 artifact.write_bytes(pack_elf(artifact.read_bytes(), spec.manifest))
             checker = stage / 'elf-check'
@@ -266,7 +266,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
         # Publish artifacts only after every requested deployment form validates.
         for name in report['artifacts'].values():
             (stage / name).replace(output / name)
-        (output / 'build.json').write_text(json.dumps(report, indent=2) + '\n')
+        (output / 'build.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     return report
 
 

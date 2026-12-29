@@ -40,7 +40,7 @@ static mp_obj_t solaros_storage_usage(size_t n_args, const mp_obj_t *args)
     if (n_args == 0) {
         err = solar_os_storage_get_usage(&usage);
     } else {
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         python_resolve_path_obj(args[0], path, sizeof(path));
         err = solar_os_storage_get_usage_for_path(path, &usage);
     }
@@ -51,7 +51,7 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_storage_usage_obj, 0, 1, solaros_sto
 
 static mp_obj_t solaros_storage_resolve(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     return mp_obj_new_str_from_cstr(path);
 }
@@ -59,7 +59,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_resolve_obj, solaros_storage_resolve);
 
 static mp_obj_t solaros_storage_stat(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     solar_os_storage_metadata_t metadata;
     python_check_esp(solar_os_storage_stat(path, &metadata));
@@ -69,13 +69,32 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_stat_obj, solaros_storage_stat);
 
 static mp_obj_t solaros_storage_exists(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     bool exists = false;
     python_check_esp(solar_os_storage_exists(path, &exists));
     return mp_obj_new_bool(exists);
 }
 MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_exists_obj, solaros_storage_exists);
+
+typedef struct {
+    mp_obj_t list;
+    void *exception;
+} python_storage_scan_t;
+
+static esp_err_t python_storage_scan_entry(const char *name, const solar_os_storage_metadata_t *metadata,
+                                           void *user)
+{
+    python_storage_scan_t *scan = user;
+    nlr_buf_t nlr;
+    if (nlr_push(&nlr) == 0) {
+        mp_obj_list_append(scan->list, python_storage_entry_to_dict(name, metadata));
+        nlr_pop();
+        return ESP_OK;
+    }
+    scan->exception = nlr.ret_val;
+    return ESP_FAIL;
+}
 
 static mp_obj_t solaros_storage_scandir(size_t n_args, const mp_obj_t *args)
 {
@@ -93,39 +112,18 @@ static mp_obj_t solaros_storage_scandir(size_t n_args, const mp_obj_t *args)
         mp_raise_ValueError(MP_ERROR_TEXT("limit must be 1..128"));
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(args[0], path, sizeof(path));
-    solar_os_storage_entry_t *entries = solar_os_memory_alloc(
-        sizeof(*entries) * limit,
-        SOLAR_OS_MEMORY_TRANSIENT,
-        "python.scandir");
-    if (entries == NULL) {
-        python_raise_esp(ESP_ERR_NO_MEM);
-    }
-
-    size_t entry_count = 0U;
+    python_storage_scan_t scan = {.list = mp_obj_new_list(0, NULL)};
     size_t next_cursor = cursor;
     bool has_more = false;
-    const esp_err_t err = solar_os_storage_scandir(path,
-                                                   cursor,
-                                                   limit,
-                                                   entries,
-                                                   &entry_count,
-                                                   &next_cursor,
-                                                   &has_more);
-    if (err != ESP_OK) {
-        solar_os_memory_free(entries);
-        python_check_esp(err);
-    }
-
-    mp_obj_t list = mp_obj_new_list(0, NULL);
-    for (size_t i = 0U; i < entry_count; i++) {
-        mp_obj_list_append(list, python_storage_entry_to_dict(&entries[i]));
-    }
-    solar_os_memory_free(entries);
+    const esp_err_t err = solar_os_storage_scan_directory(path, cursor, limit, python_storage_scan_entry,
+                                                           &scan, &next_cursor, &has_more);
+    if (scan.exception != NULL) nlr_jump(scan.exception);
+    python_check_esp(err);
 
     mp_obj_t result = mp_obj_new_dict(2);
-    mp_obj_dict_store(result, python_key("entries"), list);
+    mp_obj_dict_store(result, python_key("entries"), scan.list);
     mp_obj_dict_store(result,
                       python_key("next_cursor"),
                       has_more ? mp_obj_new_int_from_uint(next_cursor) : mp_const_none);
@@ -143,7 +141,7 @@ static mp_obj_t solaros_storage_read_file(size_t n_args, const mp_obj_t *args)
         mp_raise_ValueError(MP_ERROR_TEXT("max_bytes must be 1..65536"));
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(args[0], path, sizeof(path));
 
     uint8_t *data = python_alloc_psram_first(max_bytes);
@@ -186,7 +184,7 @@ static mp_obj_t solaros_storage_write_file(size_t n_args, const mp_obj_t *args)
         mp_raise_ValueError(MP_ERROR_TEXT("data exceeds 65536 bytes"));
     }
 
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(args[0], path, sizeof(path));
     const bool append = n_args > 2 && mp_obj_is_true(args[2]);
     python_check_esp(solar_os_storage_write_file(path, data, data_len, append));
@@ -259,7 +257,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_usage_for_block_obj, solaros_storage_u
 
 static mp_obj_t solaros_storage_mkdir(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     python_check_esp(solar_os_storage_mkdir(path));
     return mp_const_none;
@@ -268,7 +266,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_mkdir_obj, solaros_storage_mkdir);
 
 static mp_obj_t solaros_storage_makedirs(size_t n_args, const mp_obj_t *args)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(args[0], path, sizeof(path));
     const bool exist_ok = n_args < 2 || args[1] == mp_const_none || mp_obj_is_true(args[1]);
     python_check_esp(solar_os_storage_makedirs(path, exist_ok));
@@ -281,7 +279,7 @@ MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_storage_makedirs_obj,
 
 static mp_obj_t solaros_storage_rmdir(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     python_check_esp(solar_os_storage_rmdir(path));
     return mp_const_none;
@@ -290,7 +288,7 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_rmdir_obj, solaros_storage_rmdir);
 
 static mp_obj_t solaros_storage_remove(mp_obj_t path_obj)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(path_obj, path, sizeof(path));
     python_check_esp(solar_os_storage_remove(path));
     return mp_const_none;
@@ -299,8 +297,8 @@ MP_DEFINE_CONST_FUN_OBJ_1(solaros_storage_remove_obj, solaros_storage_remove);
 
 static mp_obj_t solaros_storage_rename(mp_obj_t old_path_obj, mp_obj_t new_path_obj)
 {
-    char old_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char new_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char old_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char new_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(old_path_obj, old_path, sizeof(old_path));
     python_resolve_path_obj(new_path_obj, new_path, sizeof(new_path));
     python_check_esp(solar_os_storage_rename(old_path, new_path));
@@ -310,8 +308,8 @@ MP_DEFINE_CONST_FUN_OBJ_2(solaros_storage_rename_obj, solaros_storage_rename);
 
 static mp_obj_t solaros_storage_copy(mp_obj_t source_obj, mp_obj_t dest_obj)
 {
-    char source[SOLAR_OS_STORAGE_PATH_MAX];
-    char dest[SOLAR_OS_STORAGE_PATH_MAX];
+    char source[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char dest[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     python_resolve_path_obj(source_obj, source, sizeof(source));
     python_resolve_path_obj(dest_obj, dest, sizeof(dest));
     python_check_esp(solar_os_storage_copy_file(source, dest));

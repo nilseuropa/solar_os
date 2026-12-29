@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "modules/jet/main"
@@ -18,7 +19,7 @@ class JetFramebufferTest(unittest.TestCase):
             for swapped in (0,1):
                 binary=Path(temporary)/f"effects-{swapped}"
                 output=binary.with_suffix('.rgb565')
-                subprocess.run(['g++','-std=c++17','-O1','-g','-fsanitize=address,undefined',
+                subprocess.run(['g++', *host_sanitizer_flags(),'-std=c++17','-O1','-g','-fsanitize=address,undefined',
                     f'-DJET_FRAMEBUFFER_SWAP_BYTES={swapped}',f'-I{MODULE}',f'-I{MODULE / "vendor"}',
                     str(ROOT/'tests/host/jet_postfx_test.cpp'),str(MODULE/'vendor/PostFX.cpp'),'-o',str(binary)],
                     check=True,capture_output=True)
@@ -34,7 +35,7 @@ class JetFramebufferTest(unittest.TestCase):
             source=(ROOT / "src/apps/solar_os_python_jet_surface.inc").read_text()
             (tmp / "jet_python_options.inc").write_text(production_functions(source,("python_jet_options",)))
             binary=tmp / "options"
-            subprocess.run(["cc","-std=c11","-Wall","-Wextra","-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(),"-std=c11","-Wall","-Wextra","-Werror",
                 f"-I{tmp}",f"-I{ROOT / 'include'}",str(ROOT / "tests/host/jet_python_options_test.c"),
                 "-o",str(binary)],check=True,capture_output=True)
             subprocess.run([str(binary)],check=True)
@@ -54,7 +55,7 @@ class JetFramebufferTest(unittest.TestCase):
             (tmp / "terminal_draw_policy.inc").write_text(production_functions(source, (
                 "solar_os_terminal_needs_draw", "solar_os_terminal_draw")))
             binary = tmp / "display"
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", f"-I{tmp}", f"-I{ROOT / 'tests/host/jet_stubs'}",
                 "-idirafter", str(ROOT / "include"),
                 str(ROOT / "tests/host/display_terminal_claim_test.c"), "-o", str(binary)], check=True)
@@ -119,24 +120,24 @@ class JetFramebufferTest(unittest.TestCase):
             objects = []
             for path in [MODULE / "engine.cpp", *map(Path, SOURCES)]:
                 obj = tmp / (path.stem + ".o")
-                subprocess.run(["g++", "-std=c++17", *flags, *include,
+                subprocess.run(["g++", *host_sanitizer_flags(), "-std=c++17", *flags, *include,
                     f"-I{MODULE}", f"-I{MODULE / 'vendor'}", "-c", str(path), "-o", str(obj)], check=True, capture_output=True)
                 objects.append(str(obj))
             frontend = tmp / "frontend.o"
             (tmp / "frontend.c").write_text((ROOT / "src/services/solar_os_jet.c").read_text())
-            subprocess.run(["cc", "-std=c11", *flags, *include, "-include", str(ROOT / "tests/host/compat.h"),
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", *flags, *include, "-include", str(ROOT / "tests/host/compat.h"),
                 "-Wall", "-Wextra", "-Werror", "-c", str(tmp / "frontend.c"),
                 "-o", str(frontend)], check=True, capture_output=True)
             objects.append(str(frontend))
             for name in ("solar_os_native_jet", "solar_os_native_handles"):
                 obj = tmp / (name + ".o")
-                subprocess.run(["cc", "-std=c11", *flags, *include,
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", *flags, *include,
                     "-DSOLAR_OS_PACKAGE_SERVICE_JET=1", "-Wall", "-Wextra", "-Werror", "-c",
                     str(ROOT / "src/services" / (name + ".c")), "-o", str(obj)], check=True)
                 objects.append(str(obj))
             for lua in (False, True):
                 fixture = tmp / "fixture.o"
-                subprocess.run(["cc", "-std=c11", *flags, *include,
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", *flags, *include,
                     *( ["-DJET_TEST_NO_MAIN=1"] if lua else []), "-c",
                     str(ROOT / "tests/host/jet_runtime_test.c"), "-o", str(fixture)], check=True, capture_output=True)
                 extra = [str(fixture)]
@@ -145,11 +146,11 @@ class JetFramebufferTest(unittest.TestCase):
                     for path in [ROOT / "tests/host/jet_lua_test.c", *sorted(lua_dir.glob("*.c"))]:
                         if path.name in ("lua.c", "luac.c"): continue
                         obj = tmp / ("lua-" + path.stem + ".o")
-                        subprocess.run(["cc", "-std=gnu11", *flags, *include, f"-I{lua_dir}",
+                        subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu11", *flags, *include, f"-I{lua_dir}",
                             "-Wall", "-Wextra", "-Werror", "-c", str(path), "-o", str(obj)], check=True, capture_output=True)
                         extra.append(str(obj))
                 binary = tmp / ("lua" if lua else "runtime")
-                subprocess.run(["g++", *flags, "-no-pie", *objects, *extra, "-lm", "-o", str(binary)], check=True, capture_output=True)
+                subprocess.run(["g++", *host_sanitizer_flags(), *flags, *host_sanitizer_flags(), *objects, *extra, "-lm", "-o", str(binary)], check=True, capture_output=True)
                 subprocess.run([str(binary), *([str(ROOT / name) for name in
                     ("examples/lua/jet.lua", "examples/lua/jet_materials.lua", "examples/lua/jet_scene.lua",
                      "examples/lua/jet_picking.lua", "examples/lua/jet_assets.lua",

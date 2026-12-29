@@ -10,6 +10,7 @@
 #include "solar_os_gfx.h"
 #include "solar_os_fonts.h"
 #include "solar_os_keys.h"
+#include "solar_os_tui_widgets.h"
 #include "solar_os_native_client.h"
 #include "solar_os_native_ui.h"
 #include "solar_os_native_media_widgets.h"
@@ -260,7 +261,7 @@ static bool rtsp_playlist_entry(size_t index, solar_os_m3u_entry_t *entry, void 
 {
     (void)user;
     if (index >= rtsp.playlist.count) return false;
-    *entry = rtsp.playlist.entries[index];
+    solar_os_m3u_display_item(&rtsp.playlist.entries[index], entry);
     if (!entry->title[0]) {
         char redacted[SOLAR_OS_RTSP_URL_MAX];
         if (solar_os_rtsp_url_redact(entry->path, redacted, sizeof(redacted)) == ESP_OK)
@@ -888,9 +889,9 @@ static bool event(solar_os_context_t *ctx, const solar_os_event_t *event)
             }
             return true;
         }
-        if ((unsigned char)event->data.text[0] < 0x20U ||
-            (unsigned char)event->data.text[0] >= 0x7fU || event->data.text[1]) return false;
-        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = event->data.text[0]};
+        uint8_t key;
+        if (!solar_os_tui_event_key(event, &key)) return false;
+        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)key};
         event = &shortcut;
     }
     if (event->type == SOLAR_OS_EVENT_RESUME) { resume(ctx); return true; }

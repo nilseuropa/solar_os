@@ -30,6 +30,14 @@ static solar_os_osc_binding_config_t receiver(const char *name,const char *targe
     solar_os_osc_binding_config_t config={.direction=SOLAR_OS_OSC_RECEIVE,.argument=arg};
     strcpy(config.name,name);strcpy(config.source,target);strcpy(config.address,"/base/cmd_vel");return config;
 }
+static solar_os_stream_record_t record_input;
+static unsigned record_writes;
+static esp_err_t record_sink_write(void *user,solar_os_stream_handle_t *handle,const solar_os_stream_record_t *record)
+{
+    (void)user;(void)handle;
+    if(fabsf(record->values[0].real)>1 || fabsf(record->values[1].real)>1)return ESP_ERR_INVALID_ARG;
+    record_input=*record;++record_writes;return ESP_OK;
+}
 static size_t make_values(uint8_t *packet,const char *address,const char *types,const float *values)
 {
     size_t offset=append_string(packet,0,address);offset=append_string(packet,offset,types);
@@ -144,5 +152,18 @@ static void test_receivers(void)
     size=make_values(packet,"/base/cmd_vel",",ff",values);
     assert(solar_os_osc_dispatch_packet(packet,size,&result)==ESP_ERR_INVALID_SIZE && !result.applied);
     assert(solar_os_osc_clear()==ESP_OK);
+    static const solar_os_stream_record_schema_t schema={.count=2,.fields={{"linear","m/s",'f'},{"angular","rad/s",'f'}}};
+    const solar_os_stream_driver_t record_sink={.info={.id="cmd_vel",.provider="test",.format="record-v1",
+        .type=SOLAR_OS_STREAM_TYPE_RECORD,.direction=SOLAR_OS_STREAM_DIRECTION_SINK,.sharing=SOLAR_OS_STREAM_SHARING_EXCLUSIVE},
+        .record_schema=&schema,.write_record=record_sink_write};
+    assert(solar_os_stream_register(&record_sink)==ESP_OK);
+    solar_os_osc_binding_config_t composed=receiver("composed","cmd_vel",0);composed.value_type=SOLAR_OS_OSC_VALUE_RECORD;
+    assert(solar_os_osc_bind(&composed,NULL)==ESP_OK);
+    values[0]=.25f;values[1]=.5f;size=make_values(packet,"/base/cmd_vel",",ff",values);
+    assert(solar_os_osc_dispatch_packet(packet,size,&result)==ESP_OK && result.applied==1 && record_writes==1);
+    assert(record_input.valid==3 && record_input.values[0].real==.25f && record_input.values[1].real==.5f);
+    values[1]=2;size=make_values(packet,"/base/cmd_vel",",ff",values);
+    assert(solar_os_osc_dispatch_packet(packet,size,&result)==ESP_OK && result.rejected_values==1 && record_writes==1);
+    assert(solar_os_osc_clear()==ESP_OK && solar_os_stream_unregister("cmd_vel")==ESP_OK);
     puts("OSC receive: multi-argument mapping, preflight, bounds, ownership, timestamps, recovery and cleanup retry passed");
 }

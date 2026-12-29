@@ -17,6 +17,8 @@
 #define SOLAR_OS_NATIVE_NET_FINAL 8U
 #define SOLAR_OS_NATIVE_NET_PING_REPLY 1U
 #define SOLAR_OS_NATIVE_NET_PING_TIMEOUT 2U
+#define SOLAR_OS_NATIVE_NET_TCP_NO_DELAY 1U
+#define SOLAR_OS_NATIVE_NET_TCP_KEEPALIVE 2U
 typedef struct {
     uint64_t message_bytes;
     uint32_t bytes, flags, opcode, port;
@@ -78,4 +80,11 @@ typedef struct {
      * close its channel. Reopen the connection before retrying a write. */
     int (*tls_connect)(solar_os_native_handle_t context, const char *host, uint16_t port,
         uint32_t timeout_ms, uint32_t *channel);
+    /* Resolve the host and begin a nonblocking TCP connection. DNS may wait.
+     * Poll without waiting before doing I/O. A successful poll reports whether
+     * the connection is ready. Close the channel on failure, cancellation, or
+     * expiration of the caller's connection deadline. */
+    int (*tcp_begin)(solar_os_native_handle_t context, const char *host, uint16_t port,
+        uint32_t flags, uint32_t *channel);
+    int (*tcp_poll)(solar_os_native_handle_t context, uint32_t channel, bool *connected);
 } solar_os_native_net_api_v1_t;

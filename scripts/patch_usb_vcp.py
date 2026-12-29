@@ -29,7 +29,7 @@ esp_err_t solar_os_usb_{kind}_open(const cdc_acm_host_open_config_t *config,
 if __name__ == "__main__":
     kind, source, output = sys.argv[1:]
     target = Path(output)
-    contents = patched_source(kind, Path(source).read_text())
+    contents = patched_source(kind, Path(source).read_text(encoding="utf-8"))
     target.parent.mkdir(parents=True, exist_ok=True)
-    if not target.exists() or target.read_text() != contents:
-        target.write_text(contents)
+    if not target.exists() or target.read_text(encoding="utf-8") != contents:
+        target.write_text(contents, encoding="utf-8")

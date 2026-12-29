@@ -2,13 +2,14 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class ScriptHidBindingsTest(unittest.TestCase):
     def run_runtime(self, language):
-        command = ['cc', '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-DSOLAR_OS_PACKAGE_SERVICE_HID=1',
+        command = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_POSIX_C_SOURCE=200809L', '-DSOLAR_OS_PACKAGE_SERVICE_HID=1',
                    '-pthread', '-O1', '-g', '-include', str(ROOT / 'tests/host/compat.h')]
         for path in ('tests/host/hid_stubs', 'tests/host', 'include', 'src', 'src/drivers', 'src/services'):
             command += ['-I', str(ROOT / path)]

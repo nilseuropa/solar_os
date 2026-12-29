@@ -44,6 +44,12 @@ typedef struct {
     /* Removes one file or empty directory, never recursively. Allowed after
      * cancellation so callers can clean up their own unfinished output. */
     int (*remove_path)(void *context, const char *path, bool directory);
+    /* Directory entry with caller-sized filename storage. name_required includes
+     * the NUL terminator and is returned on INVALID_SIZE for a short buffer.
+     * Pass NULL, 0 to query the required size. */
+    int (*directory_entry_name)(void *context, const char *path, uint32_t cursor,
+        char *name, size_t capacity, size_t *name_required, uint32_t *bytes,
+        uint32_t *flags, bool *more);
 } solar_os_native_storage_api_v1_t;
 
 #define SOLAR_OS_NATIVE_STORAGE_BASE_SIZE offsetof(solar_os_native_storage_api_v1_t, directory_entry)

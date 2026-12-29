@@ -28,7 +28,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [camera command](commands.hardware.md) — Initialize on first use; show sensor, settings, owner, leases, captures, and last error.
 - [can command](commands.hardware.md) — List the attached classic CAN controller and bitrate. See Classic CAN.
 - [cat command](commands.md) — Print a small text file.
-- [cc command](commands.md) — Compile native C applications and browse SDK headers. Included in full on ESP32-S3 boards with PSRAM; other builds can enable the cc group or install cc. Bare cc and cc --help display usage successfully. See C development.
+- [cc command](commands.md) — Compile native C applications and browse SDK headers. Install with pkg install cc on ESP32-S3 boards with PSRAM or enable the cc group in custom firmware. Bare cc and cc --help display usage successfully. See C development.
 - [cd command](commands.md) — Change current shell directory.
 - [charger command](commands.hardware.md) — List registered battery chargers, concrete drivers, and valid configuration ranges.
 - [clear command](commands.md) — Clear the active shell terminal.
@@ -56,7 +56,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [fg command](commands.md) — Resume a display session or a port-owned app on its owning terminal. Without an ID, restore the calling port shell's most recently suspended app.
 - [gateway command](commands.md) — Show gateway configuration, connection state, and traffic counters.
 - [gesture command](commands.md) — List gesture-capable sensors and touchscreens, readiness, and the gesture kinds each source advertises.
-- [git command](git.md) — Version projects locally, over SSH or anonymous HTTPS. See Git.
+- [git command](git.md) — Version projects locally, over SSH or anonymous HTTPS. Install with pkg install git. See Git.
 - [gnss command](commands.hardware.md) — List registered GNSS receivers and their concrete drivers.
 - [gpio command](commands.hardware.md) — List board GPIOs with their pin policy and the line ranges of attached GPIO controllers.
 - [haptic command](commands.hardware.md) — List registered haptic devices, their concrete drivers, and supported effect range.
@@ -74,10 +74,9 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [link command](link.md) — List active SolarOS Link instances and their queue/protocol counters.
 - [load command](commands.md) — Validate, relocate, run, and unload one native ELF module from storage.
 - [log command](commands.md) — Show runtime log ring status.
-- [ls command](commands.md) — List files. Hidden files are shown only with -a; sizes are human-readable with -h.
+- [ls command](commands.md) — List names in columns sized to the terminal. Use -l for one entry per line with sizes, -a to include hidden files, or -h for the detailed list with human-readable sizes.
 - [man command](commands.md) — Read or search the package-aware SolarOS manual.
 - [mem command](commands.md) — Print heap and managed PSRAM status. Display shells under 48 columns show free SRAM, PSRAM, and DMA memory in three lines. Use mem policy for detailed heap status, allocation-class counters, guarded fallback limits, and the last tagged failure.
-- [meshcore command](commands.hardware.md) — Show MeshCore identity, radio, packet, delivery, duplicate, memory, and stack state.
 - [messages command](commands.md) — Open the tabbed instance, connection, and message manager.
 - [midi command](commands.hardware.md) — Show MIDI worker, traffic, parser, and queue status.
 - [mkdir command](commands.md) — Create directories.
@@ -93,12 +92,13 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [ntp command](commands.md) — Sync the wall clock from NTP (default server pool.ntp.org). Waits up to 40 s, so lwIP can retry one lost packet, then prints ntp: sync timed out.
 - [nvs command](commands.md) — Show the default NVS partition size, entry usage, and namespace count.
 - [onewire command](commands.hardware.md) — Show every registered named 1-Wire bus, or one selected bus.
-- [osc command](commands.hardware.md) — Inspect named outbound OSC bindings and their live source, value, send, and error state.
+- [osc command](commands.hardware.md) — Inspect configured OSC bindings and served and requested runtime subscriptions.
 - [ota command](commands.md) — Show running and configured OTA state.
 - [outbox command](commands.md) — List pending outbound messages. Sent and failed messages remain in conversation history, not Outbox.
 - [ping command](commands.md) — Send ICMP echo requests. Without count, ping runs until Esc, Ctrl+C, or app-exit.
 - [pipeline command](commands.md) — Inspect native processing jobs, errors and timings.
 - [pkg command](commands.md) — Open the native-module package manager.
+- [plumb command](commands.md) — Send a request to the running Plumb job. Use job start plumb first. The job resolves explicit target names, URI schemes, and file extensions using its configuration. See Plumb.
 - [pocsag command](commands.md) — Show POCSAG receiver configuration, counters, correction statistics, and RSSI.
 - [port command](commands.md) — List byte-stream ports.
 - [power command](commands.md) — Show the selected and effective profiles, suspend state, sleep policy, and wake statistics.
@@ -106,7 +106,6 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [radio command](commands.hardware.md) — Open the packet-radio TUI with live status and editable common config.
 - [ramfs command](commands.md) — List PSRAM-backed volatile filesystem mounts.
 - [reboot command](commands.md) — Restart the board.
-- [reticulum command](commands.hardware.md) — Show Reticulum identity, destination, the TCP server and LoRa radio in use, frame, announce, exception, and stack counters.
 - [rm command](commands.md) — Remove files. -f allows directories; -rf removes directories recursively.
 - [robot command](commands.hardware.md) — Inspect joints in the optional external robot library.
 - [rtc command](commands.md) — Show the RTC provider, capabilities, interrupt wiring, and alarm/timer owners. Reports unavailable when no RTC is present.
@@ -130,8 +129,9 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [temperature command](commands.hardware.md) — List temperature providers or read the default or named sensor.
 - [time command](commands.hardware.md) — Show or set the local time.
 - [top command](commands.md) — Print a one-shot cumulative FreeRTOS task snapshot. Use ltop for live interval CPU, memory, and stack monitoring.
+- [tree command](commands.md) — Print sorted directory contents as a tree, followed by directory and file counts. With no directory given, start in the current directory.
 - [uart command](commands.hardware.md) — Show the default uart0 or a selected named UART bus.
-- [unzip command](commands.md) — List or extract a ZIP archive.
+- [unzip command](commands.md) — Extract a ZIP archive and print each entry as extraction begins. Use -l to list the archive contents.
 - [uptime command](commands.md) — Print elapsed time since boot.
 - [usb command](commands.hardware.md) — USB modes and GPIO reuse.
 - [version command](commands.md) — Print the SolarOS version and firmware flavor.
@@ -140,7 +140,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [wifi command](commands.md) — Open the Wi-Fi display TUI when launched from the display shell.
 - [wireguard command](commands.md) — Show profile, tunnel, selected underlay, route, peer, DNS, and kill-switch state without printing key material.
 - [xfer command](commands.md) — List supported and reserved transfer protocols.
-- [zip command](commands.md) — Create a ZIP archive. -0 stores without compression.
+- [zip command](commands.md) — Create a ZIP archive and print each entry as packing begins. -0 stores without compression.
 
 ## Applications
 
@@ -193,7 +193,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [rfscan application](apps.md#rfscan) — Graphical receiver-energy monitor for attached radios that report the live_rssi capability. Requires a graphical display and the radio_scanner group. Radio drivers provide live energy readings and validate tuning and bandwidth settings through the common radio API; the app does not select support by radio model.
 - [rtsp application](apps.md#rtsp) — Play a trusted-LAN RTSP stream using UDP RTP/JPEG video and RTP/L16 audio.
 - [scp application](apps.md#scp) — SCP file transfer over SSH. It supports password or key authentication through the shared SSH transport and host lookup/known-host storage. When user@ is omitted, SCP uses the NVS-backed SolarOS identity user. Tab completion reads aliases from /.ssh/hosts, preserves an explicit user@ prefix, and appends : after a unique host match.
-- [sftp application](apps.md#sftp) — Two-pane SFTP file manager with the same panes, file operations, progress, and key bindings as ftp. The left pane is local mounted storage and the right pane is a remote SSH server's SFTP subsystem. It uses the shared SSH transport, known-host policy, host aliases, and password or public-key authentication.
+- [sftp application](apps.md#sftp) — Two-pane SFTP file manager with the same panes, file operations, progress, and key bindings as ftp. The left pane is local mounted storage and the right pane is a remote SSH server's SFTP subsystem. It uses the shared SSH transport, known-host policy, host aliases, and password or public-key authentication. The FTP filename limits and omission warnings apply to both panes.
 - [sftpsync application](apps.md#sftpsync) — Incremental file and directory synchronization over SSH. The SolarOS client uses the server's SFTP subsystem, so it works with a normal SSH server without requiring a matching remote program. It skips regular files whose size and modification time already match. It does not delete destination-only files.
 - [sheet application](apps.md#sheet) — CSV viewer for small data tables. It is intended as a companion to daq logs and simple spreadsheet-like inspection.
 - [sketch application](apps.md#sketch) — Pointer-driven graphical paint application. Its layout follows classic desktop paint programs: Save, Open, Import, and the sidebar controls share one aligned, equal-sized button grid; color and pattern choices are in the bottom bar. Sketch uses a compact four-color canvas and stores finished documents as interoperable indexed-color PNG files. Color TFTs show the native palette; one-bit displays use the existing dithered rendering path. Runtime rotation preserves the drawing and its saved dimensions. The canvas fits inside the new viewport, and pointer input follows the fitted image. Gray margins mark space outside the drawable canvas after rotation.
@@ -201,6 +201,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [synth application](apps.md#synth) — Open the native synthesizer and sound designer:
 - [telnet application](apps.md#telnet) — Telnet client for classic TCP terminal sessions. It supports basic Telnet option negotiation, terminal type reporting, window size reporting, and raw mode.
 - [Tiny386 application](app.tiny386.md) — Boot PC floppy and hard-disk images with the external 386 emulator
+- [Uxn application](app.uxn.md) — Run Varvara ROMs with the external uxn and uxncli foreground modules
 - [view application](apps.md#view) — Graphical image viewer. It supports the image formats compiled into the current firmware, including common PNG/JPEG/GIF/WebP paths and automatic animated GIF playback when the media package is enabled. Images are decoded as RGB on a negotiated indexed-color display and as grayscale on a one-bit display. In the default fit mode, JPEG decoding produces a display-sized raster for both color and monochrome displays. Actual size uses the full decoded raster and requires more memory.
 - [vplay application](apps.md#vplay) — Graphical MPEG-1 media player with optional MP2 audio. The bottom controls show playback status and elapsed time above the volume bar; full screen hides the controls and time. The middle Stop/Play icon indicates pause while paused.
 - [web application](apps.md#web) — Graphical browser for lightweight HTML pages, with an editable address bar, Back, Forward, Reload/Stop, Go, pointer navigation, and text zoom. Embedded and direct PNG, JPEG, GIF, and WebP images retain color on indexed-color displays; one-bit displays use grayscale decoding and dithering. Direct MJPEG URLs are shown as live video.
@@ -234,7 +235,8 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [meshcore-ble job](jobs.reference.md#meshcore-ble) — MeshCore companion-protocol client for a separate BLE radio device. The job connects to one explicit peer, synchronizes its contacts and channels, drains queued messages, and carries Chat messages through the standard MeshCore messaging provider. Install the MeshCore module with pkg install meshcore before starting the job.
 - [midi job](jobs.reference.md#midi) — Bidirectional MIDI transport on an exclusive named MIDI bus. The bus selects an available UART controller internally; users supply only its MIDI name, TX and RX pins, and an optional baud rate.
 - [ntp-sync job](jobs.reference.md#ntp-sync) — Network time synchronization job. It updates the SolarOS wall clock from NTP and also updates the hardware RTC when the board provides one.
-- [osc job](jobs.reference.md#osc) — OSC 1.0 IPv4 UDP adapter for incoming native-parameter writes, named scalar stream receive bindings, and outbound stream, event-stream or control bindings.
+- [osc job](jobs.reference.md#osc) — OSC 1.0 IPv4 UDP or TCP adapter for native parameter reads and writes, scalar stream commands, outbound stream, parameter and control bindings, discovery and runtime subscriptions.
+- [plumb job](jobs.reference.md#plumb) — Route files and URLs between applications. Start the optional job explicitly.
 - [pocsag job](jobs.reference.md#pocsag) — POCSAG pager receiver job. It configures a registered packet radio for a continuous POCSAG byte stream, frames successive 64-byte batches, filters pages to one receiver identity code (RIC), decodes alphanumeric or numeric payloads, and publishes completed messages to the universal inbox.
 - [pointer-arrows job](jobs.reference.md#pointer-arrows) — Consume one named pointer source and hold arrow keys while it moves:
 - [pppd job](jobs.reference.md#pppd) — PPP over any bidirectional SolarOS byte-stream port. A physical UART, USB CDC, or a virtual port carried by a packet-radio link can provide the bytes; the PPP negotiation mode and the interface's routing role are configured separately.
@@ -252,7 +254,7 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 
 - [Git version control](git.md) — Version small projects locally and synchronize Git repositories over SSH or anonymous HTTPS
 - [Network interfaces, routing, Wi-Fi, WireGuard, and APIs](network.md) — Connect, inspect, and communicate over installed network services
-- [Open Sound Control](osc.md) — Receive scalar stream commands, control live parameters and publish named OSC bindings over UDP
+- [Open Sound Control](osc.md) — Discover resources and bindings, control parameters, subscribe to live values and monitor OSC over UDP or TCP
 - [SSH identity keys](ssh_keys.md) — Inspect, share, generate, and remove the default SSH key pair
 
 ## Hardware and expansion
@@ -271,14 +273,13 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 - [ILI9488 SPI displays](ili9488.md) — Attach a 320x480 color TFT as a primary or auxiliary display
 - [Motor control](motor.md) — Control named motors with normalized drive commands
 - [Robot joints](robot.md) — Use the optional external robot library for calibrated servo and motor/encoder joints
-- [Robot models and transforms](robot-models.md) — Load URDF models, query transforms and run declared joint and differential-drive components
+- [Robot models and transforms](robot-models.md) — Load URDF models, query transforms and run declared servo, motor and differential-drive components
 - [SenseCAP Watcher](watcher.md) — Board devices, expansion connectors, and display console for Seeed Studio SenseCAP Watcher
 - [Servo outputs](servo.md) — Control calibrated positional servos with hardware PWM
 - [Source keymaps](input.keymap.md) — Inspect and customize registered input-source mappings
 - [SPD2010 QSPI display](spd2010.md) — Attach a 412x412 RGB565 display over a dedicated four-line SPI interface
 - [Time, battery, and environment APIs](time.sensors.md) — Read clocks, battery state, environment, and IMU measurements
 - [USB host](usb.host.md) — Select USB off/device/host mode and use input, serial adapters, or FAT storage
-- [Uxn application](app.uxn.md) — Run Varvara ROMs with the external uxn and uxncli foreground modules
 - [XPT2046 resistive touch](xpt2046.md) — Attach an SPI resistive touch controller to a named display
 
 ## Scripting APIs
@@ -333,11 +334,12 @@ This is the canonical documentation used by GitHub, the generated solar-os.eu we
 ## System services
 
 - [Cellular modem](sim7670.md) — Configure cellular profiles without modem-specific AT commands
-- [Device identity](identity.md) — Set the username and hostname shown in the shell and network services
+- [Device identity](identity.md) — Set the device username, hostname, and password for network jobs
 - [Foreground sessions and applications](sessions.apps.md) — Create shells and inspect resumable foreground applications
 - [MeshCore companion messaging](meshcore.md) — Secure MeshCore messaging over a local packet radio or BLE companion device
 - [Messaging, contacts, and credential security](messaging.md) — Manage contacts, conversations, trust, and saved credentials
 - [Native IRC](messaging.irc.md) — Connect IRC servers to unified Chat
+- [Plumb application routing](plumb.md) — Open files and URLs in the appropriate application
 - [Reticulum network stack](reticulum.md) — Connect to Reticulum over TCP or LoRa and exchange LXMF messages
 - [SolarOS Link](link.md) — Packet messaging and reliable virtual serial ports over packet radio or ESP-NOW
 

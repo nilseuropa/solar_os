@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "solar_os_osc.h"
+#include "solar_os_identity.h"
 #include "solar_os_native_network.h"
 #include "solar_os_parameters.h"
 #include "solar_os_stream.h"
@@ -12,6 +13,10 @@
 static uint64_t now_ms=100;
 uint64_t solar_os_time_uptime_ms(void) { return now_ms; }
 esp_err_t solar_os_time_get_utc_epoch_ms(uint64_t *time) { (void)time;return ESP_ERR_NOT_SUPPORTED; }
+void solar_os_identity_get_hostname(char *buffer, size_t len)
+{
+    snprintf(buffer, len, "%s", "test-node");
+}
 
 static float test_value;
 
@@ -255,6 +260,7 @@ static void test_bindings(void)
 }
 
 #include "osc_receive_test.inc"
+#include "osc_query_test.inc"
 
 int main(void)
 {
@@ -262,6 +268,7 @@ int main(void)
     test_encoding();
     test_bindings();
     test_receivers();
+    test_registry_queries();
     puts("osc tests passed");
     return 0;
 }

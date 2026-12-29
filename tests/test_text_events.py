@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,12 +14,13 @@ def run_c(source, name):
         Path(tmp, name + ".c").write_text(source)
         binary = Path(tmp, name)
         subprocess.run([
-            "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
             "-include", str(ROOT / "tests/host/compat.h"),
             "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src"),
             "-I", str(ROOT / "src/services"), "-idirafter", str(ROOT / "include"),
             str(Path(tmp, name + ".c")),
+            str(ROOT / "src/services/solar_os_utf8.c"),
             "-o", str(binary),
         ], check=True)
         subprocess.run([str(binary)], check=True)
@@ -323,6 +325,7 @@ int main(void)
 #include <string.h>
 #include "solar_os_native_application_events_abi.h"
 #include "solar_os_native_client_ui_utf8.h"
+#include "solar_os_utf8.h"
 
 typedef struct {
     char input[32];
@@ -347,6 +350,10 @@ static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx) { return &ctx->io;
 static size_t solar_os_shell_io_cols(solar_os_shell_io_t *io) { return io->cols; }
 static bool solar_os_shell_io_is_cursor_addressable(solar_os_shell_io_t *io)
 { return io->addressable; }
+static bool solar_os_tui_io_uses_unicode_cells(const solar_os_shell_io_t *io)
+{ return io->addressable; }
+static unsigned solar_os_tui_unicode_cell_width(uint32_t codepoint)
+{ return codepoint == 0x4e2dU ? 2 : 1; }
 static void solar_os_shell_io_redraw_line(solar_os_shell_io_t *io, size_t row, size_t col,
                                          const char *text, size_t len, size_t cursor_col)
 {
@@ -370,7 +377,7 @@ static void solar_os_shell_io_put_char(solar_os_shell_io_t *io, char ch)
 '''
         source += production_functions((ROOT / "src/apps/solar_os_shell.c").read_text(),
                                         ("shell_max_input_len", "shell_visible_input_cols",
-                                         "shell_can_redraw_input", "shell_dumb_backspace",
+                                         "shell_can_redraw_input", "shell_dumb_backspace", "shell_input_span_width",
                                          "shell_ensure_cursor_visible", "shell_render_input",
                                          "shell_move_cursor_left", "shell_move_cursor_right",
                                          "shell_insert_text", "shell_backspace",

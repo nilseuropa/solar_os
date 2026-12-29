@@ -73,7 +73,7 @@ typedef struct {
     bool suspended;
     bool render_pending;
     bool pointer_relative;
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char message[128];
 } sketch_state_t;
 
@@ -320,7 +320,7 @@ static esp_err_t sketch_load_image(const char *path, bool opened)
 
 static esp_err_t sketch_default_save_path(char *path, size_t path_len)
 {
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t err = solar_os_storage_default_path("Sketches", directory,
                                                    sizeof(directory));
     if (err != ESP_OK) {
@@ -350,7 +350,7 @@ static esp_err_t sketch_default_save_path(char *path, size_t path_len)
 
 static esp_err_t sketch_save(void)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (sketch.path[0] != '\0') {
         strlcpy(path, sketch.path, sizeof(path));
     } else {
@@ -359,21 +359,11 @@ static esp_err_t sketch_save(void)
             return err;
         }
     }
-    char temporary[SOLAR_OS_STORAGE_PATH_MAX];
-    char backup[SOLAR_OS_STORAGE_PATH_MAX];
-    esp_err_t err = solar_os_storage_sibling_path(path, ".tmp", temporary,
-                                                   sizeof(temporary));
-    if (err == ESP_OK) {
-        err = solar_os_storage_sibling_path(path, ".bak", backup,
-                                            sizeof(backup));
-    }
-    if (err != ESP_OK) {
-        return err;
-    }
-    FILE *file = fopen(temporary, "wb");
-    if (file == NULL) {
-        return ESP_FAIL;
-    }
+    char *temporary = NULL;
+    char *backup = NULL;
+    FILE *file = NULL;
+    esp_err_t err = solar_os_storage_stage_file(path, &temporary, &backup, &file);
+    if (err != ESP_OK) return err;
     err = solar_os_sketch_canvas_write_png(file, &sketch.canvas);
     if (err == ESP_OK) {
         err = solar_os_storage_sync_file(file);
@@ -381,11 +371,11 @@ static esp_err_t sketch_save(void)
     if (fclose(file) != 0 && err == ESP_OK) {
         err = ESP_FAIL;
     }
-    if (err == ESP_OK) {
-        err = solar_os_storage_replace_file(temporary, path, backup);
-    } else {
-        (void)solar_os_storage_remove(temporary);
-    }
+    if (err == ESP_OK) err = solar_os_storage_check_destination(path);
+    if (err == ESP_OK) err = solar_os_storage_replace_file(temporary, path, backup);
+    if (err != ESP_OK) (void)solar_os_storage_remove(temporary);
+    solar_os_memory_free(temporary);
+    solar_os_memory_free(backup);
     if (err == ESP_OK) {
         strlcpy(sketch.path, path, sizeof(sketch.path));
         sketch.dirty = false;
@@ -421,7 +411,7 @@ static void sketch_browser_open(sketch_modal_t modal)
     sketch.browser = NULL;
     esp_err_t err = solar_os_storage_browser_create(
         sketch_browser_filter, (void *)(uintptr_t)modal, &sketch.browser);
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (sketch.path[0] != '\0') {
         sketch_path_directory(sketch.path, directory, sizeof(directory));
     } else {
@@ -448,7 +438,7 @@ static void sketch_browser_activate(void)
     if (sketch.browser == NULL) {
         return;
     }
-    char selected[SOLAR_OS_STORAGE_PATH_MAX];
+    char selected[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     bool file_selected = false;
     const sketch_modal_t modal = sketch.modal;
     esp_err_t err = solar_os_storage_browser_activate(
@@ -698,8 +688,8 @@ static void sketch_render_browser(solar_os_gfx_t *gfx,
     const size_t cursor = solar_os_storage_browser_cursor(sketch.browser);
     const size_t first = sketch_browser_first(count, cursor, (size_t)rows);
     for (int row = 0; row < rows && first + (size_t)row < count; row++) {
-        solar_os_storage_browser_entry_t entry = {0};
-        if (!solar_os_storage_browser_entry(sketch.browser,
+        solar_os_storage_browser_item_t entry = {0};
+        if (!solar_os_storage_browser_item(sketch.browser,
                                              first + (size_t)row, &entry)) {
             continue;
         }
@@ -1340,7 +1330,7 @@ static esp_err_t sketch_start(solar_os_context_t *ctx)
         solar_os_context_finish(ctx, 2, "usage: sketch [file.png]");
         return ESP_OK;
     } else if (argc == 2) {
-        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
         esp_err_t err = solar_os_storage_resolve_path(
             solar_os_context_argv(ctx, 1), path, sizeof(path));
         if (err == ESP_OK) {

@@ -1,7 +1,56 @@
 # SolarOS Changelog
 
+## 5.x
+
+- **5.0.0** — 2026-12-27 — Added LilyGO T-Deck Max support with portrait
+  e-paper, keyboard shortcuts, touch, LoRa, GNSS, duplex audio and A7682E LTE
+  packet data. Added LilyGO T-HMI with resistive touch and Grove expansion,
+  and Seeed Studio XIAO Robot Board with two motor outputs, quadrature
+  encoders, four servo outputs and an IMU. Git and the C compiler (TinyCC)
+  are now installable native modules on standard full images, freeing
+  firmware space; custom builds can still include them. Python and Lua
+  remain part of the full profile where supported.
+
+  Reticulum/LXMF, MeshCore (radio and BLE companion), and Uxn/uxncli are
+  separately maintained, installable module packages. The package manager
+  supports signed bundles, dependency-aware upgrades with confirmation and
+  download progress, and provider setup through Messages. Conversations
+  can now be deleted from the Messages browser.
+
+  Added OSC over TCP alongside UDP, registry discovery, runtime subscriptions,
+  timestamped and composed stream records, and Python/Lua bindings. Robot
+  models expose commanded joints and URDF servo bindings for remote control
+  and telemetry. Plumb is an optional application-routing job with a
+  configurable Ctrl+P shortcut for opening files and URLs.
+
+  Added device identity passwords for Telnet and FTP jobs and removed
+  sensitive job arguments from shell history. Wi-Fi setup displays clearer
+  connection and repeater failures. Improved UTF-8 filenames, path handling,
+  and editing across applications and file transfers. Added the `tree` command
+  and column-based `ls`; failed copies preserve existing destination files.
+  Web opens local HTML files, ZIP extraction displays filenames, native
+  commands show output while running, and C builds have a longer timeout.
+
+  Updated the firmware and native module build toolchain to ESP-IDF 6.1.1
+  and GCC 15. Classic ESP32 profiles include BLE and Telnet again. Improved
+  TCP stream handling, peripheral reliability, and application stability.
+
 ## 4.x
 
+- **4.19.8** — 2026-12-18 — Added Synth harmony and arpeggiator, improved
+  preset selection, and enabled rotary navigation on Solar Synth and
+  SolarTerm LTE. Added Waveshare ESP32-S3-CAM V1.1 support, software JPEG
+  encoding for raw-only DVP sensors, and RGB565 capture on supported cameras.
+  Added CH32V003 GPIO expansion and support for codec amplifiers wired to
+  expander pins. Improved ILI9488 color updates and SSD1677 pulse refresh.
+  The ThinkNode M9 keypad gains app shortcuts and editing commands. Notes
+  accepts UTF-8 input and rejects files it cannot load in full. Writer keeps
+  cursor restoration and text clipping on UTF-8 character boundaries.
+  LiveScript supports touch input and lets apps opt into suspend and resume.
+  Package management stays available offline after a firmware update.
+  Playground removes superseded runtime copies after an app update. Fixed
+  crashes in some Playground C terminal apps and restored native terminal
+  access in port shells.
 - **4.19.7** — 2026-12-15 — Added Uxn for ESP32-S3 devices with PSRAM.
   Run Varvara 79K ROMs with keyboard and pointer input in `uxn`, open `.rom`
   files from Files, or run console ROMs with `uxncli`. Added Solar Synth board

@@ -78,6 +78,9 @@ typedef struct {
 } solar_os_messaging_provider_class_t;
 
 esp_err_t solar_os_messaging_init(void);
+/* Discover installed provider classes and restore their saved instances.
+ * Transport workers are started separately. Call before listing setup forms. */
+esp_err_t solar_os_messaging_discover(void);
 /* Newest matching messages, returned in chronological order. Offset counts
  * messages from the newest end of the conversation; memory use is caller-bounded. */
 esp_err_t solar_os_messaging_message_page(solar_os_conversation_id_t conversation,

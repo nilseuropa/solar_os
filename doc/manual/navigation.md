@@ -4,7 +4,7 @@ title = "Navigation and keys"
 section = "concept"
 summary = "Learn common shortcuts and built-in controls on compact targets"
 aliases = ["shortcuts"]
-keywords = "navigation keys keyboard shortcuts controls combinations escape enter alt ctrl shift pager t-lora-pager t-deck cl-32 odroid wheel trackball"
+keywords = "navigation keys keyboard shortcuts controls combinations escape enter alt ctrl shift pager t-lora-pager thinknode m9 compose t-deck cl-32 odroid wheel trackball"
 packages_any = []
 +++
 # Navigation and keys
@@ -118,6 +118,26 @@ one pressed wins. This override is not part of the shipped default;
 `input keymap keyboard0 reset` restores the standard Pager profile. See
 [source keymaps](input.keymap.md) for runtime and compiled override options.
 
+## Elecrow ThinkNode M9
+
+At an empty prompt on the built-in display, **Home** opens Launcher,
+**Messages** opens Chat, **Maps** opens Help, and **Pin** opens Contacts.
+In apps, Home closes the foreground app and Messages, Maps, and Pin act as
+F1, F2, and F3. Hold Pin for F4. Back sends Escape.
+
+Tap **Message**, then the key you want to compose. Each Ctrl shortcut takes a
+fresh press of Message.
+
+| After Message | Action |
+| --- | --- |
+| A / C / F / O / S / V / X / Y / Z | Send the corresponding Ctrl shortcut, such as Ctrl+S to save in an editor. |
+| Up / Down | Page Up / Page Down. |
+| Right | Tab. |
+| Backspace | Delete at the cursor. Hold Backspace to repeat. |
+
+See `stc8h-keyboard` in the [driver reference](expansion.reference.md#drivers-and-bindings) for
+the compose characters and other keypad mappings.
+
 ## LilyGO T-Deck Plus
 
 | Control | Action |
@@ -205,6 +225,39 @@ the display. Alt+B does not save changes across reboots. When the configured
 brightness is zero, toggling on uses 50%. The `setterm backlight` query shows
 the configured brightness, including while the light is toggled off.
 
+## LilyGO T-Deck Max
+
+| Control | Action |
+| --- | --- |
+| Alt+H / J / K / L | Left / Down / Up / Right. |
+| Keyboard Enter | Enter. |
+| Alt+C | Escape — back/cancel; exits apps that support Escape. |
+| Alt+Q | Close the foreground app. |
+| Mic key tap | Tab — complete a shell command or argument; tap twice to list matches. |
+| Sym + Mic | Type `0`. |
+| Sym + `$` (speaker icon) | Toggle audio mute. |
+| Shift+Alt+K / J | Page Up / Page Down. |
+| Alt+Mic | Next retained session on the focused display. |
+| Alt+Enter | Toggle full screen in shared text menus. |
+| Alt+S | Send Ctrl+S — save in editors. |
+| Hold Alt | Alt modifier. |
+| Hold Shift | Shift modifier. |
+| Hold Sym + another key | Type the symbol from the keyboard's symbol layer. |
+| Backspace | Delete the character before the cursor. |
+
+The side rocker sits on the charger chip, not on a processor input: a long
+press resets the board, and the firmware cannot read it. Wake from suspend or
+sleep uses the BOOT button on GPIO 0; the wake press is consumed until
+release. Wake from deep sleep starts a fresh boot.
+
+The keyboard has no Ctrl key. Word movement, clipboard paste, and the Ctrl
+shortcuts that other targets put on Ctrl are not available on the built-in
+keyboard; use a port terminal or an external keyboard for them. Session
+switching has a next gesture (Alt+Mic) but no previous gesture; cycle forward
+instead. The arrow chords consume Shift, so Shift+arrow text selection is not
+available. The chords reserve H, J, K, L, Q, C, and S from the Alt+letter
+verbs; apps avoid binding those letters there.
+
 ## Pi0cket CL-32
 
 | Control | Action |
@@ -260,6 +313,8 @@ T-Pager: wheel is Up/Down, press is Enter, Space+Enter is Escape, held Space
 selects symbols, and held Caps is Shift. Its default profile lacks Left,
 Right, Tab, and Ctrl. T-Deck Plus: trackball supplies arrows and Enter,
 Mic is Tab, Shift+Mic is Ctrl, Alt+C is Escape, and Alt+Q closes the app.
+T-Deck Max: Alt+H/J/K/L are the arrows, Mic is Tab, Sym+Mic is 0, Alt+C is
+Escape, Alt+Q closes the app, and Alt+Mic switches to the next session.
 Pi0cket CL-32: OK is Enter, Cancel is
 Escape, File is Alt, and Menu is Ctrl. ODROID-GO: D-pad supplies arrows,
 A is Enter, B is Space, SELECT is Escape, and MENU closes the app.

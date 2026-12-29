@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,7 +46,7 @@ void _lock_release_recursive(_lock_t *lock);
 """)
             binary = stage / "usb_storage"
             subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-D_GNU_SOURCE", "-pthread", "-fsanitize=address,undefined",
                 "-fno-omit-frame-pointer", "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(stage), "-I", str(ROOT / "tests/host/usb_storage_stubs"),

@@ -1,4 +1,5 @@
 #include "solar_os_shell_commands.h"
+#include "solar_os_shell_parse.h"
 #include "solar_os_shell_vocabulary.h"
 #include "solar_os_shell_common.h"
 
@@ -1360,6 +1361,17 @@ void solar_os_shell_cmd_identity(solar_os_context_t *ctx, int argc, char **argv)
         solar_os_identity_get(&identity);
         solar_os_shell_io_printf(term, "User: %s\n", identity.user);
         solar_os_shell_io_printf(term, "Hostname: %s\n", identity.hostname);
+        bool configured;
+        const esp_err_t error = solar_os_identity_password_status(&configured);
+        solar_os_shell_io_printf(term, "Password: %s\n", error != ESP_OK ? "unavailable" :
+                                 configured ? "set" : "not set");
+        return;
+    }
+
+    if (argc == 3 && strcmp(argv[1], "password") == 0 && strcmp(argv[2], "clear") == 0) {
+        const esp_err_t error = solar_os_identity_clear_password();
+        if (error == ESP_OK) solar_os_shell_io_writeln(term, "Identity password cleared");
+        else solar_os_shell_io_printf(term, "Identity password clear failed: %s\n", solar_os_shell_error_text(error));
         return;
     }
 
@@ -1402,6 +1414,8 @@ void solar_os_shell_cmd_identity(solar_os_context_t *ctx, int argc, char **argv)
     solar_os_shell_io_writeln(term, "  identity [status]");
     solar_os_shell_io_writeln(term, "  identity user <name>");
     solar_os_shell_io_writeln(term, "  identity hostname <name>");
+    solar_os_shell_io_writeln(term, "  identity password");
+    solar_os_shell_io_writeln(term, "  identity password clear");
 }
 
 static void job_print_usage(solar_os_shell_io_t *term)
@@ -1635,6 +1649,28 @@ static bool job_print_start_port_error(solar_os_shell_io_t *term,
     return false;
 }
 
+/* A line recalled from history must not start the job with the mask as its
+ * secret. Kept out of line so its buffer is gone before the job starts. */
+static bool __attribute__((noinline)) job_print_masked_secret(solar_os_shell_io_t *term,
+                                                              int argc,
+                                                              char **argv)
+{
+    char options[SOLAR_OS_NATIVE_JOB_SECRET_OPTIONS_MAX];
+    if (!solar_os_jobs_get_secret_options(argv[2], options, sizeof(options))) {
+        return false;
+    }
+    const char *masked = solar_os_shell_masked_secret(argc - 3, (const char *const *)&argv[3], options);
+    if (masked == NULL) {
+        return false;
+    }
+    solar_os_shell_io_printf(term,
+                             "job start: type the value of %.*s again; history only keeps "
+                             SOLAR_OS_SHELL_SECRET_MASK "\n",
+                             (int)strcspn(masked, "="),
+                             masked);
+    return true;
+}
+
 void solar_os_shell_cmd_jobs(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
@@ -1753,6 +1789,10 @@ void solar_os_shell_cmd_job(solar_os_context_t *ctx, int argc, char **argv)
                                          "session create failed: %s\n",
                                          solar_os_shell_error_text(err));
             }
+            return;
+        }
+
+        if (job_print_masked_secret(term, argc, argv)) {
             return;
         }
 
@@ -2832,6 +2872,9 @@ static void stream_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "usage:");
     solar_os_shell_io_writeln(term, "  stream list");
     solar_os_shell_io_writeln(term, "  stream status <id>");
+    solar_os_shell_io_writeln(term, "  stream compose <id> <field>=<scalar-stream> ...");
+    solar_os_shell_io_writeln(term, "  stream uncompose <id>");
+    solar_os_shell_io_writeln(term, "  stream schema <id>");
 #if SOLAR_OS_PACKAGE_SERVICE_BLE_STREAM
     solar_os_shell_io_writeln(term, "  stream ble listen <name>");
     solar_os_shell_io_writeln(term, "  stream ble connect <name> <address> <public|random|rpa_public|rpa_random>");
@@ -2868,6 +2911,31 @@ static void stream_print_list(solar_os_shell_io_t *term)
 void solar_os_shell_cmd_stream(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *term = terminal(ctx);
+    if(argc>=4 && !strcmp(argv[1],"compose")) {
+        const char *fields[SOLAR_OS_STREAM_RECORD_FIELDS_MAX],*sources[SOLAR_OS_STREAM_RECORD_FIELDS_MAX];
+        char names[SOLAR_OS_STREAM_RECORD_FIELDS_MAX][SOLAR_OS_STREAM_RECORD_FIELD_NAME_MAX];
+        size_t count=argc-3;esp_err_t err=ESP_ERR_INVALID_ARG;
+        if(count<=SOLAR_OS_STREAM_RECORD_FIELDS_MAX) {
+            err=ESP_OK;
+            for(unsigned i=0;i<count;++i) {
+                char *equals=strchr(argv[i+3],'=');size_t len=equals?(size_t)(equals-argv[i+3]):0;
+                if(!len || len>=sizeof(names[i]) || !equals[1]) {err=ESP_ERR_INVALID_ARG;break;}
+                memcpy(names[i],argv[i+3],len);names[i][len]=0;fields[i]=names[i];sources[i]=equals+1;
+            }
+            if(err==ESP_OK)err=solar_os_stream_compose(argv[2],count,fields,sources);
+        }
+        solar_os_shell_io_printf(term,"stream compose %s: %s\n",argv[2],err==ESP_OK?"created":solar_os_shell_error_text(err));return;
+    }
+    if(argc==3 && !strcmp(argv[1],"uncompose")) {
+        esp_err_t err=solar_os_stream_uncompose(argv[2]);
+        solar_os_shell_io_printf(term,"stream uncompose %s: %s\n",argv[2],err==ESP_OK?"removed":solar_os_shell_error_text(err));return;
+    }
+    if(argc==3 && !strcmp(argv[1],"schema")) {
+        solar_os_stream_record_schema_t schema;esp_err_t err=solar_os_stream_record_schema(argv[2],&schema);
+        if(err!=ESP_OK)solar_os_shell_io_printf(term,"stream schema: %s\n",solar_os_shell_error_text(err));
+        else for(unsigned i=0;i<schema.count;++i)solar_os_shell_io_printf(term,"%u %s %c %s\n",i,schema.fields[i].name,schema.fields[i].type,schema.fields[i].unit);
+        return;
+    }
     if(argc>=2 && !strcmp(argv[1],"echo")) {
         solar_os_shell_cmd_stream_echo(ctx,argc,argv);return;
     }

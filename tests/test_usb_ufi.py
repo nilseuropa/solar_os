@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,7 +13,7 @@ class UsbUfiTest(unittest.TestCase):
     def test_cbi_protocol_and_media_lifecycle(self):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "ufi"
-            subprocess.run(["cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                             "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/drivers"),
                             str(ROOT / "src/drivers/usb_ufi.c"), str(ROOT / "tests/host/usb_ufi_test.c"),
@@ -50,7 +51,7 @@ class UsbUfiTest(unittest.TestCase):
             (stage / "msc_wait.inc").write_text(production_functions(generated,
                 ("wait_for_transfer_done",)).replace("wait_for_transfer_done(", "test_wait_for_transfer_done("))
             binary = stage / "transfers"
-            subprocess.run(["cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                             "-I", str(stage), "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/drivers"),
                             str(ROOT / "tests/host/usb_msc_transfer_test.c"), "-o", str(binary)], check=True)

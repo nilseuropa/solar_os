@@ -15,7 +15,7 @@ covers the C API and the byte layouts that the code fixes.
 | --- | --- |
 | `sc2_common.h` | error codes, `sc2_rng_t`, `sc2_part_t`, big-endian helpers, constant-time compare, CRC-32 |
 | `sc2_hash.h` | SHA-256, HMAC-SHA-256 and HKDF (RFC 5869). Portable by default. `SC2_USE_PSA=1` uses PSA Crypto, and `SC2_USE_MBEDTLS=1` uses the legacy Mbed TLS backend. HKDF uses the selected HMAC backend. |
-| `sc2_crypto.h` | strict Ed25519 over the orlp sources (`src/vendor/meshcore/ed25519`), X25519 with all-zero rejection and XChaCha20-Poly1305 over the WireGuard refc code (`components/wireguard_lwip`) |
+| `sc2_crypto.h` | strict Ed25519 over the orlp sources (`src/vendor/ed25519`), X25519 with all-zero rejection and XChaCha20-Poly1305 over the WireGuard refc code (`components/wireguard_lwip`) |
 | `sc2_codec.h` | strict base64 (standard alphabet, padding, zero trailing bits), hex, padding buckets 256/512/1024/2048/4096/8192 (`0x80` then zeros, minimal bucket enforced) |
 | `sc2_identity.h` | IK (Ed25519), DK (X25519, signed by IK), SPK, OPK, device ID, relay `auth` signature |
 | `sc2_x3dh.h` | prekey bundles, X3DH initiate/respond |

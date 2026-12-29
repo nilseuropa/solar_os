@@ -292,6 +292,14 @@ int main(void)
     assert(solar_os_stream_open("sensor0","competitor",&second)==ESP_ERR_INVALID_STATE);
     assert(solar_os_stream_observe_scalar_sample("sensor0",NULL,&snapshot)==ESP_OK);
     assert(snapshot.value==scalar_value && snapshot.uptime_ms==1000);
+    const char *names[]={"value","copy"},*sources[]={"sensor0","sensor0"};
+    assert(solar_os_stream_compose("test.record",2,names,sources)==ESP_OK);
+    solar_os_stream_record_schema_t schema;solar_os_stream_record_t record;
+    assert(solar_os_stream_record_schema("test.record",&schema)==ESP_OK && schema.count==2);
+    assert(!strcmp(schema.fields[0].name,"value") && schema.fields[0].type=='f');
+    assert(solar_os_stream_read_record("test.record",NULL,&record)==ESP_OK && record.valid==3);
+    assert(record.values[0].real==scalar_value && record.values[1].real==scalar_value);
+    assert(solar_os_stream_uncompose("test.record")==ESP_OK);
     assert(solar_os_stream_get_info("sensor0",&info)==ESP_OK && info.active_handles==1 && !strcmp(info.owner,"plain-reader"));
     assert(solar_os_stream_read_scalar(&first,NULL,&value)==ESP_OK && value==scalar_value);
     assert(solar_os_stream_close_ex(&first)==ESP_OK);

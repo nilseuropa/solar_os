@@ -144,8 +144,8 @@ esp_err_t solar_os_storage_resolve_path(const char *arg,char *out,size_t size) {
     const char *p=!strcmp(arg,".")?directory:arg;if (strlen(p)>=size) return ESP_ERR_INVALID_SIZE;strcpy(out,p);return ESP_OK;
 }
 void solar_os_storage_notify_changed(void) {}
-int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->argc; }
-const char *solar_os_context_argv(const solar_os_context_t *ctx,int i) { return ctx->argv[i]; }
+int solar_os_context_argc(const solar_os_context_t *ctx) { return ctx->launch_arguments.argc; }
+const char *solar_os_context_argv(const solar_os_context_t *ctx,int i) { return solar_os_arguments_get(&ctx->launch_arguments, i); }
 solar_os_gfx_t *solar_os_context_gfx(solar_os_context_t *ctx) { return ctx->gfx; }
 void solar_os_context_set_graphics_active(solar_os_context_t *ctx,bool active) { (void)ctx;(void)active; }
 void solar_os_context_finish(solar_os_context_t *ctx,int code,const char *message) { (void)ctx;(void)code;(void)message;finishes++; }
@@ -218,7 +218,8 @@ static char candidates[32][64];static unsigned candidate_count;
 static void emit(const char *text,void *user) { (void)user;assert(candidate_count<32);strcpy(candidates[candidate_count++],text); }
 static bool offered(const char *name) { for(unsigned i=0;i<candidate_count;i++) if(!strcmp(candidates[i],name)) return true;return false; }
 static void set_args(solar_os_context_t *ctx,int argc,const char **argv) {
-    ctx->argc=argc;for(int i=0;i<argc;i++) strlcpy(ctx->argv[i],argv[i],sizeof(ctx->argv[i]));
+    assert(solar_os_arguments_set(&ctx->launch_arguments, argc, argv, NULL,
+        SOLAR_OS_MEMORY_EXTERNAL_PREFERRED) == ESP_OK);
 }
 static void check_capture(solar_os_context_t *ctx,uint8_t shutter) {
     uint8_t expected[8],saved[8];memcpy(expected,photo.current->jpeg,8);

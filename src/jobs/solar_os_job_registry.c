@@ -3,6 +3,9 @@
 #include <stddef.h>
 
 #include "solar_os_config.h"
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+#include "solar_os_plumb_service.h"
+#endif
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
 #include "solar_os_model_upload_job.h"
 #endif
@@ -75,15 +78,6 @@
 #if SOLAR_OS_PACKAGE_JOB_MIDI
 #include "solar_os_midi_job.h"
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
-#include "solar_os_meshcore_job.h"
-#endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE_BLE
-#include "solar_os_meshcore_ble_job.h"
-#endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-#include "solar_os_reticulum_job.h"
-#endif
 #if SOLAR_OS_PACKAGE_JOB_NTP_SYNC
 #include "solar_os_ntp_sync_job.h"
 #endif
@@ -116,6 +110,9 @@
 #endif
 
 static const solar_os_job_registry_entry_t registered_jobs[] = {
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    {"plumb", "route files and URLs between apps", &solar_os_plumb_job},
+#endif
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
     {"model-upload", "program models through a processor provider", &solar_os_model_upload_job},
 #endif
@@ -188,20 +185,11 @@ static const solar_os_job_registry_entry_t registered_jobs[] = {
 #if SOLAR_OS_PACKAGE_JOB_MIDI
     {"midi", "bidirectional MIDI transport", &solar_os_midi_job},
 #endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE
-    {"meshcore", "MeshCore secure radio messaging", &solar_os_meshcore_job},
-#endif
-#if SOLAR_OS_PACKAGE_JOB_MESHCORE_BLE
-    {"meshcore-ble", "MeshCore companion over BLE", &solar_os_meshcore_ble_job},
-#endif
-#if SOLAR_OS_PACKAGE_JOB_RETICULUM
-    {"reticulum", "Reticulum network stack over TCP and LoRa", &solar_os_reticulum_job},
-#endif
 #if SOLAR_OS_PACKAGE_JOB_NTP_SYNC
     {"ntp-sync", "periodic RTC NTP sync", &solar_os_ntp_sync_job},
 #endif
 #if SOLAR_OS_PACKAGE_JOB_OSC
-    {"osc", "OSC parameter control and outbound bindings", &solar_os_osc_job},
+    {"osc", "OSC control, stream bindings and registry queries", &solar_os_osc_job},
 #endif
 #if SOLAR_OS_PACKAGE_JOB_POCSAG
     {"pocsag", "POCSAG pager receiver", &solar_os_pocsag_job},

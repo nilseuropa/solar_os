@@ -100,7 +100,7 @@ typedef struct {
     uint8_t input_gain_valid;
     uint8_t reserved[3];
     char input_id[SOLAR_OS_STREAM_ID_MAX];
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
 } recorder_settings_store_t;
 
 typedef struct {
@@ -153,9 +153,9 @@ typedef struct {
     const solar_os_native_ui_api_v1_t *ui_api;
     const solar_os_native_media_widgets_api_v1_t *media_ui;
     const solar_os_native_parameters_api_v1_t *parameters;
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char preferred_input_id[SOLAR_OS_STREAM_ID_MAX];
-    char active_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char active_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char active_output_id[SOLAR_OS_AUDIO_DEVICE_ID_MAX];
     uint32_t active_output_capabilities;
     char message[96];
@@ -199,7 +199,7 @@ static bool recorder_sample_rate_valid(uint32_t sample_rate)
 static esp_err_t recorder_settings_path(bool create_directory,
                                         char *path, size_t path_len)
 {
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t err = solar_os_storage_default_path(
         RECORDER_SETTINGS_DIR, directory, sizeof(directory));
     if (err != ESP_OK) {
@@ -228,7 +228,7 @@ static bool recorder_settings_directory_valid(const char *directory)
 
 static bool recorder_load_settings(void)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (recorder_settings_path(false, path, sizeof(path)) != ESP_OK) {
         return false;
     }
@@ -236,18 +236,20 @@ static bool recorder_load_settings(void)
     if (file == NULL) {
         return false;
     }
-    recorder_settings_store_t store;
-    const bool valid = fread(&store, sizeof(store), 1U, file) == 1U &&
+    recorder_settings_store_t store = {0};
+    const size_t legacy_size = offsetof(recorder_settings_store_t, directory) + SOLAR_OS_STORAGE_PATH_MAX;
+    const size_t bytes = fread(&store, 1U, sizeof(store), file);
+    const bool valid = (bytes == sizeof(store) || bytes == legacy_size) && !ferror(file) &&
         store.magic == RECORDER_SETTINGS_MAGIC &&
         store.version == RECORDER_SETTINGS_VERSION &&
-        store.size == (uint16_t)sizeof(store) &&
+        store.size == bytes &&
         recorder_sample_rate_valid(store.sample_rate) &&
         (store.channels == 1U || store.channels == 2U) &&
         (store.bits_per_sample == 8U || store.bits_per_sample == 16U) &&
         store.volume <= 100U &&
         store.visualizer < RECORDER_VISUALIZER_COUNT &&
         memchr(store.input_id, '\0', sizeof(store.input_id)) != NULL &&
-        memchr(store.directory, '\0', sizeof(store.directory)) != NULL;
+        memchr(store.directory, '\0', bytes - offsetof(recorder_settings_store_t, directory)) != NULL;
     fclose(file);
     if (!valid) {
         SOLAR_OS_LOGW(TAG, "settings ignored: invalid %s", path);
@@ -272,7 +274,7 @@ static bool recorder_load_settings(void)
 
 static esp_err_t recorder_save_settings(void)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t err = recorder_settings_path(true, path, sizeof(path));
     if (err != ESP_OK) {
         return err;
@@ -787,7 +789,7 @@ static esp_err_t recorder_start_worker(recorder_work_t work,
 
 static void recorder_start_recording(void)
 {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const esp_err_t err = recorder_build_recording_path(path, sizeof(path));
     if (err != ESP_OK) {
         recorder_set_message("Cannot create recording name");
@@ -1004,7 +1006,7 @@ static void recorder_open_browser(recorder_browser_mode_t mode)
 
 static void recorder_activate_browser(void)
 {
-    char selected[SOLAR_OS_STORAGE_PATH_MAX];
+    char selected[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     bool file_selected = false;
     const esp_err_t err = solar_os_storage_browser_activate(
         recorder.browser, selected, sizeof(selected), &file_selected);
@@ -1025,7 +1027,7 @@ static void recorder_select_browser_directory(void)
     if (recorder.browser_mode != RECORDER_BROWSER_DIRECTORY) {
         return;
     }
-    char selected[SOLAR_OS_STORAGE_PATH_MAX];
+    char selected[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     if (solar_os_storage_browser_select_directory(
             recorder.browser, selected, sizeof(selected)) == ESP_OK) {
         strlcpy(recorder.directory, selected, sizeof(recorder.directory));
@@ -1132,8 +1134,8 @@ static void recorder_render_browser_tui(size_t rows, size_t cols)
     for (size_t row = 0U; row < list_rows; row++) {
         const size_t index = recorder.browser_top + row;
         if (index >= count) break;
-        solar_os_storage_browser_entry_t entry;
-        if (!solar_os_storage_browser_entry(recorder.browser, index, &entry)) continue;
+        solar_os_storage_browser_item_t entry;
+        if (!solar_os_storage_browser_item(recorder.browser, index, &entry)) continue;
         char line[192];
         snprintf(line, sizeof(line), "%s%s",
                  entry.is_directory ? "[DIR] " : "      ", entry.name);
@@ -1342,8 +1344,8 @@ static void recorder_render_browser_graphics(solar_os_gfx_t *gfx,
     for (size_t row = 0U; row < visible; row++) {
         const size_t index = recorder.browser_top + row;
         if (index >= count) break;
-        solar_os_storage_browser_entry_t entry;
-        if (!solar_os_storage_browser_entry(recorder.browser, index, &entry)) continue;
+        solar_os_storage_browser_item_t entry;
+        if (!solar_os_storage_browser_item(recorder.browser, index, &entry)) continue;
         const int y = list_y + (int)row * list.row_height;
         char label[192];
         snprintf(label, sizeof(label), "%s%s",
@@ -1531,7 +1533,7 @@ static esp_err_t recorder_set_initial_path(const char *argument)
     if (argument == NULL || argument[0] == '\0') {
         return ESP_OK;
     }
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     esp_err_t err = solar_os_storage_resolve_path(argument, path, sizeof(path));
     if (err != ESP_OK) return err;
     char *slash = strrchr(path, '/');
@@ -1729,9 +1731,9 @@ static bool recorder_event(solar_os_context_t *ctx,
             if (recorder_handle_filename_text(event->data.text)) recorder_render(ctx);
             return true;
         }
-        if ((unsigned char)event->data.text[0] < 0x20U ||
-            (unsigned char)event->data.text[0] >= 0x7fU || event->data.text[1]) return false;
-        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = event->data.text[0]};
+        uint8_t key;
+        if (!solar_os_tui_event_key(event, &key)) return false;
+        shortcut = (solar_os_event_t){.type = SOLAR_OS_EVENT_CHAR, .data.ch = (char)key};
         event = &shortcut;
     }
     if (event->type == SOLAR_OS_EVENT_RESUME) {

@@ -52,7 +52,7 @@ typedef struct {
 } epub_container_t;
 
 struct solar_os_epub_book {
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     epub_package_t package;
 };
 
@@ -394,7 +394,7 @@ static esp_err_t epub_load_image_spine_item(const char *archive_path,
         return ESP_ERR_INVALID_SIZE;
     }
 
-    char doc_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char doc_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const int written = snprintf(doc_path, sizeof(doc_path), "%s|%s", archive_path, entry);
     if (written < 0 || (size_t)written >= sizeof(doc_path)) {
         return ESP_ERR_INVALID_SIZE;
@@ -439,7 +439,7 @@ static esp_err_t epub_load_spine_item(const char *archive_path,
         return ret;
     }
 
-    char doc_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char doc_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const int written = snprintf(doc_path, sizeof(doc_path), "%s|%s", archive_path, entry);
     if (written < 0 || (size_t)written >= sizeof(doc_path)) {
         ret = ESP_ERR_INVALID_SIZE;
@@ -541,7 +541,7 @@ esp_err_t solar_os_epub_asset_read(void *user,
     *out_data = NULL;
     *out_len = 0;
 
-    char archive[SOLAR_OS_STORAGE_PATH_MAX];
+    char archive[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char base_entry[EPUB_ENTRY_MAX] = "";
     const char *pipe = strchr(document_path, '|');
     if (pipe != NULL) {

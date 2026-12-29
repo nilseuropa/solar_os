@@ -368,6 +368,17 @@ provider = "fs"
 table = "fs_api"
 
 [[service]]
+id = "plumb"
+name = "plumb"
+abi = 1
+header = "solar_os_native_plumb_abi.h"
+type = "solar_os_native_plumb_api_v1_t"
+scoped = false
+provider = "plumb"
+table = "plumb_api"
+gate = "SOLAR_OS_PACKAGE_JOB_PLUMB"
+
+[[service]]
 id = "volumes"
 name = "storage.volumes"
 abi = 1
@@ -380,6 +391,40 @@ table = "volumes_api"
 [[provider]]
 parent = "root"
 getter = "solar_os_native_fs_get_service"
+
+[[service]]
+id = "file_io"
+name = "fs.io"
+abi = 1
+header = "solar_os_native_file_io_abi.h"
+type = "solar_os_native_file_io_api_v1_t"
+scoped = false
+provider = "file_io"
+table = "file_io_api"
+
+[[provider]]
+parent = "root"
+getter = "solar_os_native_file_io_get_service"
+header = "solar_os_native_file_io.h"
+
+[[provider]]
+parent = "root"
+getter = "solar_os_native_plumb_get_service"
+gate = "SOLAR_OS_PACKAGE_JOB_PLUMB"
+
+[[service]]
+id = "saved_config"
+name = "settings.blob"
+abi = 1
+header = "solar_os_native_saved_config_abi.h"
+type = "solar_os_native_saved_config_api_v1_t"
+scoped = false
+provider = "saved_config"
+table = "saved_config_api"
+
+[[provider]]
+parent = "root"
+getter = "solar_os_native_saved_config_get_service"
 
 [[service]]
 id = "osc"
@@ -2137,6 +2182,17 @@ scoped = false
 provider = "meshcore"
 table = "meshcore_ble_api"
 gate = "SOLAR_OS_PACKAGE_SERVICE_MESHCORE_BLE"
+
+[[service]]
+id = "meshcore_host"
+name = "meshcore.host"
+abi = 1
+header = "solar_os_native_meshcore_abi.h"
+type = "solar_os_native_meshcore_host_api_v1_t"
+scoped = false
+provider = "meshcore"
+table = "meshcore_host_api"
+gate = "SOLAR_OS_PACKAGE_SERVICE_MESHCORE_COMMON"
 
 [[provider]]
 parent = "root"

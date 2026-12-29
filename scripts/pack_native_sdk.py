@@ -22,7 +22,7 @@ def safe_path(name):
 def load_headers(manifest, source_root=None):
     manifest=Path(manifest).resolve()
     source_root=Path(source_root).resolve() if source_root else manifest.parent
-    meta=tomllib.loads(manifest.read_text())
+    meta=tomllib.loads(manifest.read_text(encoding='utf-8'))
     declarations=meta.get('sdk',{}).get('headers',{})
     if meta.get('type')!='library' or not isinstance(declarations,dict) or not 1<=len(declarations)<=32:
         raise ValueError('SDK requires a library with 1..32 [sdk.headers] entries')

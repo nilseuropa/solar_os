@@ -199,9 +199,17 @@ static esp_err_t solar_os_download_file(const solar_os_http_request_options_t *r
     char actual[65]; hash(payloads[i], actual);
     assert(size == maximum && size == strlen(payloads[i]) && !strcmp(actual, sha256));
     esp_err_t err = solar_os_storage_write_file(path, payloads[i], size, false);
-    if (progress) progress(size, size, user);
+    if (progress) {
+        progress(0, size, user);
+        progress(size, size, user);
+    }
     return err;
 }
+static esp_err_t module_install_bundle(solar_os_module_catalog_t *catalog, size_t root,
+    const uint8_t *order, const bool *reuse, size_t count,
+    const solar_os_module_install_options_t *options, solar_os_module_install_result_t *result,
+    char *detail, size_t detail_len);
+#include "solar_os_module_bundle_remove.inc"
 /* INSTALL */
 /* UPGRADE */
 
@@ -259,15 +267,15 @@ static void install_old(const solar_os_module_package_t *current, const char *ve
     assert(solar_os_storage_sibling_path(active_path, ".tmp", staged, sizeof(staged)) == ESP_OK);
     assert(solar_os_storage_sibling_path(active_path, ".bak", backup, sizeof(backup)) == ESP_OK);
     assert(solar_os_storage_write_file(staged, body, strlen(body), false) == ESP_OK);
-    assert(module_publish_install(&old, staged, active_path, backup, false) == ESP_OK);
+    assert(module_publish_install(&old, staged, active_path, backup, false, NULL) == ESP_OK);
 }
 static void expect_file(const char *path, const char *body)
 { char data[1024]; size_t n; assert(solar_os_storage_read_file(path, data, sizeof(data), &n) == ESP_OK); assert(n == strlen(body) && !memcmp(data, body, n)); }
 static solar_os_module_upgrade_plan_t *plan_for(const char *id)
-{ unsigned before = downloads; solar_os_module_upgrade_plan_t *plan = NULL; assert(solar_os_module_upgrade_plan(id, NULL, &plan, detail, sizeof(detail)) == ESP_OK); assert(plan && !fetches && downloads == before); return plan; }
+{ unsigned before = downloads, before_fetch = fetches; solar_os_module_upgrade_plan_t *plan = NULL; assert(solar_os_module_upgrade_plan(id, NULL, &plan, detail, sizeof(detail)) == ESP_OK); assert(plan && fetches == before_fetch && downloads == before); return plan; }
 static bool cancel(void *user) { (void)user; return cancel_requested; }
 static void cancel_after_download(uint32_t bytes, uint32_t total, void *user)
-{ (void)bytes; (void)total; (void)user; cancel_requested = true; }
+{ (void)user; if (bytes == total) cancel_requested = true; }
 
 static void test_versions_and_receipts(void)
 {
@@ -321,15 +329,31 @@ static void expect_old_pair(void)
     assert(solar_os_module_package_receipt(SOLAR_OS_MODULE_TYPE_LIBRARY, "engine", &receipt) == ESP_OK && !strcmp(receipt.version, "1.0.0"));
     assert(access("modules/apps/demo.elf.tmp", F_OK) && access("modules/libraries/engine.elf.json.tmp", F_OK));
 }
+static void check_pair_progress(uint32_t bytes, uint32_t total, void *user)
+{
+    unsigned *events = user;
+    assert(*events < 4U);
+    const unsigned index = *events / 2U;
+    const uint32_t size = published.packages[1U - index].artifact_size;
+    const bool downloaded = *events % 2U != 0U;
+    assert(downloads == index + downloaded);
+    assert(total == size && bytes == (downloaded ? size : 0U));
+    ++*events;
+}
 static void test_dependency_transactions(void)
 {
     setup_pair(); solar_os_module_upgrade_plan_t *plan = plan_for("demo");
     assert(plan->count == 2 && plan->entries[0].package_index == 1 && plan->entries[1].package_index == 0);
     solar_os_module_upgrade_plan_t *other = NULL;
     assert(solar_os_module_upgrade_plan(NULL, NULL, &other, detail, sizeof(detail)) == ESP_ERR_INVALID_STATE && !other);
+    unsigned events = 0;
+    const solar_os_module_install_options_t progress = {.progress = check_pair_progress, .user = &events};
     active[1] = true; size_t done;
-    assert(solar_os_module_upgrade_apply(plan, NULL, &done, detail, sizeof(detail)) == ESP_ERR_INVALID_STATE && !downloads);
-    active[1] = false; assert(solar_os_module_upgrade_apply(plan, NULL, &done, detail, sizeof(detail)) == ESP_OK && done == 2);
+    assert(solar_os_module_upgrade_apply(plan, &progress, &done, detail, sizeof(detail)) == ESP_ERR_INVALID_STATE);
+    assert(!downloads && !events);
+    active[1] = false;
+    assert(solar_os_module_upgrade_apply(plan, &progress, &done, detail, sizeof(detail)) == ESP_OK && done == 2);
+    assert(events == 4);
     assert(downloads == 2 && validations == 2); solar_os_module_upgrade_plan_free(plan);
     expect_file("modules/apps/demo.elf", "new demo"); expect_file("modules/libraries/engine.elf", "new library");
     for (unsigned failure = 1; failure <= 8; ++failure) {
@@ -632,12 +656,57 @@ static void test_driver_install_and_remove(void)
     assert(!active[0] && access(path, F_OK) != 0 && !allocations);
 }
 
+static void test_bundle_install_and_upgrade(void)
+{
+    reset();
+    package(0, "demo", SOLAR_OS_MODULE_TYPE_APP, "1.0.0", "shell command");
+    solar_os_module_package_t *job = package(1, "demo-worker", SOLAR_OS_MODULE_TYPE_JOB, "1.0.0", "background job");
+    package(2, "demo-engine", SOLAR_OS_MODULE_TYPE_LIBRARY, "1.0.0", "shared engine");
+    dependency(job, "demo-engine", "1.0.0");
+    published.bundle_owner[1] = 1;
+    const char *app_path = "modules/apps/demo.elf";
+    const char *job_path = "modules/jobs/demo-worker.elf";
+    const char *library_path = "modules/libraries/demo-engine.elf";
+    fail_download = 3;
+    assert(solar_os_module_package_install("demo", NULL, NULL, detail, sizeof(detail)) == ESP_FAIL);
+    assert(access(app_path, F_OK) && access(job_path, F_OK) && access(library_path, F_OK));
+    fail_download = 0;
+    solar_os_module_install_result_t result;
+    assert(solar_os_module_package_install("demo-worker", NULL, &result, detail, sizeof(detail)) == ESP_OK);
+    assert(!strcmp(result.id, "demo") && !strcmp(result.path, app_path));
+    assert(active[1] && !active[2]);
+    expect_file(app_path, "shell command"); expect_file(job_path, "background job");
+    expect_file(library_path, "shared engine");
+    solar_os_module_receipt_t receipt;
+    char owner[SOLAR_OS_MODULE_PACKAGE_ID_MAX];
+    assert(module_receipt_read(job->type, job->id, &receipt, owner) == ESP_OK && !strcmp(owner, "demo"));
+    active[1] = false;
+    package(0, "demo", SOLAR_OS_MODULE_TYPE_APP, "1.1.0", "updated command");
+    job = package(1, "demo-worker", SOLAR_OS_MODULE_TYPE_JOB, "1.1.0", "updated job");
+    dependency(job, "demo-engine", "1.0.0");
+    solar_os_module_upgrade_plan_t *plan = plan_for("demo-worker");
+    assert(plan->count == 2 && plan->entries[0].package_index == 1 && plan->entries[1].package_index == 0);
+    assert(solar_os_module_upgrade_apply(plan, NULL, NULL, detail, sizeof(detail)) == ESP_OK);
+    solar_os_module_upgrade_plan_free(plan);
+    expect_file(app_path, "updated command"); expect_file(job_path, "updated job");
+    assert(module_receipt_read(job->type, job->id, &receipt, owner) == ESP_OK && !strcmp(owner, "demo"));
+    assert(solar_os_module_package_remove("demo-worker", detail, sizeof(detail)) == ESP_ERR_INVALID_STATE);
+    assert(strstr(detail, "remove bundle demo") && active[1]);
+    fail_rename = rename_calls + 3;
+    assert(solar_os_module_package_remove("demo", detail, sizeof(detail)) == ESP_FAIL);
+    assert(active[1]);
+    expect_file(app_path, "updated command"); expect_file(job_path, "updated job");
+    assert(solar_os_module_package_remove("demo", detail, sizeof(detail)) == ESP_OK);
+    assert(!active[1] && access(app_path, F_OK) && access(job_path, F_OK));
+    expect_file(library_path, "shared engine");
+}
+
 int main(void)
 {
     test_versions_and_receipts(); test_dependency_transactions(); test_consumers_and_legacy();
     test_compiled_components();
     test_plan_allocation_failures();
     test_missing_dependencies_and_full_catalog(); test_package_system_abi(); test_upgrade_system_abi();
-    test_driver_install_and_remove(); reset();
+    test_driver_install_and_remove(); test_bundle_install_and_upgrade(); reset();
     puts("pkg upgrade: receipts, version ordering, compatibility, dependency planning, active guards, grouped rollback, cancellation and legacy migration passed");
 }

@@ -160,6 +160,9 @@ typedef struct {
 #define SOLAR_OS_NATIVE_MESSAGES_ABI 1U
 #define SOLAR_OS_MESSAGING_SETTINGS_FIELDS 8U
 #define SOLAR_OS_MESSAGING_SETTING_MAX 160U
+/* Optional Connections form for an existing instance. Read supplies worker
+ * fields and write starts the configured worker. Ordinary forms start at 0. */
+#define SOLAR_OS_MESSAGING_WORKER_FORM UINT32_MAX
 
 typedef struct {
     char label[64], hint[96];
@@ -257,4 +260,6 @@ typedef struct {
         solar_os_messaging_join_state_t state, const char *detail);
     int (*outbox_peek)(solar_os_messaging_provider_id_t provider, solar_os_messaging_outbound_t *entry);
     int (*outbox_update)(uint32_t request_id, solar_os_delivery_state_t state, const char *detail);
+    /* Refresh discoverable providers before class_next. Works offline. */
+    int (*discover)(void);
 } solar_os_native_messages_api_v1_t;

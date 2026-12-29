@@ -4,6 +4,7 @@ import subprocess
 import re
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,7 +14,7 @@ class UsbSerialTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory, "usb_serial")
             subprocess.run([
-                "cc", "-std=gnu11", "-O1", "-g", "-D_GNU_SOURCE", "-pthread",
+                "cc", *host_sanitizer_flags(), "-std=gnu11", "-O1", "-g", "-D_GNU_SOURCE", "-pthread",
                 "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined",
                 "-fno-omit-frame-pointer", "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + str(ROOT / "tests/host/usb_serial_stubs"),
@@ -32,7 +33,7 @@ class UsbSerialTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(source)
-            subprocess.run(["cc", "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=gnu11", "-Wall", "-Wextra", "-Werror",
                             "-I" + str(ROOT / "tests/host"),
                             "-I" + str(ROOT / "include"),
                             "-I" + str(ROOT / "src/services"),

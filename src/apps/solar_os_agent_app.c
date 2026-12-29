@@ -27,6 +27,7 @@
 #include "solar_os_storage.h"
 #include "solar_os_task.h"
 #include "solar_os_terminal.h"
+#include "solar_os_tui_widgets.h"
 #include "solar_os_network.h"
 #if SOLAR_OS_PACKAGE_SERVICE_SPEECH
 #include "solar_os_audio.h"
@@ -94,7 +95,9 @@ typedef struct {
     bool script_reported;
     char turn_message[SOLAR_OS_CONTEXT_STATUS_MESSAGE_MAX];
     char input[SOLAR_OS_AGENT_PROMPT_MAX];
-    size_t input_len;
+    solar_os_tui_input_state_t input_state;
+    size_t input_row;
+    size_t input_col;
     uint32_t prompt_tokens;
     uint32_t completion_tokens;
     uint32_t total_tokens;
@@ -666,7 +669,7 @@ static void agent_app_task(void *arg)
     (void)arg;
     if (agent_app.mode == AGENT_APP_MODE_CHAT ||
         agent_app.mode == AGENT_APP_MODE_ASK) {
-        char storage_cwd[SOLAR_OS_STORAGE_PATH_MAX] = {0};
+        char storage_cwd[SOLAR_OS_STORAGE_LONG_PATH_MAX] = {0};
         (void)solar_os_shell_resolve_path(agent_app.ctx,
                                           ".",
                                           storage_cwd,
@@ -1048,8 +1051,11 @@ static void agent_app_chat_prompt(solar_os_context_t *ctx)
              "%s> ",
              agent_app.username[0] != '\0' ?
                  agent_app.username : SOLAR_OS_IDENTITY_DEFAULT_USER);
-    solar_os_shell_io_write_bold(agent_app_io(ctx), prompt);
-    solar_os_shell_io_flush(agent_app_io(ctx));
+    solar_os_shell_io_t *io = agent_app_io(ctx);
+    solar_os_shell_io_write_bold(io, prompt);
+    agent_app.input_row = solar_os_shell_io_cursor_row(io);
+    agent_app.input_col = solar_os_shell_io_cursor_col(io);
+    solar_os_shell_io_flush(io);
 }
 
 static void agent_app_finish_turn(solar_os_context_t *ctx)
@@ -1077,11 +1083,11 @@ static void agent_app_finish_turn(solar_os_context_t *ctx)
 
 static esp_err_t agent_app_submit_chat(solar_os_context_t *ctx)
 {
-    if (agent_app.input_len == 0 || agent_app.running ||
+    if (agent_app.input[0] == '\0' || agent_app.running ||
         agent_app.task != NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    const size_t size = agent_app.input_len + 1U;
+    const size_t size = strlen(agent_app.input) + 1U;
     agent_app.prompt = solar_os_memory_alloc(
         size,
         SOLAR_OS_MEMORY_EXTERNAL_PREFERRED,
@@ -1097,7 +1103,7 @@ static esp_err_t agent_app_submit_chat(solar_os_context_t *ctx)
         return image_error;
     }
     memset(agent_app.input, 0, sizeof(agent_app.input));
-    agent_app.input_len = 0;
+    agent_app.input_state = (solar_os_tui_input_state_t){0};
     solar_os_shell_io_newline(agent_app_io(ctx));
 
     const esp_err_t err = agent_app_start_worker();
@@ -1384,11 +1390,10 @@ static bool agent_app_event(solar_os_context_t *ctx,
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
+    uint8_t ch;
+    const bool key = solar_os_tui_event_key(event, &ch);
+    if (!key && event->type != SOLAR_OS_EVENT_TEXT) return false;
 
-    const uint8_t ch = (uint8_t)event->data.ch;
     const bool exit_key =
         ch == SOLAR_OS_KEY_APP_EXIT || ch == SOLAR_OS_KEY_ESCAPE;
     if (agent_app.confirmation_pending && !exit_key) {
@@ -1450,7 +1455,7 @@ static bool agent_app_event(solar_os_context_t *ctx,
     if (agent_app.mode == AGENT_APP_MODE_CHAT && !agent_app.running) {
         solar_os_shell_io_t *io = agent_app_io(ctx);
         if (ch == '\r' || ch == '\n') {
-            if (agent_app.input_len > 0) {
+            if (agent_app.input[0] != '\0') {
                 const esp_err_t err = agent_app_submit_chat(ctx);
                 if (err != ESP_OK) {
                     agent_app_newline_printf(io,
@@ -1462,21 +1467,8 @@ static bool agent_app_event(solar_os_context_t *ctx,
             solar_os_shell_io_flush(io);
             return true;
         }
-        if (ch == '\b' || ch == 0x7fU) {
-            if (agent_app.input_len > 0) {
-                agent_app.input[--agent_app.input_len] = '\0';
-                solar_os_shell_io_write(io, "\b \b");
-                solar_os_shell_io_flush(io);
-            }
-            return true;
-        }
-        if (ch >= 0x20U && ch <= 0x7eU &&
-            agent_app.input_len + 1U < sizeof(agent_app.input)) {
-            agent_app.input[agent_app.input_len++] = (char)ch;
-            agent_app.input[agent_app.input_len] = '\0';
-            solar_os_shell_io_put_char(io, (char)ch);
-            solar_os_shell_io_flush(io);
-        }
+        solar_os_tui_edit_prompt(io, agent_app.input_row, agent_app.input_col,
+                                 agent_app.input, sizeof(agent_app.input), &agent_app.input_state, event);
         return true;
     }
     return true;
@@ -1486,7 +1478,7 @@ const solar_os_app_t solar_os_agent_app = {
     .name = "agent",
     .summary = "native LLM agent",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = agent_app_start,
     .suspend = agent_app_suspend,
     .resume = agent_app_resume,

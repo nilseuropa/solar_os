@@ -1,6 +1,5 @@
 #include "solar_os_contacts_app.h"
 
-#include <ctype.h>
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -19,6 +18,7 @@
 #include "solar_os_keys.h"
 #include "solar_os_memory.h"
 #include "solar_os_terminal.h"
+#include "solar_os_text_search.h"
 #include "solar_os_tui.h"
 #include "solar_os_tui_widgets.h"
 
@@ -62,7 +62,6 @@ typedef struct {
     bool detail;
     bool searching;
     char search[SOLAR_OS_CONTACT_NAME_MAX + 1U];
-    size_t search_len;
     solar_os_contact_t selected;
     size_t endpoint_count;
     size_t detail_scroll;
@@ -95,28 +94,12 @@ static int contacts_app_compare(const void *first_value,
     return strcasecmp(first->display_name, second->display_name);
 }
 
-static bool contacts_app_contains_folded(const char *text, const char *needle)
+static bool contacts_app_matches(const char *name)
 {
-    if (needle == NULL || needle[0] == '\0') {
-        return true;
-    }
-    if (text == NULL) {
-        return false;
-    }
-    const size_t needle_len = strlen(needle);
-    for (size_t offset = 0U; text[offset] != '\0'; offset++) {
-        size_t matched = 0U;
-        while (matched < needle_len &&
-               text[offset + matched] != '\0' &&
-               tolower((unsigned char)text[offset + matched]) ==
-                   tolower((unsigned char)needle[matched])) {
-            matched++;
-        }
-        if (matched == needle_len) {
-            return true;
-        }
-    }
-    return false;
+    solar_os_text_search_match_t match;
+    return contacts_app.search[0] == '\0' ||
+           solar_os_text_search_find(name, strlen(name), contacts_app.search,
+                                     0U, false, SOLAR_OS_TEXT_SEARCH_FORWARD, &match);
 }
 
 static void contacts_app_rebuild_visible(void)
@@ -128,9 +111,7 @@ static void contacts_app_rebuild_visible(void)
             trust_match = contacts_app.endpoints[endpoint].contact_id == contacts_app.contacts[index].id &&
                 contacts_app.endpoints[endpoint].trust == (solar_os_contact_trust_t)(contacts_app.filter - 1U);
         }
-        if (trust_match && contacts_app_contains_folded(
-                contacts_app.contacts[index].display_name,
-                contacts_app.search)) {
+        if (trust_match && contacts_app_matches(contacts_app.contacts[index].display_name)) {
             contacts_app.visible[contacts_app.visible_count++] = index;
         }
     }
@@ -265,9 +246,8 @@ static void contacts_app_render_list(void)
                 SOLAR_OS_TUI_ATTR_INVERSE : SOLAR_OS_TUI_ATTR_NORMAL);
     }
     if (rows > 1U && contacts_app.searching) {
-        solar_os_tui_input_state_t input = {.cursor = contacts_app.search_len};
         solar_os_tui_draw_input(&contacts_app.tui, rows - 1U, 0U, cols, "Search: /",
-            contacts_app.search, &input, SOLAR_OS_TUI_ATTR_INVERSE);
+            contacts_app.search, &contacts_app.input, SOLAR_OS_TUI_ATTR_INVERSE);
     } else {
         contacts_app_help_bar(
 #if SOLAR_OS_PACKAGE_APP_CHAT
@@ -681,16 +661,6 @@ static void contacts_app_action(solar_os_context_t *ctx, uint8_t ch)
 
 static void contacts_app_menu_event(solar_os_context_t *ctx, uint8_t ch)
 {
-    if (contacts_app.mode == CONTACTS_RENAME) {
-        const size_t cols = solar_os_tui_cols(&contacts_app.tui);
-        const solar_os_tui_input_action_t action = solar_os_tui_input_key(contacts_app.edit,
-            sizeof(contacts_app.edit), &contacts_app.input, ch == '\r' ? SOLAR_OS_KEY_ENTER : ch,
-            cols > 6U ? cols - 6U : 1U);
-        if (action == SOLAR_OS_TUI_INPUT_CANCEL) contacts_app_back();
-        else if (action == SOLAR_OS_TUI_INPUT_SUBMIT)
-            contacts_app_result("Rename", solar_os_contacts_rename(contacts_app.selected.id, contacts_app.edit));
-        return;
-    }
     const bool confirm = contacts_app.mode == CONTACTS_CONFIRM_REMOVE ||
                          contacts_app.mode == CONTACTS_CONFIRM_LINK;
     if (ch == SOLAR_OS_KEY_ESCAPE || ch == SOLAR_OS_KEY_LEFT ||
@@ -827,37 +797,32 @@ static void contacts_app_title(solar_os_context_t *ctx,
     }
 }
 
-static bool contacts_app_search_event(uint8_t ch)
+static void contacts_app_input_event(const solar_os_event_t *event)
 {
-    if (ch == SOLAR_OS_KEY_ESCAPE) {
+    const bool search = contacts_app.searching;
+    char *text = search ? contacts_app.search : contacts_app.edit;
+    const size_t capacity = search ? sizeof(contacts_app.search) : sizeof(contacts_app.edit);
+    const solar_os_tui_input_action_t action =
+        solar_os_tui_input_event(text, capacity, &contacts_app.input, event);
+
+
+    if (!search) {
+        if (action == SOLAR_OS_TUI_INPUT_CANCEL) contacts_app_back();
+        else if (action == SOLAR_OS_TUI_INPUT_SUBMIT)
+            contacts_app_result("Rename", solar_os_contacts_rename(contacts_app.selected.id, text));
+        return;
+    }
+    if (action == SOLAR_OS_TUI_INPUT_CANCEL) {
         contacts_app.searching = false;
-        contacts_app.search_len = 0U;
         contacts_app.search[0] = '\0';
         contacts_app_rebuild_visible();
-        return true;
-    }
-    if (ch == '\r' || ch == '\n') {
+    } else if (action == SOLAR_OS_TUI_INPUT_SUBMIT) {
         contacts_app.searching = false;
-        return true;
-    }
-    if (ch == '\b' || ch == 0x7fU) {
-        if (contacts_app.search_len > 0U) {
-            contacts_app.search[--contacts_app.search_len] = '\0';
-            contacts_app.cursor = 0U;
-            contacts_app.top = 0U;
-            contacts_app_rebuild_visible();
-        }
-        return true;
-    }
-    if (ch >= 0x20U && ch < 0x7fU &&
-        contacts_app.search_len < SOLAR_OS_CONTACT_NAME_MAX) {
-        contacts_app.search[contacts_app.search_len++] = (char)ch;
-        contacts_app.search[contacts_app.search_len] = '\0';
+    } else if (action == SOLAR_OS_TUI_INPUT_CHANGED) {
         contacts_app.cursor = 0U;
         contacts_app.top = 0U;
         contacts_app_rebuild_visible();
     }
-    return true;
 }
 
 static bool contacts_app_event(solar_os_context_t *ctx,
@@ -877,10 +842,9 @@ static bool contacts_app_event(solar_os_context_t *ctx,
         }
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-    const uint8_t ch = (uint8_t)event->data.ch;
+    const bool editing = contacts_app.searching || contacts_app.mode == CONTACTS_RENAME;
+    uint8_t ch;
+    if (!solar_os_tui_event_key(event, &ch) && (event->type != SOLAR_OS_EVENT_TEXT || !editing)) return false;
     if (ch == SOLAR_OS_KEY_APP_EXIT) {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
@@ -891,17 +855,17 @@ static bool contacts_app_event(solar_os_context_t *ctx,
         contacts_app_render();
         return true;
     }
-    if (!contacts_app.searching && contacts_app.mode != CONTACTS_RENAME && (ch == 'q' || ch == 'Q')) {
+    if (editing) {
+        contacts_app_input_event(event);
+        contacts_app_render();
+        return true;
+    }
+    if (ch == 'q' || ch == 'Q') {
         solar_os_context_finish(ctx, 0, NULL);
         return true;
     }
     if (contacts_app.mode != CONTACTS_BROWSE) {
         contacts_app_menu_event(ctx, ch);
-        contacts_app_render();
-        return true;
-    }
-    if (contacts_app.searching) {
-        (void)contacts_app_search_event(ch);
         contacts_app_render();
         return true;
     }
@@ -934,6 +898,7 @@ static bool contacts_app_event(solar_os_context_t *ctx,
     case '/':
         if (!contacts_app.detail) {
             contacts_app.searching = true;
+            contacts_app.input = (solar_os_tui_input_state_t){.cursor = strlen(contacts_app.search)};
         }
         break;
     case SOLAR_OS_KEY_UP:
@@ -982,7 +947,7 @@ const solar_os_app_t solar_os_contacts_app = {
     .name = "contacts",
     .summary = "provider-neutral address book",
     .app_class = SOLAR_OS_APP_CLASS_TUI,
-    .flags = SOLAR_OS_APP_FLAG_RESUMABLE,
+    .flags = SOLAR_OS_APP_FLAG_RESUMABLE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = contacts_app_start,
     .resume = contacts_app_resume,
     .stop = contacts_app_stop,

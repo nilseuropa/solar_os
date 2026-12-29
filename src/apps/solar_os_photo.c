@@ -56,7 +56,7 @@ typedef struct {
     photo_frame_t *pending, *current, *capture;
     esp_err_t error;
     char message[96], source[PHOTO_SOURCE_MAX], label[PHOTO_SOURCE_MAX];
-    char directory[SOLAR_OS_STORAGE_PATH_MAX];
+    char directory[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char display_target[SOLAR_OS_DISPLAY_TARGET_NAME_MAX];
 } photo_state_t;
 

@@ -45,4 +45,7 @@ typedef struct {
     bool (*resolve_timezone)(const char *value, char *name, size_t name_capacity,
         char *posix, size_t posix_capacity);
     bool (*timezone_is_raw_posix)(const char *value);
+    /* POSIX system time, including before the wall clock has been synchronized.
+     * Use epoch_ms for callers that require a validated wall clock. */
+    int (*system_epoch_ms)(uint64_t *milliseconds);
 } solar_os_native_clock_api_v1_t;

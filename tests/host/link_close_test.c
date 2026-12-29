@@ -6,7 +6,9 @@
 #include "solar_os_native_link_abi.h"
 #include "solar_os_queue.h"
 #include "solar_os_link.h"
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
 #include "meshcore_stream.h"
+#endif
 #include "solar_os_contacts.h"
 #include "solar_os_messaging.h"
 #include "solar_os_native_client.h"
@@ -99,6 +101,7 @@ esp_err_t solar_os_port_unregister_many_owned(const char *const *names,
     return ESP_OK;
 }
 
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
 static unsigned instance_pins;
 static solar_os_contact_trust_t trust = SOLAR_OS_CONTACT_TRUST_TRUSTED;
 static const uint8_t local_key[32] = {3, 5, 7};
@@ -181,6 +184,8 @@ static void test_meshcore_stream(void)
     solar_os_meshcore_stream_transport_stop(mesh_provider);
     assert(!mesh->transport_active(mesh_provider) && !queues);
 }
+
+#endif
 
 static void test_close_retry(void)
 {
@@ -301,6 +306,8 @@ int main(void)
     assert(!stream->remove("byte-port") && !stream->count() && !port.name);
 
     assert(!api->destroy("a") && !api->destroy("b") && !queues);
+#if SOLAR_OS_PACKAGE_SERVICE_MESHCORE
     test_meshcore_stream();
+#endif
     return 0;
 }

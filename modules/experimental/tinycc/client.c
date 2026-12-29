@@ -191,13 +191,18 @@ static int compile_file_work(int argc, char **argv, const solar_os_native_memory
     if(code) return code;
     solar_os_cc_request_v1_t request = {
         .struct_size = sizeof(request), .sources=w->sources,.source_count=input_count,
-        .timeout_ms=20000,
+        .timeout_ms=SOLAR_OS_CC_TIMEOUT_MAX_MS,
         .include_paths = w->includes, .include_count = include_count,
         .read_header = read_header, .header_user = (void *)storage,
         .cancel = storage->stop_requested, .cancel_user = storage->context,
     };
     if(create_parents) print("cc: compiling %u source file%s\n",input_count,input_count==1?"":"s");
     code = compile(&request, output, capacity);
+    if (code == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT) {
+        /* An installed command may acquire an older built-in compiler. */
+        request.timeout_ms = 20000;
+        code = compile(&request, output, capacity);
+    }
     if (code) {
         print("cc: compilation failed (%d)\n", code);
         if (*diagnostics) host->write_utf8(diagnostics, strlen(diagnostics));

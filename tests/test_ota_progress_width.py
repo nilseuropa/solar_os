@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,8 +32,8 @@ class OtaWorkerAndProgressTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "ota_worker.inc").write_text(worker)
             binary = Path(directory, "ota_worker")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-pthread", "-fsanitize=address,undefined", "-fno-pie", "-no-pie",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-pthread", "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-I", directory, "-I", str(host), "-I", str(ROOT / "include"),
                 "-I", str(ROOT / "src/services"),
                 str(host / "ota_worker_test.c"), "-o", str(binary)], check=True)

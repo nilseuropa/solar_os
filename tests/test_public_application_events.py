@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,7 +36,7 @@ int main(void) {
 }
 ''')
             binary = stage / 'core'
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'),
                 '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 str(source), '-o', str(binary)], check=True)
@@ -75,7 +76,7 @@ int main(void) {
             private = stage / 'private.c'
             private.write_text('#include "solar_os_native_application_events_abi.h"\n'
                 'int field(solar_os_application_context_t *context){return context->argc;}\n')
-            result = subprocess.run(['cc', '-std=c11', '-Werror', '-I', str(stage),
+            result = subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Werror', '-I', str(stage),
                 '-c', str(private), '-o', str(stage / 'private.o')], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('incomplete', result.stderr)

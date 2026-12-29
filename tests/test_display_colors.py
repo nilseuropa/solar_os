@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -27,8 +28,8 @@ class DisplayColorsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             for board in (0, 1):
                 binary = Path(temp) / f"colors-{board}"
-                subprocess.run(["cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                    "-Wno-unused-function", "-pthread", "-fsanitize=address,undefined", "-no-pie",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-function", "-pthread", "-fsanitize=address,undefined", *host_sanitizer_flags(),
                     f"-DSOLAR_OS_BOARD_HAS_DISPLAY={board}",
                     "-I", str(ROOT / "include"), "-o", str(binary), "-"],
                     input=fixture.replace("/* FUNCTIONS */", functions), text=True, check=True)

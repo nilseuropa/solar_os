@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -13,7 +14,7 @@ def run_c(source):
         path = Path(directory) / 'test.c'
         path.write_text(source)
         binary = Path(directory) / 'test'
-        subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+        subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-I', str(ROOT / 'tests/host/usb_stubs'),
                         '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'src/drivers'),
                         str(path), '-o', str(binary)], check=True)
@@ -36,16 +37,25 @@ static esp_err_t stop_error;
 typedef struct { bool dp_pu, dp_pd, dm_pu, dm_pd; } usb_serial_jtag_pull_override_vals_t;
 static usb_serial_jtag_pull_override_vals_t pulls;
 static bool pull_override;
+#define USB_SERIAL_JTAG_LL_INTR_MASK 0x7ffffu
+#define USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT (1u << 2)
+static bool interrupts_disabled, interrupts_cleared;
 typedef struct { uint32_t tx_buffer_size, rx_buffer_size; } usb_serial_jtag_driver_config_t;
 static bool usb_serial_jtag_is_driver_installed(void) { return installed; }
 static int xPortGetCoreID(void) { return core; }
 static inline void usb_serial_jtag_ll_phy_enable_pull_override(const usb_serial_jtag_pull_override_vals_t *values)
 { pulls = *values; pull_override = true; }
 static void usb_serial_jtag_ll_phy_disable_pull_override(void) { pull_override = false; pull_restores++; }
+static void usb_serial_jtag_ll_disable_intr_mask(uint32_t mask)
+{ assert(mask == USB_SERIAL_JTAG_LL_INTR_MASK); interrupts_disabled = true; interrupts_cleared = false; }
+static void usb_serial_jtag_ll_clr_intsts_mask(uint32_t mask)
+{ assert(interrupts_disabled && mask == (USB_SERIAL_JTAG_LL_INTR_MASK & ~USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT)); interrupts_cleared = true; }
 static esp_err_t usb_serial_jtag_driver_install(const usb_serial_jtag_driver_config_t *config)
 {
     assert(config->tx_buffer_size && config->rx_buffer_size && !installed);
     assert(pulls.dp_pu && !pulls.dp_pd && !pulls.dm_pu && !pulls.dm_pd && !pull_override);
+    assert(interrupts_disabled && interrupts_cleared);
+    interrupts_disabled = interrupts_cleared = false;
     installed = true; installs++; return ESP_OK;
 }
 static esp_err_t usb_serial_jtag_driver_uninstall(void)

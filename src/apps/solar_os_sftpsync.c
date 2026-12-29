@@ -15,6 +15,7 @@
 #include "solar_os_sftpsync.h"
 #include "solar_os_shell.h"
 #include "solar_os_shell_io.h"
+#include "solar_os_tui_widgets.h"
 #include "solar_os_ssh_keys.h"
 #include "solar_os_terminal.h"
 
@@ -30,7 +31,7 @@ typedef struct {
     bool remote;
     char username[SOLAR_OS_SSH_USERNAME_MAX];
     char host[SOLAR_OS_SSH_HOST_MAX];
-    char path[SOLAR_OS_STORAGE_PATH_MAX];
+    char path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
 } sftpsync_target_t;
 
 typedef struct {
@@ -40,10 +41,9 @@ typedef struct {
     sftpsync_app_mode_t mode;
     char host[SOLAR_OS_SSH_HOST_MAX];
     char username[SOLAR_OS_SSH_USERNAME_MAX];
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
-    char remote_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
+    char remote_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     char password[SOLAR_OS_SSH_PASSWORD_MAX];
-    size_t password_len;
     uint16_t port;
     bool recursive;
     bool dry_run;
@@ -263,7 +263,6 @@ static esp_err_t sftpsync_begin(solar_os_context_t *ctx)
 
     const esp_err_t err = solar_os_sftpsync_start(&sftpsync_app.config, &sftpsync_app.session);
     memset(sftpsync_app.password, 0, sizeof(sftpsync_app.password));
-    sftpsync_app.password_len = 0;
     if (err != ESP_OK) {
         solar_os_shell_io_printf(io, "sftpsync start failed: %s\n", esp_err_to_name(err));
         solar_os_shell_io_flush(io);
@@ -440,11 +439,9 @@ static bool sftpsync_event(solar_os_context_t *ctx, const solar_os_event_t *even
         sftpsync_drain_events(ctx);
         return true;
     }
-    if (event->type != SOLAR_OS_EVENT_CHAR) {
-        return false;
-    }
-
-    const char ch = event->data.ch;
+    uint8_t input_key;
+    if (!solar_os_tui_event_key(event, &input_key) && event->type != SOLAR_OS_EVENT_TEXT) return false;
+    const char ch = (char)input_key;
     if ((uint8_t)ch == SOLAR_OS_KEY_APP_EXIT || (uint8_t)ch == 0x03U) {
         sftpsync_progress_finish_line(sftpsync_io(ctx));
         const bool running = sftpsync_app.session != NULL;
@@ -456,21 +453,12 @@ static bool sftpsync_event(solar_os_context_t *ctx, const solar_os_event_t *even
         return true;
     }
     if (sftpsync_app.mode == SFTPSYNC_APP_PASSWORD) {
-        if (ch == '\b') {
-            if (sftpsync_app.password_len > 0) {
-                sftpsync_app.password[--sftpsync_app.password_len] = '\0';
-                solar_os_shell_io_write(sftpsync_io(ctx), "\b \b");
-                solar_os_shell_io_flush(sftpsync_io(ctx));
-            }
-        } else if (ch == '\r' || ch == '\n') {
+        if (ch == '\r' || ch == '\n') {
             solar_os_shell_io_newline(sftpsync_io(ctx));
             (void)sftpsync_begin(ctx);
-        } else if ((isprint((unsigned char)ch) || (unsigned char)ch >= 0xa0) &&
-                   sftpsync_app.password_len + 1 < sizeof(sftpsync_app.password)) {
-            sftpsync_app.password[sftpsync_app.password_len++] = ch;
-            sftpsync_app.password[sftpsync_app.password_len] = '\0';
-            solar_os_shell_io_put_char(sftpsync_io(ctx), '*');
-            solar_os_shell_io_flush(sftpsync_io(ctx));
+        } else {
+            solar_os_tui_edit_password(sftpsync_io(ctx), sftpsync_app.password,
+                                       sizeof(sftpsync_app.password), event);
         }
     } else {
         sftpsync_drain_events(ctx);
@@ -482,7 +470,7 @@ const solar_os_app_t solar_os_sftpsync_app = {
     .name = "sftpsync",
     .summary = "synchronize files over SSH",
     .app_class = SOLAR_OS_APP_CLASS_COMMAND,
-    .flags = SOLAR_OS_APP_FLAG_SHELL_INLINE,
+    .flags = SOLAR_OS_APP_FLAG_SHELL_INLINE | SOLAR_OS_APP_FLAG_TEXT_EVENTS,
     .start = sftpsync_start,
     .stop = sftpsync_stop,
     .event = sftpsync_event,

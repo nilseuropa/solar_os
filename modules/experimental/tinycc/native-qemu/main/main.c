@@ -72,7 +72,15 @@ static const solar_os_native_memory_api_v1_t memory = {.abi_version=1, .struct_s
 static solar_os_native_libc_api_v1_t libc_api = {.abi_version=1, .struct_size=sizeof(libc_api), .format=vsnprintf,
     .parse_float=strtof,.parse_double=strtod,.scale_double=ldexp,.floor_value=floor,.sqrt_float=sqrtf,
     .exp_float=expf,.floor_float=floorf,.mod_float=fmodf,.log_float=logf,.pow_float=powf};
-static const solar_os_native_time_api_v1_t clock_api = {1, sizeof(clock_api), esp_timer_get_time, sleep_ms};
+static bool simulate_slow_compile;
+static unsigned clock_reads;
+static int64_t compiler_now_us(void)
+{
+    int64_t now = esp_timer_get_time();
+    if (simulate_slow_compile && clock_reads++ > 0) now += INT64_C(21000000);
+    return now;
+}
+static const solar_os_native_time_api_v1_t clock_api = {1, sizeof(clock_api), compiler_now_us, sleep_ms};
 static const solar_os_native_thread_api_v1_t threads = {.abi_version=1, .struct_size=sizeof(threads), .worker_start=start_worker, .worker_join=join_worker};
 static const solar_os_native_library_service_api_v1_t libraries = {.abi_version=1, .struct_size=sizeof(libraries), .acquire=acquire, .release=release};
 static void *project_output;
@@ -191,7 +199,11 @@ void app_main(void)
     int code = client_entry(2, argv);
     printf("NATIVE_CLIENT_RESULT=%d\n", code); assert(!code);
     char *build_argv[]={"cc","build","/project/cc.toml"};
+    /* A project build must survive the former 20-second deadline. */
+    simulate_slow_compile = true;
     assert(!client_entry(3,build_argv));
+    simulate_slow_compile = false;
+    assert(clock_reads > 2);
     assert(project_writes==1 && project_output && project_output_bytes);
     assert(!esp_elf_init(&program_elf) && !esp_elf_relocate(&program_elf,project_output));
     assert(((int (*)(int,char **))program_elf.entry)(0,NULL)==42);esp_elf_deinit(&program_elf);
@@ -210,6 +222,9 @@ void app_main(void)
     solar_os_cc_request_v1_t request = {.struct_size=sizeof(request), .source=program, .source_bytes=sizeof(program)-1};
     solar_os_cc_result_v1_t metrics = {.struct_size=sizeof(metrics)};
     char error[512];
+    request.timeout_ms = SOLAR_OS_CC_TIMEOUT_MAX_MS + 1U;
+    assert(api->compile(&request, output, 8192, &metrics, error, sizeof(error)) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    request.timeout_ms = 0;
     code = api->compile(&request, output, 8192, &metrics, error, sizeof(error));
     printf("NATIVE_GENERATED code=%d bytes=%u peak=%u ms=%u %s\n", code, metrics.output_bytes, metrics.peak_heap_bytes, metrics.elapsed_ms, error);
     assert(!code && metrics.output_bytes);

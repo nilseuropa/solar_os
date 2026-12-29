@@ -53,7 +53,7 @@ static mp_obj_t solaros_sftpsync_sync(size_t n_args, const mp_obj_t *args)
         mp_raise_ValueError(MP_ERROR_TEXT("exactly one path must be [user@]host:path"));
     }
 
-    char local_path[SOLAR_OS_STORAGE_PATH_MAX];
+    char local_path[SOLAR_OS_STORAGE_LONG_PATH_MAX];
     const python_sftpsync_target_t *remote = source.remote ? &source : &destination;
     python_resolve_path_obj(source.remote ? args[1] : args[0],
                             local_path,

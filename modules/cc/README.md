@@ -4,8 +4,8 @@
 applications. On firmware without the built-in compiler, install it with
 `pkg install cc`; its matching `tinycc` library is installed automatically.
 
-The `full` flavor includes the `cc` group by default on ESP32-S3 boards with
-PSRAM. Other flavors can enable it in a custom build. It links this command and
+Custom firmware can enable the `cc` group on ESP32-S3 boards with PSRAM.
+It links this command and
 the TinyCC provider into the image using the same sources and ABI. This form
 requires no installed compiler packages. An installed `cc` command
 can also acquire the built-in `tinycc` provider through normal library leases.
@@ -84,7 +84,7 @@ are preserved. Library SDK metadata is read directly from installed files.
 The [Jet cube example](../experimental/tinycc/examples/jet-cube) builds a native
 foreground app with input, suspend/resume and clean exit. The compiler accepts
 up to eight source files totaling 64 KiB, eight include directories, a 2 MiB
-private compilation heap and a 20-second cooperative deadline. It validates
+private compilation heap and a 120-second cooperative deadline. It validates
 the generated ELF before replacing the output file. This is a bounded C SDK;
 it does not provide full libc, POSIX, optimization or a general object/archive
 linker. See the [compiler reference](../experimental/tinycc/README.md) for the

@@ -132,10 +132,10 @@ def main():
     component, destination = map(Path, sys.argv[1:])
     destination.mkdir(parents=True, exist_ok=True)
     for name in HASHES:
-        result = patched_source(name, (component / "src" / name).read_text())
+        result = patched_source(name, (component / "src" / name).read_text(encoding="utf-8"))
         path = destination / name
-        if not path.exists() or path.read_text() != result:
-            path.write_text(result)
+        if not path.exists() or path.read_text(encoding="utf-8") != result:
+            path.write_text(result, encoding="utf-8")
 
 
 if __name__ == "__main__":

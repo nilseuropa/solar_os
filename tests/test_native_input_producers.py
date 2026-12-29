@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -12,9 +13,9 @@ class NativeInputProducersTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             write_keyboard_layouts(directory)
             binary = Path(directory) / 'input'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
                 '-Wall', '-Wextra', '-Werror', '-pthread', '-g', '-O1', '-fsanitize=address,undefined',
-                '-fno-pie', '-no-pie', '-ffunction-sections', '-fdata-sections', '-Wl,--gc-sections', '-include', str(ROOT / 'tests/host/compat.h'),
+                *host_sanitizer_flags(), '-ffunction-sections', '-fdata-sections', *host_section_gc_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', directory, '-I', str(ROOT / 'tests/host/registry_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 '-I', str(ROOT / 'src/shell'), '-I', str(ROOT / 'components/u8g2/src/clib'),

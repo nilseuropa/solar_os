@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,6 +12,8 @@ def write_runtime_support(stage):
     (stage / 'solar_os_config.h').write_text(
         '#define SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES 1\n'
         '#define SOLAR_OS_PACKAGE_SERVICE_EXPANSION 0\n')
+    (stage / 'solar_os_shell_io.h').write_text(
+        f'#include "{ROOT}/src/shell/solar_os_shell_io.h"\n')
     (stage / 'freertos/FreeRTOS.h').write_text(
         f'#include "{ROOT}/tests/host/native_abi_stubs/freertos/FreeRTOS.h"\n')
     (stage / 'freertos/task.h').write_text(
@@ -27,8 +30,8 @@ class NativeLibrariesTest(unittest.TestCase):
             write_runtime_support(stage)
             binary = stage / 'libraries'
             subprocess.run([
-                "cc", "-D_POSIX_C_SOURCE=200809L", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-pthread", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-D_POSIX_C_SOURCE=200809L", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "-pthread", "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-I", tmp, "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "include"), "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
                 str(ROOT / "tests/host/native_libraries_test.c"), "-o", str(binary),

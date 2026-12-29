@@ -32,11 +32,13 @@ static esp_err_t player_play_index_at(size_t index, uint32_t target, bool paused
     return ESP_OK;
 }
 static void player_set_message(const char *message) { (void)message; }
+#if !defined(__APPLE__)
 static size_t strlcpy(char *dest, const char *source, size_t capacity)
 {
     snprintf(dest, capacity, "%s", source);
     return strlen(source);
 }
+#endif
 
 typedef struct {
     bool stopped, done, paused;

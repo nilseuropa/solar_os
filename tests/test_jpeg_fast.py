@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 TJPGD = ROOT / "managed_components/espressif__esp_jpeg/tjpgd"
@@ -20,7 +21,7 @@ class JpegFastTest(unittest.TestCase):
             binary = Path(directory) / "jpeg_simd_test"
             host = ROOT / "tests/host"
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-DSOLAR_OS_JPEG_SIMD_HOST", f"-I{host / 'jpeg_simd_stubs'}",
                 f"-I{host}", f"-I{ROOT / 'components/stb_image'}", f"-I{vendor}",
@@ -45,7 +46,7 @@ class JpegFastTest(unittest.TestCase):
             binary = tmp / "jpeg_fast_test"
             host = ROOT / "tests/host"
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-DSOLAR_OS_JPEG_FAST_HOST", f"-I{host / 'jpeg_stubs'}", f"-I{host}",
                 f"-I{ROOT / 'components/stb_image/include'}",

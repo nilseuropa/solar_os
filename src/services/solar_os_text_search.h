@@ -27,3 +27,6 @@ bool solar_os_text_search_find_segments(size_t segment_count,
                                         bool skip_anchor,
                                         solar_os_text_search_direction_t direction,
                                         solar_os_text_search_match_t *match);
+/* Return the bytes consumed by a case-folded literal prefix, or zero. */
+size_t solar_os_text_search_match_prefix(const char *text, size_t text_len,
+                                         const char *query, size_t query_len);
