@@ -111,19 +111,22 @@ loader and executable-PSRAM configuration before these packages can run.
 | --- | --- | --- |
 | `hello` | Supported | Supported |
 | `amiga`, `apple2`, `c64`, `gameboy`, `mac`, `tiny386` | Supported | Supported |
-| `emotion`, `processor-himax` | Supported | Supported |
+| `emotion`, `processor-himax`, `lua` | Supported | Supported |
 | `uxn`, `uxncli` | Supported | Supported |
 | `cc`, `tinycc` | Supported | Xtensa code generator; requires a RISC-V backend |
-| `lua`, `robot` | Supported | Require position-independent C/math runtime support |
+| `robot` | Supported | Requires a RISC-V native library build |
 | `git`, `livescript` | Supported | Require an adapted native build and position-independent toolchain libraries |
 | `aogmaneo`, `espdl`, `jet` | Supported | Require a RISC-V native C++ runtime and provider build |
 | `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
 | `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
 
 RISC-V native modules link position-independent code, with private integer
-arithmetic and integer-to-float compiler helpers where needed. The SDK's
-static `libm` and `libstdc++` archives contain absolute relocations that cannot
-currently be linked into these shared ELFs. The listed S3-only modules retain
+arithmetic and integer-to-float compiler helpers where needed.
+`scripts/build_riscv_module_runtime.py` builds and caches position-independent
+Newlib C/math archives and GCC software floating-point routines from the
+matching, pinned Espressif toolchain source revisions. Modules link these
+private archives when needed. The SDK's static `libstdc++` and unwind archives
+still require a corresponding PIC build. The listed S3-only modules retain
 their existing target declarations until their RISC-V artifacts pass the same
 validation. Built-in components are independently selected by the firmware
 package resolver.
