@@ -31,6 +31,12 @@ int __clzdi2(uint64_t value)
     return high ? __clzsi2(high) : 32 + __clzsi2((uint32_t)value);
 }
 
+int __ctzdi2(uint64_t value)
+{
+    uint32_t low = (uint32_t)value;
+    return low ? __ctzsi2(low) : 32 + __ctzsi2((uint32_t)(value >> 32));
+}
+
 static uint64_t divide_unsigned(uint64_t numerator, uint64_t denominator,
                                 uint64_t *remainder)
 {

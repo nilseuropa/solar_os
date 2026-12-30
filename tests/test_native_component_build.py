@@ -115,6 +115,7 @@ float __floatdisf(int64_t);
 int __clzsi2(uint32_t);
 int __ctzsi2(uint32_t);
 int __clzdi2(uint64_t);
+int __ctzdi2(uint64_t);
 
 static void check(uint64_t a, uint64_t b) {
     assert(__udivdi3(a, b) == a / b);
@@ -123,6 +124,7 @@ static void check(uint64_t a, uint64_t b) {
     assert(__clzsi2((uint32_t)a) == ((uint32_t)a ? __builtin_clz((uint32_t)a) : 32));
     assert(__ctzsi2((uint32_t)a) == ((uint32_t)a ? __builtin_ctz((uint32_t)a) : 32));
     assert(__clzdi2(a) == (a ? __builtin_clzll(a) : 64));
+    assert(__ctzdi2(a) == (a ? __builtin_ctzll(a) : 64));
     int64_t x = (int64_t)a, y = (int64_t)b;
     if (x != INT64_MIN || y != -1) {
         assert(__divdi3(x, y) == x / y);
