@@ -91,6 +91,16 @@ static esp_err_t with_status(void *ctx, solar_os_charger_status_t *status)
     return ret;
 }
 
+static esp_err_t read_input_present(void *ctx, bool *present)
+{
+    sy6970_device_t *device = ctx;
+    if (device == NULL || !device->active) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(device->mutex, portMAX_DELAY);
+    const esp_err_t ret = sy6970_read_input_present(&device->chip, present);
+    xSemaphoreGive(device->mutex);
+    return ret;
+}
+
 #define CHIP_SETTER(name, function) \
     static esp_err_t name(void *ctx, uint16_t value) \
     { \
@@ -123,6 +133,7 @@ static const solar_os_charger_ops_t charger_ops = {
     .set_input_current_limit = set_input_current_limit,
     .set_charge_current = set_charge_current,
     .set_charge_voltage = set_charge_voltage,
+    .read_input_present = read_input_present,
 };
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,

@@ -32,6 +32,9 @@ typedef struct {
     uint16_t charge_current_ma;
     uint16_t charge_voltage_mv;
     uint8_t fault;
+    /* The charger exposes no status registers: power_good, the three limits
+     * and fault were not measured and hold no information. */
+    bool telemetry_unavailable;
 } solar_os_charger_status_t;
 
 typedef struct {
@@ -40,6 +43,11 @@ typedef struct {
     esp_err_t (*set_input_current_limit)(void *ctx, uint16_t current_ma);
     esp_err_t (*set_charge_current)(void *ctx, uint16_t current_ma);
     esp_err_t (*set_charge_voltage)(void *ctx, uint16_t voltage_mv);
+    /* Optional: reports only whether input power is present. The battery
+     * service calls it while it builds a battery status, so it must not read
+     * the battery service back, nor clear latched state such as faults. Leave
+     * it NULL to keep out of that query. */
+    esp_err_t (*read_input_present)(void *ctx, bool *present);
 } solar_os_charger_ops_t;
 
 typedef struct {
@@ -67,6 +75,10 @@ size_t solar_os_charger_count(void);
 bool solar_os_charger_get(size_t index, solar_os_charger_info_t *info);
 esp_err_t solar_os_charger_read_status(const char *name,
                                        solar_os_charger_status_t *status);
+/* Asks the only registered charger whether input power is present.
+ * ESP_ERR_NOT_FOUND without chargers, ESP_ERR_INVALID_STATE with several,
+ * ESP_ERR_NOT_SUPPORTED when the driver has no input-presence query. */
+esp_err_t solar_os_charger_read_sole_input_present(bool *present);
 esp_err_t solar_os_charger_set_enabled(const char *name, bool enabled);
 esp_err_t solar_os_charger_set_input_current_limit(const char *name,
                                                    uint16_t current_ma);

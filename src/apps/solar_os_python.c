@@ -4357,9 +4357,19 @@ static mp_obj_t solaros_charger_status(size_t n_args, const mp_obj_t *args)
     python_dict_store_cstr(result, "name", name);
     python_dict_store_bool(result, "enabled", status.enabled);
     python_dict_store_bool(result, "input_present", status.input_present);
-    python_dict_store_bool(result, "power_good", status.power_good);
     python_dict_store_cstr(result, "state",
                            solar_os_charger_state_name(status.state));
+    if (status.telemetry_unavailable) {
+        static const char *const names[] = {
+            "power_good", "input_current_limit_ma", "charge_current_ma",
+            "charge_voltage_mv", "fault",
+        };
+        for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+            mp_obj_dict_store(result, python_key(names[i]), mp_const_none);
+        }
+        return result;
+    }
+    python_dict_store_bool(result, "power_good", status.power_good);
     python_dict_store_uint(result, "input_current_limit_ma",
                            status.input_current_limit_ma);
     python_dict_store_uint(result, "charge_current_ma", status.charge_current_ma);
