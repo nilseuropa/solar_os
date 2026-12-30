@@ -1,8 +1,6 @@
 #include "e0470a10_af_cf_panel.hpp"
 
-#include <algorithm>
 #include <array>
-#include <atomic>
 #include <cinttypes>
 #include <cstring>
 #include <new>
@@ -10,11 +8,9 @@
 #include <utility>
 
 #include "freertos/FreeRTOS.h"
-#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "driver/gpio.h"
-#include "esp_attr.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
 #include "esp_rom_sys.h"
@@ -42,17 +38,10 @@ volatile bool g_extend_gate_start = false;
 volatile bool g_measure_ckv_start = false;
 constexpr auto kLinesPerBlock = EpaperSource::kLinesPerBuffer;
 constexpr auto kGateLineCount = E0470A10AfCfPanel::kPortraitWidthPx;
-constexpr bool kStreamRefresh = true;
-constexpr std::size_t kScanBlockCount = kGateLineCount / kLinesPerBlock;
-constexpr std::size_t kStreamProducerCount = 2;
-constexpr std::size_t kStreamQueueBlocks = 16;
-constexpr std::size_t kStreamCapacityBlocks = kStreamProducerCount * kStreamQueueBlocks;
 constexpr int kDuDrivePasses = 18;
 constexpr int kDuNeutralPasses = 2;
 constexpr std::size_t kFrameBytes = EpaperSource::kTransitionFrameBytes / 2;
 static_assert(kGateLineCount % kLinesPerBlock == 0);
-static_assert(kStreamCapacityBlocks >= 2 && kStreamCapacityBlocks < kScanBlockCount);
-static_assert(std::atomic<std::size_t>::is_always_lock_free);
 
 struct ClearStage {
     std::uint8_t drive_byte;
@@ -101,20 +90,6 @@ struct E0470A10AfCfPanel::Scan {
     {
     }
 
-    ~Scan()
-    {
-        stream_stop_.store(true, std::memory_order_release);
-        for (auto& worker : stream_workers_) {
-            if (worker.task) {
-                xTaskNotifyGive(worker.task);
-                xSemaphoreTake(worker.done, portMAX_DELAY);
-            }
-            if (worker.done) {
-                vSemaphoreDelete(worker.done);
-            }
-        }
-    }
-
     // The RMT symbol and source callback state may be read with the cache off.
     static void* operator new(std::size_t size, const std::nothrow_t&) noexcept
     {
@@ -131,7 +106,6 @@ struct E0470A10AfCfPanel::Scan {
     esp_err_t scan_clear();
     esp_err_t scan_raw_source_markers();
     void log_du_timings();
-    void log_stream_result();
     // First DU pass only. Inspect the packed rows outside the DMA callbacks.
     std::size_t leading_dark_rows = 0;
     bool neutral_tail = false;
@@ -149,17 +123,11 @@ struct E0470A10AfCfPanel::Scan {
     esp_err_t finish_update(esp_err_t scan_err);
     // XOE and MODE must already be high.
     esp_err_t scan_phase(const A10Waveforms::Table& table, std::size_t phase);
-    esp_err_t scan_streamed_phase(const A10Waveforms::Table& table, std::size_t phase);
-    esp_err_t start_stream_workers();
-    esp_err_t produce_stream_blocks(std::size_t producer);
-    static void stream_worker_entry(void* context);
     esp_err_t wait_for_phase();
     static bool fill_lines(void* context, std::uint8_t* output, std::size_t first_line,
-                           std::size_t line_count, BaseType_t* task_awoken);
+                           std::size_t line_count);
     static bool fill_clear_lines(void* context, std::uint8_t* output, std::size_t first_line,
-                                 std::size_t line_count, BaseType_t* task_awoken);
-    static bool fill_stream_lines(void* context, std::uint8_t* output, std::size_t first_line,
-                                  std::size_t line_count, BaseType_t* task_awoken);
+                                 std::size_t line_count);
     static esp_err_t start_gate(void* context);
 
     const gpio_num_t spv_gpio;
@@ -169,52 +137,10 @@ struct E0470A10AfCfPanel::Scan {
     bool binary_history_ = false;
     FrameBuffer old_frame_{nullptr, heap_caps_free};
     FrameBuffer transitions_{nullptr, heap_caps_free};
-    // The streamed path uses the first 32 blocks as two rings. The raw marker
-    // test and buffered reference path use the full allocation.
+    // The complete encoded waveform phase is prepared before LCDCAM starts.
     FrameBuffer phase_rows_{nullptr, heap_caps_free};
-    // Lookup-based phases are prepared in PSRAM before the real-time scan.
-    // The DMA callback still reads only the internal ring.
-    FrameBuffer encoded_phase_{nullptr, heap_caps_free};
-    bool stream_preencoded_ = false;
     std::size_t block_bytes_ = 0;
-    // Written by one producer, read only after both workers signal completion.
-    struct EncoderTiming {
-        std::size_t blocks = 0;
-        std::int64_t min_us = 0;
-        std::int64_t max_us = 0;
-        std::int64_t encode_us = 0;
-        std::int64_t full_wait_us = 0;
-    };
-    struct StreamWorker {
-        EncoderTiming timing{};
-        Scan* scan = nullptr;
-        std::size_t core = 0;
-        TaskHandle_t task = nullptr;
-        StaticSemaphore_t done_storage{};
-        SemaphoreHandle_t done = nullptr;
-        std::atomic<std::size_t> published{0};
-        std::atomic<std::size_t> consumed{0};
-    };
-    std::array<StreamWorker, kStreamProducerCount> stream_workers_{};
-    // Zero means the block is not ready. Otherwise it identifies the producer plus one.
-    std::array<std::atomic<std::size_t>, kScanBlockCount> stream_block_owners_{};
-    std::atomic<std::size_t> stream_next_block_{0};
-    std::size_t prefill_target_ = kStreamCapacityBlocks;
-    std::int64_t prefill_begin_us_ = 0;
-    std::int64_t prefill_us_ = 0;
-    std::size_t frame_min_ready_ = kStreamCapacityBlocks;
-    std::size_t stream_prefilled_blocks_ = 0;
-    std::size_t stream_supplied_blocks_ = 0;
-    std::atomic<bool> stream_stop_{false};
-    std::atomic<esp_err_t> producer_error_{ESP_OK};
-    bool source_started_ = false;
     EpaperSource::ScanWindow window_;
-    EpaperSource::PhaseLineEncoder stream_encoder_;
-    std::atomic<std::size_t> stream_missing_line_{kGateLineCount};
-    std::size_t stream_min_ready_ = kStreamCapacityBlocks;
-    std::size_t stream_phase_number_ = 0;
-    std::int64_t stream_elapsed_us_ = 0;
-    esp_err_t stream_result_ = ESP_OK;
     EpaperSource::SourceLcdcam source;
     CkvRmt ckv;
     bool needs_reinit = false;
@@ -345,7 +271,6 @@ esp_err_t E0470A10AfCfPanel::power_off()
     // Keep serial output out of the waveform and the rail shutdown sequence.
     if (scan_) {
         scan_->log_du_timings();
-        scan_->log_stream_result();
     }
     return ESP_OK;
 }
@@ -400,27 +325,6 @@ void E0470A10AfCfPanel::Scan::log_du_timings()
     ESP_LOGI(kTag, "DU transition frame (us) build=%" PRId64 " with_phases=%" PRId64,
              transition_frame_us, transition_frame_us + compute_us + scan_us);
     du_count = 0;
-}
-
-void E0470A10AfCfPanel::Scan::log_stream_result()
-{
-    if (stream_phase_number_ == 0) {
-        return;
-    }
-    const auto missing_line = stream_missing_line_.load(std::memory_order_relaxed);
-    const int first_missing_line = missing_line == kGateLineCount ? -1 : static_cast<int>(missing_line);
-    const auto cpu0_lines = stream_workers_[0].published.load(std::memory_order_relaxed) * kLinesPerBlock;
-    const auto cpu1_lines = stream_workers_[1].published.load(std::memory_order_relaxed) * kLinesPerBlock;
-    ESP_LOGI(kTag, "Stream phase=%zu prefill=%zu produced=%zu cpu0=%zu cpu1=%zu supplied=%zu min_ready_blocks=%zu "
-             "first_missing_line=%d elapsed_us=%" PRId64 " result=%s"
-             " build_us=%" PRId64 " waveform_us=%" PRId64 " save_us=%" PRId64
-             " target_lines=%zu prefill_us=%" PRId64 " frame_min_ready_blocks=%zu",
-             stream_phase_number_, stream_prefilled_blocks_ * kLinesPerBlock,
-             cpu0_lines + cpu1_lines, cpu0_lines, cpu1_lines, stream_supplied_blocks_ * kLinesPerBlock,
-             stream_min_ready_, first_missing_line, stream_elapsed_us_, esp_err_to_name(stream_result_),
-             transition_frame_us, waveform_us, save_frame_us,
-             prefill_target_ * kLinesPerBlock, prefill_us_, frame_min_ready_);
-    stream_phase_number_ = 0;
 }
 
 esp_err_t E0470A10AfCfPanel::clear_to_white()
@@ -480,13 +384,6 @@ esp_err_t E0470A10AfCfPanel::Scan::scan_raw_source_markers()
     const auto& timing = EpaperSource::a10_line_timing();
     const auto black_bytes = timing.payload_bytes - kNeutralBytes;
     const auto bytes = kGateLineCount * timing.dma_line_bytes;
-    if constexpr (kStreamRefresh) {
-        // Only this diagnostic needs a complete phase resident in internal SRAM.
-        FrameBuffer full_phase(static_cast<std::uint8_t*>(
-            heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)), heap_caps_free);
-        ESP_RETURN_ON_FALSE(full_phase, ESP_ERR_NO_MEM, kTag, "allocate raw marker phase");
-        phase_rows_.swap(full_phase);
-    }
     auto* rows = phase_rows_.get();
     std::memset(rows, 0, bytes);
     for (const auto& marker : kMarkers) {
@@ -509,15 +406,6 @@ esp_err_t E0470A10AfCfPanel::Scan::scan_raw_source_markers()
                             "start raw Source marker pass");
         ESP_RETURN_ON_ERROR(wait_for_phase(), kTag, "wait for raw Source marker pass");
     }
-    return ESP_OK;
-}
-
-esp_err_t E0470A10AfCfPanel::set_prefill_lines(unsigned lines)
-{
-    if (lines != 16 && lines != 32 && lines != 64 && lines != 96 && lines != 128) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    prefill_lines_ = lines;
     return ESP_OK;
 }
 
@@ -570,12 +458,6 @@ esp_err_t E0470A10AfCfPanel::refresh(const FrameView& frame, RefreshMode mode,
     ESP_RETURN_ON_ERROR(gpio_set_level(scan_->mode_gpio, 1), kTag, "enable gate scanning");
     scan_->du_count = 0;
     scan_->save_frame_us = 0;
-    scan_->prefill_target_ = prefill_lines_ / kLinesPerBlock;
-    scan_->prefill_us_ = 0;
-    scan_->frame_min_ready_ = kStreamCapacityBlocks;
-    for (auto& worker : scan_->stream_workers_) {
-        worker.timing = {};
-    }
     const auto waveform_begin_us = esp_timer_get_time();
     const auto phases = waveform->phase_count;
     esp_err_t scan_err = ESP_OK;
@@ -588,16 +470,6 @@ esp_err_t E0470A10AfCfPanel::refresh(const FrameView& frame, RefreshMode mode,
     }
     const auto finish_err = scan_->finish_update(scan_err);
     scan_->waveform_us = esp_timer_get_time() - waveform_begin_us;
-    // Standalone tests keep the panel powered across multiple refreshes.
-    for (const auto& worker : scan_->stream_workers_) {
-        const auto& t = worker.timing;
-        if (t.blocks != 0) {
-            ESP_LOGD(kTag, "Encoder cpu=%zu blocks=%zu min_us=%" PRId64 " avg_us=%" PRId64
-                     " max_us=%" PRId64 " encode_us=%" PRId64 " full_wait_us=%" PRId64,
-                     worker.core, t.blocks, t.min_us, t.encode_us / static_cast<std::int64_t>(t.blocks),
-                     t.max_us, t.encode_us, t.full_wait_us);
-        }
-    }
     ESP_RETURN_ON_ERROR(finish_err, kTag, "refresh panel");
     const auto save_begin_us = esp_timer_get_time();
     const auto save_err = scan_->store_known_frame(frame, use_du_target && !target_is_binary, area);
@@ -673,14 +545,12 @@ esp_err_t E0470A10AfCfPanel::Scan::configure(const Config& config)
 
     const std::size_t row_bytes = EpaperSource::a10_line_timing().dma_line_bytes;
     block_bytes_ = row_bytes * kLinesPerBlock;
-    // Normal refreshes use the bounded two-producer ring; the clear sequence
-    // repeats a single four-line block. Preserve internal SRAM for OS services.
-    const std::size_t scan_bytes = kStreamRefresh ? kStreamCapacityBlocks * block_bytes_ :
-        kGateLineCount * row_bytes;
+    // Keep the entire phase in PSRAM, preserving internal SRAM for OS services.
+    const std::size_t scan_bytes = kGateLineCount * row_bytes;
     phase_rows_.reset(static_cast<std::uint8_t*>(
-        heap_caps_calloc(1, scan_bytes, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)));
+        heap_caps_calloc(1, scan_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
     ESP_RETURN_ON_FALSE(phase_rows_, ESP_ERR_NO_MEM, kTag,
-                        "Allocate %zu-byte internal scan buffer", scan_bytes);
+                        "Allocate %zu-byte scan buffer", scan_bytes);
     ESP_RETURN_ON_ERROR(ckv.configure(config.ckv_gpio), kTag, "configure CKV");
     if (g_measure_ckv_start) {
         ESP_RETURN_ON_ERROR(ckv.measure_start(config.ckv_gpio, kGatePulseCount), kTag,
@@ -694,9 +564,6 @@ esp_err_t E0470A10AfCfPanel::Scan::scan_phase(const A10Waveforms::Table& table, 
     if (needs_reinit) {
         return ESP_ERR_INVALID_STATE;
     }
-    if constexpr (kStreamRefresh) {
-        return scan_streamed_phase(table, phase);
-    }
     const auto begin = esp_timer_get_time();
     EpaperSource::PhaseLineEncoder encoder;
     ESP_RETURN_ON_ERROR(encoder.prepare(transitions_.get(), table, phase, window_, binary_history_), kTag,
@@ -705,7 +572,7 @@ esp_err_t E0470A10AfCfPanel::Scan::scan_phase(const A10Waveforms::Table& table, 
     auto* payload = phase_rows_.get() + timing.dma_payload_offset_bytes;
     const auto prepared = esp_timer_get_time();
     for (std::size_t line = 0; line < kGateLineCount; line += kLinesPerBlock) {
-        // Read the transition frame before LCDCAM starts. The DMA callback only copies.
+        // Read the transition frame before LCDCAM starts.
         encoder.encode_block(line, payload + line * timing.dma_line_bytes, timing.dma_line_bytes);
     }
 
@@ -741,228 +608,10 @@ esp_err_t E0470A10AfCfPanel::Scan::scan_phase(const A10Waveforms::Table& table, 
     return err;
 }
 
-esp_err_t E0470A10AfCfPanel::Scan::scan_streamed_phase(const A10Waveforms::Table& table, std::size_t phase)
-{
-    const auto begin = esp_timer_get_time();
-    ESP_RETURN_ON_ERROR(start_stream_workers(), kTag, "start scan producers");
-    ESP_RETURN_ON_ERROR(stream_encoder_.prepare(transitions_.get(), table, phase, window_, binary_history_), kTag,
-                        "prepare line encoder");
-    stream_preencoded_ = stream_encoder_.uses_lookup();
-    if (stream_preencoded_) {
-        if (!encoded_phase_) {
-            encoded_phase_.reset(static_cast<std::uint8_t*>(heap_caps_calloc(
-                kScanBlockCount, block_bytes_, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)));
-            ESP_RETURN_ON_FALSE(encoded_phase_, ESP_ERR_NO_MEM, kTag, "allocate encoded phase");
-        }
-        const auto& timing = EpaperSource::a10_line_timing();
-        auto* payload = encoded_phase_.get() + timing.dma_payload_offset_bytes;
-        for (std::size_t line = 0; line < kGateLineCount; line += kLinesPerBlock) {
-            stream_encoder_.encode_block(line, payload + line * timing.dma_line_bytes, timing.dma_line_bytes);
-        }
-    }
-    for (auto& queue : stream_workers_) {
-        queue.published.store(0, std::memory_order_relaxed);
-        queue.consumed.store(0, std::memory_order_relaxed);
-    }
-    for (auto& owner : stream_block_owners_) {
-        owner.store(0, std::memory_order_relaxed);
-    }
-    stream_next_block_.store(0, std::memory_order_relaxed);
-    stream_supplied_blocks_ = 0;
-    stream_missing_line_.store(kGateLineCount, std::memory_order_relaxed);
-    stream_min_ready_ = kStreamCapacityBlocks;
-    stream_phase_number_ = phase + 1;
-
-    stream_prefilled_blocks_ = 0;
-    source_started_ = false;
-    producer_error_.store(ESP_OK, std::memory_order_release);
-
-    // A local highest-priority task can preempt us immediately. Notify the remote core first.
-    const auto local = xPortGetCoreID();
-    prefill_begin_us_ = esp_timer_get_time();
-    xTaskNotifyGive(stream_workers_[1 - local].task);
-    xTaskNotifyGive(stream_workers_[local].task);
-    for (auto& worker : stream_workers_) {
-        xSemaphoreTake(worker.done, portMAX_DELAY);
-    }
-
-    stream_result_ = producer_error_.load(std::memory_order_acquire);
-    if (source_started_) {
-        const auto scan_err = wait_for_phase();
-        if (scan_err != ESP_OK) {
-            stream_result_ = scan_err;
-        }
-    } else if (stream_prefilled_blocks_ != 0) {
-        // Gate may have started before the source reported an error.
-        ckv.wait(kPhaseTimeoutMs);
-    }
-    if (stream_min_ready_ < frame_min_ready_) frame_min_ready_ = stream_min_ready_;
-    stream_elapsed_us_ = esp_timer_get_time() - begin;
-    return stream_result_;
-}
-
-esp_err_t E0470A10AfCfPanel::Scan::start_stream_workers()
-{
-    constexpr std::uint32_t kStackBytes = 4096;
-    for (std::size_t core = 0; core < stream_workers_.size(); ++core) {
-        auto& worker = stream_workers_[core];
-        if (worker.task) {
-            continue;
-        }
-        worker.scan = this;
-        worker.core = core;
-        if (!worker.done) {
-            worker.done = xSemaphoreCreateBinaryStatic(&worker.done_storage);
-            ESP_RETURN_ON_FALSE(worker.done, ESP_ERR_NO_MEM, kTag, "allocate producer signal");
-        }
-        const auto created = xTaskCreatePinnedToCore(stream_worker_entry, core == 0 ? "a10_enc0" : "a10_enc1",
-                                                    kStackBytes, &worker, configMAX_PRIORITIES - 1,
-                                                    &worker.task, static_cast<BaseType_t>(core));
-        ESP_RETURN_ON_FALSE(created == pdPASS, ESP_ERR_NO_MEM, kTag, "create scan producer");
-    }
-    return ESP_OK;
-}
-
-void E0470A10AfCfPanel::Scan::stream_worker_entry(void* context)
-{
-    auto& worker = *static_cast<StreamWorker*>(context);
-    auto& scan = *worker.scan;
-    for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
-        if (scan.stream_stop_.load(std::memory_order_acquire)) {
-            xSemaphoreGive(worker.done);
-            vTaskDelete(nullptr);
-            return;
-        }
-        const auto err = scan.produce_stream_blocks(worker.core);
-        if (err != ESP_OK) {
-            esp_err_t expected = ESP_OK;
-            scan.producer_error_.compare_exchange_strong(expected, err);
-        }
-        xSemaphoreGive(worker.done);
-    }
-}
-
-esp_err_t E0470A10AfCfPanel::Scan::produce_stream_blocks(std::size_t producer)
-{
-    const auto& timing = EpaperSource::a10_line_timing();
-    auto& queue = stream_workers_[producer];
-    const auto deadline_us = esp_timer_get_time() + kPhaseTimeoutMs * 1000;
-    auto& stats = queue.timing;
-    std::int64_t wait_begin_us = 0;
-    unsigned spins = 0;
-    std::size_t contiguous = 0;
-    std::size_t published = 0;
-    while (stream_next_block_.load(std::memory_order_relaxed) < kScanBlockCount) {
-        const auto err = producer_error_.load(std::memory_order_acquire);
-        if (err != ESP_OK) {
-            return err;
-        }
-        if (stream_missing_line_.load(std::memory_order_acquire) != kGateLineCount) {
-            return ESP_ERR_NOT_FINISHED;
-        }
-        // CPU1 alone starts LCDCAM. Assigned blocks can finish out of order,
-        // so count the published prefix, never the number of claimed blocks.
-        if (producer == 1 && !source_started_) {
-            while (contiguous < kStreamCapacityBlocks &&
-                   stream_block_owners_[contiguous].load(std::memory_order_acquire) != 0) {
-                ++contiguous;
-            }
-            if (contiguous >= prefill_target_) {
-                if (wait_begin_us != 0) {
-                    stats.full_wait_us += esp_timer_get_time() - wait_begin_us;
-                    wait_begin_us = 0;
-                }
-                stream_prefilled_blocks_ = contiguous;
-                prefill_us_ += esp_timer_get_time() - prefill_begin_us_;
-                const auto start_err = source.start(fill_stream_lines, this, start_gate, this);
-                if (start_err != ESP_OK) {
-                    return start_err;
-                }
-                source_started_ = true;
-                continue;
-            }
-        }
-        if (published - queue.consumed.load(std::memory_order_acquire) == kStreamQueueBlocks) {
-            // Timestamp only the edges of a full-ring wait, never every spin.
-            if (wait_begin_us == 0) {
-                wait_begin_us = esp_timer_get_time();
-            }
-            // Bound busy waiting even if DMA stops issuing callbacks.
-            if (++spins % 256 == 0 && esp_timer_get_time() >= deadline_us) {
-                return ESP_ERR_TIMEOUT;
-            }
-            continue;
-        }
-
-        if (wait_begin_us != 0) {
-            stats.full_wait_us += esp_timer_get_time() - wait_begin_us;
-            wait_begin_us = 0;
-        }
-        const auto block = stream_next_block_.fetch_add(1, std::memory_order_relaxed);
-        if (block >= kScanBlockCount) {
-            break;
-        }
-        const auto slot = producer * kStreamQueueBlocks + published % kStreamQueueBlocks;
-        auto* block_data = phase_rows_.get() + slot * block_bytes_;
-        const auto encode_begin_us = esp_timer_get_time();
-        if (stream_preencoded_) {
-            std::memcpy(block_data, encoded_phase_.get() + block * block_bytes_, block_bytes_);
-        } else {
-            stream_encoder_.encode_block(block * kLinesPerBlock, block_data + timing.dma_payload_offset_bytes,
-                                         timing.dma_line_bytes);
-        }
-        stream_block_owners_[block].store(producer + 1, std::memory_order_release);
-        queue.published.store(++published, std::memory_order_release);
-        const auto elapsed_us = esp_timer_get_time() - encode_begin_us;
-        stats.min_us = stats.blocks == 0 ? elapsed_us : std::min(stats.min_us, elapsed_us);
-        stats.max_us = std::max(stats.max_us, elapsed_us);
-        stats.encode_us += elapsed_us;
-        ++stats.blocks;
-    }
-    if (wait_begin_us != 0) {
-        stats.full_wait_us += esp_timer_get_time() - wait_begin_us;
-    }
-    return ESP_OK;
-}
-
-bool IRAM_ATTR E0470A10AfCfPanel::Scan::fill_stream_lines(void* context, std::uint8_t* output,
-                                                        std::size_t first_line, std::size_t line_count,
-                                                        BaseType_t*)
-{
-    auto& scan = *static_cast<Scan*>(context);
-    const auto block = scan.stream_supplied_blocks_;
-    const auto owner = block < kScanBlockCount
-                           ? scan.stream_block_owners_[block].load(std::memory_order_acquire)
-                           : 0;
-    if (line_count != kLinesPerBlock || first_line != block * kLinesPerBlock || owner == 0) {
-        scan.stream_min_ready_ = 0;
-        scan.stream_missing_line_.store(first_line, std::memory_order_release);
-        return false;
-    }
-
-    std::size_t ready = 0;
-    for (auto next = block; ready < scan.stream_min_ready_ && next < kScanBlockCount
-         && scan.stream_block_owners_[next].load(std::memory_order_acquire) != 0; ++next) {
-        ++ready;
-    }
-    if (block + ready < kScanBlockCount && ready < scan.stream_min_ready_) {
-        scan.stream_min_ready_ = ready;
-    }
-
-    auto& queue = scan.stream_workers_[owner - 1];
-    const auto consumed = queue.consumed.load(std::memory_order_relaxed);
-    const auto slot = (owner - 1) * kStreamQueueBlocks + consumed % kStreamQueueBlocks;
-    std::memcpy(output, scan.phase_rows_.get() + slot * scan.block_bytes_, scan.block_bytes_);
-    queue.consumed.store(consumed + 1, std::memory_order_release);
-    ++scan.stream_supplied_blocks_;
-    return true;
-}
-
 esp_err_t E0470A10AfCfPanel::Scan::scan_clear()
 {
     const auto& timing = EpaperSource::a10_line_timing();
-    // The clear waveform uses the same four rows for every DMA refill.
+    // The clear waveform uses the same four rows throughout the entire phase.
     auto* block = phase_rows_.get();
     std::memset(block, 0, block_bytes_);
     for (int cycle = 0; cycle < kClearCycleCount; ++cycle) {
@@ -989,9 +638,8 @@ esp_err_t E0470A10AfCfPanel::Scan::wait_for_phase()
     return source_err != ESP_OK ? source_err : gate_err;
 }
 
-bool IRAM_ATTR E0470A10AfCfPanel::Scan::fill_lines(void* context, std::uint8_t* output,
-                                                  std::size_t first_line, std::size_t line_count,
-                                                  BaseType_t*)
+bool E0470A10AfCfPanel::Scan::fill_lines(void* context, std::uint8_t* output,
+                                       std::size_t first_line, std::size_t line_count)
 {
     auto& scan = *static_cast<Scan*>(context);
     if (line_count != kLinesPerBlock || first_line % kLinesPerBlock != 0
@@ -1004,9 +652,8 @@ bool IRAM_ATTR E0470A10AfCfPanel::Scan::fill_lines(void* context, std::uint8_t* 
     return true;
 }
 
-bool IRAM_ATTR E0470A10AfCfPanel::Scan::fill_clear_lines(void* context, std::uint8_t* output,
-                                                        std::size_t, std::size_t line_count,
-                                                        BaseType_t*)
+bool E0470A10AfCfPanel::Scan::fill_clear_lines(void* context, std::uint8_t* output,
+                                             std::size_t, std::size_t line_count)
 {
     auto& scan = *static_cast<Scan*>(context);
     if (line_count != kLinesPerBlock) {

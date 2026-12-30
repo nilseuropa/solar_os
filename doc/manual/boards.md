@@ -78,8 +78,10 @@ the other ESP-IDF memory protections enabled.
 The E0470A10 driver uses the embedded panel waveform data, LCDCAM source
 scanning, RMT gate timing and the SY7696B power controller. The calibrated
 VCOM is −1200 mV. Drive rails are enabled during a refresh and disabled
-afterward. The first update clears the panel to establish its image history.
-A failed rail transition inhibits subsequent scans until
+afterward. Complete waveform phases are prepared in PSRAM and transferred
+by AXI DMA. The first update clears the panel to establish its image history.
+A scan timeout or incomplete scan receives one retry after a confirmed safe
+shutdown. A failed rail transition or a repeated scan failure inhibits subsequent scans until
 `display mode display0 retry` is requested. For a supply measurement,
 `display mode display0 probe` holds the PMIC input supply in standby for
 15 seconds with the drive rails off.

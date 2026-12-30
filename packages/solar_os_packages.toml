@@ -2368,7 +2368,7 @@ sources = [
   "vendor/e0470a10/pmic/sy7696b.cpp",
 ]
 requires = ["esp_driver_dma", "esp_driver_gpio", "esp_driver_rmt", "esp_hal_lcd", "esp_lcd",
-            "esp_rom", "esp_timer", "u8g2"]
+            "esp_mm", "esp_rom", "esp_timer", "u8g2"]
 capabilities = ["gfx", "psram", "expansion_gpio", "expansion_i2c"]
 
 [packages.expansion_epd_parallel]

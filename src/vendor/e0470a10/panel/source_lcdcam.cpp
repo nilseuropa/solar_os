@@ -2,9 +2,9 @@
 
 #include <algorithm>
 #include <cinttypes>
-#include <cstring>
 
 #include "esp_attr.h"
+#include "esp_cache.h"
 #include "esp_check.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_log.h"
@@ -25,10 +25,9 @@ namespace {
 
 constexpr char kTag[] = "a10_source";
 constexpr std::size_t kGateLineCount = E0470A10AfCfPanel::kPortraitWidthPx;
-constexpr std::size_t kPrefillLineCount = 2 * kLinesPerBuffer;
 static_assert(kGateLineCount % kLinesPerBuffer == 0);
 
-// Only the RGB refresh task arms this hook, during the second synchronous prefill.
+// Only the RGB refresh task arms this hook, before starting the completed frame.
 thread_local StartRequest* g_pending_gate = nullptr;
 
 }  // namespace
@@ -93,20 +92,28 @@ esp_err_t SourceLcdcam::configure(const E0470A10AfCfPanel::Config& config)
     rgb.disp_gpio_num = GPIO_NUM_NC;
     std::copy(config.data_gpios.begin(), config.data_gpios.end(), rgb.data_gpio_nums);
     rgb.flags.refresh_on_demand = true;
-    rgb.flags.no_fb = true;
-    rgb.bounce_buffer_size_px = lcdcam.active_cycles * kLinesPerBuffer;
-    // ESP-IDF 6.1.1 S31 AXI GDMA requires at least an eight-byte burst.
-    // The 304-byte line and four-line bounce buffer are aligned to it.
-    rgb.dma_burst_size = 8;
+    // The S31 AXI GDMA can read PSRAM directly. A complete phase avoids losing
+    // four-line refill deadlines while the rest of the OS is running.
+    rgb.flags.fb_in_psram = true;
+    rgb.num_fbs = 1;
+    rgb.dma_burst_size = 64;
 
     ESP_RETURN_ON_ERROR(esp_lcd_new_rgb_panel(&rgb, &panel_), kTag, "allocate LCDCAM and GDMA");
+    void* buffer = nullptr;
+    auto err = esp_lcd_rgb_panel_get_frame_buffer(panel_, 1, &buffer);
+    if (err != ESP_OK || !buffer) {
+        release();
+        return err != ESP_OK ? err : ESP_ERR_INVALID_STATE;
+    }
+    frame_buffer_ = static_cast<std::uint8_t*>(buffer);
     line_bytes_ = timing.dma_line_bytes;
     ESP_LOGI(kTag, "Leading dummy %s, DMA row %zu bytes",
              timing.dma_payload_offset_bytes ? "on" : "off", line_bytes_);
     ESP_LOGI(kTag, "Line period %" PRIu32 " us, tail blanking %" PRIu32 " clocks",
              timing.line_period_us, lcdcam.front_porch_cycles);
     frame_end_ = xSemaphoreCreateBinary();
-    const auto err = frame_end_ ? initialize() : ESP_ERR_NO_MEM;
+    dma_end_ = xSemaphoreCreateBinary();
+    err = frame_end_ && dma_end_ ? initialize() : ESP_ERR_NO_MEM;
     if (err != ESP_OK) {
         release();
     }
@@ -117,7 +124,7 @@ esp_err_t SourceLcdcam::initialize()
 {
     esp_lcd_rgb_panel_event_callbacks_t callbacks{};
     callbacks.on_vsync = on_frame_end;
-    callbacks.on_bounce_empty = on_bounce_empty;
+    callbacks.on_frame_buf_complete = on_dma_end;
     ESP_RETURN_ON_ERROR(esp_lcd_rgb_panel_register_event_callbacks(panel_, &callbacks, this),
                         kTag, "register LCDCAM callbacks");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel_), kTag, "reset LCDCAM");
@@ -143,23 +150,21 @@ esp_err_t SourceLcdcam::start(FillLines fill_lines, void* fill_context,
         return ESP_ERR_INVALID_ARG;
     }
     xSemaphoreTake(frame_end_, 0);
+    xSemaphoreTake(dma_end_, 0);
 
     StartRequest request{before_output, start_context};
-    portENTER_CRITICAL(&refill_lock_);
-    fill_lines_ = fill_lines;
-    fill_context_ = fill_context;
-    start_request_ = &request;
-    next_line_ = 0;
-    refill_failed_ = false;
-    portEXIT_CRITICAL(&refill_lock_);
-
-    // Refresh-on-demand fills both buffers synchronously on this task.
+    for (std::size_t line = 0; line < kGateLineCount; line += kLinesPerBuffer) {
+        if (!fill_lines(fill_context, frame_buffer_ + line * line_bytes_, line, kLinesPerBuffer)) {
+            return ESP_ERR_NOT_FINISHED;
+        }
+    }
+    ESP_RETURN_ON_ERROR(esp_cache_msync(frame_buffer_, kGateLineCount * line_bytes_,
+                                        ESP_CACHE_MSYNC_FLAG_DIR_C2M | ESP_CACHE_MSYNC_FLAG_UNALIGNED),
+                        kTag, "write back Source phase");
+    g_pending_gate = &request;
     const auto err = esp_lcd_rgb_panel_refresh(panel_);
     // Disarm even if refresh returned before calling gdma_start().
     g_pending_gate = nullptr;
-    portENTER_CRITICAL(&refill_lock_);
-    start_request_ = nullptr;
-    portEXIT_CRITICAL(&refill_lock_);
     if (err != ESP_OK || request.result != ESP_OK) {
         release();
         return err != ESP_OK ? err : request.result;
@@ -173,22 +178,17 @@ esp_err_t SourceLcdcam::wait(std::uint32_t timeout_ms)
     if (!is_running_) {
         return ESP_ERR_INVALID_STATE;
     }
-    // Frame end includes the trailing blank line carrying the final latch.
+    // Require both completion of all DMA bytes and the trailing latch on VSYNC.
+    if (xSemaphoreTake(dma_end_, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+        release();
+        return ESP_ERR_TIMEOUT;
+    }
     if (xSemaphoreTake(frame_end_, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         release();
         return ESP_ERR_TIMEOUT;
     }
 
-    portENTER_CRITICAL(&refill_lock_);
-    const auto lines_filled = next_line_;
-    const bool refill_failed = refill_failed_;
-    fill_lines_ = nullptr;
-    fill_context_ = nullptr;
-    portEXIT_CRITICAL(&refill_lock_);
     is_running_ = false;
-    ESP_RETURN_ON_FALSE(!refill_failed && lines_filled == kGateLineCount, ESP_ERR_NOT_FINISHED,
-                        kTag, "Source pass ended after %zu/%zu lines (refill failed: %d)",
-                        lines_filled, kGateLineCount, static_cast<int>(refill_failed));
     return ESP_OK;
 }
 
@@ -201,45 +201,13 @@ bool IRAM_ATTR SourceLcdcam::on_frame_end(esp_lcd_panel_handle_t,
     return should_yield == pdTRUE;
 }
 
-bool IRAM_ATTR SourceLcdcam::on_bounce_empty(esp_lcd_panel_handle_t, void* buffer,
-                                           int position, int length, void* context)
+bool IRAM_ATTR SourceLcdcam::on_dma_end(esp_lcd_panel_handle_t,
+                                       const esp_lcd_rgb_panel_event_data_t*, void* context)
 {
     auto& source = *static_cast<SourceLcdcam*>(context);
-    const auto offset = static_cast<std::size_t>(position);
-    const auto bytes = static_cast<std::size_t>(length);
-    const bool in_isr = xPortInIsrContext();
-    BaseType_t task_awoken = pdFALSE;
-    bool filled = false;
-    StartRequest* request = nullptr;
-
-    portENTER_CRITICAL_SAFE(&source.refill_lock_);
-    if (source.fill_lines_ && !source.refill_failed_ && source.next_line_ < kGateLineCount) {
-        filled = offset == source.next_line_ * source.line_bytes_
-                 && bytes == kLinesPerBuffer * source.line_bytes_
-                 && source.fill_lines_(source.fill_context_, static_cast<std::uint8_t*>(buffer),
-                                       source.next_line_, kLinesPerBuffer, in_isr ? &task_awoken : nullptr);
-        if (filled) {
-            source.next_line_ += kLinesPerBuffer;
-            if (source.next_line_ == kPrefillLineCount && !in_isr) {
-                request = source.start_request_;
-                source.start_request_ = nullptr;
-            }
-        } else {
-            source.refill_failed_ = true;
-        }
-    }
-    portEXIT_CRITICAL_SAFE(&source.refill_lock_);
-
-    // EPDiy uses zero drive codes for no-op rows. Also cover SDK prefetch
-    // after its buffer position wraps at the end of the pass.
-    if (!filled) {
-        std::memset(buffer, 0, bytes);
-    }
-    // Keep the startup callback outside the refill lock and out of the ISR.
-    if (request) {
-        g_pending_gate = request;
-    }
-    return task_awoken == pdTRUE;
+    BaseType_t should_yield = pdFALSE;
+    xSemaphoreGiveFromISR(source.dma_end_, &should_yield);
+    return should_yield == pdTRUE;
 }
 
 void SourceLcdcam::release()
@@ -252,9 +220,11 @@ void SourceLcdcam::release()
         vSemaphoreDelete(frame_end_);
         frame_end_ = nullptr;
     }
-    fill_lines_ = nullptr;
-    fill_context_ = nullptr;
-    start_request_ = nullptr;
+    if (dma_end_) {
+        vSemaphoreDelete(dma_end_);
+        dma_end_ = nullptr;
+    }
+    frame_buffer_ = nullptr;
     is_running_ = false;
 }
 

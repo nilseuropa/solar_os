@@ -11,6 +11,80 @@ PMIC = ROOT / "src/vendor/e0470a10/pmic"
 
 
 class E0470A10Test(unittest.TestCase):
+    def test_scan_recovery_requires_safe_shutdown(self):
+        source = (ROOT / "src/drivers/epd_e0470a10.cpp").read_text()
+        functions = production_functions(source, ("epd_e0470a10_shutdown", "refresh_once",
+                                                  "epd_e0470a10_refresh"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "test.cpp"
+            path.write_text(r'''
+#include <cassert>
+#include "epd_e0470a10.h"
+#define ESP_LOGE(...) ((void)0)
+#define ESP_LOGW(...) ((void)0)
+struct E0470A10AfCfPanel {
+    enum class RefreshMode { Du, Gc16, Gl16 };
+    struct FrameView { const uint8_t *data; size_t size, stride; };
+    int init_calls = 0, power_calls = 0, clear_calls = 0, scan_calls = 0, shutdown_calls = 0;
+    int scan_failures = 0, clear_failures = 0;
+    esp_err_t power_error = ESP_OK, shutdown_error = ESP_OK;
+    esp_err_t init(int) { ++init_calls; return ESP_OK; }
+    esp_err_t power_on(int) { ++power_calls; return power_error; }
+    esp_err_t clear_to_white() {
+        ++clear_calls;
+        if (clear_failures) { --clear_failures; return ESP_ERR_TIMEOUT; }
+        return ESP_OK;
+    }
+    esp_err_t refresh(FrameView, RefreshMode, int) {
+        ++scan_calls;
+        if (scan_failures) { --scan_failures; return ESP_ERR_NOT_FINISHED; }
+        return ESP_OK;
+    }
+    esp_err_t power_off() { return ESP_OK; }
+    esp_err_t shutdown() { ++shutdown_calls; return shutdown_error; }
+};
+struct epd_e0470a10 {
+    E0470A10AfCfPanel panel;
+    int config = 0, vcom_mv = -1200;
+    bool initialized = false, known_image = false, shutdown_pending = false;
+};
+''' + functions + r'''
+int main() {
+    uint8_t frame = 0;
+    epd_e0470a10 device;
+    device.panel.scan_failures = 1;
+    assert(epd_e0470a10_refresh(&device, &frame, EPD_E0470A10_DU, 25) == ESP_OK);
+    assert(device.panel.scan_calls == 2 && device.panel.shutdown_calls == 1);
+    assert(device.panel.clear_calls == 2 && device.known_image);
+
+    device = {};
+    device.panel.clear_failures = 1;
+    assert(epd_e0470a10_refresh(&device, &frame, EPD_E0470A10_DU, 25) == ESP_OK);
+    assert(device.panel.clear_calls == 2 && device.panel.scan_calls == 1);
+
+    device = {};
+    device.panel.power_error = ESP_ERR_TIMEOUT;
+    assert(epd_e0470a10_refresh(&device, &frame, EPD_E0470A10_DU, 25) == ESP_ERR_TIMEOUT);
+    assert(device.panel.power_calls == 1 && device.panel.scan_calls == 0);
+
+    device = {};
+    device.panel.scan_failures = 1;
+    device.panel.shutdown_error = ESP_FAIL;
+    assert(epd_e0470a10_refresh(&device, &frame, EPD_E0470A10_DU, 25) == ESP_ERR_NOT_FINISHED);
+    assert(device.panel.scan_calls == 1 && device.shutdown_pending);
+
+    device = {};
+    device.panel.scan_failures = 2;
+    assert(epd_e0470a10_refresh(&device, &frame, EPD_E0470A10_DU, 25) == ESP_ERR_NOT_FINISHED);
+    assert(device.panel.scan_calls == 2 && device.panel.shutdown_calls == 2 && !device.known_image);
+}
+''')
+            binary = Path(directory) / "test"
+            subprocess.run(["c++", "-std=c++17", "-Wall", "-Wextra", "-Werror",
+                            "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/drivers"),
+                            str(path), "-o", str(binary)], check=True)
+            subprocess.run([str(binary)], check=True)
+
     def test_padded_canvas_to_panel_frame(self):
         source = (ROOT / "src/services/solar_os_e0470a10.c").read_text()
         functions = production_functions(source, ("pack_canvas", "gray565", "frame_gray",

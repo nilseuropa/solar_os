@@ -111,10 +111,6 @@ public:
         std::uint16_t x, y, width, height;
     };
 
-    // Set between refreshes. Invalid thresholds leave the previous setting intact.
-    esp_err_t set_prefill_lines(unsigned lines);
-    unsigned prefill_lines() const { return prefill_lines_; }
-
     // Refresh synchronously. Keep pixels valid and unchanged
     // until this returns. ESP_OK means every waveform phase completed.
     // Call after power_on() succeeds.
@@ -138,7 +134,6 @@ private:
 
     esp_err_t prepare_power(const Config& config);
 
-    unsigned prefill_lines_ = 128;
     struct Scan;
     std::unique_ptr<Scan> scan_;
     PowerConfig power_{};

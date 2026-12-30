@@ -79,10 +79,10 @@ extern "C" esp_err_t epd_e0470a10_probe_input(epd_e0470a10_t *device)
     return err == ESP_OK ? cleanup : err;
 }
 
-extern "C" esp_err_t epd_e0470a10_refresh(epd_e0470a10_t *device, const uint8_t *frame,
-                                         epd_e0470a10_mode_t mode, int temperature_c)
+static esp_err_t refresh_once(epd_e0470a10_t *device, const uint8_t *frame,
+                              epd_e0470a10_mode_t mode, int temperature_c, bool &retry)
 {
-    if (!device || !frame) return ESP_ERR_INVALID_ARG;
+    retry = false;
     if (device->shutdown_pending) {
         const auto err = epd_e0470a10_shutdown(device);
         if (err != ESP_OK) return err;
@@ -93,21 +93,43 @@ extern "C" esp_err_t epd_e0470a10_refresh(epd_e0470a10_t *device, const uint8_t 
         device->initialized = err == ESP_OK;
     }
     if (err == ESP_OK) err = device->panel.power_on(device->vcom_mv);
-    if (err == ESP_OK && !device->known_image) err = device->panel.clear_to_white();
+    bool scan_failed = false;
+    if (err == ESP_OK && !device->known_image) {
+        err = device->panel.clear_to_white();
+        scan_failed = err != ESP_OK;
+    }
     if (err == ESP_OK) {
         using Mode = E0470A10AfCfPanel::RefreshMode;
         const Mode selected = mode == EPD_E0470A10_GC16 ? Mode::Gc16 :
                               mode == EPD_E0470A10_GL16 ? Mode::Gl16 : Mode::Du;
         err = device->panel.refresh({frame, EPD_E0470A10_FRAME_BYTES, EPD_E0470A10_STRIDE},
                                     selected, temperature_c);
+        scan_failed = err != ESP_OK;
     }
     if (err == ESP_OK) err = device->panel.power_off();
     if (err != ESP_OK) {
         const auto shutdown_error = epd_e0470a10_shutdown(device);
         if (shutdown_error != ESP_OK)
             ESP_LOGE("e0470a10", "Panel shutdown pending: %s", esp_err_to_name(shutdown_error));
+        // Recover a failed scan only after confirming the rails are off. The
+        // previous image is unknown, so the next attempt starts with a clear.
+        retry = shutdown_error == ESP_OK && scan_failed &&
+                (err == ESP_ERR_NOT_FINISHED || err == ESP_ERR_TIMEOUT);
     } else {
         device->known_image = true;
+    }
+    return err;
+}
+
+extern "C" esp_err_t epd_e0470a10_refresh(epd_e0470a10_t *device, const uint8_t *frame,
+                                         epd_e0470a10_mode_t mode, int temperature_c)
+{
+    if (!device || !frame) return ESP_ERR_INVALID_ARG;
+    bool retry;
+    auto err = refresh_once(device, frame, mode, temperature_c, retry);
+    if (retry) {
+        ESP_LOGW("e0470a10", "Retrying failed panel scan: %s", esp_err_to_name(err));
+        err = refresh_once(device, frame, mode, temperature_c, retry);
     }
     return err;
 }
