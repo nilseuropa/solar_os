@@ -2,7 +2,8 @@
 
 `aogmaneo.library.elf` provides online learning through sparse predictive
 hierarchies, reinforcement-learning actors, and image encoding/reconstruction.
-It runs on ESP32-S3 with executable PSRAM and the native-module service.
+It runs on compatible SolarOS devices with executable PSRAM and the
+native-module service. Artifacts are available for ESP32-S3, ESP32-P4 and ESP32-S31.
 The engine remains in the optional ELF. The `service.aogmaneo` firmware frontend
 provides Python/Lua bindings and is selected by the Python and Lua groups on
 supported boards. It registers no shell command.
@@ -41,6 +42,10 @@ for `esp32_s3_devkitc1_n16r8`, without building or flashing firmware.
 `--environment` selects another ESP32-S3 SDK. Reuse an existing configured SDK
 with `--sdk-build-dir .pio/build/esp32_s3_devkitc1_n16r8`. `--output` selects
 the artifact directory. CMake exposes `typed_elf` for module catalog tooling.
+
+For ESP32-P4 or ESP32-S31, activate the corresponding ESP-IDF environment
+and configure the module with `-DIDF_TARGET=esp32p4` or `esp32s31`. The
+`typed_elf` target builds the private position-independent C++ runtime as needed.
 
 Outputs under `.pio/modules/aogmaneo/` are `aogmaneo.library.elf`,
 `aogmaneo.debug.elf`, and `build.json` containing the upstream revision, SDK
