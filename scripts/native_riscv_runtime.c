@@ -14,6 +14,17 @@ int __clzsi2(uint32_t value)
     return count;
 }
 
+int __ctzsi2(uint32_t value)
+{
+    if (!value) return 32;
+    int count = 0;
+    while (!(value & 1U)) {
+        value >>= 1;
+        ++count;
+    }
+    return count;
+}
+
 int __clzdi2(uint64_t value)
 {
     uint32_t high = (uint32_t)(value >> 32);
