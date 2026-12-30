@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import sys
 from generate_native_api import ROOT, load, snapshot
+from solaros_tinycc import tinycc_checkout
 
 BASELINE = Path('api/native/layout-xtensa.json')
 
@@ -106,16 +107,19 @@ def compile_layout(root,compiler,frontend,target="esp32s3"):
     riscv = target in ('esp32p4', 'esp32s31')
     march = 'rv32imafcb_zicsr_zifencei' if target == 'esp32s31' else 'rv32imafc_zicsr_zifencei'
     flags = ['-march=' + march, '-mabi=ilp32f'] if riscv else []
+    checkout = tinycc_checkout(root)
+    source_dir = checkout / 'compiler'
+    cache = checkout / '.pio/tinycc'
     with tempfile.TemporaryDirectory() as directory:
         source_path=Path(directory,'layout.c');gcc=Path(directory,'gcc.o');tcc=Path(directory,'tcc.o');source_path.write_text(source)
-        subprocess.run([str(compiler),*flags,'-std=c11','-c','-I',str(root/'modules/experimental/tinycc/sdk'),
+        subprocess.run([str(compiler),*flags,'-std=c11','-c','-I',str(source_dir/'sdk'),
             '-I',str(root/'include'),str(source_path),'-o',str(gcc)],check=True)
         firmware=object_values(gcc,243 if riscv else 94)
         if len(firmware)!=len(checks):raise ValueError('layout probe length mismatch')
         if not riscv:
-            pin=json.loads((root/'modules/experimental/tinycc/upstream.json').read_text())['revision']
-            subprocess.run([str(frontend),str(source_path),str(tcc),str(root/'modules/experimental/tinycc/sdk'),
-                str(root/'.pio/tinycc/source'/('tinycc-'+pin)/'include'),str(root/'include')],check=True)
+            pin=json.loads((source_dir/'upstream.json').read_text())['revision']
+            subprocess.run([str(frontend),str(source_path),str(tcc),str(source_dir/'sdk'),
+                str(cache/'source'/('tinycc-'+pin)/'include'),str(root/'include')],check=True)
             modules=object_values(tcc)
             if len(modules)!=len(checks):raise ValueError('layout probe length mismatch')
             mismatches=[name for (name,_),a,b in zip(checks,firmware,modules) if a!=b]
@@ -140,7 +144,7 @@ def main(argv=None):
         compiler=args.compiler or Path.home()/'.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
     else:
         compiler=args.compiler or Path.home()/'.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc'
-    current=compile_layout(root,compiler,args.frontend or root/'.pio/tinycc/solar-tcc',args.target)
+    current=compile_layout(root,compiler,args.frontend or tinycc_checkout(root)/'.pio/tinycc/solar-tcc',args.target)
     for previous in ([path] if path.is_file() else [])+([args.baseline] if args.baseline else []):
         errors=compatibility_errors(json.loads(previous.read_text()),current)
         if errors:raise ValueError('\n'.join(errors))

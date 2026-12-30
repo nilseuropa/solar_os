@@ -215,11 +215,24 @@ else()
     file(GLOB_RECURSE SOLAR_OS_MODULE_MANIFESTS CONFIGURE_DEPENDS
         "${SOLAR_OS_PROJECT_DIR}/modules/*/module.toml")
 endif()
+if(DEFINED ENV{SOLAROS_TINYCC_DIR})
+    set(SOLAROS_TINYCC_DIR "$ENV{SOLAROS_TINYCC_DIR}")
+else()
+    get_filename_component(SOLAROS_TINYCC_DIR "${SOLAR_OS_PROJECT_DIR}/../solaros-tinycc" ABSOLUTE)
+endif()
+if(SOLAROS_TINYCC_DIR)
+    foreach(cc_module cc tinycc)
+        if(EXISTS "${SOLAROS_TINYCC_DIR}/packages/${cc_module}/module.toml")
+            list(APPEND SOLAR_OS_MODULE_MANIFESTS "${SOLAROS_TINYCC_DIR}/packages/${cc_module}/module.toml")
+        endif()
+    endforeach()
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${SOLAR_OS_FLAVOR_INPUT}"
     "${SOLAR_OS_PACKAGE_CATALOG}"
     "${SOLAR_OS_PROJECT_DIR}/scripts/generate_flavor_config.py"
     "${SOLAR_OS_PROJECT_DIR}/scripts/solaros_components.py"
+    "${SOLAR_OS_PROJECT_DIR}/scripts/solaros_tinycc.py"
     ${SOLAR_OS_MODULE_MANIFESTS}
     "${SOLAR_OS_GENERATED_FONT_SENTINEL}"
 )

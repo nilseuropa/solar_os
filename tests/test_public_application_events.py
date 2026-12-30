@@ -1,5 +1,6 @@
 """Core and portable applications use one event value representation."""
 from pathlib import Path
+from tinycc_test_support import CACHE, TINYCC
 import shutil
 import subprocess
 import tempfile
@@ -81,12 +82,12 @@ int main(void) {
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('incomplete', result.stderr)
 
-    @unittest.skipUnless((ROOT / '.pio/tinycc/solar-tcc').is_file(), 'OS C frontend required')
+    @unittest.skipUnless((CACHE / 'solar-tcc').is_file(), 'OS C frontend required')
     def test_os_c_frontend_emits_a_loader_valid_public_event_module(self):
         import json
-        from test_external_library_sdk import builtin_headers
-        cache = ROOT / '.pio/tinycc'
-        pin = json.loads((ROOT / 'modules/experimental/tinycc/upstream.json').read_text())['revision']
+        from tinycc_test_support import builtin_headers
+        cache = CACHE
+        pin = json.loads((TINYCC / 'compiler/upstream.json').read_text())['revision']
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
             sdk = stage / 'sdk'; sdk.mkdir()

@@ -184,7 +184,7 @@ class NativeComponentBuildTest(unittest.TestCase):
         cls.validator = cls.root / 'elf-check'
         subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-O2', '-include', 'stdbool.h',
             '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
-            '-I' + str(ROOT / 'src/services'), str(ROOT / 'modules/experimental/tinycc/elf_check.c'),
+            '-I' + str(ROOT / 'src/services'), str(ROOT / 'scripts/native_component_check.c'),
             str(ROOT / 'src/services/solar_os_native_elf.c'), '-o', str(cls.validator)], check=True)
 
     @classmethod
@@ -207,7 +207,7 @@ class NativeComponentBuildTest(unittest.TestCase):
                                  {replacement for _, replacement in spec.exports})
                 self.assertEqual(symbols(PREFIX + 'nm', root / 'component.o'), {'solar_os_native_host_v1'})
                 artifact = root / 'out' / report['artifacts']['external']
-                subprocess.run([str(self.validator), str(artifact)], check=True)
+                subprocess.run([str(self.validator), str(artifact), spec.identity, "2" if foreground else "1"], check=True)
                 if foreground:
                     # The loader discovers this exact symbol; it is not an arbitrary export.
                     dynamic = subprocess.check_output([PREFIX + 'nm', '-D', '--defined-only', str(artifact)], text=True)
@@ -279,7 +279,7 @@ int main(void) { return solar_os_build_probe_entry(0, 0); }
             manifest.write_text((example / 'module.toml').read_text())
             report = build(load_spec(manifest), root / 'out', CC)
             artifact = root / 'out' / report['artifacts']['external']
-            subprocess.run([str(self.validator), str(artifact)], check=True)
+            subprocess.run([str(self.validator), str(artifact), "hello-library", "1"], check=True)
             self.assertIn(b'hello-library/hello_library_api.h', artifact.read_bytes())
 
     def test_bad_foreground_metadata_never_publishes_either_form(self):

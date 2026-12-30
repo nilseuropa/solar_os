@@ -58,7 +58,9 @@ and workflows.
 
 Install the `cc` command and TinyCC compiler with `pkg install cc` on ESP32-S3
 boards with PSRAM. Compile a source file with `cc hello.c -o hello.elf`, then
-run it with `load hello.elf`. A custom build can enable the `cc` firmware group.
+run it with `load hello.elf`. A custom build can enable the `cc` firmware group
+with the [solaros-tinycc repository](https://github.com/vulcanlogic/solaros-tinycc)
+checked out beside SolarOS, or set `SOLAROS_TINYCC_DIR` to its path.
 See
 [C development](doc/manual/c.md)
 for a complete example, project builds, and SDK browsing.

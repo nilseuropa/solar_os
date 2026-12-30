@@ -149,6 +149,10 @@ configuration. The core lifecycle manager uses this registry for compiled
 resident components, with the same registration checks, leases and shutdown
 as ELFs. Compiled components work without the optional ELF backend.
 The compiler command also resolves its entry through this registry.
+The optional `cc` group reads the canonical `cc` and `tinycc` manifests from
+the sibling [solaros-tinycc](https://github.com/vulcanlogic/solaros-tinycc)
+checkout. Set `SOLAROS_TINYCC_DIR` to use a different local checkout.
+The compiler source is required when the group is enabled for ESP32-S3.
 
 The built-in entry contract accepts lifecycle ABI 1 apps, jobs, drivers and
 libraries. A foreground lifecycle ABI 2 app also names its compiled manifest

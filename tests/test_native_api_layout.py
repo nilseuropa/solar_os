@@ -34,7 +34,7 @@ class NativeApiLayoutTest(unittest.TestCase):
             ['a','b','call','item','item[0].x','item[0].y','n','f'])
 
     @unittest.skipUnless((Path.home()/'.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc').is_file()
-        and (ROOT/'.pio/tinycc/solar-tcc').is_file(),'firmware toolchain and OS C frontend required')
+        and (layout.tinycc_checkout(ROOT)/'.pio/tinycc/solar-tcc').is_file(),'firmware toolchain and OS C frontend required')
     def test_real_target_compilers_agree_with_released_layout(self):
         layout.main([])
 

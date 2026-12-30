@@ -3,6 +3,7 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+from tinycc_test_support import CACHE, TINYCC
 import shutil
 import subprocess
 import sys
@@ -415,11 +416,11 @@ int main(void) {
                 subprocess.run([str(host),str(module),profile],check=True)
                 self.assertEqual(module.read_bytes(), original)
 
-    @unittest.skipUnless((ROOT/'.pio/tinycc/solar-tcc').is_file(), 'build the SolarOS C frontend first')
+    @unittest.skipUnless((CACHE / 'solar-tcc').is_file(), 'build the SolarOS C frontend first')
     def test_public_sdk_compiles_with_the_solaros_c_frontend(self):
-        from test_external_library_sdk import builtin_headers
-        cache = ROOT/'.pio/tinycc'
-        pin = json.loads((ROOT/'modules/experimental/tinycc/upstream.json').read_text())['revision']
+        from tinycc_test_support import builtin_headers
+        cache = CACHE
+        pin = json.loads((TINYCC / 'compiler/upstream.json').read_text())['revision']
         with tempfile.TemporaryDirectory() as tmp:
             obj, elf = Path(tmp)/'probe.o', Path(tmp)/'probe.elf'
             sdk = Path(tmp) / 'sdk'; sdk.mkdir()

@@ -137,7 +137,7 @@ the generated ELF before replacing the output.
 The SDK provides a subset of standard C library functions. Variable-length
 arrays, inline assembly, optimization, and general object/archive linking are
 unavailable. See the
-[compiler reference](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc#c-sdk-and-projects)
+[compiler reference](https://github.com/vulcanlogic/solaros-tinycc/tree/main/compiler#c-sdk-and-projects)
 for supported language features and library functions.
 
 ## Quick reference
