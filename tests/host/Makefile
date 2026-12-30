@@ -2157,3 +2157,79 @@ epd_it8951_test epd_ssd1680_test epd_uc8179_test epd_uc8279_test: $(ROOT)/src/se
 # Reticulum: the job against a scripted service, and the service and job on
 # the real microReticulum, whose crypto overlay needs mbedTLS (the ESP-IDF
 # copy that PlatformIO installs; set RETICULUM_MBEDTLS_DIR= to skip).
+
+# SSH server transport: wire/keys unit tests and a full OpenSSH interop run
+# (KEX, AES-GCM, publickey auth, exec, rekey), built against the PSA tree
+# that the PlatformIO ESP-IDF package installs; set SSHD_MBEDTLS_DIR= to skip.
+SSHD_MBEDTLS_DIR ?= $(firstword $(wildcard $(HOME)/.platformio/packages/framework-espidf/components/mbedtls/mbedtls))
+SSHD_PSA_DIR := $(SSHD_MBEDTLS_DIR)/tf-psa-crypto
+SSHD_PSA_CORE := $(SSHD_PSA_DIR)/core
+SSHD_PSA_BUILTIN := $(SSHD_PSA_DIR)/drivers/builtin/src
+SSHD_PSA_TOPS := $(SSHD_PSA_DIR)/extras/md.c \
+    $(SSHD_PSA_DIR)/platform/platform_util.c \
+    $(SSHD_PSA_DIR)/utilities/constant_time.c \
+    $(SSHD_PSA_DIR)/utilities/asn1parse.c \
+    $(SSHD_PSA_DIR)/utilities/asn1write.c \
+    $(SSHD_PSA_DIR)/utilities/base64.c \
+    $(SSHD_PSA_DIR)/utilities/oid.c
+SSHD_PSA_SRCS := $(SSHD_PSA_CORE)/psa_crypto.c \
+    $(SSHD_PSA_CORE)/psa_crypto_client.c \
+    $(SSHD_PSA_CORE)/psa_crypto_driver_wrappers_no_static.c \
+    $(SSHD_PSA_CORE)/psa_crypto_random.c \
+    $(SSHD_PSA_CORE)/psa_crypto_slot_management.c \
+    $(SSHD_PSA_CORE)/psa_crypto_storage.c \
+    $(SSHD_PSA_CORE)/psa_its_file.c \
+    $(SSHD_PSA_CORE)/psa_util.c \
+    $(SSHD_PSA_CORE)/tf_psa_crypto_version.c \
+    $(SSHD_PSA_CORE)/tf_psa_crypto_config.c \
+    $(wildcard $(SSHD_PSA_BUILTIN)/*.c) \
+    $(SSHD_PSA_TOPS)
+SSHD_PSA_OBJS := $(addprefix sshd_psa_objs/, $(notdir $(SSHD_PSA_SRCS:.c=.o)))
+vpath %.c $(sort $(dir $(SSHD_PSA_SRCS)))
+SSHD_PSA_INC := -I. -I$(ROOT)/tests/host -I$(ROOT)/src/services -Isshd_shim \
+    -I$(SSHD_MBEDTLS_DIR)/tf-psa-crypto/include \
+    -I$(SSHD_MBEDTLS_DIR)/tf-psa-crypto/drivers/builtin/include \
+    -I$(SSHD_MBEDTLS_DIR)/include \
+    -I$(SSHD_PSA_CORE) -I$(SSHD_PSA_DIR)/dispatch \
+    -I$(SSHD_PSA_DIR)/platform -I$(SSHD_PSA_DIR)/utilities \
+    -I$(SSHD_PSA_DIR)/extras -I$(SSHD_PSA_BUILTIN)
+SSHD_CORE_SRCS := $(ROOT)/src/services/solar_os_sshd.c \
+    $(ROOT)/src/services/solar_os_sshd_auth.c \
+    $(ROOT)/src/services/solar_os_sshd_channel.c \
+    $(ROOT)/src/services/solar_os_sshd_crypto.c \
+    $(ROOT)/src/services/solar_os_sshd_keys.c \
+    $(ROOT)/src/services/solar_os_sshd_kex.c \
+    $(ROOT)/src/services/solar_os_sshd_wire.c
+SSHD_CORE_HDRS := $(ROOT)/src/services/solar_os_sshd.h \
+    $(ROOT)/src/services/solar_os_sshd_internal.h
+
+sshd_shim/mbedtls/bignum.h sshd_shim/mbedtls/ecp.h:
+	@mkdir -p sshd_shim/mbedtls
+	printf '#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS\n#include "mbedtls/private/bignum.h"\n' > sshd_shim/mbedtls/bignum.h
+	printf '#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS\n#include "mbedtls/private/ecp.h"\n' > sshd_shim/mbedtls/ecp.h
+
+sshd_psa_objs/%.o: %.c sshd_shim/mbedtls/bignum.h sshd_shim/mbedtls/ecp.h
+	@mkdir -p sshd_psa_objs
+	$(CC) -O1 -w $(SSHD_PSA_INC) -c $< -o $@
+
+.PHONY: sshd-test
+sshd-test: sshd_wire_test sshd_interop_test
+	./sshd_wire_test
+	./sshd_interop_test
+
+sshd_wire_test: sshd_wire_test.c $(SSHD_CORE_SRCS) $(SSHD_CORE_HDRS) $(SSHD_PSA_OBJS)
+	$(CC) $(CFLAGS) -Wno-unused-parameter -std=c11 $(SSHD_PSA_INC) $< \
+		$(SSHD_CORE_SRCS) $(SSHD_PSA_OBJS) -o $@
+
+sshd_interop_test: sshd_interop_test.c $(SSHD_CORE_SRCS) $(SSHD_CORE_HDRS) $(SSHD_PSA_OBJS)
+	$(CC) $(CFLAGS) -Wno-unused-parameter -std=c11 -pthread $(SSHD_PSA_INC) $< \
+		$(SSHD_CORE_SRCS) $(SSHD_PSA_OBJS) -o $@
+
+ifneq ($(SSHD_MBEDTLS_DIR),)
+all: sshd-test
+test: sshd-test
+else
+.PHONY: sshd-skipped
+sshd-skipped:
+	@echo "sshd tests skipped: set SSHD_MBEDTLS_DIR to an mbedTLS 4.x tree"
+endif
