@@ -1395,6 +1395,23 @@ class FlavorPackagesTest(unittest.TestCase):
         )
         self.assertTrue(classic["driver_audio_esp32_dac"])
 
+    def test_full_retains_native_modules_on_riscv_boards(self):
+        from solaros_board_manifest import load_board_manifest, load_driver_catalog, required_packages
+        manifest_dir = REPOSITORY / "boards/manifests"
+        drivers = load_driver_catalog(REPOSITORY / "boards/expansion_drivers.toml")
+        for board_id in ("waveshare_esp32_p4_wifi6", "seeed_epaper_101"):
+            with self.subTest(board=board_id):
+                _, _, groups, packages = self.resolve("full")
+                board = load_board_manifest(manifest_dir / f"{board_id}.toml", manifest_dir)
+                selected = generate_flavor_config.enable_required_packages(
+                    self.catalog, packages, set(required_packages(board, drivers)))
+                selected = generate_flavor_config.apply_target_pruning(
+                    self.catalog, selected, board["target"]["mcu"])
+                _, selected = generate_flavor_config.apply_board_capability_pruning(
+                    self.catalog, groups, selected, set(board["build"]["capabilities"]))
+                self.assertTrue(selected["service_native_modules"])
+                self.assertTrue(selected["service_meshcore_common"])
+
     def test_compact_retains_installation_and_scripting_on_supported_targets(self):
         from solaros_board_manifest import load_board_manifest, load_driver_catalog, required_packages
         manifest_dir = REPOSITORY / "boards/manifests"

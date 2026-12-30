@@ -13,7 +13,7 @@ files.
 ## Ownership Rules
 
 - `bootstrap` is immutable and contains only the runtime and shell needed to
-  start SolarOS. A flavor cannot disable its members. On ESP32-S3 and ESP32-P4
+  start SolarOS. A flavor cannot disable its members. On ESP32-S3, ESP32-P4 and ESP32-S31
   boards with PSRAM it also contains the native-module loader service and its `load`
   maintainer command, plus signed-catalog installation through `pkg`; target
   and capability pruning remove those services from other boards.
@@ -104,8 +104,8 @@ built and passes native ELF validation. Installation also requires firmware
 with the native-module service, executable PSRAM, the declared host services,
 and the module's board capabilities. In particular, graphical foreground apps
 require a display, and the Himax provider requires the HX6538 camera for use.
-ESP32-S31 artifacts are build-validated; S31 firmware still needs the native
-loader and executable-PSRAM configuration before these packages can run.
+The Seeed ePaper 101 firmware provides the native loader and executable PSRAM
+for ESP32-S31 artifacts.
 
 | Modules | ESP32-S3 | ESP32-P4 / ESP32-S31 |
 | --- | --- | --- |
@@ -183,8 +183,8 @@ default compiler follows the manifest's `target`. A module may list additional
 supported MCUs in `targets`, selected with `--target esp32p4` or
 `--target esp32s31` (for example, the `hello` module). ESP32 archives use
 `--mode builtin`. The SDK builder creates target-specific ESP32-S3, ESP32-P4,
-and ESP32-S31 ELF artifacts. External ELF loading currently supports ESP32-S3
-and ESP32-P4 firmware. Building external
+and ESP32-S31 ELF artifacts. External ELF loading supports ESP32-S3,
+ESP32-P4 and ESP32-S31 firmware. Building external
 output also requires a host C compiler for the OS ELF
 validator. Sources, local includes and archives must stay within the module
 directory. Archives may supply precompiled dependencies. C and freestanding

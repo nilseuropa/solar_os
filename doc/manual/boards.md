@@ -71,6 +71,9 @@ pio run -e seeed_epaper_101
 
 Use `pio run -e seeed_epaper_101 -t upload` with the connected prototype's
 USB serial port. Run `board` and `mem` at the shell to verify the target and PSRAM.
+The native module service uses the ESP32-S31 signed package catalog. The
+firmware allows execution in the PSRAM heap for native modules while keeping
+the other ESP-IDF memory protections enabled.
 
 The E0470A10 driver uses the embedded panel waveform data, LCDCAM source
 scanning, RMT gate timing and the SY7696B power controller. The calibrated
