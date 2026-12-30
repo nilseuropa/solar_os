@@ -49,7 +49,7 @@ and configure the CMake module with `-DIDF_TARGET=esp32p4` or `esp32s31`.
 Build the `typed_elf` target to obtain the target-specific library ELF.
 
 The build reuses the private C++ runtime, exception relocation checker and
-linker layout from `modules/espdl`; the installed ESP-DL library is not required.
+linker layout from `scripts/native_module`; the installed ESP-DL library is not required.
 All runtime symbols are localized in Jet's ELF. Use GCC 15.2.0 from the SolarOS
 toolchain for its exception-frame layout. Allocation, synchronization, time and libc
 operations use versioned host services. The runtime clears exception TLS after

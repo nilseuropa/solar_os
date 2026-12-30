@@ -197,12 +197,6 @@
       },
       "reason": "Existing internal SDK event queues; preserve their placement and fixed pointer contract."
     },
-    "src/services/solar_os_inference_espdl.cpp": {
-      "calls": {
-        "new": 3
-      },
-      "reason": "C++ model objects have borrowed internal pointers; load catches bad_alloc and returns no memory."
-    },
     "src/services/solar_os_memory.c": {
       "calls": {
         "heap_caps_calloc": 6,

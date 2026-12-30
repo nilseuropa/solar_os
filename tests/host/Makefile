@@ -217,8 +217,7 @@ TARGETS += rtspd_completion_test
 TARGETS += script_media_test script_media_rtsp_test
 TARGETS += raster_image_test
 TARGETS += vision_test
-TARGETS += inference_test inference_lua_bindings_test inference_schema_test
-TARGETS += espdl_workers_test espdl_workers_single_test
+TARGETS += inference_test inference_lua_bindings_test
 TARGETS += tensor_image_test
 TARGETS += tensor_image_lua_test
 TARGETS += vision_lua_bindings_test
@@ -848,10 +847,6 @@ ble_nimble_test ble_hid_test ble_server_test ble_coc_test: %: %.c nimble_test_su
 		$< nimble_test_support.c ble_test_support.c $(ROOT)/src/services/solar_os_hid_report_descriptor.c -o $@
 
 
-espdl_workers_test espdl_workers_single_test: espdl_workers_test.cpp $(ROOT)/scripts/espdl/worker_runtime.inc
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
-		$(if $(filter espdl_workers_single_test,$@),-DCONFIG_FREERTOS_NUMBER_OF_CORES=1,) $< -o $@
-
 tensor_image_lua_test: tensor_image_lua_test.c tensor_image_test.c \
         $(ROOT)/src/apps/solar_os_lua_tensor_image.inc $(ROOT)/src/services/solar_os_tensor_image.c $(LUA_TEST_SOURCES)
 	$(CC) $(CFLAGS) -Iinference_stubs -Irtsp_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
@@ -874,10 +869,6 @@ inference_lua_bindings_test: inference_lua_bindings_test.c inference_test.c \
 	$(CC) $(CFLAGS) -Wno-unused-function -D_POSIX_C_SOURCE=200809L -pthread \
 		-Iinference_stubs -Irtsp_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		-I$(ROOT)/src/apps -I$(LUA_DIR) $(filter-out inference_test.c %.inc,$^) -lm -o $@
-
-inference_schema_test: inference_schema_test.cpp $(ROOT)/components/espdl_schema/solar_os_espdl_validate.cpp
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -idirafter $(ROOT)/include -I. -I$(ROOT)/src/services \
-		-I$(ROOT)/components/espdl_schema/include $^ -o $@
 
 generated/vision/solar_os_lua_vision.inc: $(WRITER_DIR)/solar_os_lua_media.inc
 	@mkdir -p generated/vision
@@ -1790,12 +1781,9 @@ test: $(TARGETS)
 	./imlib_test
 	./imlib_lua_test
 	./inference_test
-	./espdl_workers_test
-	./espdl_workers_single_test
 	./tensor_image_test
 	./tensor_image_lua_test
 	./inference_lua_bindings_test
-	./inference_schema_test
 	./vision_lua_bindings_test
 	./media_lua_bindings_test
 	./camera_expansion_test

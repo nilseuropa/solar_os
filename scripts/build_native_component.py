@@ -126,8 +126,8 @@ def sdk_headers():
 def inputs(spec):
     # Track local included headers as well as explicit object/archive inputs.
     return tuple(sorted({spec.manifest, Path(__file__).resolve(),
-        ROOT / 'scripts/pack_native_sdk.py', ROOT / 'scripts/native_riscv_runtime.c', ROOT / 'modules/espdl/verify.py',
-        ROOT / 'modules/espdl/layout.ld', *spec.sources, *spec.archives,
+        ROOT / 'scripts/pack_native_sdk.py', ROOT / 'scripts/native_riscv_runtime.c', ROOT / 'scripts/native_module/verify.py',
+        ROOT / 'scripts/native_module/layout.ld', *spec.sources, *spec.archives,
         ROOT / 'scripts/native_component_check.c', ROOT / 'src/services/solar_os_native_elf.c',
         ROOT / 'src/services/solar_os_native_elf.h', ROOT / 'src/services/solar_os_native_app_manifest.h',
         *sdk_headers().values(),
@@ -262,7 +262,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
                 external_exports.remove(manifest_symbol)
                 external_exports.append('solar_os_native_app_manifest')
             layout_flags = (['-Wl,-z,max-page-size=4096'] if riscv else
-                            ['-Wl,-T,' + str(ROOT / 'modules/espdl/layout.ld')])
+                            ['-Wl,-T,' + str(ROOT / 'scripts/native_module/layout.ld')])
             run(cc, *target_flags, '-nostdlib', '-nostartfiles', '-shared', '-Wl,-Bsymbolic', '-Wl,--gc-sections',
                 '-Wl,-e,' + exports[spec.entry], *layout_flags,
                 *['-Wl,--export-dynamic-symbol=' + name for name in external_exports], external_object, '-o', artifact)
@@ -271,7 +271,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
             # manifest). The loader ignores unneeded metadata sections.
             strip_flags = ['--remove-section=.riscv.attributes'] if riscv else []
             run(prefix + 'strip', '--strip-unneeded', *strip_flags, artifact)
-            verify = support_module('component_elf_verify', ROOT / 'modules/espdl/verify.py')
+            verify = support_module('component_elf_verify', ROOT / 'scripts/native_module/verify.py')
             verify.remove_noop_relocations(artifact)
             report['imports'] = verify.verify(artifact, HOST_IMPORTS, machine=243 if riscv else 94)
             if tomllib.loads(spec.manifest.read_text(encoding='utf-8')).get('sdk', {}).get('headers'):

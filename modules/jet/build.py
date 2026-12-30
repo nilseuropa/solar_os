@@ -30,7 +30,7 @@ def prepare(environment):
 
 
 def build(environment, output, cached=None):
-    sys.path.insert(0, str(ROOT / 'modules/espdl'))
+    sys.path.insert(0, str(ROOT / 'scripts/native_module'))
     from fix_frames import fix
     from verify import verify, remove_noop_relocations
     cached = cached or prepare(environment)
@@ -47,7 +47,7 @@ def build(environment, output, cached=None):
         raise ValueError('Jet modules require an ESP32-S3 SDK')
     check_private_cxx_runtime(compiler)
     output.mkdir(parents=True, exist_ok=True)
-    runtime = ROOT / 'modules/espdl'
+    runtime = ROOT / 'scripts/native_module'
 
     def run(tool, *args):
         subprocess.run([prefix + tool, *map(str, args)], check=True)
@@ -62,6 +62,7 @@ def build(environment, output, cached=None):
         args += ['-std=gnu11' if c else '-std=c++17', '-O2', '-fPIC', '-fvisibility=hidden',
                  '-DJET_EXTERNAL_LIBRARY=1', '-I' + str(ROOT / 'include'),
                  '-I' + str(ROOT / 'src/services'), '-I' + str(ROOT / 'src'),
+                 '-I' + str(ROOT / 'scripts'),
                  '-I' + str(HERE / 'main'), '-I' + str(HERE / 'main/vendor')]
         if not c: args += ['-fexceptions']
         subprocess.run(args, cwd=template['directory'], check=True)

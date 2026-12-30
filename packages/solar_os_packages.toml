@@ -1799,7 +1799,6 @@ targets = ["esp32s3"]
 [packages.backend_inference_espdl]
 label = "backend.inference-espdl"
 depends = ["service_inference"]
-sources = ["services/solar_os_inference_espdl.cpp", "services/solar_os_inference_espdl_api.cpp"]
 requires = ["esp-dl", "espdl_schema", "esp_timer"]
 capabilities = ["psram"]
 targets = ["esp32s3"]

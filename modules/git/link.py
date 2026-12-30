@@ -16,7 +16,7 @@ def build(root, compiler, artifact, objects, target):
     from build_native_component import HOST_IMPORTS, riscv_target_flags, support_module
     from build_riscv_module_runtime import runtime_directory
 
-    verify = support_module("git_elf_verify", root / "modules/espdl/verify.py")
+    verify = support_module("git_elf_verify", root / "scripts/native_module/verify.py")
     prefix = str(compiler).removesuffix("gcc")
     arch = riscv_target_flags(target)
     riscv = bool(arch)
@@ -29,7 +29,7 @@ def build(root, compiler, artifact, objects, target):
             layout.write_text("SECTIONS { solaros_git_initializers : { " + initializers +
                               " } } INSERT AFTER .data;\n")
         else:
-            base_layout = (root / "modules/espdl/layout.ld").read_text()
+            base_layout = (root / "scripts/native_module/layout.ld").read_text()
             marker = "    *(.solaros_cpp_anchor)"
             assert marker in base_layout
             layout.write_text(base_layout.replace(marker, "    " + initializers + "\n" + marker))

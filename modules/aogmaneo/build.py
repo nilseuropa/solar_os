@@ -30,7 +30,7 @@ def prepare(environment):
 
 
 def build(environment, output, sdk=None):
-    sys.path.insert(0, str(ROOT / "modules/espdl"))
+    sys.path.insert(0, str(ROOT / "scripts/native_module"))
     from fix_frames import fix
     from verify import verify, remove_noop_relocations
     sdk = sdk or prepare(environment)
@@ -48,7 +48,7 @@ def build(environment, output, sdk=None):
     check_private_cxx_runtime(compiler)
     prefix = compiler[:-3]
     output.mkdir(parents=True, exist_ok=True)
-    runtime = ROOT / "modules/espdl"
+    runtime = ROOT / "scripts/native_module"
 
     def run(tool, *args):
         subprocess.run([prefix + tool, *map(str, args)], check=True)
@@ -65,7 +65,7 @@ def build(environment, output, sdk=None):
         args += ["-std=gnu11" if c else "-std=c++17", "-O2", "-fPIC", "-fvisibility=hidden",
                  "-DSOLAR_OS_AOGMANEO_EXTERNAL=1", "-DUSE_STD_MATH=1",
                  "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/services"),
-                 "-I" + str(ROOT / "src"), "-I" + str(HERE)]
+                 "-I" + str(ROOT / "src"), "-I" + str(ROOT / "scripts"), "-I" + str(HERE)]
         if not c:
             args += ["-fexceptions"]
         subprocess.run(args, cwd=template["directory"], check=True)

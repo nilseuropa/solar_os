@@ -1,2 +1,1 @@
-.section .solaros_cpp_anchor,"aw",@progbits
-.long 0
+../../scripts/native_module/anchor.S

@@ -20,7 +20,7 @@ def build(root, output, compiler, target):
     from build_native_component import HOST_IMPORTS, riscv_target_flags, support_module
     from build_riscv_module_runtime import runtime_directory
 
-    verify = support_module("lua_elf_verify", root / "modules/espdl/verify.py")
+    verify = support_module("lua_elf_verify", root / "scripts/native_module/verify.py")
     package = tomllib.loads((MODULE / "module.toml").read_text())
     vendor = root / "components/lua"
     lua = vendor / "lua/src"
@@ -69,7 +69,7 @@ def build(root, output, compiler, target):
             "--keep-global-symbol=solar_os_native_app_manifest", "--remove-section=.eh_frame*",
             *section_flags, bundle, local)
         artifact = stage / package["artifact"]
-        layout = ["-Wl,-z,max-page-size=4096,--no-relax"] if riscv else ["-Wl,-T," + str(root / "modules/espdl/layout.ld")]
+        layout = ["-Wl,-z,max-page-size=4096,--no-relax"] if riscv else ["-Wl,-T," + str(root / "scripts/native_module/layout.ld")]
         run(compiler, *arch, "-nostdlib", "-nostartfiles", "-shared", "-Wl,-Bsymbolic,--gc-sections,-e,app_main",
             "-Wl,--export-dynamic-symbol=app_main,--export-dynamic-symbol=solar_os_native_app_manifest",
             *layout, local, "-o", artifact)

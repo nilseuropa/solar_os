@@ -80,11 +80,11 @@ def build(sdk, output, target="esp32s3", compiler=None):
     subprocess.run([compiler, *arch, "-r", "-nostdlib", *link_flags, *map(str, objects), "-Wl,--start-group", *archives,
                     "-Wl,--end-group", "-o", str(output / "bundle.o")], check=True)
     subprocess.run([prefix + "objcopy", "--keep-global-symbol=app_main", str(output / "bundle.o"), str(output / "local.o")], check=True)
-    layout = ["-Wl,-z,max-page-size=4096,--no-relax,--gc-sections"] if riscv else ["-Wl,-T," + str(ROOT / "modules/espdl/layout.ld")]
+    layout = ["-Wl,-z,max-page-size=4096,--no-relax,--gc-sections"] if riscv else ["-Wl,-T," + str(ROOT / "scripts/native_module/layout.ld")]
     debug = output / "robot.debug.elf"
     subprocess.run([compiler, *arch, "-nostartfiles", "-nostdlib", "-shared", "-Wl,-Bsymbolic",
                     *layout, "-Wl,-e,app_main", str(output / "local.o"), "-o", str(debug)], check=True)
-    sys.path.insert(0, str(ROOT / "modules/espdl"))
+    sys.path.insert(0, str(ROOT / "scripts/native_module"))
     from verify import remove_noop_relocations, verify
     artifact = output / "robot.library.elf"
     shutil.copyfile(debug, artifact)

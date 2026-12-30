@@ -383,11 +383,16 @@ if(SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES)
     endif()
 endif()
 
-if(SOLAR_OS_PACKAGE_SERVICE_INFERENCE)
+if(SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL)
+    include("${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_espdl.cmake")
+    if(NOT SOLAROS_ESPDL_DIR OR NOT EXISTS "${SOLAROS_ESPDL_DIR}/src/solar_os_inference_espdl.cpp")
+        message(FATAL_ERROR "The inference_backend group requires the solaros-espdl checkout; set SOLAROS_ESPDL_DIR")
+    endif()
     set(SOLAR_OS_ESPDL_DIR "${SOLAR_OS_PROJECT_DIR}/managed_components/espressif__esp-dl")
-    set(SOLAR_OS_ESPDL_PATCH "${SOLAR_OS_PROJECT_DIR}/scripts/patch_espdl.py")
+    set(SOLAR_OS_ESPDL_PATCH "${SOLAROS_ESPDL_DIR}/scripts/patch_espdl.py")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${SOLAR_OS_ESPDL_PATCH}" "${SOLAR_OS_PROJECT_DIR}/scripts/espdl/worker_runtime.inc")
+        "${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_espdl.cmake"
+        "${SOLAR_OS_ESPDL_PATCH}" "${SOLAROS_ESPDL_DIR}/scripts/espdl/worker_runtime.inc")
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${SOLAR_OS_ESPDL_PATCH}"
         "${SOLAR_OS_ESPDL_DIR}" RESULT_VARIABLE SOLAR_OS_ESPDL_PATCH_RESULT)
     if(NOT SOLAR_OS_ESPDL_PATCH_RESULT EQUAL 0)
@@ -564,6 +569,11 @@ endif()
 list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_BOARD_REQUIRES})
 
 list(APPEND SOLAR_OS_SRCS ${SOLAR_OS_PACKAGE_SRCS})
+if(SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL)
+    list(APPEND SOLAR_OS_SRCS
+        "${SOLAROS_ESPDL_DIR}/src/solar_os_inference_espdl.cpp"
+        "${SOLAROS_ESPDL_DIR}/src/solar_os_inference_espdl_api.cpp")
+endif()
 list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_PACKAGE_REQUIRES})
 if(IDF_TARGET STREQUAL "esp32s31")
     list(APPEND SOLAR_OS_REQUIRES esp_driver_i2s)
@@ -590,6 +600,9 @@ set(SOLAR_OS_FLAVOR_STAMP
 )
 
 set(SOLAR_OS_EXTRA_INCLUDE_DIRS)
+if(SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL)
+    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "${SOLAROS_ESPDL_DIR}/src")
+endif()
 if(SOLAR_OS_PACKAGE_SERVICE_DISPLAY_LINK)
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "../protocol/display_link/include")
 endif()

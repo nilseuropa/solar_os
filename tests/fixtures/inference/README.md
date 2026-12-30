@@ -17,7 +17,8 @@ suite accepts it while continuing to reject unnamed public input/output ports.
 its workspace exceeds an 8 MiB PSRAM board. Use it to check load failure and
 subsequent recovery, rather than running numerical inference.
 
-Regenerate with FlatBuffers compiler 2.0.8 and Python flatbuffers 2.0.7:
+Regenerate with FlatBuffers compiler 2.0.8, Python flatbuffers 2.0.7 and the
+sibling `solaros-espdl` schema checkout:
 
 ```sh
 python3 tests/fixtures/inference/generate.py

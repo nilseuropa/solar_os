@@ -26,6 +26,7 @@ tests/__pycache__/
 tests/hil/__pycache__/
 modules/experimental/*/__pycache__/
 modules/espdl/__pycache__/
+scripts/native_module/__pycache__/
 modules/jet/__pycache__/
 modules/robot/__pycache__/
 modules/aogmaneo/__pycache__/

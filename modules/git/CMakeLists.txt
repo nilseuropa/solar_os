@@ -75,7 +75,7 @@ add_custom_command(OUTPUT "${artifact}"
         "${CMAKE_CURRENT_SOURCE_DIR}/link.py" "${CMAKE_CURRENT_SOURCE_DIR}/module.toml"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/build_riscv_module_runtime.py"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_riscv_runtime.c"
-        "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/layout.ld"
-        "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/verify.py"
+        "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_module/layout.ld"
+        "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_module/verify.py"
     COMMAND_EXPAND_LISTS VERBATIM)
 add_custom_target(elf ALL DEPENDS "${artifact}")

@@ -25,8 +25,8 @@ add_custom_command(OUTPUT lua.app.elf
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/build_riscv_module_runtime.py"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_riscv_runtime.c"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/components/lua/sources.txt"
-        "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/layout.ld"
-        "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/verify.py"
+        "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_module/layout.ld"
+        "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_module/verify.py"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_component_check.c"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/src/services/solar_os_native_elf.c"
     VERBATIM)

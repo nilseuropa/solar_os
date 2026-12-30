@@ -39,6 +39,9 @@ The `full` flavor uses the downloadable `espdl` library. Custom flavors can
 select the `inference_backend` group (`backend.inference-espdl`) to include the
 engine in firmware. The shell, Python, Lua, native clients, and bundle adapters
 use the same APIs in both configurations.
+Building the engine into a custom firmware image requires the
+[solaros-espdl checkout](https://github.com/vulcanlogic/solaros-espdl) beside
+SolarOS, or `SOLAROS_ESPDL_DIR` pointing to its location.
 
 On firmware using the library, mount storage and install it from a signed
 catalog available for your firmware version:

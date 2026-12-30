@@ -26,7 +26,7 @@ function(solar_os_link_riscv_cxx_module artifact)
         DEPENDS idf::main "${linker}" "${CMAKE_CURRENT_SOURCE_DIR}/module.toml"
             "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/build_riscv_module_runtime.py"
             "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_riscv_runtime.c"
-            "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/riscv_layout.ld"
+            "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_module/riscv_layout.ld"
         VERBATIM)
     add_custom_target(typed_elf ALL DEPENDS "${output}")
     add_custom_target(elf DEPENDS "${output}")

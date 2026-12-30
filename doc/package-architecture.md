@@ -130,6 +130,9 @@ pass the same validation. The ESP-DL dependency distributes FbsModel as
 target-specific static archives. Its RV32 archives contain absolute instruction
 relocations that cannot be linked into the current native shared ELF format.
 Built-in components are independently selected by the firmware package resolver.
+The ESP-DL provider is maintained in [solaros-espdl](https://github.com/vulcanlogic/solaros-espdl).
+The generic inference service and public provider ABI remain in the firmware;
+native module linker scripts and validation are shared through `scripts/native_module`.
 
 ## Compiled native components
 

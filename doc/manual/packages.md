@@ -172,7 +172,8 @@ native modules. Native-module installation is unavailable on classic ESP32;
 Python and Playground remain available on its PSRAM boards. Builds that
 include the inference service can use the downloadable `espdl` library.
 Custom profiles can select `inference_backend` to include the ESP-DL engine
-in firmware.
+in firmware when the [solaros-espdl checkout](https://github.com/vulcanlogic/solaros-espdl)
+is available. Set `SOLAROS_ESPDL_DIR` if it is outside the sibling layout.
 
 ## Application requirements
 

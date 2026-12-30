@@ -22,7 +22,7 @@ def build(root, compiler, artifact, manifest, target, objects, math_only=False):
     package = tomllib.loads(manifest.read_text())
     expected = "solar_os_native_" + ("" if package["type"] == "app" else package["type"] + "_") + "host_v1"
     allowed = {expected, "memcpy", "memmove", "memcmp", "memset", "strlen", "setjmp", "longjmp"}
-    verify = support_module("riscv_cxx_verify", root / "modules/espdl/verify.py")
+    verify = support_module("riscv_cxx_verify", root / "scripts/native_module/verify.py")
     gcc = compiler.with_name("riscv32-esp-elf-gcc")
     runtime = runtime_directory(gcc, cxx=not math_only)
     names = ("libm.a", "libsoftfp.a") if math_only else ("libstdc++.a", "libunwind_pic.a", "libm.a", "libc.a", "libsoftfp.a")
@@ -35,7 +35,7 @@ def build(root, compiler, artifact, manifest, target, objects, math_only=False):
         weak = stage / "weak.o"
         run(gcc, *arch, "-Os", "-fPIC", "-fvisibility=hidden", "-fno-builtin", "-ffunction-sections",
             "-fdata-sections", "-c", root / "scripts/native_riscv_runtime.c", "-o", helper)
-        run(gcc, *arch, "-c", root / "modules/espdl/weak.S", "-o", weak)
+        run(gcc, *arch, "-c", root / "scripts/native_module/weak.S", "-o", weak)
         bundle = stage / "bundle.o"
         local = stage / "local.o"
         run(gcc, *arch, "-r", "-nostdlib", "-Wl,--whole-archive", *objects,
@@ -48,7 +48,7 @@ def build(root, compiler, artifact, manifest, target, objects, math_only=False):
             manifest_flags.append("-Wl,--undefined=solar_os_native_app_manifest")
         run(prefix + "objcopy", *exports, bundle, local)
         elf = stage / artifact.name
-        layout = [] if math_only else ["-Wl,-T," + str(root / "modules/espdl/riscv_layout.ld")]
+        layout = [] if math_only else ["-Wl,-T," + str(root / "scripts/native_module/riscv_layout.ld")]
         run(gcc, *arch, "-nostdlib", "-nostartfiles", "-shared", "-Wl,-Bsymbolic,--gc-sections,-e,app_main",
             "-Wl,-z,max-page-size=4096,--no-relax", *manifest_flags,
             *layout, local, "-o", elf)
