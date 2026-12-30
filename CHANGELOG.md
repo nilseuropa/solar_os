@@ -1,5 +1,18 @@
 # SolarOS Changelog
 
+## [Unreleased]
+
+- Added an SSH server as the `sshd` background job. Each accepted client
+  connection attaches to a normal SolarOS port-shell session with
+  terminal-type and window-size handling. Authentication uses the device
+  identity password or a public key from the `.ssh/authorized_keys` list on
+  default storage. The transport supports curve25519-sha256 and
+  ecdh-sha2-nistp256 key exchange with an ecdsa-sha2-nistp256 host key
+  generated on first start, aes128-gcm@openssh.com encryption, client-initiated
+  rekeying, exec and shell channels with exit-status reporting. The full and
+  writerdeck flavors include the new SSH server group; the classic flavor
+  keeps Telnet only.
+
 ## 5.x
 
 - **5.0.0** — 2026-12-27 — Added LilyGO T-Deck Max support with portrait
