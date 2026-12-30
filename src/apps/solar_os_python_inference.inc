@@ -1,4 +1,5 @@
 #if SOLAR_OS_PACKAGE_SERVICE_INFERENCE
+#include "sdkconfig.h"
 #include "solar_os_inference.h"
 #include "solar_os_model_bundle.h"
 static solar_os_inference_t *python_inference_session;
@@ -93,7 +94,7 @@ static mp_obj_t solaros_inference_info(mp_obj_t handle)
     mp_obj_t d = mp_obj_new_dict(0);
     python_dict_store_cstr(d, "backend", "espdl");
     python_dict_store_cstr(d, "backend_version", SOLAR_OS_INFERENCE_BACKEND_VERSION);
-    python_dict_store_cstr(d, "target", "esp32s3");
+    python_dict_store_cstr(d, "target", CONFIG_IDF_TARGET);
     python_dict_store_cstr(d, "mode", solar_os_inference_mode_name(i->mode));
     python_dict_store_uint(d, "references", i->references);
     python_dict_store_cstr(d, "path", i->path);

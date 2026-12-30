@@ -138,7 +138,7 @@ def validate_manifest(manifest, folder):
                 "invalid bundle identity")
     runtime = manifest["runtime"]
     keys(runtime, ("backend", "version", "target"), ("backend", "version", "target"))
-    require(runtime["backend"] == "espdl" and runtime["target"] == "esp32s3" and
+    require(runtime["backend"] == "espdl" and runtime["target"] in ("esp32s3", "esp32p4", "esp32s31") and
             isinstance(runtime["version"], str), "unsupported runtime")
     model = manifest["model"]
     keys(model, ("file", "sha256"), ("file", "sha256"))

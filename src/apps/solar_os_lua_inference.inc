@@ -1,4 +1,5 @@
 #if SOLAR_OS_PACKAGE_SERVICE_INFERENCE
+#include "sdkconfig.h"
 #include "solar_os_inference.h"
 #include "solar_os_model_bundle.h"
 static solar_os_inference_t *solua_inference_session;
@@ -97,7 +98,7 @@ static int solua_inference_info_api(lua_State *L)
 {
     const solar_os_inference_model_info_t *i = solua_inference_info(L);
     lua_newtable(L);
-    solua_set_str(L, -1, "backend", "espdl"); solua_set_str(L, -1, "target", "esp32s3");
+    solua_set_str(L, -1, "backend", "espdl"); solua_set_str(L, -1, "target", CONFIG_IDF_TARGET);
     solua_set_str(L, -1, "backend_version", SOLAR_OS_INFERENCE_BACKEND_VERSION);
     solua_set_str(L, -1, "mode", solar_os_inference_mode_name(i->mode));
     solua_set_int(L, -1, "references", i->references);

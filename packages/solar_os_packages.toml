@@ -1794,14 +1794,14 @@ sources = [
 ]
 requires = ["esp_timer"]
 capabilities = ["psram"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.backend_inference_espdl]
 label = "backend.inference-espdl"
 depends = ["service_inference"]
 requires = ["esp-dl", "espdl_schema", "esp_timer"]
 capabilities = ["psram"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.backend_processor_himax]
 label = "backend.processor-himax"
