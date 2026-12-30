@@ -45,6 +45,14 @@ contains upstream licensing and copyright notices.
    provider and release the lease. Library headers still have to be provided
    to the compiler; packaged SDK headers provide these declarations.
 
+The restricted ELF writer also accepts RV32 ILP32F relocatable objects with
+`R_RISCV_32` word relocations. It produces zero-based load segments and uses
+`R_RISCV_RELATIVE` and `R_RISCV_JUMP_SLOT` for dynamic relocations. The probe in
+`differential/riscv_writer_probe.S` tests the output with a local data pointer,
+BSS and a call through the SolarOS host ABI. Run `check.py --riscv-gcc /path/to/riscv32-esp-elf-gcc`
+after `build.py` to compile and validate this probe. The RV32 compiler code
+generator and its SDK calling convention remain to be implemented.
+
 The backend handles signed and unsigned integers through 64 bits, `float`,
 `double`, pointers, byte/halfword access, local arrays, global data, control
 flow, recursion, function pointers, static tables, and register/stack arguments.

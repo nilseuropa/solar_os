@@ -22,6 +22,39 @@ def run_c(source):
 
 
 class UsbPinModesTest(unittest.TestCase):
+    def test_p4_serial_jtag_does_not_reconfigure_s3_phy_pins(self):
+        source = (ROOT / 'src/drivers/cdc_port.c').read_text()
+        functions = production_functions(source, ('cdc_port_init', 'uninstall_on_driver_core', 'cdc_port_deinit'))
+        run_c(r'''
+#define CONFIG_IDF_TARGET_ESP32P4 1
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include "cdc_port.h"
+#include "usb_phy_port.h"
+static bool ready, installed;
+static int driver_core;
+typedef struct { uint32_t tx_buffer_size, rx_buffer_size; } usb_serial_jtag_driver_config_t;
+static bool usb_serial_jtag_is_driver_installed(void) { return installed; }
+static int xPortGetCoreID(void) { return 0; }
+static esp_err_t usb_serial_jtag_driver_install(const usb_serial_jtag_driver_config_t *config)
+{
+    assert(config->tx_buffer_size && config->rx_buffer_size && !installed);
+    installed = true; return ESP_OK;
+}
+static esp_err_t usb_serial_jtag_driver_uninstall(void)
+{ installed = false; return ESP_OK; }
+static esp_err_t esp_ipc_call_blocking(int target, void (*fn)(void *), void *arg)
+{ assert(target == driver_core); fn(arg); return ESP_OK; }
+''' + functions + r'''
+int main(void)
+{
+    cdc_port_config_t config = {.rx_buffer_size = 4096, .tx_buffer_size = 2048};
+    assert(cdc_port_init(&config) == ESP_OK && ready && installed);
+    assert(cdc_port_deinit() == ESP_OK && !ready && !installed);
+}
+''')
+
     def test_serial_jtag_restores_pulls_and_retries_pad_cleanup(self):
         source = (ROOT / 'src/drivers/cdc_port.c').read_text()
         functions = production_functions(source, ('cdc_port_init', 'uninstall_on_driver_core', 'cdc_port_deinit'))

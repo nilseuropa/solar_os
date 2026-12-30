@@ -123,6 +123,13 @@ int main(int argc,char **argv)
         self.check_data(self.valid,-5,'hello-library/missing.h')
         self.check_data(fixture(),-5)
 
+    def test_packs_riscv_library_metadata(self):
+        data=bytearray(fixture())
+        struct.pack_into('<H',data,18,243)
+        packed=pack.pack_elf(bytes(data),self.manifest)
+        self.assertEqual(struct.unpack_from('<H',packed,18)[0],243)
+        self.assertEqual(packed[self.payload:],self.valid[self.payload:])
+
     def test_rejects_corrupt_metadata_and_incorrect_module(self):
         self.check_data(self.valid,-10,module='another-library')
         for offset,value in ((self.payload,ord('X')),(self.payload+8,0),(self.payload+12,33),

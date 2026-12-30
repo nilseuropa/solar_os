@@ -1,5 +1,9 @@
 /* ESP-IDF and SolarOS calls shared by the library and its firmware adapter. */
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+MESHCORE_PORT(COMMON, bool, solar_os_meshcore_atomic_test_and_set, (volatile void *address, int order), (address, order))
+#else
 MESHCORE_PORT(COMMON, bool, __atomic_test_and_set, (volatile void *address, int order), (address, order))
+#endif
 MESHCORE_PORT_VOID(COMMON, qsort, (void *array, size_t count, size_t size, int (*compare)(const void *, const void *)), (array, count, size, compare))
 MESHCORE_PORT_VOID(COMMON, free, (void *ptr), (ptr))
 MESHCORE_PORT(COMMON, char *, strstr, (const char *text, const char *needle), (text, needle))
@@ -9,8 +13,20 @@ MESHCORE_PORT(COMMON, int, strncmp, (const char *left, const char *right, size_t
 MESHCORE_PORT(COMMON, uint32_t, esp_log_timestamp, (void), ())
 MESHCORE_PORT(COMMON, size_t, strnlen, (const char *text, size_t size), (text, size))
 MESHCORE_PORT_VOID(COMMON, esp_fill_random, (void *buf, size_t len), (buf, len))
+#if CONFIG_IDF_TARGET_ARCH_RISCV && CONFIG_FREERTOS_UNICORE
+MESHCORE_PORT_VOID(COMMON, vPortExitCritical, (void), ())
+MESHCORE_PORT_VOID(COMMON, vPortEnterCritical, (void), ())
+#elif CONFIG_IDF_TARGET_ARCH_RISCV && CONFIG_FREERTOS_CHECK_PORT_CRITICAL_COMPLIANCE
+MESHCORE_PORT_VOID(COMMON, vPortExitCriticalCompliance, (portMUX_TYPE *mux), (mux))
+MESHCORE_PORT(COMMON, BaseType_t, xPortEnterCriticalTimeoutCompliance, (portMUX_TYPE *mux, BaseType_t wait), (mux, wait))
+#else
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+MESHCORE_PORT_VOID(COMMON, vPortExitCriticalMultiCore, (portMUX_TYPE *mux), (mux))
+#else
 MESHCORE_PORT_VOID(COMMON, vPortExitCritical, (portMUX_TYPE *mux), (mux))
+#endif
 MESHCORE_PORT(COMMON, BaseType_t, xPortEnterCriticalTimeout, (portMUX_TYPE *mux, BaseType_t wait), (mux, wait))
+#endif
 MESHCORE_PORT(COMMON, QueueHandle_t, xQueueCreateMutexStatic, (const uint8_t type, StaticQueue_t *buf), (type, buf))
 MESHCORE_PORT(COMMON, BaseType_t, xQueueGenericSend, (QueueHandle_t queue, const void *item, TickType_t delay, BaseType_t position), (queue, item, delay, position))
 MESHCORE_PORT(COMMON, BaseType_t, xQueueSemaphoreTake, (QueueHandle_t queue, TickType_t delay), (queue, delay))

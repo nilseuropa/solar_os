@@ -17,7 +17,7 @@ class MemoryContractsTest(unittest.TestCase):
         catalog = tomllib.loads((ROOT / "packages/solar_os_packages.toml").read_text())
         self.assertEqual(set(report["packages"]), set(catalog["packages"]))
         for path in ("src/apps/solar_os_reader.c", "src/apps/solar_os_writer.c",
-                     "src/services/solar_os_ble_nimble_server.inc", "modules/doom/main/port.c"):
+                     "src/services/solar_os_ble_nimble_server.inc", "modules/amiga/main/port.h"):
             self.assertIn(path, report["files"])
         self.assertIn("sdk", report["boundaries"])
 

@@ -5,6 +5,7 @@ name = "Jet 3D renderer"
 version = "1.12.0"
 description = "Resident Jet scene renderer with RGB565 wire-order output."
 target = "esp32s3"
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 native_abi = 1
 lifecycle_abi = 1
 minimum_host_api_size = 24

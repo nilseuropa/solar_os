@@ -1,6 +1,6 @@
 # amiga foreground app
 
-Amiga 500 emulator for SolarOS on ESP32-S3, based on
+Amiga 500 emulator for SolarOS, based on
 [Makerstown/amiga500-esp32](https://github.com/Makerstown/amiga500-esp32).
 It provides 1 MiB RAM, keyboard, mouse, joystick, audio and one read-only
 AmigaDOS floppy drive.
@@ -10,7 +10,8 @@ controls, supported images and limitations.
 
 ## Build and install
 
-Build from this directory with ESP-IDF 6.1 for ESP32-S3:
+Build from this directory with ESP-IDF 6.1 for ESP32-S3, ESP32-P4 or ESP32-S31. Select the
+MCU with `idf.py set-target`; the example uses ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3

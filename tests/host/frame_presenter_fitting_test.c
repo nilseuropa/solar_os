@@ -208,7 +208,7 @@ int main(void)
 {
     check_runtime_rotation();
     display_width = 384; display_height = 168;
-    check_fit(320, 240, 224, 168, true, SOLAR_OS_FRAME_FIT_HEIGHT); /* CL32 DOOM */
+    check_fit(320, 240, 224, 168, true, SOLAR_OS_FRAME_FIT_HEIGHT); /* 320x240 source on CL32 */
     check_fit(640, 480, 224, 168, true, SOLAR_OS_FRAME_FIT_HEIGHT); /* Both axes larger */
     display_width = 168; display_height = 384;
     check_fit(320, 240, 168, 126, true, SOLAR_OS_FRAME_FIT_HEIGHT); /* Width limited */

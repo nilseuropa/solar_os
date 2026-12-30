@@ -7,6 +7,7 @@
 #include "esp_err.h"
 #include "solar_os_native_app_abi.h"
 #include "../../src/services/solar_os_memory.h"
+#include "solar_os_arguments.h"
 #define FOREGROUND_STOP_WAIT_US 5000000ULL
 #define FOREGROUND_CONSOLE_QUEUE_LENGTH 8U
 #define SOLAR_OS_TASK_STOP_POLL_MS 20U
@@ -72,8 +73,14 @@ typedef struct {
     int result, exit_code;
     char detail[160];
     int command_storage;
+    solar_os_arguments_t arguments;
     void *gfx, *keys, *pointers, *axes, *presenter, *audio, *console;
 } foreground_state_t;
+void solar_os_arguments_clear(solar_os_arguments_t *arguments)
+{
+    assert(!arguments->heap);
+    memset(arguments, 0, sizeof(*arguments));
+}
 static foreground_state_t first, second;
 static unsigned cache_calls;
 static size_t release_cache(void *user) { assert(user == &first); cache_calls++; return 4096; }

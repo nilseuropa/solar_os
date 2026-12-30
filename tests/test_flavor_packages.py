@@ -724,7 +724,7 @@ class FlavorPackagesTest(unittest.TestCase):
         service = self.catalog.package_defs["service_input_keymap"]
         self.assertEqual(service.capabilities, ())
         self.assertEqual(service.depends, ("service_json",))
-        for target in ("esp32", "esp32s3"):
+        for target in ("esp32", "esp32s3", "esp32p4"):
             target_packages = generate_flavor_config.apply_target_pruning(self.catalog, packages, target)
             _, no_hardware = generate_flavor_config.apply_board_capability_pruning(
                 self.catalog, groups, target_packages, set())

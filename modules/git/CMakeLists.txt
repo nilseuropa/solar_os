@@ -1,5 +1,18 @@
 cmake_minimum_required(VERSION 3.18)
-find_program(GIT_CC NAMES xtensa-esp32s3-elf-gcc REQUIRED)
+if(NOT IDF_TARGET)
+    set(IDF_TARGET esp32s3)
+endif()
+set(arch_flags)
+if(IDF_TARGET STREQUAL "esp32p4" OR IDF_TARGET STREQUAL "esp32s31")
+    find_program(GIT_CC NAMES riscv32-esp-elf-gcc REQUIRED)
+    set(march rv32imafc_zicsr_zifencei)
+    if(IDF_TARGET STREQUAL "esp32s31")
+        set(march rv32imafcb_zicsr_zifencei)
+    endif()
+    set(arch_flags "-march=${march}" -mabi=ilp32f -mno-relax)
+else()
+    find_program(GIT_CC NAMES xtensa-esp32s3-elf-gcc REQUIRED)
+endif()
 set(CMAKE_C_COMPILER "${GIT_CC}")
 set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
 project(solaros_git C)
@@ -46,7 +59,7 @@ add_library(git_application OBJECT main.c platform.c fs_port.c
     "${SOLAROS_FIRMWARE_PROJECT_DIR}/src/apps/solar_os_git_transport.c")
 foreach(target git_objects git_application)
     target_compile_definitions(${target} PRIVATE SOLAR_OS_GIT_NATIVE=1 _GNU_SOURCE)
-    target_compile_options(${target} PRIVATE -Os -fPIC -fvisibility=hidden
+    target_compile_options(${target} PRIVATE ${arch_flags} -Os -fPIC -fvisibility=hidden
         -ffunction-sections -fdata-sections -fno-unwind-tables -fno-asynchronous-unwind-tables)
     target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}"
         "${CMAKE_CURRENT_SOURCE_DIR}/compat" "${component}/include" "${git_gen}"
@@ -56,10 +69,12 @@ endforeach()
 set(artifact "${CMAKE_CURRENT_BINARY_DIR}/git.app.elf")
 add_custom_command(OUTPUT "${artifact}"
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/link.py"
-        --firmware "${SOLAROS_FIRMWARE_PROJECT_DIR}" --cc "${GIT_CC}" --output "${artifact}"
+        --firmware "${SOLAROS_FIRMWARE_PROJECT_DIR}" --cc "${GIT_CC}" --target "${IDF_TARGET}" --output "${artifact}"
         $<TARGET_OBJECTS:git_objects> $<TARGET_OBJECTS:git_application>
     DEPENDS git_objects git_application $<TARGET_OBJECTS:git_objects> $<TARGET_OBJECTS:git_application>
         "${CMAKE_CURRENT_SOURCE_DIR}/link.py" "${CMAKE_CURRENT_SOURCE_DIR}/module.toml"
+        "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/build_riscv_module_runtime.py"
+        "${SOLAROS_FIRMWARE_PROJECT_DIR}/scripts/native_riscv_runtime.c"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/layout.ld"
         "${SOLAROS_FIRMWARE_PROJECT_DIR}/modules/espdl/verify.py"
     COMMAND_EXPAND_LISTS VERBATIM)

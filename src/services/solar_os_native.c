@@ -86,7 +86,7 @@ esp_err_t solar_os_native_image_load(const char *path, void **result,
     }
     err = solar_os_native_elf_validate(data,
                                        file_size,
-                                       SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA,
+                                       SOLAR_OS_NATIVE_ELF_MACHINE_HOST,
                                        &info,
                                        detail,
                                        detail_len);
@@ -211,7 +211,7 @@ esp_err_t solar_os_native_run(const char *path,
 
     err = solar_os_native_elf_validate(data,
                                        file_size,
-                                       SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA,
+                                       SOLAR_OS_NATIVE_ELF_MACHINE_HOST,
                                        &elf_info,
                                        detail,
                                        detail_len);

@@ -88,8 +88,7 @@ Native foreground apps can register an optional `set_memory_reclaimer` hook.
 The host enables it after suspend joins audio/presentation workers. Resume
 closes this gate and waits for in-flight reclamation; cleanup also unregisters
 before module unload. This hook runs on the pressure caller and must only free
-owner-safe cache entries. DOOM releases unlocked WAD mappings through it; locked
-engine pointers stay valid. Old modules retain their pinned contract; using the
+owner-safe cache entries. Old modules retain their pinned contract. Using the
 hook requires a rebuilt module.
 
 The native memory service appends opaque buffer operations to ABI 1. Check

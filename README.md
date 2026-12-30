@@ -316,7 +316,6 @@ components remain applicable and must be preserved in redistributions.
 | [solaros-reticulum](https://github.com/vulcanlogic/solaros-reticulum) | External Reticulum and LXMF module with its own vendored sources. | See the module repository. |
 | [Peanut-GB `8e65698`](https://github.com/deltabeard/Peanut-GB/commit/8e656982f08663785794b84823d3e27f856fdb7f) | External Game Boy module emulation and `minigb_apu` audio | MIT; Mahyar Koshkouei, Alex Baines, and contributors. See the retained [provenance and notices](modules/gameboy/main/vendor/peanut_gb/README.solaros.md). |
 | [Reinette II Plus `b272efd`](modules/apple2/README.md) | External Apple II Plus module and 6502 interpreter | MIT; Arthur Ferreira and contributors. See the retained [license and notices](modules/apple2/main/vendor/LICENSE). |
-| [Espressif esp32-doom `085f21b`](modules/doom/README.md) | External DOOM foreground module based on PrBoom 2.5.0 | GPL-2.0-or-later; id Software, PrBoom authors and Espressif. See the retained [license](modules/doom/main/vendor/prboom/COPYING) and [authors](modules/doom/main/vendor/prboom/AUTHORS). |
 | [Uxn `79K`](https://git.sr.ht/~rabbits/uxn) | External Uxn and Uxncli Varvara module core | Devine Lu Linvega, Andrew Alderwick, and contributors. See the retained [provenance and license notice](https://github.com/vulcanlogic/solaros-uxn/blob/main/src/vendor/uxn/README.solaros.md). |
 
  _Third-party code is adapted and modified it where needed, and integrated it into a shared system designed for constrained hardware by the authors of SolarOS._

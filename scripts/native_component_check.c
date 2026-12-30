@@ -7,7 +7,8 @@
 
 int main(int argc, char **argv)
 {
-    if (argc != 4) return 2;
+    if (argc != 4 && argc != 5) return 2;
+    const uint16_t machine = argc == 5 ? (uint16_t)atoi(argv[4]) : SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA;
     FILE *file = fopen(argv[1], "rb");
     long length;
     if (!file) return 2;
@@ -21,7 +22,7 @@ int main(int argc, char **argv)
     char detail[256];
     solar_os_native_elf_info_t info;
     int result = solar_os_native_elf_validate(data, (size_t)length,
-        SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA, &info, detail, sizeof(detail));
+        machine, &info, detail, sizeof(detail));
     free(data);
     if (result) { fprintf(stderr, "%s\n", detail); return 1; }
     if (info.foreground != (strcmp(argv[3], "2") == 0) ||

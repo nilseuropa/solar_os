@@ -149,6 +149,7 @@ int snprintf(char *dst, size_t n, const char *fmt, ...)
 { va_list args; va_start(args,fmt); int count=vsnprintf(dst,n,fmt,args); va_end(args); return count; }
 /* Logging is disabled in this profile; numerical/status results use the C API. */
 int printf(const char *format, ...) { (void)format; return 0; }
+#undef putchar
 int putchar(int ch) { return ch; }
 uint32_t esp_log_timestamp(void) { return clock_api->now_us()/1000; }
 void esp_log(esp_log_config_t config, const char *tag, const char *format, ...)

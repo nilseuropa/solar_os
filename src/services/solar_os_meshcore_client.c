@@ -4,7 +4,14 @@
 #include "solar_os_config.h"
 #include "solar_os_native_runtime.h"
 
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+static bool solar_os_meshcore_atomic_test_and_set(volatile void *address, int order)
+{
+    return __atomic_test_and_set(address, order);
+}
+#else
 extern bool __atomic_test_and_set(volatile void *address, int order);
+#endif
 
 typedef struct {
     uint32_t lease;
