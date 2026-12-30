@@ -151,6 +151,9 @@ static int solua_http_push_response(
     return 1;
 }
 
+/* Index 0 is never a valid argument and would read past the stack top. */
+#define SOLUA_HTTP_NO_BODY 0
+
 static int solua_http_perform(lua_State *L,
                               solar_os_http_method_t method,
                               int url_index,
@@ -167,7 +170,8 @@ static int solua_http_perform(lua_State *L,
         return luaL_error(L, "expected http:// or https:// URL");
     }
     size_t body_len = 0;
-    const char *body = lua_isnoneornil(L, body_index) ?
+    const char *body =
+        body_index == SOLUA_HTTP_NO_BODY || lua_isnoneornil(L, body_index) ?
         NULL : luaL_checklstring(L, body_index, &body_len);
     const uint32_t timeout_ms = solua_http_timeout_ms(L, timeout_index);
     const size_t max_bytes = solua_http_max_bytes(L, max_bytes_index);
@@ -306,12 +310,14 @@ static int solua_http_request(lua_State *L)
 
 static int solua_http_get(lua_State *L)
 {
-    return solua_http_perform(L, SOLAR_OS_HTTP_METHOD_GET, 1, 0, 2, 3, 4, 5);
+    return solua_http_perform(L, SOLAR_OS_HTTP_METHOD_GET,
+                              1, SOLUA_HTTP_NO_BODY, 2, 3, 4, 5);
 }
 
 static int solua_http_head(lua_State *L)
 {
-    return solua_http_perform(L, SOLAR_OS_HTTP_METHOD_HEAD, 1, 0, 2, 3, 4, 5);
+    return solua_http_perform(L, SOLAR_OS_HTTP_METHOD_HEAD,
+                              1, SOLUA_HTTP_NO_BODY, 2, 3, 4, 5);
 }
 
 #define SOLUA_HTTP_BODY_METHOD(name, method) \
