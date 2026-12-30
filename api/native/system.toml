@@ -1001,6 +1001,7 @@ solar_os_radio_handle_configure = ["radio.configure"]
 solar_os_radio_handle_set_state = ["radio.set_state"]
 solar_os_radio_handle_tune_rx = ["radio.tune_rx"]
 solar_os_radio_handle_send = ["radio.send"]
+solar_os_radio_handle_send_guarded = ["radio.send_guarded"]
 solar_os_radio_handle_send_stream = ["radio.send_stream"]
 solar_os_radio_handle_receive = ["radio.receive"]
 solar_os_radio_handle_receive_activity = ["radio.receive_activity"]
@@ -3467,7 +3468,7 @@ review = "9f087942d1f049bf55fa5aa7e3e93b68a475f5c225d06843067bf6ee2febb801"
 
 [internal.solar_os_radio_init]
 reason = "Boot initializes the registry shared by the Core radio service and its hardware providers."
-review = "b880140af6fa63a358bbcc68defe63e3b81455fdcea25dcd69f981447b5abd10"
+review = "22c6bd618f0edb10e16178c332c8a91dcae26f6ec6bdd9bbdd54879e4e2ed375"
 
 [internal.solar_os_resources_init]
 reason = "Boot and expansion make the shared hardware claim registry ready. Public claim operations ensure the registry on demand."
@@ -4451,7 +4452,7 @@ review = "6940e0bb5767517f8f20cb836a2e7161219e130250f9d3f9886d81b392a1cb02"
 
 [internal.solar_os_radio_scan_poll]
 reason = "The Core sampling worker performs each tune, settling wait, and sample using the receiver clock. The public scanner schedules the same work and copies readings independently of UI cadence."
-review = "2a063a2f93b395bb824b68dc00d3a4e04758a7724d68361f16b0de3f024950eb"
+review = "8adda46c4f04154ff678f962a6f320d727abd0061a4330cb05a38ed11697aafc"
 
 [internal.solar_os_wifi_repeater_on_ap_started]
 reason = "The Wi-Fi driver binds the repeater when the SDK reports AP startup. Users start the shared repeater through wifi.repeater_start."

@@ -48,6 +48,8 @@ typedef struct {
     esp_err_t (*tune_rx)(void *ctx, uint32_t frequency_hz, uint32_t *settle_ms);
     esp_err_t (*receive_activity)(void *ctx, uint32_t token, solar_os_radio_packet_t *packet,
                                   solar_os_radio_activity_t *activity);
+    esp_err_t (*send_guarded)(void *ctx, uint32_t token, const solar_os_radio_packet_t *packet,
+                              const solar_os_radio_tx_guard_t *guard, solar_os_radio_tx_outcome_t *outcome);
 } solar_os_radio_ops_t;
 
 typedef struct {
@@ -99,6 +101,10 @@ esp_err_t solar_os_radio_handle_set_state(const solar_os_radio_handle_t *handle,
 esp_err_t solar_os_radio_handle_send(const solar_os_radio_handle_t *handle,
                                      const solar_os_radio_packet_t *packet,
                                      uint32_t timeout_ms);
+esp_err_t solar_os_radio_handle_send_guarded(const solar_os_radio_handle_t *handle,
+                                             const solar_os_radio_packet_t *packet,
+                                             const solar_os_radio_tx_guard_t *guard,
+                                             solar_os_radio_tx_outcome_t *outcome);
 esp_err_t solar_os_radio_handle_send_stream(const solar_os_radio_handle_t *handle,
                                             const uint8_t *data, size_t len, uint32_t timeout_ms);
 esp_err_t solar_os_radio_handle_receive_activity(const solar_os_radio_handle_t *handle,

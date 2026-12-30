@@ -40,6 +40,8 @@ typedef struct {
     bool regulator_ldo;
     bool irq_mask_unknown;
     bool activity_enabled;
+    bool check_pending_rx;
+    bool restore_rx_length;
 } sx1262_t;
 
 esp_err_t sx1262_init(sx1262_t *dev,
@@ -58,6 +60,8 @@ esp_err_t sx1262_tune_rx(sx1262_t *dev, uint32_t frequency_hz, uint32_t *settle_
 esp_err_t sx1262_send(sx1262_t *dev,
                       const solar_os_radio_packet_t *packet,
                       uint32_t timeout_ms);
+esp_err_t sx1262_send_guarded(sx1262_t *dev, uint32_t token, const solar_os_radio_packet_t *packet,
+                              const solar_os_radio_tx_guard_t *guard, solar_os_radio_tx_outcome_t *outcome);
 esp_err_t sx1262_send_stream(sx1262_t *dev,
                              const uint8_t *data,
                              size_t len,

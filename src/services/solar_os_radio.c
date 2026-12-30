@@ -419,6 +419,8 @@ esp_err_t solar_os_radio_register(const solar_os_radio_registration_t *registrat
         registration->modulations == 0 ||
         ((registration->features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY) &&
          (!registration->ops || !registration->ops->receive_activity)) ||
+        ((registration->features & SOLAR_OS_RADIO_FEATURE_TX_GUARD) &&
+         (!(registration->features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY) || !registration->ops->send_guarded)) ||
         registration->max_packet_len == 0 ||
         registration->max_packet_len > SOLAR_OS_RADIO_PACKET_MAX) {
         return ESP_ERR_INVALID_ARG;
@@ -819,6 +821,27 @@ esp_err_t solar_os_radio_handle_send(const solar_os_radio_handle_t *handle,
                                      const solar_os_radio_packet_t *packet, uint32_t timeout_ms)
 {
     return radio_send(NULL, handle, packet, timeout_ms);
+}
+
+esp_err_t solar_os_radio_handle_send_guarded(const solar_os_radio_handle_t *handle,
+                                             const solar_os_radio_packet_t *packet,
+                                             const solar_os_radio_tx_guard_t *guard,
+                                             solar_os_radio_tx_outcome_t *outcome)
+{
+    if (!outcome) return ESP_ERR_INVALID_ARG;
+    *outcome = SOLAR_OS_RADIO_TX_NOT_STARTED;
+    if (!handle || !guard || !guard->clear_sequence || !packet || !packet->len ||
+        packet->len > SOLAR_OS_RADIO_PACKET_MAX) return ESP_ERR_INVALID_ARG;
+    radio_operation_t operation;
+    esp_err_t result = radio_operation_begin(NULL, handle, true, &operation);
+    if (result != ESP_OK) return result;
+
+    const radio_device_t *device = operation.device;
+    if (packet->len > device->info.max_packet_len) result = ESP_ERR_INVALID_SIZE;
+    else if (!(device->info.features & SOLAR_OS_RADIO_FEATURE_TX_GUARD)) result = ESP_ERR_NOT_SUPPORTED;
+    else result = device->ops->send_guarded(device->ctx, handle->token, packet, guard, outcome);
+    radio_operation_end(&operation);
+    return result;
 }
 
 static esp_err_t radio_send_stream(const char *name, const solar_os_radio_handle_t *handle,
@@ -1404,6 +1427,9 @@ void solar_os_radio_features_format(solar_os_radio_features_t features,
     }
     if (features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY) {
         format_append(buffer, buffer_len, &used, &any, "rx_activity");
+    }
+    if (features & SOLAR_OS_RADIO_FEATURE_TX_GUARD) {
+        format_append(buffer, buffer_len, &used, &any, "tx_guard");
     }
     if (!any) {
         strlcpy(buffer, "none", buffer_len);

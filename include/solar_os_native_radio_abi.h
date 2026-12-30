@@ -46,9 +46,10 @@ typedef enum {
     SOLAR_OS_RADIO_FEATURE_FAST_TUNE = 1U << 15,
 } solar_os_radio_feature_t;
 
-/* The v1 feature enum is fixed. Test this mask in info.features and
+/* The v1 feature enum is fixed. Test these masks in info.features and
  * use format_features() to display it, including as a single feature. */
 #define SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY (1U << 16)
+#define SOLAR_OS_RADIO_FEATURE_TX_GUARD (1U << 17)
 
 typedef enum {
     SOLAR_OS_RADIO_RX_GAIN_DEFAULT = 0,
@@ -165,6 +166,18 @@ typedef struct {
 } solar_os_radio_activity_t;
 
 typedef struct {
+    int64_t latest_start_us; /* Exclusive time.now_us deadline for submitting SetTx to SPI. */
+    uint32_t clear_sequence; /* Last CLEAR from receive_activity on this lease. */
+    uint32_t timeout_ms;     /* Completion timeout after submitting the command. */
+} solar_os_radio_tx_guard_t;
+
+typedef enum {
+    SOLAR_OS_RADIO_TX_NOT_STARTED = 0,
+    SOLAR_OS_RADIO_TX_UNCERTAIN,
+    SOLAR_OS_RADIO_TX_DONE,
+} solar_os_radio_tx_outcome_t;
+
+typedef struct {
     char name[SOLAR_OS_RADIO_NAME_MAX];
     char driver[SOLAR_OS_RADIO_DRIVER_MAX];
     char summary[SOLAR_OS_RADIO_SUMMARY_MAX];
@@ -230,4 +243,12 @@ typedef struct {
      * until a complete interval is observed or the receiver is restarted. */
     int (*receive_activity)(solar_os_native_handle_t radio, solar_os_radio_packet_t *packet,
                             solar_os_radio_activity_t *activity);
+    /* Optional TX_GUARD. Stale or busy RX returns INVALID_STATE without
+     * consuming a pending packet. Expiry returns TIMEOUT. The deadline applies
+     * at driver submission. Bus and radio latency follow.
+     * Check outcome even on error. Only NOT_STARTED rules out transmission.
+     * DONE confirms local TX even if cleanup fails. It does not confirm peer
+     * delivery. Poll again before retrying a request that did not start. */
+    int (*send_guarded)(solar_os_native_handle_t radio, const solar_os_radio_packet_t *packet,
+                        const solar_os_radio_tx_guard_t *guard, solar_os_radio_tx_outcome_t *outcome);
 } solar_os_native_radio_api_v1_t;

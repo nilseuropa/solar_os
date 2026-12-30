@@ -155,6 +155,18 @@ static int radio_send(solar_os_native_handle_t id, const solar_os_radio_packet_t
     return solar_os_native_result(error);
 }
 
+static int radio_send_guarded(solar_os_native_handle_t id, const solar_os_radio_packet_t *packet,
+                              const solar_os_radio_tx_guard_t *guard, solar_os_radio_tx_outcome_t *outcome)
+{
+    if (!outcome) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *outcome = SOLAR_OS_RADIO_TX_NOT_STARTED;
+    native_radio_t *state = radio_acquire(id);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    const esp_err_t error = solar_os_radio_handle_send_guarded(&state->raw, packet, guard, outcome);
+    solar_os_native_handle_release(id);
+    return solar_os_native_result(error);
+}
+
 static int radio_send_stream(solar_os_native_handle_t id, const void *bytes, size_t size,
                              uint32_t timeout_ms)
 {
@@ -253,6 +265,7 @@ static const solar_os_native_radio_api_v1_t radio_api = {
     .format_features = solar_os_radio_features_format,
     .format_rx_gains = solar_os_radio_rx_gains_format,
     .receive_activity = radio_receive_activity,
+    .send_guarded = radio_send_guarded,
 };
 static const solar_os_native_radio_provider_api_v1_t radio_provider_api = {
     .abi_version = SOLAR_OS_NATIVE_RADIO_PROVIDER_ABI,

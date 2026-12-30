@@ -1296,6 +1296,7 @@
     "SOLAR_OS_PROCESSOR_JSON_MAX": "65536U",
     "SOLAR_OS_RADIO_DRIVER_MAX": "20",
     "SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY": "( 1U < < 16 )",
+    "SOLAR_OS_RADIO_FEATURE_TX_GUARD": "( 1U < < 17 )",
     "SOLAR_OS_RADIO_NAME_MAX": "20",
     "SOLAR_OS_RADIO_OWNER_MAX": "24",
     "SOLAR_OS_RADIO_PACKET_MAX": "256",
@@ -7346,7 +7347,8 @@
         "void ( * format_modulations ) ( solar_os_radio_modulations_t , char * , size_t )",
         "void ( * format_features ) ( solar_os_radio_features_t , char * , size_t )",
         "void ( * format_rx_gains ) ( uint32_t , char * , size_t )",
-        "int ( * receive_activity ) ( solar_os_native_handle_t , solar_os_radio_packet_t * , solar_os_radio_activity_t * )"
+        "int ( * receive_activity ) ( solar_os_native_handle_t , solar_os_radio_packet_t * , solar_os_radio_activity_t * )",
+        "int ( * send_guarded ) ( solar_os_native_handle_t , const solar_os_radio_packet_t * , const solar_os_radio_tx_guard_t * , solar_os_radio_tx_outcome_t * )"
       ]
     },
     "solar_os_native_radio_callbacks_v1_t": {
@@ -8683,6 +8685,12 @@
     },
     "solar_os_radio_status_t": {
       "declaration": "struct { solar_os_radio_state_t state ; solar_os_radio_config_t config ; bool has_rssi ; int16_t rssi_dbm ; bool has_snr ; int16_t snr_db ; } solar_os_radio_status_t"
+    },
+    "solar_os_radio_tx_guard_t": {
+      "declaration": "struct { int64_t latest_start_us ; uint32_t clear_sequence ; uint32_t timeout_ms ; } solar_os_radio_tx_guard_t"
+    },
+    "solar_os_radio_tx_outcome_t": {
+      "declaration": "enum { SOLAR_OS_RADIO_TX_NOT_STARTED = 0 , SOLAR_OS_RADIO_TX_UNCERTAIN , SOLAR_OS_RADIO_TX_DONE , } solar_os_radio_tx_outcome_t"
     },
     "solar_os_raster_image_convert_options_t": {
       "declaration": "struct { uint32_t x , y , width , height ; uint32_t output_width , output_height ; solar_os_raster_image_format_t format ; } solar_os_raster_image_convert_options_t"

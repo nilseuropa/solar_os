@@ -517,7 +517,8 @@ SOLAR_OS_NATIVE_DECLARE_GET(radio, "radio", solar_os_native_radio_api_v1_t, 1U)
     M(format_modulations) \
     M(format_features) \
     M(format_rx_gains) \
-    M(receive_activity)
+    M(receive_activity) \
+    M(send_guarded)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

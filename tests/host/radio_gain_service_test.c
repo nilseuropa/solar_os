@@ -275,6 +275,16 @@ static esp_err_t receive_activity(void *ctx, uint32_t token, solar_os_radio_pack
     return ESP_ERR_TIMEOUT;
 }
 
+static esp_err_t send_guarded(void *ctx, uint32_t token, const solar_os_radio_packet_t *packet,
+                               const solar_os_radio_tx_guard_t *guard, solar_os_radio_tx_outcome_t *outcome)
+{
+    (void)ctx;
+    assert(token && packet->len == 2 && guard->clear_sequence == 7 && guard->timeout_ms == 50);
+    assert(*outcome == SOLAR_OS_RADIO_TX_NOT_STARTED);
+    *outcome = SOLAR_OS_RADIO_TX_UNCERTAIN;
+    return ESP_ERR_TIMEOUT;
+}
+
 static void test_native_radio(void)
 {
     const solar_os_native_radio_api_v1_t *api = solar_os_native_radio_get_service("radio", 1, sizeof(*api));
@@ -285,8 +295,13 @@ static void test_native_radio(void)
     solar_os_native_radio_api_v1_t older = *api;
     older.struct_size = prefix;
     assert(!solar_os_native_radio_has_receive_activity(&older));
+    assert(!solar_os_native_radio_has_send_guarded(&older));
+    older.struct_size = SOLAR_OS_NATIVE_THROUGH(solar_os_native_radio_api_v1_t, receive_activity);
+    assert(solar_os_native_radio_has_receive_activity(&older) && !solar_os_native_radio_has_send_guarded(&older));
     older.struct_size = sizeof(older);
     older.receive_activity = NULL;
+    older.send_guarded = NULL;
+    assert(!solar_os_native_radio_has_send_guarded(&older));
     assert(!solar_os_native_radio_has_receive_activity(&older));
     assert(!solar_os_native_radio_get_service("radio", 1, sizeof(*api) + 1));
     solar_os_radio_info_t info;
@@ -318,7 +333,13 @@ static void test_native_radio(void)
     api->format_features(SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY, features, sizeof(features));
     assert(!strcmp(features, "rx_activity"));
     api->format_features(info.features, features, sizeof(features));
-    assert(!strcmp(features, "live_rssi fast_tune rx_activity"));
+    assert(!strcmp(features, "live_rssi fast_tune rx_activity tx_guard"));
+    assert(solar_os_native_radio_has_send_guarded(api));
+    const solar_os_radio_tx_guard_t guard = {.latest_start_us = 10000, .clear_sequence = 7, .timeout_ms = 50};
+    solar_os_radio_tx_outcome_t outcome = SOLAR_OS_RADIO_TX_DONE;
+    assert(api->send_guarded(handle, &packet, &guard, &outcome) == SOLAR_OS_NATIVE_ERROR_TIMEOUT);
+    assert(outcome == SOLAR_OS_RADIO_TX_UNCERTAIN);
+    assert(api->send_guarded(handle, &packet, &guard, NULL) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
     assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_TIMEOUT);
     assert(!packet.len && activity.state == SOLAR_OS_RADIO_ACTIVITY_BUSY && activity.sequence == 7);
     assert(api->receive_activity(handle, &packet, NULL) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
@@ -334,7 +355,12 @@ static void test_native_radio(void)
     assert(!api->valid(handle) && api->close(handle) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
     assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
     assert(!activity.sequence && activity.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+    packet.len = 2;
+    assert(api->send_guarded(handle, &packet, &guard, &outcome) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
+    assert(outcome == SOLAR_OS_RADIO_TX_NOT_STARTED);
     assert(api->open("radio0", "test", &handle) == SOLAR_OS_NATIVE_OK);
+    assert(api->send_guarded(handle, &packet, &guard, &outcome) == SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED);
+    assert(outcome == SOLAR_OS_RADIO_TX_NOT_STARTED);
     assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED);
     assert(api->close(handle) == SOLAR_OS_NATIVE_OK);
     assert(!solar_os_native_handle_count());
@@ -540,7 +566,9 @@ int main(int argc, char **argv)
     fast_ops.receive_activity = receive_activity;
     registration.ops = &fast_ops;
     registration.features = SOLAR_OS_RADIO_FEATURE_LIVE_RSSI | SOLAR_OS_RADIO_FEATURE_FAST_TUNE |
-        SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY;
+        SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY | SOLAR_OS_RADIO_FEATURE_TX_GUARD;
+    assert(solar_os_radio_register(&registration) == ESP_ERR_INVALID_ARG);
+    fast_ops.send_guarded = send_guarded;
     assert(solar_os_radio_register(&registration) == ESP_OK);
     solar_os_radio_scan_t fast;
     solar_os_radio_scan_init(&fast);
