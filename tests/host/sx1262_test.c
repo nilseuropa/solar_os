@@ -30,6 +30,7 @@ static unsigned antenna_calls;
 static bool uses_rx_enable, rx_enabled, fail_rx_enable;
 static unsigned tcxo_commands;
 static uint16_t irq_flags = SX1262_IRQ_TX_DONE, irq_mask, dio1_mask, before_clear, during_read;
+static bool fail_irq_mask;
 static bool fail_irq;
 
 static esp_err_t set_antenna(void *ctx, bool tx)
@@ -108,6 +109,7 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
     if (tx[0] == SX1262_OP_SET_DIO_IRQ_PARAMS) {
         irq_mask = (tx[1] << 8) | tx[2];
         dio1_mask = (tx[3] << 8) | tx[4];
+        if (fail_irq_mask) return ESP_FAIL;
     }
     if (tx[0] == SX1262_OP_SET_TX) irq_flags = SX1262_IRQ_TX_DONE;
     if (tx[0] == SX1262_OP_GET_IRQ_STATUS) {
@@ -237,10 +239,22 @@ static void test_activity(sx1262_t *dev)
     assert(a.lost && !a.packet_sequence && !packet.len && !packet.crc_ok);
     assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT && !packet.len);
 
+    /* A failed transfer may already have changed the mask on the radio. */
+    fail_irq_mask = true;
+    assert(sx1262_receive(dev, &packet, 0) == ESP_FAIL);
+    fail_irq_mask = false;
+    assert(sx1262_set_state(dev, SOLAR_OS_RADIO_STATE_STANDBY) == ESP_OK);
+    assert(sx1262_receive_activity(dev, 3, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(irq_mask == (normal | starts) && a.state == SOLAR_OS_RADIO_ACTIVITY_CLEAR);
+
     /* A legacy client can immediately take over and consume pending RX. */
     irq_flags = SX1262_IRQ_RX_DONE;
     assert(sx1262_receive(dev, &packet, 0) == ESP_OK && packet.crc_ok);
     assert(irq_mask == normal && dio1_mask == normal);
+    fail_irq_mask = true;
+    assert(sx1262_receive_activity(dev, 3, &packet, &a) == ESP_FAIL);
+    fail_irq_mask = false;
+    assert(sx1262_receive(dev, &packet, 0) == ESP_ERR_TIMEOUT && irq_mask == normal);
     const unsigned before = transfers;
     assert(sx1262_receive(dev, &packet, 0) == ESP_ERR_TIMEOUT);
     assert(transfers == before + 1 && opcodes[before] == SX1262_OP_GET_IRQ_STATUS);

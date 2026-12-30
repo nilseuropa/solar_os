@@ -316,6 +316,8 @@ static esp_err_t sx1262_set_dio_irq_params(sx1262_t *dev, bool activity)
         0x00U, 0x00U,
     };
     esp_err_t err = sx1262_transact(dev, SX1262_OP_SET_DIO_IRQ_PARAMS, params, sizeof(params), NULL, 0);
+    /* A failed transfer may have applied the mask. Retry either mode. */
+    dev->irq_mask_unknown = err != ESP_OK;
     if (err == ESP_OK) dev->activity_enabled = activity;
     return err;
 }
@@ -965,7 +967,7 @@ static esp_err_t sx1262_receive_packet(sx1262_t *dev, solar_os_radio_packet_t *p
         sx1262_unlock(dev);
         return ESP_ERR_NOT_SUPPORTED;
     }
-    if (dev->activity_enabled != (activity != NULL)) {
+    if (dev->irq_mask_unknown || dev->activity_enabled != (activity != NULL)) {
         /* Opting in during RX cannot establish when a pending packet began.
          * Preserve RX and its flags until we observe a complete interval. */
         sx1262_invalidate_activity(dev);

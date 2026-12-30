@@ -38,6 +38,7 @@ typedef struct {
     /* Modules without the DC-DC inductor run the internal regulator in
      * LDO mode (SetRegulatorMode 0). Default is DC-DC. */
     bool regulator_ldo;
+    bool irq_mask_unknown;
     bool activity_enabled;
 } sx1262_t;
 
