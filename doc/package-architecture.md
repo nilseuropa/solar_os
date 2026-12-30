@@ -113,9 +113,9 @@ loader and executable-PSRAM configuration before these packages can run.
 | `amiga`, `apple2`, `c64`, `gameboy`, `mac`, `tiny386` | Supported | Supported |
 | `emotion`, `processor-himax`, `lua`, `robot`, `git`, `aogmaneo`, `jet` | Supported | Supported |
 | `uxn`, `uxncli` | Supported | Supported |
-| `cc`, `tinycc` | Supported | Xtensa code generator; requires a RISC-V backend |
-| `livescript` | Supported | Requires an adapted native build and position-independent C++ runtime |
-| `espdl` | Supported | Requires a RISC-V native provider build |
+| `cc`, `tinycc` | Supported | RV32 ELF writer available; requires an ILP32F code generator and target SDK support |
+| `livescript` | Supported | Xtensa code generator; requires a RISC-V backend |
+| `espdl` | Supported | Requires position-independent builds of the engine and FbsModel dependency |
 | `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Supported |
 | `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Supported |
 
@@ -124,10 +124,12 @@ arithmetic and integer-to-float compiler helpers where needed.
 `scripts/build_riscv_module_runtime.py` builds and caches position-independent
 Newlib C/math archives, GCC software floating-point routines, `libstdc++`, and
 the exception unwinder from the matching, pinned Espressif toolchain source
-revisions. Modules link these private archives when needed. The listed S3-only modules retain
-their existing target declarations until their RISC-V artifacts pass the same
-validation. Built-in components are independently selected by the firmware
-package resolver.
+revisions. Modules link these private archives when needed. The listed S3-only
+modules retain their existing target declarations until their RISC-V artifacts
+pass the same validation. The ESP-DL dependency distributes FbsModel as
+target-specific static archives. Its RV32 archives contain absolute instruction
+relocations that cannot be linked into the current native shared ELF format.
+Built-in components are independently selected by the firmware package resolver.
 
 ## Compiled native components
 
