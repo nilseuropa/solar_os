@@ -98,7 +98,7 @@ static const solar_os_native_time_api_v1_t native_time_api = {
 static void *native_code_publish(void *buffer, size_t bytes)
 {
     const uintptr_t data = (uintptr_t)buffer;
-#if CONFIG_IDF_TARGET_ESP32P4
+#if CONFIG_IDF_TARGET_ARCH_RISCV
     const uintptr_t low = SOC_EXTRAM_LOW, high = SOC_EXTRAM_HIGH;
 #else
     const uintptr_t low = SOC_DROM_LOW, high = SOC_DROM_HIGH;
@@ -118,6 +118,9 @@ static void *native_code_publish(void *buffer, size_t bytes)
 #if CONFIG_IDF_TARGET_ESP32P4
     const uintptr_t entry = data;
     const uintptr_t line_mask = CONFIG_CACHE_L2_CACHE_LINE_SIZE - 1U;
+#elif CONFIG_IDF_TARGET_ESP32S31
+    const uintptr_t entry = data;
+    const uintptr_t line_mask = CONFIG_CACHE_L1_ICACHE_LINE_SIZE - 1U;
 #else
     /* ESP32-S3 shares the PSRAM MMU between the data and instruction buses. */
     const uintptr_t entry = data + (SOC_IROM_LOW - SOC_DROM_LOW);
