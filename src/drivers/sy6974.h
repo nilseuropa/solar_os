@@ -50,6 +50,7 @@ typedef struct {
 esp_err_t sy6974_init(sy6974_t *device, const sy6974_io_t *io);
 esp_err_t sy6974_deinit(sy6974_t *device);
 esp_err_t sy6974_read_status(sy6974_t *device, sy6974_status_t *status);
+esp_err_t sy6974_read_input_present(sy6974_t *device, bool *present);
 esp_err_t sy6974_set_enabled(sy6974_t *device, bool enabled);
 esp_err_t sy6974_set_input_current_limit(sy6974_t *device,
                                          uint16_t current_ma);
