@@ -45,6 +45,9 @@ typedef enum {
     SOLAR_OS_RADIO_FEATURE_FAST_TUNE = 1U << 15,
 } solar_os_radio_feature_t;
 
+/* The original feature enum is part of the v1 ABI. */
+#define SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY (1U << 16)
+
 typedef enum {
     SOLAR_OS_RADIO_RX_GAIN_DEFAULT = 0,
     SOLAR_OS_RADIO_RX_GAIN_POWER_SAVING,
@@ -139,6 +142,26 @@ typedef struct {
     bool crc_ok;
 } solar_os_radio_packet_t;
 
+typedef enum {
+    SOLAR_OS_RADIO_ACTIVITY_UNKNOWN = 0,
+    SOLAR_OS_RADIO_ACTIVITY_CLEAR,
+    SOLAR_OS_RADIO_ACTIVITY_BUSY,
+} solar_os_radio_activity_state_t;
+
+/* Observations of the configured receiver. CLEAR describes detected
+ * reception only. since_us uses time.now_us at observation, with polling
+ * latency. Compare sequence only within one lease and configuration.
+ * A detected gap or ambiguous ordering sets lost and invalidates earlier
+ * observations. packet_sequence identifies the observed BUSY interval of
+ * this packet, or zero when absent or uncertain. */
+typedef struct {
+    int64_t since_us;
+    uint32_t sequence;
+    uint32_t packet_sequence;
+    solar_os_radio_activity_state_t state;
+    bool lost;
+} solar_os_radio_activity_t;
+
 typedef struct {
     char name[SOLAR_OS_RADIO_NAME_MAX];
     char driver[SOLAR_OS_RADIO_DRIVER_MAX];
@@ -197,4 +220,12 @@ typedef struct {
     void (*format_modulations)(solar_os_radio_modulations_t modulations, char *buffer, size_t capacity);
     void (*format_features)(solar_os_radio_features_t features, char *buffer, size_t capacity);
     void (*format_rx_gains)(uint32_t modes, char *buffer, size_t capacity);
+    /* Optional RX_ACTIVITY. Poll once without waiting for a packet. Both
+     * outputs are caller-owned copies. OK returns one packet (check crc_ok).
+     * TIMEOUT returns no packet. Both results include the activity snapshot.
+     * SX1262 supports LoRa. Start from standby for a fresh observation.
+     * Joining RX in progress or missing an edge can leave activity UNKNOWN
+     * until a complete interval is observed or the receiver is restarted. */
+    int (*receive_activity)(solar_os_native_handle_t radio, solar_os_radio_packet_t *packet,
+                            solar_os_radio_activity_t *activity);
 } solar_os_native_radio_api_v1_t;

@@ -274,6 +274,12 @@ static esp_err_t op_receive(void *ctx, solar_os_radio_packet_t *packet, uint32_t
     return sx1262_receive((sx1262_t *)ctx, packet, timeout_ms);
 }
 
+static esp_err_t op_receive_activity(void *ctx, uint32_t token, solar_os_radio_packet_t *packet,
+                                     solar_os_radio_activity_t *activity)
+{
+    return sx1262_receive_activity((sx1262_t *)ctx, token, packet, activity);
+}
+
 static esp_err_t op_read_rssi(void *ctx, int16_t *dbm)
 {
     return sx1262_read_rssi((sx1262_t *)ctx, dbm);
@@ -293,6 +299,7 @@ static const solar_os_radio_ops_t radio_ops = {
     .send = op_send,
     .send_stream = op_send_stream,
     .receive = op_receive,
+    .receive_activity = op_receive_activity,
 };
 
 esp_err_t solar_os_sx1262_attach(const char *name,
@@ -418,6 +425,7 @@ esp_err_t solar_os_sx1262_attach(const char *name,
                 SOLAR_OS_RADIO_FEATURE_RSSI |
                 SOLAR_OS_RADIO_FEATURE_LIVE_RSSI |
                 SOLAR_OS_RADIO_FEATURE_FAST_TUNE |
+                SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY |
                 SOLAR_OS_RADIO_FEATURE_SNR |
                 SOLAR_OS_RADIO_FEATURE_TX_POWER |
                 SOLAR_OS_RADIO_FEATURE_RX_GAIN |

@@ -224,8 +224,17 @@ static esp_err_t sx1262_rx_enable(sx1262_t *dev, bool enabled)
     return dev->set_rx_enable ? dev->set_rx_enable(dev->rx_enable_ctx, enabled) : ESP_OK;
 }
 
+/* A failed transition may leave the old receiver running. Only a
+ * successful RX start establishes a new baseline. */
+static void sx1262_invalidate_activity(sx1262_t *dev)
+{
+    dev->activity_token = 0;
+    dev->activity.state = SOLAR_OS_RADIO_ACTIVITY_UNKNOWN;
+}
+
 static esp_err_t sx1262_set_standby(sx1262_t *dev, uint8_t mode)
 {
+    sx1262_invalidate_activity(dev);
     esp_err_t err = sx1262_transact(dev, SX1262_OP_SET_STANDBY, &mode, 1, NULL, 0);
     if (err != ESP_OK) return err;
     dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
@@ -238,7 +247,8 @@ static esp_err_t sx1262_enter_rx(sx1262_t *dev)
     if (err == ESP_OK) {
         const uint8_t params[3] = {0xFFU, 0xFFU, 0xFFU};
         err = sx1262_transact(dev, SX1262_OP_SET_RX, params, sizeof(params), NULL, 0);
-        if (err != ESP_OK) (void)sx1262_rx_enable(dev, false);
+        if (err == ESP_OK) dev->activity.state = SOLAR_OS_RADIO_ACTIVITY_CLEAR;
+        else (void)sx1262_rx_enable(dev, false);
     }
     return err;
 }
@@ -292,15 +302,22 @@ static esp_err_t sx1262_clear_irq_status(sx1262_t *dev, uint16_t mask)
     return sx1262_transact(dev, SX1262_OP_CLEAR_IRQ_STATUS, params, 2, NULL, 0);
 }
 
-static esp_err_t sx1262_set_dio_irq_params(sx1262_t *dev, uint16_t irq_mask, uint16_t dio1_mask)
+static esp_err_t sx1262_set_dio_irq_params(sx1262_t *dev, bool activity)
 {
+    /* Latch extra flags only for activity polls. DIO1 stays unchanged. */
+    const uint16_t dio1_mask = SX1262_IRQ_TX_DONE | SX1262_IRQ_RX_DONE | SX1262_IRQ_TIMEOUT |
+        SX1262_IRQ_CRC_ERR | SX1262_IRQ_HEADER_ERR;
+    const uint16_t irq_mask = dio1_mask |
+        (activity ? SX1262_IRQ_PREAMBLE_DETECTED | SX1262_IRQ_HEADER_VALID : 0);
     const uint8_t params[8] = {
         (uint8_t)(irq_mask >> 8), (uint8_t)(irq_mask & 0xFFU),
         (uint8_t)(dio1_mask >> 8), (uint8_t)(dio1_mask & 0xFFU),
         0x00U, 0x00U,
         0x00U, 0x00U,
     };
-    return sx1262_transact(dev, SX1262_OP_SET_DIO_IRQ_PARAMS, params, sizeof(params), NULL, 0);
+    esp_err_t err = sx1262_transact(dev, SX1262_OP_SET_DIO_IRQ_PARAMS, params, sizeof(params), NULL, 0);
+    if (err == ESP_OK) dev->activity_enabled = activity;
+    return err;
 }
 
 esp_err_t sx1262_init(sx1262_t *dev,
@@ -647,9 +664,7 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
         err = sx1262_transact(dev, SX1262_OP_SET_DIO2_AS_RF_SWITCH_CTRL, &enable, 1, NULL, 0);
     }
     if (err == ESP_OK) {
-        const uint16_t irq_mask = SX1262_IRQ_TX_DONE | SX1262_IRQ_RX_DONE | SX1262_IRQ_TIMEOUT |
-            SX1262_IRQ_CRC_ERR | SX1262_IRQ_HEADER_ERR;
-        err = sx1262_set_dio_irq_params(dev, irq_mask, irq_mask);
+        err = sx1262_set_dio_irq_params(dev, false);
     }
     if (err == ESP_OK && lora) {
         err = sx1262_set_lora_sync_word(dev, config->sync_word_len != 0 ? config->sync_word[0] : 0x12U);
@@ -680,6 +695,7 @@ esp_err_t sx1262_set_state(sx1262_t *dev, solar_os_radio_state_t state)
         return err;
     }
 
+    sx1262_invalidate_activity(dev);
     if (state == SOLAR_OS_RADIO_STATE_SLEEP && dev->state == state) {
         err = sx1262_rx_enable(dev, false);
         sx1262_unlock(dev);
@@ -821,6 +837,7 @@ esp_err_t sx1262_send(sx1262_t *dev, const solar_os_radio_packet_t *packet, uint
         return err;
     }
 
+    sx1262_invalidate_activity(dev);
     const bool lora = sx1262_is_lora(&dev->config);
     const uint8_t payload_len = (uint8_t)packet->len;
     if (err == ESP_OK) {
@@ -899,7 +916,42 @@ esp_err_t sx1262_send_stream(sx1262_t *dev, const uint8_t *data, size_t len, uin
     return sx1262_send(dev, &packet, timeout_ms);
 }
 
-esp_err_t sx1262_receive(sx1262_t *dev, solar_os_radio_packet_t *packet, uint32_t timeout_ms)
+/* IRQ bits latch events, not their order or count. Only associate a packet
+ * with a start observed on an earlier poll. Never infer idle from silence
+ * after a lost observation or an unfinished preamble. */
+static void sx1262_observe(sx1262_t *dev, uint32_t token, uint16_t irq, bool failed)
+{
+    solar_os_radio_activity_t *a = &dev->activity;
+    const bool fresh = dev->activity_token != token;
+    const bool busy = !fresh && a->state == SOLAR_OS_RADIO_ACTIVITY_BUSY;
+    const bool preamble = (irq & SX1262_IRQ_PREAMBLE_DETECTED) != 0;
+    const bool start = preamble || (irq & SX1262_IRQ_HEADER_VALID);
+    const bool done = (irq & SX1262_IRQ_RX_DONE) != 0;
+    const bool aborted = (irq & (SX1262_IRQ_HEADER_ERR | SX1262_IRQ_TIMEOUT)) != 0;
+    const bool end = done || aborted || (irq & SX1262_IRQ_CRC_ERR);
+    solar_os_radio_activity_state_t state = a->state;
+    if (fresh && state == SOLAR_OS_RADIO_ACTIVITY_BUSY) state = SOLAR_OS_RADIO_ACTIVITY_UNKNOWN;
+    a->packet_sequence = 0;
+    if (failed || (end && (preamble || !busy)) || (done && aborted)) {
+        state = SOLAR_OS_RADIO_ACTIVITY_UNKNOWN;
+    } else if (end) {
+        state = SOLAR_OS_RADIO_ACTIVITY_CLEAR;
+        if (done && !(irq & SX1262_IRQ_CRC_ERR)) a->packet_sequence = a->sequence;
+    } else if (start) {
+        state = SOLAR_OS_RADIO_ACTIVITY_BUSY;
+    }
+    if (fresh || state != a->state || preamble || end || failed) {
+        a->lost = state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN || (busy && preamble);
+        a->state = state;
+        a->since_us = esp_timer_get_time();
+        if (++a->sequence == 0) a->sequence++;
+        dev->activity_token = token;
+    }
+}
+
+static esp_err_t sx1262_receive_packet(sx1262_t *dev, solar_os_radio_packet_t *packet,
+                                       uint32_t timeout_ms, uint32_t token,
+                                       solar_os_radio_activity_t *activity)
 {
     if (dev == NULL || packet == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -909,6 +961,20 @@ esp_err_t sx1262_receive(sx1262_t *dev, solar_os_radio_packet_t *packet, uint32_
         return err;
     }
     memset(packet, 0, sizeof(*packet));
+    if (activity && !sx1262_is_lora(&dev->config)) {
+        sx1262_unlock(dev);
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (dev->activity_enabled != (activity != NULL)) {
+        /* Opting in during RX cannot establish when a pending packet began.
+         * Preserve RX and its flags until we observe a complete interval. */
+        sx1262_invalidate_activity(dev);
+        err = sx1262_set_dio_irq_params(dev, activity != NULL);
+        if (err != ESP_OK) {
+            sx1262_unlock(dev);
+            return err;
+        }
+    }
 
     /* This is a poll, not a session: the meshcore job (and any other caller
      * doing continuous listening) calls receive() repeatedly, typically with
@@ -939,18 +1005,25 @@ esp_err_t sx1262_receive(sx1262_t *dev, solar_os_radio_packet_t *packet, uint32_
 
     const int64_t start = esp_timer_get_time();
     bool rx_done = false;
+    uint16_t irq = 0U;
     while (true) {
-        uint16_t irq = 0U;
         err = sx1262_get_irq_status(dev, &irq);
         if (err != ESP_OK) {
             break;
         }
+        /* Acknowledge only observed flags. A later preamble or completion
+         * must still be visible on the next nonblocking poll. */
+        if (activity && irq) {
+            err = sx1262_clear_irq_status(dev, irq);
+            if (err != ESP_OK) break;
+        }
         if (irq & SX1262_IRQ_RX_DONE) {
             rx_done = true;
             packet->crc_ok = (irq & SX1262_IRQ_CRC_ERR) == 0U;
-            (void)sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
+            if (!activity) (void)sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
             break;
         }
+        if (activity) break;
         if ((uint32_t)((esp_timer_get_time() - start) / 1000) >= timeout_ms) {
             err = ESP_ERR_TIMEOUT;
             break;
@@ -998,6 +1071,34 @@ esp_err_t sx1262_receive(sx1262_t *dev, solar_os_radio_packet_t *packet, uint32_
         }
     }
 
+    if (activity) {
+        /* A second completion may have replaced the FIFO while we read it.
+         * Leave the new flags pending and never deliver that packet twice. */
+        uint16_t pending = 0;
+        if (rx_done && err == ESP_OK) {
+            err = sx1262_get_irq_status(dev, &pending);
+        }
+        if (err != ESP_OK || (pending & SX1262_IRQ_RX_DONE)) {
+            memset(packet, 0, sizeof(*packet));
+            rx_done = false;
+        }
+        sx1262_observe(dev, token, irq, err != ESP_OK || pending != 0);
+        *activity = dev->activity;
+        if (err == ESP_OK && !rx_done) err = ESP_ERR_TIMEOUT;
+    }
     sx1262_unlock(dev);
     return err;
+}
+
+esp_err_t sx1262_receive(sx1262_t *dev, solar_os_radio_packet_t *packet, uint32_t timeout_ms)
+{
+    return sx1262_receive_packet(dev, packet, timeout_ms, 0, NULL);
+}
+
+esp_err_t sx1262_receive_activity(sx1262_t *dev, uint32_t token, solar_os_radio_packet_t *packet,
+                                  solar_os_radio_activity_t *activity)
+{
+    if (!token || !activity) return ESP_ERR_INVALID_ARG;
+    *activity = (solar_os_radio_activity_t){0};
+    return sx1262_receive_packet(dev, packet, 0, token, activity);
 }

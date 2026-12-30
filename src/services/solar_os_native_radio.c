@@ -185,6 +185,19 @@ static int radio_profile_apply(solar_os_native_handle_t id, const char *name)
     return solar_os_native_result(error);
 }
 
+static int radio_receive_activity(solar_os_native_handle_t id, solar_os_radio_packet_t *packet,
+                                  solar_os_radio_activity_t *activity)
+{
+    if (!packet || !activity) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *packet = (solar_os_radio_packet_t){0};
+    *activity = (solar_os_radio_activity_t){0};
+    native_radio_t *state = radio_acquire(id);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    const esp_err_t error = solar_os_radio_handle_receive_activity(&state->raw, packet, activity);
+    solar_os_native_handle_release(id);
+    return solar_os_native_result(error);
+}
+
 static int radio_profile_list(solar_os_radio_profile_t *profiles, size_t capacity, size_t *count)
 {
     return solar_os_native_result(solar_os_radio_profile_list(profiles, capacity, count));
@@ -239,6 +252,7 @@ static const solar_os_native_radio_api_v1_t radio_api = {
     .format_modulations = solar_os_radio_modulations_format,
     .format_features = solar_os_radio_features_format,
     .format_rx_gains = solar_os_radio_rx_gains_format,
+    .receive_activity = radio_receive_activity,
 };
 static const solar_os_native_radio_provider_api_v1_t radio_provider_api = {
     .abi_version = SOLAR_OS_NATIVE_RADIO_PROVIDER_ABI,

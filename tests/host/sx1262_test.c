@@ -29,6 +29,8 @@ static bool antenna_tx, fail_antenna;
 static unsigned antenna_calls;
 static bool uses_rx_enable, rx_enabled, fail_rx_enable;
 static unsigned tcxo_commands;
+static uint16_t irq_flags = SX1262_IRQ_TX_DONE, irq_mask, dio1_mask, during_read;
+static bool fail_irq;
 
 static esp_err_t set_antenna(void *ctx, bool tx)
 {
@@ -103,9 +105,23 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
         rx_gain = 0x94; /* Gain is not in the default warm-sleep retention list. */
         sleep_us = now_us;
     }
+    if (tx[0] == SX1262_OP_SET_DIO_IRQ_PARAMS) {
+        irq_mask = (tx[1] << 8) | tx[2];
+        dio1_mask = (tx[3] << 8) | tx[4];
+    }
+    if (tx[0] == SX1262_OP_SET_TX) irq_flags = SX1262_IRQ_TX_DONE;
     if (tx[0] == SX1262_OP_GET_IRQ_STATUS) {
         assert(len == 4);
-        rx[3] = SX1262_IRQ_TX_DONE;
+        if (fail_irq) return ESP_FAIL;
+        rx[2] = irq_flags >> 8;
+        rx[3] = irq_flags;
+    }
+    if (tx[0] == SX1262_OP_CLEAR_IRQ_STATUS) irq_flags &= ~((tx[1] << 8) | tx[2]);
+    if (tx[0] == SX1262_OP_GET_RX_BUFFER_STATUS) rx[2] = 1;
+    if (tx[0] == SX1262_OP_READ_BUFFER) {
+        rx[3] = 0x42;
+        irq_flags |= during_read;
+        during_read = 0;
     }
     return ESP_OK;
 }
@@ -114,6 +130,95 @@ static void sleep_radio(sx1262_t *dev)
 {
     assert(sx1262_set_state(dev, SOLAR_OS_RADIO_STATE_SLEEP) == ESP_OK);
     assert(asleep && dev->state == SOLAR_OS_RADIO_STATE_SLEEP);
+}
+
+static void test_activity(sx1262_t *dev)
+{
+    solar_os_radio_packet_t packet;
+    solar_os_radio_activity_t a;
+    const uint16_t starts = SX1262_IRQ_PREAMBLE_DETECTED | SX1262_IRQ_HEADER_VALID;
+    const uint16_t normal = SX1262_IRQ_TX_DONE | SX1262_IRQ_RX_DONE | SX1262_IRQ_TIMEOUT |
+        SX1262_IRQ_CRC_ERR | SX1262_IRQ_HEADER_ERR;
+    assert(irq_mask == normal && dio1_mask == normal);
+    /* Opting in while already listening must preserve pending RX. */
+    irq_flags = SX1262_IRQ_RX_DONE;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_OK && packet.crc_ok);
+    assert(a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN && a.lost && !a.packet_sequence);
+    assert(irq_mask == (normal | starts) && dio1_mask == normal);
+    assert(sx1262_set_state(dev, SOLAR_OS_RADIO_STATE_STANDBY) == ESP_OK);
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.state == SOLAR_OS_RADIO_ACTIVITY_CLEAR && a.sequence && !a.lost);
+    const uint32_t clear = a.sequence;
+    irq_flags = SX1262_IRQ_PREAMBLE_DETECTED;
+    now_us += 1000;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.state == SOLAR_OS_RADIO_ACTIVITY_BUSY && a.sequence != clear && !a.lost);
+    const uint32_t interval = a.sequence;
+    const int64_t since = a.since_us;
+    irq_flags = SX1262_IRQ_HEADER_VALID;
+    now_us += 1000;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.sequence == interval && a.since_us == since && !a.packet_sequence);
+    irq_flags = SX1262_IRQ_RX_DONE;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_OK);
+    assert(packet.crc_ok && packet.len == 1 && packet.data[0] == 0x42);
+    assert(a.packet_sequence == interval && a.sequence != interval && !a.lost);
+    assert(a.state == SOLAR_OS_RADIO_ACTIVITY_CLEAR && a.since_us == now_us);
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(!packet.len && !a.packet_sequence);
+
+    /* A second preamble 8 ms after completion, with no intervening poll. */
+    irq_flags = starts;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    irq_flags = SX1262_IRQ_RX_DONE;
+    now_us += 8000;
+    irq_flags |= SX1262_IRQ_PREAMBLE_DETECTED;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_OK);
+    assert(a.lost && !a.packet_sequence && a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.lost && a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+
+    irq_flags = starts;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    irq_flags = SX1262_IRQ_RX_DONE | SX1262_IRQ_CRC_ERR;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_OK);
+    assert(!packet.crc_ok && !a.packet_sequence);
+
+    irq_flags = starts;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_ERR_TIMEOUT);
+    fail_irq = true;
+    assert(sx1262_receive_activity(dev, 1, &packet, &a) == ESP_FAIL);
+    fail_irq = false;
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.lost && a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+    uint32_t settle, old = a.sequence;
+    assert(sx1262_tune_rx(dev, dev->config.frequency_hz, &settle) == ESP_OK);
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.sequence != old && a.state == SOLAR_OS_RADIO_ACTIVITY_CLEAR);
+
+    stuck_busy = true;
+    assert(sx1262_tune_rx(dev, dev->config.frequency_hz, &settle) == ESP_ERR_TIMEOUT);
+    stuck_busy = false;
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.lost && a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+
+    irq_flags = starts;
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    irq_flags = SX1262_IRQ_RX_DONE;
+    during_read = starts | SX1262_IRQ_RX_DONE;
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.lost && !a.packet_sequence && !packet.len);
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_OK);
+    assert(a.lost && !a.packet_sequence && packet.len == 1);
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+
+    /* A legacy client can immediately take over and consume pending RX. */
+    irq_flags = SX1262_IRQ_RX_DONE;
+    assert(sx1262_receive(dev, &packet, 0) == ESP_OK && packet.crc_ok);
+    assert(irq_mask == normal && dio1_mask == normal);
+    const unsigned before = transfers;
+    assert(sx1262_receive(dev, &packet, 0) == ESP_ERR_TIMEOUT);
+    assert(transfers == before + 1 && opcodes[before] == SX1262_OP_GET_IRQ_STATUS);
 }
 
 int main(void)
@@ -259,6 +364,10 @@ int main(void)
     config.rx_bandwidth_hz = 62500;
     assert(sx1262_configure(&dev, &config) == ESP_OK && gfsk_bw == 0x1b);
     assert(dev.config.rx_bandwidth_hz == 78200);
+    solar_os_radio_activity_t activity;
+    before = transfers;
+    assert(sx1262_receive_activity(&dev, 1, &packet, &activity) == ESP_ERR_NOT_SUPPORTED);
+    assert(transfers == before);
     config.rx_bandwidth_hz = 250000;
     assert(sx1262_configure(&dev, &config) == ESP_OK && gfsk_bw == 0x19);
     assert(dev.config.rx_bandwidth_hz == 312000);
@@ -315,6 +424,8 @@ int main(void)
     sleep_radio(&dev);
     assert(!rx_enabled);
     assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK && rx_enabled);
+
+    test_activity(&dev);
 
     /* Ordinary BUSY waits still apply when the radio is already awake. */
     stuck_busy = true;

@@ -1295,6 +1295,7 @@
     "SOLAR_OS_PLAYGROUND_VERSION_MAX": "16U",
     "SOLAR_OS_PROCESSOR_JSON_MAX": "65536U",
     "SOLAR_OS_RADIO_DRIVER_MAX": "20",
+    "SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY": "( 1U < < 16 )",
     "SOLAR_OS_RADIO_NAME_MAX": "20",
     "SOLAR_OS_RADIO_OWNER_MAX": "24",
     "SOLAR_OS_RADIO_PACKET_MAX": "256",
@@ -7344,7 +7345,8 @@
         "bool ( * rx_gain_parse ) ( const char * , uint8_t * )",
         "void ( * format_modulations ) ( solar_os_radio_modulations_t , char * , size_t )",
         "void ( * format_features ) ( solar_os_radio_features_t , char * , size_t )",
-        "void ( * format_rx_gains ) ( uint32_t , char * , size_t )"
+        "void ( * format_rx_gains ) ( uint32_t , char * , size_t )",
+        "int ( * receive_activity ) ( solar_os_native_handle_t , solar_os_radio_packet_t * , solar_os_radio_activity_t * )"
       ]
     },
     "solar_os_native_radio_callbacks_v1_t": {
@@ -8633,6 +8635,12 @@
     },
     "solar_os_ps2_mouse_packet_t": {
       "declaration": "struct { int16_t delta_x ; int16_t delta_y ; uint8_t buttons ; } solar_os_ps2_mouse_packet_t"
+    },
+    "solar_os_radio_activity_state_t": {
+      "declaration": "enum { SOLAR_OS_RADIO_ACTIVITY_UNKNOWN = 0 , SOLAR_OS_RADIO_ACTIVITY_CLEAR , SOLAR_OS_RADIO_ACTIVITY_BUSY , } solar_os_radio_activity_state_t"
+    },
+    "solar_os_radio_activity_t": {
+      "declaration": "struct { int64_t since_us ; uint32_t sequence ; uint32_t packet_sequence ; solar_os_radio_activity_state_t state ; bool lost ; } solar_os_radio_activity_t"
     },
     "solar_os_radio_config_t": {
       "declaration": "struct { uint32_t frequency_hz ; solar_os_radio_modulation_t modulation ; uint32_t bitrate_bps ; uint32_t deviation_hz ; uint32_t rx_bandwidth_hz ; uint8_t spreading_factor ; uint8_t coding_rate_denominator ; uint16_t preamble_len ; uint8_t sync_word_len ; uint8_t sync_word [ SOLAR_OS_RADIO_SYNC_WORD_MAX ] ; int8_t tx_power_dbm ; bool crc_enabled ; bool variable_length ; uint16_t payload_length ; bool has_node_id ; uint8_t node_id ; bool has_network_id ; uint8_t network_id ; uint8_t rx_gain ; uint8_t low_data_rate ; } solar_os_radio_config_t"

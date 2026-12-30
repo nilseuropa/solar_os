@@ -27,6 +27,8 @@ typedef struct {
     uint32_t image_cal_min_hz;
     uint32_t image_cal_max_hz;
     SemaphoreHandle_t mutex;
+    uint32_t activity_token;
+    solar_os_radio_activity_t activity;
     esp_err_t (*set_antenna_tx)(void *ctx, bool tx);
     void *antenna_ctx;
     esp_err_t (*set_rx_enable)(void *ctx, bool enabled);
@@ -36,6 +38,7 @@ typedef struct {
     /* Modules without the DC-DC inductor run the internal regulator in
      * LDO mode (SetRegulatorMode 0). Default is DC-DC. */
     bool regulator_ldo;
+    bool activity_enabled;
 } sx1262_t;
 
 esp_err_t sx1262_init(sx1262_t *dev,
@@ -58,6 +61,9 @@ esp_err_t sx1262_send_stream(sx1262_t *dev,
                              const uint8_t *data,
                              size_t len,
                              uint32_t timeout_ms);
+esp_err_t sx1262_receive_activity(sx1262_t *dev, uint32_t token,
+                                  solar_os_radio_packet_t *packet,
+                                  solar_os_radio_activity_t *activity);
 esp_err_t sx1262_receive(sx1262_t *dev,
                          solar_os_radio_packet_t *packet,
                          uint32_t timeout_ms);

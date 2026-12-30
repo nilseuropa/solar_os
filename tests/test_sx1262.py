@@ -13,6 +13,7 @@ class Sx1262Test(unittest.TestCase):
             binary = Path(tmp, "sx1262")
             subprocess.run([
                 "cc", *host_sanitizer_flags(), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
+                "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(ROOT / "tests/host/gpio_controller_stubs"),
                 "-I", str(ROOT / "tests/host/inputronic_stubs"),

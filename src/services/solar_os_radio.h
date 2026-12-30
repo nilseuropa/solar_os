@@ -46,6 +46,8 @@ typedef struct {
      * Leave it in RX and return the minimum RSSI settling interval in ms.
      * Calibration boundaries and timing belong to the driver. */
     esp_err_t (*tune_rx)(void *ctx, uint32_t frequency_hz, uint32_t *settle_ms);
+    esp_err_t (*receive_activity)(void *ctx, uint32_t token, solar_os_radio_packet_t *packet,
+                                  solar_os_radio_activity_t *activity);
 } solar_os_radio_ops_t;
 
 typedef struct {
@@ -99,6 +101,9 @@ esp_err_t solar_os_radio_handle_send(const solar_os_radio_handle_t *handle,
                                      uint32_t timeout_ms);
 esp_err_t solar_os_radio_handle_send_stream(const solar_os_radio_handle_t *handle,
                                             const uint8_t *data, size_t len, uint32_t timeout_ms);
+esp_err_t solar_os_radio_handle_receive_activity(const solar_os_radio_handle_t *handle,
+                                                 solar_os_radio_packet_t *packet,
+                                                 solar_os_radio_activity_t *activity);
 esp_err_t solar_os_radio_handle_receive(const solar_os_radio_handle_t *handle,
                                         solar_os_radio_packet_t *packet,
                                         uint32_t timeout_ms);

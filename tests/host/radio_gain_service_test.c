@@ -9,6 +9,7 @@
 #include "solar_os.h"
 #include "solar_os_native_handles.h"
 #include "solar_os_native_radio.h"
+#include "solar_os_native_client.h"
 #include "solar_os_native_radio_provider_abi.h"
 
 
@@ -264,10 +265,29 @@ static void test_scanner(void)
     puts("radio scan: shared observation, settling, sweeps, ownership and failure restoration: ok");
 }
 
+static esp_err_t receive_activity(void *ctx, uint32_t token, solar_os_radio_packet_t *packet,
+                                  solar_os_radio_activity_t *activity)
+{
+    (void)ctx;
+    assert(token && !packet->len);
+    activity->state = SOLAR_OS_RADIO_ACTIVITY_BUSY;
+    activity->sequence = 7;
+    return ESP_ERR_TIMEOUT;
+}
+
 static void test_native_radio(void)
 {
     const solar_os_native_radio_api_v1_t *api = solar_os_native_radio_get_service("radio", 1, sizeof(*api));
     assert(api && api->count() == 3);
+    const uint32_t prefix = SOLAR_OS_NATIVE_THROUGH(solar_os_native_radio_api_v1_t, format_rx_gains);
+    assert(solar_os_native_radio_get(solar_os_native_radio_get_service, prefix) == api);
+    assert(solar_os_native_radio_has_receive_activity(api));
+    solar_os_native_radio_api_v1_t older = *api;
+    older.struct_size = prefix;
+    assert(!solar_os_native_radio_has_receive_activity(&older));
+    older.struct_size = sizeof(older);
+    older.receive_activity = NULL;
+    assert(!solar_os_native_radio_has_receive_activity(&older));
     assert(!solar_os_native_radio_get_service("radio", 1, sizeof(*api) + 1));
     solar_os_radio_info_t info;
     assert(api->info(0, &info) == SOLAR_OS_NATIVE_OK && !strcmp(info.name, "radio0"));
@@ -292,6 +312,11 @@ static void test_native_radio(void)
     assert(api->send(handle, &packet, 50) == SOLAR_OS_NATIVE_OK);
     assert(api->receive(handle, &packet, 50) == SOLAR_OS_NATIVE_OK);
     assert(packet.len == 2 && packet.data[0] == 3 && packet.has_source && packet.source == 42);
+    solar_os_radio_activity_t activity;
+    assert(info.features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY);
+    assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_TIMEOUT);
+    assert(!packet.len && activity.state == SOLAR_OS_RADIO_ACTIVITY_BUSY && activity.sequence == 7);
+    assert(api->receive_activity(handle, &packet, NULL) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
     packet.len = SOLAR_OS_RADIO_PACKET_MAX + 1;
     assert(api->send(handle, &packet, 50) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
 
@@ -302,6 +327,11 @@ static void test_native_radio(void)
     assert(api->profile_remove("native") == SOLAR_OS_NATIVE_OK);
     assert(solar_os_native_handle_close_owner(&radio_app) == SOLAR_OS_NATIVE_OK);
     assert(!api->valid(handle) && api->close(handle) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
+    assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
+    assert(!activity.sequence && activity.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+    assert(api->open("radio0", "test", &handle) == SOLAR_OS_NATIVE_OK);
+    assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED);
+    assert(api->close(handle) == SOLAR_OS_NATIVE_OK);
     assert(!solar_os_native_handle_count());
     assert(api->find("fast-radio", &info) == SOLAR_OS_NATIVE_OK && !info.claimed);
     puts("Radio ABI: observation, owned leases, tuning, packets and saved profiles passed");
@@ -502,8 +532,10 @@ int main(int argc, char **argv)
     registration.name = "fast-radio";
     solar_os_radio_ops_t fast_ops = ops;
     fast_ops.tune_rx = tune_rx;
+    fast_ops.receive_activity = receive_activity;
     registration.ops = &fast_ops;
-    registration.features = SOLAR_OS_RADIO_FEATURE_LIVE_RSSI | SOLAR_OS_RADIO_FEATURE_FAST_TUNE;
+    registration.features = SOLAR_OS_RADIO_FEATURE_LIVE_RSSI | SOLAR_OS_RADIO_FEATURE_FAST_TUNE |
+        SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY;
     assert(solar_os_radio_register(&registration) == ESP_OK);
     solar_os_radio_scan_t fast;
     solar_os_radio_scan_init(&fast);

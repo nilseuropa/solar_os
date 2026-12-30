@@ -417,6 +417,8 @@ esp_err_t solar_os_radio_register(const solar_os_radio_registration_t *registrat
     if (registration == NULL ||
         !radio_name_valid(registration->name) ||
         registration->modulations == 0 ||
+        ((registration->features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY) &&
+         (!registration->ops || !registration->ops->receive_activity)) ||
         registration->max_packet_len == 0 ||
         registration->max_packet_len > SOLAR_OS_RADIO_PACKET_MAX) {
         return ESP_ERR_INVALID_ARG;
@@ -877,6 +879,25 @@ esp_err_t solar_os_radio_handle_receive(const solar_os_radio_handle_t *handle,
     return radio_receive(NULL, handle, packet, timeout_ms);
 }
 
+esp_err_t solar_os_radio_handle_receive_activity(const solar_os_radio_handle_t *handle,
+                                                 solar_os_radio_packet_t *packet,
+                                                 solar_os_radio_activity_t *activity)
+{
+    if (!handle || !packet || !activity) return ESP_ERR_INVALID_ARG;
+    radio_operation_t operation;
+    esp_err_t result = radio_operation_begin(NULL, handle, true, &operation);
+    if (result != ESP_OK) return result;
+
+    const radio_device_t *device = operation.device;
+    memset(packet, 0, sizeof(*packet));
+    *activity = (solar_os_radio_activity_t){0};
+    result = (device->info.features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY) ?
+        device->ops->receive_activity(device->ctx, handle->token, packet, activity) : ESP_ERR_NOT_SUPPORTED;
+    if (result == ESP_OK && packet->len > device->info.max_packet_len) result = ESP_ERR_INVALID_SIZE;
+    radio_operation_end(&operation);
+    return result;
+}
+
 static bool radio_profile_name_valid(const char *name)
 {
     if (name == NULL ||
@@ -1243,7 +1264,9 @@ solar_os_radio_modulation_t solar_os_radio_modulation_from_name(const char *name
 
 const char *solar_os_radio_feature_name(solar_os_radio_feature_t feature)
 {
-    switch (feature) {
+    switch ((uint32_t)feature) {
+    case SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY:
+        return "rx_activity";
     case SOLAR_OS_RADIO_FEATURE_PACKET:
         return "packet";
     case SOLAR_OS_RADIO_FEATURE_RSSI:
@@ -1363,6 +1386,7 @@ void solar_os_radio_features_format(solar_os_radio_features_t features,
         SOLAR_OS_RADIO_FEATURE_RSSI,
         SOLAR_OS_RADIO_FEATURE_LIVE_RSSI,
         SOLAR_OS_RADIO_FEATURE_FAST_TUNE,
+        SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY,
         SOLAR_OS_RADIO_FEATURE_SNR,
         SOLAR_OS_RADIO_FEATURE_TX_POWER,
         SOLAR_OS_RADIO_FEATURE_RX_GAIN,
