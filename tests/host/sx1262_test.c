@@ -20,6 +20,7 @@ static bool retained;
 static unsigned transfers, wakes;
 static uint8_t opcodes[1024];
 static uint8_t rx_gain = 0x94;
+static uint8_t lora_sync[2];
 static bool fail_gain;
 static uint8_t gfsk_bw;
 static uint8_t lora_ldro = 0xff;
@@ -84,6 +85,10 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
         assert(len == 4);
         if (fail_gain) return ESP_FAIL;
         rx_gain = tx[3];
+    }
+    if (tx[0] == SX1262_OP_WRITE_REGISTER && tx[1] == 0x07 && (tx[2] == 0x40 || tx[2] == 0x41)) {
+        assert(len == 4);
+        lora_sync[tx[2] - 0x40] = tx[3];
     }
     if (tx[0] == SX1262_OP_SET_RX) {
         assert(rx_gain == 0x94 || rx_gain == 0x96);
@@ -165,6 +170,17 @@ int main(void)
     assert(!asleep && dev.state == SOLAR_OS_RADIO_STATE_STANDBY);
     assert(dev.config.frequency_hz == 915000000);
     assert(regulator == SX1262_REGULATOR_DC_DC); /* Default: DC-DC. */
+
+    /* Check the actual sync registers for private, public, custom and omitted words. */
+    assert(lora_sync[0] == 0x14 && lora_sync[1] == 0x24);
+    solar_os_radio_config_t sync = config;
+    sync.sync_word[0] = 0x34;
+    assert(sx1262_configure(&dev, &sync) == ESP_OK && lora_sync[0] == 0x34 && lora_sync[1] == 0x44);
+    sync.sync_word[0] = 0x4d;
+    assert(sx1262_configure(&dev, &sync) == ESP_OK && lora_sync[0] == 0x44 && lora_sync[1] == 0xd4);
+    sync.sync_word_len = 0;
+    assert(sx1262_configure(&dev, &sync) == ESP_OK && lora_sync[0] == 0x14 && lora_sync[1] == 0x24);
+
     dev.regulator_ldo = true;
     sleep_radio(&dev);
     assert(sx1262_configure(&dev, &config) == ESP_OK && regulator == SX1262_REGULATOR_LDO);
