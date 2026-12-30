@@ -70,8 +70,67 @@ def build_softfp(gcc, output, compiler, jobs):
         obj.unlink()
 
 
-def runtime_directory(compiler, cache=None):
+def build_unwind(gcc, build, output, compiler, env):
+    build.mkdir()
+    source = gcc / "libgcc"
+    flags = " ".join(FLAGS)
+    run(source / "configure", "--host=riscv32-esp-elf", "--target=riscv32-esp-elf",
+        "--disable-shared", cwd=build, env=dict(env, CC=str(compiler), CFLAGS=flags))
+    # Generate the same target-specific unwind and threading headers that
+    # the libgcc makefile normally prepares after building the compiler.
+    stub = build / "gcc-config"
+    stub.mkdir()
+    (stub / "libgcc.mvars").touch()
+    run("make", "gcc_objdir=" + str(stub), "unwind.h", "md-unwind-def.h",
+        "md-unwind-support.h", "gthr-default.h", "libgcc_tm.h", cwd=build, env=env)
+    (build / "tconfig.h").write_text("#define USED_FOR_TARGET 1\n")
+    # The unwinder only consumes these target definitions from tm.h. Obtain
+    # their exact values from the pinned backend; the remaining frame layout
+    # is supplied by the compiler's -fbuilding-libgcc predefined macros.
+    definitions = (gcc / "gcc/config/riscv/riscv.h").read_text().splitlines()
+    selected = []
+    for name in ("RISCV_DWARF_VLENB", "BASE_PSEUDO_REGISTERS", "DWARF_REG_TO_UNWIND_COLUMN"):
+        index = next(i for i, line in enumerate(definitions) if line.startswith("#define " + name))
+        selected.append(definitions[index])
+        while definitions[index].endswith("\\"):
+            index += 1
+            selected.append(definitions[index])
+    (build / "tm.h").write_text("\n".join(selected) + "\n")
+    # LIB2ADDEH in GCC's libgcc makefile uses -fexceptions: the unwinder
+    # itself needs frame records to reach its caller's saved registers.
+    flags = (*FLAGS, "-fbuilding-libgcc", "-DIN_LIBGCC2", "-fexceptions", "-I" + str(build),
+             "-I" + str(source), "-I" + str(gcc / "gcc"), "-I" + str(gcc / "include"))
+    objects = []
+    for name in ("unwind-dw2", "unwind-dw2-fde", "unwind-c"):
+        obj = build / (name + ".o")
+        run(compiler, *flags, "-c", source / (name + ".c"), "-o", obj)
+        objects.append(obj)
+    run(compiler.with_name("riscv32-esp-elf-ar"), "rcs", output / "libunwind_pic.a", *objects)
+
+
+def build_cxx(gcc, work, stage, compiler, env, jobs):
+    # libstdc++'s configure probes use the generated gthr-default.h in the
+    # sibling libgcc build directory, preserving the SDK's POSIX thread ABI.
+    build_unwind(gcc, work / "libgcc", stage, compiler, env)
+    build = work / "libstdc++"
+    build.mkdir()
+    cxx = compiler.with_name("riscv32-esp-elf-g++")
+    flags = " ".join(FLAGS)
+    run(gcc / "libstdc++-v3/configure", "--host=riscv32-esp-elf", "--target=riscv32-esp-elf",
+        "--with-newlib", "--disable-shared", "--disable-multilib", "--disable-libstdcxx-verbose",
+        "--enable-libstdcxx-time=yes", "--disable-nls", cwd=build,
+        env=dict(env, CC=str(compiler), CXX=str(cxx), CFLAGS=flags, CXXFLAGS=flags))
+    config = build / "config.h"
+    if "#define _GLIBCXX_HAS_GTHREADS 1" not in config.read_text():
+        raise ValueError("private libstdc++ must match the SDK POSIX gthread ABI")
+    run("make", "-j", jobs, cwd=build, env=env)
+    shutil.copyfile(build / "src/.libs/libstdc++.a", stage / "libstdc++.a")
+
+
+def runtime_directory(compiler, cache=None, cxx=False):
     compiler = Path(compiler).resolve()
+    if compiler.name == "riscv32-esp-elf-g++":
+        compiler = compiler.with_name("riscv32-esp-elf-gcc")
     machine = subprocess.check_output([compiler, "-dumpmachine"], text=True).strip()
     version = subprocess.check_output([compiler, "-dumpfullversion"], text=True).strip()
     compiler_release = subprocess.check_output([compiler, "--version"], text=True).splitlines()[0]
@@ -81,8 +140,13 @@ def runtime_directory(compiler, cache=None):
                                + compiler_release.encode()).hexdigest()[:16]
     cache = Path(cache or ROOT / ".pio/native-riscv-runtime").resolve()
     cache.mkdir(parents=True, exist_ok=True)
+    if cxx:
+        base = runtime_directory(compiler, cache)
+        signature += "-cxx"
     output = cache / signature
     archives = ("libc.a", "libm.a", "libsoftfp.a")
+    if cxx:
+        archives += ("libstdc++.a", "libunwind_pic.a")
     with (cache / (signature + ".lock")).open("w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         if all((output / name).is_file() for name in archives):
@@ -95,13 +159,21 @@ def runtime_directory(compiler, cache=None):
             gcc = work / "gcc"
             stage = work / "archives"
             stage.mkdir()
-            checkout("https://github.com/espressif/newlib-esp32.git", NEWLIB_TAG, NEWLIB_COMMIT, newlib)
-            checkout("https://github.com/espressif/gcc.git", GCC_TAG, GCC_COMMIT, gcc,
-                     ("libgcc/soft-fp", "libgcc/config/riscv", "include"))
-            built = build_newlib(newlib, work / "newlib-build", env, jobs)
-            for name in ("libc.a", "libm.a"):
-                shutil.copyfile(built / name, stage / name)
-            build_softfp(gcc, stage, compiler, jobs)
+            if cxx:
+                for name in ("libc.a", "libm.a", "libsoftfp.a"):
+                    shutil.copyfile(base / name, stage / name)
+                checkout("https://github.com/espressif/gcc.git", GCC_TAG, GCC_COMMIT, gcc,
+                         ("libgcc", "libstdc++-v3", "gcc/config", "gcc/common", "include",
+                          "config", "libiberty", "contrib"))
+                build_cxx(gcc, work, stage, compiler, env, jobs)
+            else:
+                checkout("https://github.com/espressif/newlib-esp32.git", NEWLIB_TAG, NEWLIB_COMMIT, newlib)
+                checkout("https://github.com/espressif/gcc.git", GCC_TAG, GCC_COMMIT, gcc,
+                         ("libgcc/soft-fp", "libgcc/config/riscv", "include"))
+                built = build_newlib(newlib, work / "newlib-build", env, jobs)
+                for name in ("libc.a", "libm.a"):
+                    shutil.copyfile(built / name, stage / name)
+                build_softfp(gcc, stage, compiler, jobs)
             if output.exists():
                 shutil.rmtree(output)
             stage.rename(output)
@@ -112,5 +184,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cc", type=Path, required=True)
     parser.add_argument("--cache", type=Path)
+    parser.add_argument("--cxx", action="store_true")
     args = parser.parse_args()
-    print(runtime_directory(args.cc, args.cache))
+    print(runtime_directory(args.cc, args.cache, args.cxx))
