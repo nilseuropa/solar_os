@@ -116,8 +116,8 @@ loader and executable-PSRAM configuration before these packages can run.
 | `cc`, `tinycc` | Supported | Xtensa code generator; requires a RISC-V backend |
 | `livescript` | Supported | Requires an adapted native build and position-independent C++ runtime |
 | `espdl` | Supported | Requires a RISC-V native provider build |
-| `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
-| `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
+| `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Supported |
+| `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Supported |
 
 RISC-V native modules link position-independent code, with private integer
 arithmetic and integer-to-float compiler helpers where needed.

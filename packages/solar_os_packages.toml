@@ -2186,7 +2186,7 @@ label = "service.meshcore-common"
 depends = ["service_contacts", "service_messaging", "service_native_modules"]
 sources = ["services/solar_os_meshcore_client.c"]
 requires = ["mbedtls", "nvs_flash"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 capabilities = ["psram"]
 
 [packages.service_meshcore]
