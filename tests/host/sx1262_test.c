@@ -26,6 +26,7 @@ static uint8_t lora_ldro = 0xff;
 static uint8_t lora_sf, lora_length, standby_mode;
 static bool fail_packet_params;
 static bool fail_tx_abort;
+static uint8_t fail_opcode;
 static int regulator = -1;
 static bool antenna_tx, fail_antenna;
 static unsigned antenna_calls;
@@ -105,6 +106,7 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
         assert(!uses_rx_enable || rx_enabled);
     }
     if (tx[0] == SX1262_OP_SET_TX) assert(!rx_enabled);
+    if (fail_opcode && tx[0] == fail_opcode) return ESP_FAIL;
     if (tx[0] == SX1262_OP_SET_SLEEP) {
         assert(len == 2);
         retained = (tx[1] & 0x04U) != 0U;
@@ -266,6 +268,20 @@ int main(void)
     before = transfers;
     assert(sx1262_configure(&dev, &config) == ESP_OK && transfers == before + 4);
     assert(lora_sf == 7 && lora_ldro == 0 && lora_length == config.payload_length);
+
+    /* A failed mode command can leave the chip out of standby. */
+    fail_opcode = SX1262_OP_SET_TX;
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_FAIL);
+    assert(dev.state == SOLAR_OS_RADIO_STATE_UNKNOWN);
+    before = transfers;
+    fail_opcode = SX1262_OP_SET_RX;
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_FAIL);
+    assert(opcodes[before] == SX1262_OP_SET_STANDBY);
+    assert(dev.state == SOLAR_OS_RADIO_STATE_UNKNOWN);
+    before = transfers;
+    fail_opcode = 0;
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK);
+    assert(opcodes[before] == SX1262_OP_SET_STANDBY);
 
     /* If aborting a timed-out TX fails, RX must retry standby before writing gain. */
     fail_tx_abort = true;

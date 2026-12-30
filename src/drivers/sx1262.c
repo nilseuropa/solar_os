@@ -157,6 +157,10 @@ static esp_err_t sx1262_transact(sx1262_t *dev,
     }
     err = solar_os_bus_spi_transfer(dev->spi_bus, dev->cs_pin, 0, dev->speed_hz, tx, rx, total);
     if (err != ESP_OK) {
+        /* The radio may have changed mode despite the transfer error. */
+        if (opcode == SX1262_OP_SET_TX || opcode == SX1262_OP_SET_RX) {
+            dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
+        }
         return err;
     }
     if (resp_len > 0) {
@@ -254,7 +258,7 @@ static esp_err_t sx1262_enter_tx(sx1262_t *dev)
         err = sx1262_transact(dev, SX1262_OP_SET_TX, params, sizeof(params), NULL, 0);
     }
     if (err != ESP_OK && dev->set_rx_enable != NULL && dev->state == SOLAR_OS_RADIO_STATE_RX) {
-        /* RXEN is off and the failed command may have reached the radio. */
+        /* RXEN may already be off even if SetTx was never issued. */
         dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
     }
     return err;
