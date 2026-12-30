@@ -24,9 +24,12 @@ function(solar_os_link_builtin_cc target)
     add_custom_command(OUTPUT "${cc_output}/libsolar_os_cc.a"
         COMMAND "${CMAKE_COMMAND}" -E env "SOLAROS_FIRMWARE_PROJECT_DIR=${SOLAR_OS_PROJECT_DIR}"
             "${Python3_EXECUTABLE}" "${cc_source}/native_build.py"
-            --builtin-output "${cc_output}"
+            --target "${IDF_TARGET}" --builtin-output "${cc_output}"
         DEPENDS ${cc_inputs} ${cc_extra_inputs} ${cc_headers}
             "${SOLAR_OS_PROJECT_DIR}/scripts/pack_lz4.py"
+            "${SOLAR_OS_PROJECT_DIR}/scripts/native_module/layout.ld"
+            "${SOLAR_OS_PROJECT_DIR}/scripts/native_riscv_runtime.c"
+            "${SOLAR_OS_PROJECT_DIR}/scripts/build_riscv_module_runtime.py"
             "${SOLAR_OS_PROJECT_DIR}/protocol/display_link/include/sdlp_lz4_block.h"
             "${SOLAROS_TINYCC_DIR}/packages/cc/module.toml"
             "${SOLAROS_TINYCC_DIR}/packages/tinycc/module.toml"

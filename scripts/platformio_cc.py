@@ -39,10 +39,13 @@ def configure_builtin_cc():
         'src/services/solar_os_native_elf.c', 'src/services/solar_os_native_elf.h',
         'protocol/display_link/include/sdlp_lz4_block.h', 'scripts/pack_lz4.py',
         'scripts/generate_native_api.py',
-        'scripts/platformio_cc.py', 'scripts/solaros_tinycc.py'))
+        'scripts/platformio_cc.py', 'scripts/solaros_tinycc.py',
+        'scripts/native_module/layout.ld', 'scripts/native_riscv_runtime.c',
+        'scripts/build_riscv_module_runtime.py'))
     output = build / 'tinycc'
     archive = output / 'libsolar_os_cc.a'
-    command = [sys.executable, str(source / 'native_build.py'), '--builtin-output', str(output)]
+    command = [sys.executable, str(source / 'native_build.py'),
+               '--target', env.BoardConfig().get('build.mcu'), '--builtin-output', str(output)]
     node = env.Command(str(archive), [str(path) for path in inputs],
         env.VerboseAction(' '.join(shlex.quote(arg) for arg in command),
                           'Building isolated built-in C compiler'),

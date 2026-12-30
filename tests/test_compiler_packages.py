@@ -29,7 +29,11 @@ class CompilerPackagesTest(unittest.TestCase):
             components = generate_flavor_config.selected_components(catalog.components, packages)
             self.assertTrue({'cc', 'tinycc'} <= {component.id for component in components})
             for target, capabilities, expected in (('esp32s3', {'psram', 'wifi'}, True),
+                                                    ('esp32p4', {'psram', 'wifi'}, True),
+                                                    ('esp32s31', {'psram', 'wifi'}, True),
                                                     ('esp32s3', {'wifi'}, False),
+                                                    ('esp32p4', {'wifi'}, False),
+                                                    ('esp32s31', {'wifi'}, False),
                                                     ('esp32', {'psram', 'wifi'}, False)):
                 selected = generate_flavor_config.apply_target_pruning(catalog, packages, target)
                 _, selected = generate_flavor_config.apply_board_capability_pruning(catalog, groups, selected, capabilities)

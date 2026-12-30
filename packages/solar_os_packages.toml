@@ -3836,7 +3836,7 @@ label = "app.cc"
 depends = ["service_native_modules"]
 sources = ["shell/solar_os_shell_cc.c"]
 capabilities = ["psram"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.app_lua]
 label = "app.lua"
