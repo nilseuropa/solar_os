@@ -24,6 +24,7 @@
 #endif
 #include "solar_os_board_caps.h"
 #include "solar_os_board_boot.h"
+#include "solar_os_board_power_latch.h"
 #include "solar_os_boot_services.h"
 #include "solar_os.h"
 #include "solar_os_app_registry.h"
@@ -126,7 +127,10 @@
 #define KEY_LINE_POLL_MS 10U
 #define KEY_LINE_DEBOUNCE_MS 25U
 #endif
-#ifdef SOLAR_OS_BOARD_PIN_KEY_WAKE
+#if defined(SOLAR_OS_BOARD_KEY_WAKE_DISABLED)
+#define KEY_WAKE_GPIO SOLAR_OS_BOARD_PIN_KEY
+#define KEY_WAKE_AVAILABLE 0
+#elif defined(SOLAR_OS_BOARD_PIN_KEY_WAKE)
 #define KEY_WAKE_GPIO SOLAR_OS_BOARD_PIN_KEY_WAKE
 #define KEY_WAKE_AVAILABLE SOLAR_OS_BOARD_HAS_KEY
 #elif defined(SOLAR_OS_BOARD_KEY_GPIO_LINE) || defined(SOLAR_OS_BOARD_KEY_NO_RTC_WAKE)
@@ -940,9 +944,17 @@ static esp_err_t key_button_configure_gpio(void)
     key_line_ready = true;
     return ESP_OK;
 #else
+#if defined(SOLAR_OS_BOARD_KEY_OPEN_DRAIN)
+    const esp_err_t level_err = gpio_set_level(SOLAR_OS_BOARD_PIN_KEY, 1);
+    if (level_err != ESP_OK) return level_err;
+#endif
     const gpio_config_t key_config = {
         .pin_bit_mask = 1ULL << SOLAR_OS_BOARD_PIN_KEY,
+#if defined(SOLAR_OS_BOARD_KEY_OPEN_DRAIN)
+        .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+#else
         .mode = GPIO_MODE_INPUT,
+#endif
         .pull_up_en = SOLAR_OS_BOARD_KEY_PULL_UP ? GPIO_PULLUP_ENABLE : GPIO_PULLUP_DISABLE,
         .pull_down_en = SOLAR_OS_BOARD_KEY_PULL_DOWN ? GPIO_PULLDOWN_ENABLE : GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_ANYEDGE,
@@ -2674,6 +2686,13 @@ void app_main(void)
         SOLAR_OS_LOGW(TAG,
                       "Early expansion initialization incomplete: %s",
                       esp_err_to_name(expansion_err));
+    }
+#endif
+
+#ifdef SOLAR_OS_BOARD_POWER_LATCH_CLOCK_LINE
+    const esp_err_t latch_err = solar_os_board_boot_init_clocked_power_latch();
+    if (latch_err != ESP_OK) {
+        SOLAR_OS_LOGW(TAG, "Power latch unavailable: %s", esp_err_to_name(latch_err));
     }
 #endif
 

@@ -8,7 +8,8 @@ import math
 from pathlib import Path
 
 PROFILE_DIR = Path(__file__).resolve().parents[1] / "keymaps" / "profiles"
-PROFILE_IDS = ("tca8418", "inputronic-keyboard", "lilygo-pager-keyboard")
+PROFILE_IDS = ("tca8418", "inputronic-keyboard", "lilygo-pager-keyboard",
+               "t-deck-max-keyboard")
 FILE_MAX = 16384
 OUTPUT_FIELDS = {"usage", "key", "shift_key", "raw", "layer_tap", "alt_block", "layer"}
 ENTRY_FIELDS = OUTPUT_FIELDS | {"physical", "row", "col"}

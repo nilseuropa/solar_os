@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = ROOT / "tests/host"
@@ -14,7 +15,7 @@ class BleStreamTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "test"
             subprocess.run([
-                "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra",
                 "-Werror", "-Wno-unused-parameter", "-pthread",
                 "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                 "-include", str(HOST / "compat.h"),

@@ -72,8 +72,10 @@ static void fake_delay(unsigned ms);
 #define vTaskDelay fake_delay
 static int64_t esp_timer_get_time(void) { return clock_ms * 1000; }
 #define strlcpy test_strlcpy
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *in, size_t n)
 { size_t len = strlen(in); if (n) { size_t k = len < n - 1 ? len : n - 1; memcpy(out,in,k);out[k]=0; }return len; }
+#endif
 static void *solar_os_memory_alloc(size_t n, int kind, const char *tag)
 { (void)kind;(void)tag;void *p=malloc(n);if(p)allocations++;return p; }
 static void *solar_os_memory_calloc(size_t n,size_t size,int kind,const char *tag)

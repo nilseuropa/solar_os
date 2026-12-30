@@ -15,8 +15,10 @@ static unsigned requests;
 static int xSemaphoreTake(void *mutex, unsigned wait)
 { assert(mutex && wait == portMAX_DELAY); return !refuse_lock; }
 static void xSemaphoreGive(void *mutex) { assert(mutex); requests++; }
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *in, size_t size)
 { size_t length = strlen(in); if (size) snprintf(out, size, "%s", in); return length; }
+#endif
 void *solar_os_memory_calloc(size_t count, size_t bytes, solar_os_memory_class_t kind, const char *tag)
 { (void)kind; (void)tag; return calloc(count, bytes); }
 static solar_os_display_target_t registered;

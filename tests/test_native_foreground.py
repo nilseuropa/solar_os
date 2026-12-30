@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import re
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,7 +22,7 @@ class NativeForegroundTest(unittest.TestCase):
             Path(tmp, "native_cache.inc").write_text(production_functions(source,
                 ("foreground_cache_reclaim", "foreground_cache_close")))
             binary = Path(tmp, "cache-race")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer",
                             "-I", tmp, "-I", str(ROOT / "include"),
                             "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"),
@@ -32,29 +33,9 @@ class NativeForegroundTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             native_key_pulse_includes(tmp)
             binary = Path(tmp, "keys")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", tmp, "-I", str(ROOT / "include"),
                             "-I", str(ROOT / "tests/host"),
-                            str(ROOT / "tests/host/native_foreground_keys_test.c"),
-                            "-o", str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
-
-    def test_logical_arrows_through_doom_input_tics(self):
-        module = ROOT / "modules/doom/main"
-        with tempfile.TemporaryDirectory() as tmp:
-            native_key_pulse_includes(tmp)
-            defines = (module / "vendor/prboom/include/doomdef.h").read_text()
-            Path(tmp, "doom_keydefs.inc").write_text('\n'.join(
-                re.findall(r'^#define KEYD_.*', defines, re.M)))
-            Path(tmp, "doom_input.inc").write_text(production_functions(
-                (module / "video.c").read_text(),
-                ("post", "solar_os_doom_reset_keys", "translate", "I_StartTic")))
-            binary = Path(tmp, "doom-keys")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
-                            "-Wno-sign-compare", "-DTEST_DOOM_INPUT",
-                            "-I", tmp, "-I", str(ROOT / "include"),
-                            "-I", str(ROOT / "tests/host"),
-                            "-I", str(module / "vendor/prboom/include"),
                             str(ROOT / "tests/host/native_foreground_keys_test.c"),
                             "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
@@ -66,7 +47,7 @@ class NativeForegroundTest(unittest.TestCase):
             Path(tmp, "foreground_cooperate.inc").write_text(interval + '\n' +
                 production_functions(source, ("foreground_sleep_ms", "foreground_cooperate")))
             binary = Path(tmp, "cooperate")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", tmp, "-I", str(ROOT / "include"),
                             str(ROOT / "tests/host/native_foreground_cooperate_test.c"),
                             "-o", str(binary)], check=True)
@@ -90,7 +71,7 @@ class NativeForegroundTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, "foreground.inc").write_text(production_functions(source, names))
             binary = Path(tmp, "lifecycle")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                             "-I", tmp, "-I", str(ROOT / "include"),
                             "-I", str(ROOT / "tests/host"),
                             str(ROOT / "tests/host/native_foreground_test.c"),

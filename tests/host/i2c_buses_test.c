@@ -18,6 +18,7 @@ static unsigned deletes;
 static unsigned pin_resets;
 static int last_port;
 static uint32_t last_speed;
+static uint32_t last_scl_wait_us;
 static void (*before_lock)(void);
 static const i2c_bus_config_t primary = {0, 8, 9, 100000};
 
@@ -133,6 +134,7 @@ esp_err_t i2c_master_bus_add_device(i2c_master_bus_handle_t handle,
 {
     last_port = checked_port(handle);
     last_speed = config->scl_speed_hz;
+    last_scl_wait_us = config->scl_wait_us;
     *device = handle;
     return ESP_OK;
 }
@@ -202,6 +204,14 @@ static void stop_primary(void)
     assert(i2c_bus_stop_config(&primary, i2c_bus_get_handle(), true) == ESP_OK);
 }
 
+static esp_err_t read_selected_controller(i2c_master_dev_handle_t device, void *context)
+{
+    uint8_t value = 0;
+    assert(i2c_master_receive(device, &value, 1, 100) == ESP_OK);
+    assert(value == 1);
+    return *(const esp_err_t *)context;
+}
+
 static void test_board_controllers(void)
 {
     assert(solar_os_buses_init() == ESP_OK);
@@ -215,6 +225,13 @@ static void test_board_controllers(void)
     assert(creates == 2);
     assert(solar_os_bus_i2c_probe("i2c1", 0x51) == ESP_OK && last_port == 1);
     assert(i2c_bus_probe(0x6c) == ESP_OK && last_port == 0);
+    esp_err_t operation_result = ESP_FAIL;
+    assert(solar_os_bus_i2c_with_device("i2c1", 0x1a, 50000,
+        read_selected_controller, &operation_result) == ESP_FAIL);
+    assert(last_port == 1 && last_scl_wait_us == 50000);
+    operation_result = ESP_OK;
+    assert(solar_os_bus_i2c_with_device("i2c1", 0x1a, 50000,
+        read_selected_controller, &operation_result) == ESP_OK);
     assert(solar_os_bus_detach("i2c0") == ESP_ERR_INVALID_STATE); /* Live lease protects it. */
     assert(solar_os_bus_release("i2c0", SOLAR_OS_BUS_PROTOCOL_I2C, "keypad") == ESP_OK);
     fail_delete = true;
@@ -229,6 +246,7 @@ static void test_board_controllers(void)
     assert(solar_os_bus_i2c_set_speed("i2c0", 400000) == ESP_OK);
     uint8_t data = 1;
     assert(i2c_bus_transmit(0x6c, &data, 1) == ESP_OK && last_speed == 400000);
+    assert(last_scl_wait_us == 0);
     assert(solar_os_bus_detach("i2c0") == ESP_OK);
     assert(i2c_bus_get_handle() == NULL && pin_resets == 2 && deletes == 1);
     assert(solar_os_bus_i2c_probe("i2c1", 0x51) == ESP_OK && last_port == 1);

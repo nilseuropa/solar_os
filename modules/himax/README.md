@@ -9,7 +9,9 @@ Photo, camera captures and stream publishers.
 The Watcher board profile selects `backend.processor-himax`, compiling this
 same provider into its firmware. Firmware builders can omit that package from
 the board's required packages and install the external library instead. Other
-ESP32-S3 boards with a `himax-hx6538` expansion camera can use either form.
+Boards with a `himax-hx6538` expansion camera and the required firmware services
+can use the provider. The standalone library has artifacts for ESP32-S3,
+ESP32-P4 and ESP32-S31.
 Built-in providers do not load or depend on an installed ELF. Installed
 providers load on demand and retain a library lease until the pipeline closes.
 
@@ -78,6 +80,16 @@ The output is `.pio/modules/himax/processor-himax.library.elf` with an import,
 size and SHA-256 report in `build.json`. The builder checks the loader's section
 and relocation subset. Its only firmware imports are the native library host
 and standard memory/string-length helpers.
+
+For ESP32-P4 or ESP32-S31, activate the corresponding ESP-IDF toolchain and
+configure the standalone CMake project. For example, on ESP32-P4:
+
+```sh
+cmake -S modules/himax -B build/himax-p4 -G Ninja -DIDF_TARGET=esp32p4
+cmake --build build/himax-p4 --target typed_elf
+```
+
+The output is `build/himax-p4/processor-himax.library.elf`.
 
 `himax-check.app.elf` is a development probe. With the library installed under
 `modules/libraries/processor-himax.elf`, run it using `load /path/himax-check.app.elf`.

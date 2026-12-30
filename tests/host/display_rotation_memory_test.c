@@ -46,7 +46,7 @@ void heap_caps_free(void *pointer) { free(pointer); }
 
 int main(void)
 {
-    /* Exercise Doom's full-size frame and both packed and RGB consumers. */
+    /* Exercise a full-size frame and both packed and RGB consumers. */
     uint8_t source[320U * 240U * 2U];
     memset(source, 0x55, sizeof(source));
     for (unsigned format = SOLAR_OS_DISPLAY_FORMAT_INDEX2;

@@ -52,7 +52,7 @@ def interface_revision(root, relative, cache):
         name=pending.pop()
         if name in seen: continue
         if name not in cache:
-            source=(root/name).read_text();dependencies=[]
+            source=(root/name).read_text(encoding='utf-8');dependencies=[]
             for include in re.findall(r'^\s*#\s*include\s+"(solar_os_[^"/]+\.h)"',source,re.M):
                 if include in configuration: continue
                 for path in ((root/name).parent/include, root/'include'/include,
@@ -65,8 +65,8 @@ def interface_revision(root, relative, cache):
     return hashlib.sha256(json.dumps(seen,sort_keys=True).encode()).hexdigest()
 
 def inventory(root):
-    metadata=tomllib.loads((root/'api/native/system.toml').read_text())
-    packages=tomllib.loads((root/'packages/solar_os_packages.toml').read_text())['packages']
+    metadata=tomllib.loads((root/'api/native/system.toml').read_text(encoding='utf-8'))
+    packages=tomllib.loads((root/'packages/solar_os_packages.toml').read_text(encoding='utf-8'))['packages']
     headers={}
     for package,spec in packages.items():
         scope=metadata['scope']
@@ -89,7 +89,7 @@ def inventory(root):
             if match: operations.add(service['id']+'.'+match[1])
     entries={};revisions={}
     for relative,owners in sorted(headers.items()):
-        for name,signature in declarations((root/relative).read_text()).items():
+        for name,signature in declarations((root/relative).read_text(encoding='utf-8')).items():
             entry=entries.setdefault(name,{'headers':[],'packages':set(),'signature':signature,'revisions':{}})
             entry['headers'].append(relative)
             entry['packages'].update(owners)
@@ -132,7 +132,7 @@ def main(argv=None):
     print(f'system ABI: {covered}/{len(entries)} OS declarations mapped; {internal} reviewed internal; {pending} pending')
 
     if args.report:
-        args.report.write_text(json.dumps(entries, indent=2, sort_keys=True) + '\n')
+        args.report.write_text(json.dumps(entries, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     if args.require_full and pending:
         raise ValueError('system ABI coverage is incomplete')
 
@@ -141,10 +141,10 @@ def main(argv=None):
         digest = hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
         current = {'schema': 1, 'sha256': digest}
         if args.check:
-            if not lock.is_file() or json.loads(lock.read_text()) != current:
+            if not lock.is_file() or json.loads(lock.read_text(encoding='utf-8')) != current:
                 raise ValueError('system ABI coverage changed; review and update the coverage lock')
         else:
-            lock.write_text(json.dumps(current, indent=2) + '\n')
+            lock.write_text(json.dumps(current, indent=2) + '\n', encoding='utf-8')
 
 if __name__=='__main__':
     try: main()

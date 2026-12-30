@@ -19,6 +19,7 @@ import generate_keymaps
 import keymap
 from solaros_keymap import KeymapError, PROFILE_IDS, load_profile, merge, read_json
 from solaros_keymap_build import dependencies, resolve_selection
+from host_cjson import CJSON
 
 
 class _KeymapFixture:

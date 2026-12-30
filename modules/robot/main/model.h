@@ -22,7 +22,7 @@ int solar_os_robot_model_set_positions(solar_os_robot_model_t *model, const char
 /* Use an absolute joint coordinate or, for continuous joints, relative
  * encoder position. Invalid state clears position_known. */
 int solar_os_robot_model_runtime_position(solar_os_robot_model_t *model, const char *name,
-    float position, bool valid, bool absolute);
+    float position, bool valid, bool absolute, bool *known);
 int solar_os_robot_model_lookup(const solar_os_robot_model_t *model, const char *target, const char *source, solar_os_robot_transform_t *out);
 int solar_os_robot_model_extension(const solar_os_robot_model_t *model, char *out, size_t bytes);
 int solar_os_robot_model_device(const solar_os_robot_model_t *model, uint32_t index, solar_os_robot_model_device_t *out);

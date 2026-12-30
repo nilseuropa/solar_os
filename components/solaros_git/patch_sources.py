@@ -68,7 +68,7 @@ patches = {
 for name in INITIALIZED_STATE:
     patches.setdefault(name, [])
 for name, replacements in patches.items():
-    text = (source / name).read_text()
+    text = (source / name).read_text(encoding="utf-8")
     for before, after, count in replacements:
         if text.count(before) != count:
             raise SystemExit(f"libgit2 patch mismatch: {name}: {before}")
@@ -89,6 +89,6 @@ for name, replacements in patches.items():
     text = re.sub(r'(#\s*include\s*)"([^"]+)"',
         include_path, text)
     target = output / Path(name).name
-    if not target.exists() or target.read_text() != text:
-        target.write_text(text)
+    if not target.exists() or target.read_text(encoding="utf-8") != text:
+        target.write_text(text, encoding="utf-8")
 print(";".join(name for name in patches if name.endswith(".c")))

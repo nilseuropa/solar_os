@@ -22,7 +22,7 @@ def safe_path(name):
 def load_headers(manifest, source_root=None):
     manifest=Path(manifest).resolve()
     source_root=Path(source_root).resolve() if source_root else manifest.parent
-    meta=tomllib.loads(manifest.read_text())
+    meta=tomllib.loads(manifest.read_text(encoding='utf-8'))
     declarations=meta.get('sdk',{}).get('headers',{})
     if meta.get('type')!='library' or not isinstance(declarations,dict) or not 1<=len(declarations)<=32:
         raise ValueError('SDK requires a library with 1..32 [sdk.headers] entries')
@@ -55,8 +55,8 @@ def section_data(manifest, source_root=None):
 
 
 def pack_elf(data,manifest,source_root=None):
-    if len(data)<52 or data[:7]!=b'\x7fELF\1\1\1' or struct.unpack_from('<HH',data,16)!=(3,94):
-        raise ValueError('SDK input must be little-endian Xtensa ELF32 ET_DYN')
+    if len(data)<52 or data[:7]!=b'\x7fELF\1\1\1' or struct.unpack_from('<HH',data,16) not in ((3,94),(3,243)):
+        raise ValueError('SDK input must be little-endian Xtensa or RISC-V ELF32 ET_DYN')
     table=struct.unpack_from('<I',data,32)[0]
     entry_size,count,names=struct.unpack_from('<HHH',data,46)
     if entry_size!=40 or not 1<count<128 or names>=count or table+count*40>len(data):

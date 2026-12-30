@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -76,7 +77,7 @@ int main(void) {
             path = Path(directory)
             (path / "test.c").write_text(source)
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/drivers"),
                 str(path / "test.c"), str(ROOT / "src/drivers/pca9535.c"),
                 "-o", str(path / "test"),

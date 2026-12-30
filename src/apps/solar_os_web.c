@@ -23,9 +23,13 @@
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
 #include "solar_os_mjpeg.h"
+#include "solar_os_plumb.h"
+#include "solar_os_plumb_service.h"
 #include "solar_os_queue.h"
 #include "solar_os_stb_image.h"
+#include <errno.h>
 #include "solar_os_storage.h"
+#include "solar_os_config.h"
 #include "solar_os_task.h"
 #include "solar_os_text_search.h"
 #include "solar_os_tui_widgets.h"
@@ -4295,6 +4299,33 @@ static bool web_open_selected(solar_os_context_t *ctx)
     return true;
 }
 
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+static void web_plumb_current(solar_os_context_t *ctx)
+{
+    char url[WEB_URL_MAX];
+    const web_item_t *item = web.selected_item >= 0 && web.selected_item < (int)web.item_count
+        ? &web.items[web.selected_item] : NULL;
+    const bool link = item && item->type == WEB_ITEM_LINK && item->index >= 0 && item->index < (int)web.link_count;
+    if (link) {
+        if (!web_resolve_url(web_current_base_url(), web.links[item->index].href, url, sizeof(url))) {
+            web_set_status("plumb: cannot resolve link");
+            return;
+        }
+    } else {
+        strlcpy(url, web.url, sizeof(url));
+    }
+    if (!url[0]) { web_set_status("plumb: no URL"); return; }
+    const solar_os_plumb_request_v1_t request = {.url = url, .focus = true};
+    solar_os_plumb_result_v1_t result;
+    const int status = solar_os_plumb_service_dispatch(&request, &result);
+    if (result.verdict == SOLAR_OS_PLUMB_DROPPED_BUSY && strcmp(result.target, "web") == 0 && link) {
+        (void)web_start_load(ctx, url, true);
+        return;
+    }
+    web_set_status(solar_os_plumb_service_message(status, &result));
+}
+#endif
+
 static int web_line_at_pointer_y(int pointer_y, int screen_height)
 {
     const int header_height = web_header_height(screen_height);
@@ -4545,6 +4576,13 @@ static bool web_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         web_render(ctx);
         return true;
     }
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    if (key && !web.address_editing && !web.editing && !web.search.input_active && solar_os_plumb_service_key(ch)) {
+        web_plumb_current(ctx);
+        web_render(ctx);
+        return true;
+    }
+#endif
     if (web_handle_address_key(ctx, ch, event)) {
         web_render(ctx);
         return true;

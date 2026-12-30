@@ -119,12 +119,14 @@ class BundleTest(unittest.TestCase):
             bundle.run({"a": b"", "b": b""})
 
     def test_compatibility_or_descriptor_failure_releases_loaded_model(self):
-        for kind in ("version", "shape", "names", "exponents"):
+        for kind in ("version", "target", "shape", "names", "exponents"):
             with self.subTest(kind=kind):
                 self.closed.clear()
                 old = copy.deepcopy(self.info)
                 if kind == "version":
                     self.info["backend_version"] = "0"
+                elif kind == "target":
+                    self.info["target"] = "esp32p4"
                 elif kind == "names":
                     del self.info["inputs"]["a"]
                 else:
@@ -133,6 +135,16 @@ class BundleTest(unittest.TestCase):
                     B.ModelBundle(str(self.path))
                 self.assertEqual(self.closed, [7])
                 self.info = old
+
+    def test_riscv_bundles_match_the_device_target(self):
+        for target in ("esp32p4", "esp32s31"):
+            with self.subTest(target=target):
+                self.manifest["runtime"]["target"] = target
+                self.info["target"] = target
+                self.write()
+                bundle = B.ModelBundle(str(self.path))
+                self.assertEqual(bundle.info["target"], target)
+                bundle.close()
 
     def test_hash_and_invalid_manifest_fail_before_loading(self):
         self.manifest["model"]["sha256"] = "0" * 64

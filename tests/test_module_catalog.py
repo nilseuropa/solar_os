@@ -7,6 +7,7 @@ import unittest
 
 from test_foreground_presenter import production_functions
 from host_cjson import CJSON
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -15,7 +16,7 @@ class ModuleCatalogTest(unittest.TestCase):
     def test_real_parser_scales_allocations_and_cleans_up_every_failure(self):
         source = (ROOT / 'src/services/solar_os_module_packages.c').read_text()
         basics = production_functions(source, ('module_name_valid', 'solar_os_module_type_name',
-            'module_type_parse', 'module_relative_path_valid', 'module_join_url', 'module_set_detail'))
+            'module_type_parse', 'module_relative_path_valid', 'module_join_url', 'module_release_url', 'module_set_detail'))
         parser = production_functions(source, ('module_parse_package', 'module_parse_catalog',
             'module_catalog_decode', 'solar_os_module_catalog_free'))
         fixture = (ROOT / 'tests/host/module_catalog_test.c').read_text()
@@ -24,8 +25,8 @@ class ModuleCatalogTest(unittest.TestCase):
             stage = Path(directory)
             (stage / 'catalog.c').write_text(code)
             binary = stage / 'catalog'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-Wno-unused-function', '-g', '-O1', '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-Wno-unused-function', '-g', '-O1', '-fsanitize=address,undefined', *host_sanitizer_flags(),
                 '-I', str(stage), '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),
                 '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'),
                 '-I', str(CJSON), str(stage / 'catalog.c'), str(ROOT / 'src/services/solar_os_json.c'),

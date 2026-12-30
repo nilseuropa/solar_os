@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -174,7 +175,7 @@ int main(int argc, char **argv)
                 "components/u8g2/src/clib",
             )
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-D_GNU_SOURCE",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-D_GNU_SOURCE",
                 "-ffunction-sections", "-fdata-sections", "-include", str(ROOT / "tests/host/compat.h"),
                 *(flag for folder in includes for flag in ("-I", str(ROOT / folder))),
                 "-idirafter", str(ROOT / "include"),

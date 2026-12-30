@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from tests.test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -96,7 +97,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / "control-completion"
             subprocess.run([
-                "cc", "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
                 "-I", str(ROOT / "src/shell"), "-",
                 str(ROOT / "src/shell/solar_os_shell_completion.c"), "-o", str(binary),

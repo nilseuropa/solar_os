@@ -3,6 +3,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,9 +17,9 @@ class C64ModuleTest(unittest.TestCase):
             subprocess.run(["python3", str(source.parent / "scripts/embed_roms.py"),
                             str(source.parent / "rom"), str(rom_source)], check=True)
             subprocess.run([
-                "c++", "-std=c++17", "-O1", "-g", "-fno-strict-aliasing",
+                "c++", *host_sanitizer_flags(), "-std=c++17", "-O1", "-g", "-fno-strict-aliasing",
                 "-fno-exceptions", "-fno-rtti", "-fno-omit-frame-pointer",
-                "-fsanitize=address,undefined", "-no-pie",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-I", str(ROOT / "include"), "-I", str(source),
                 str(ROOT / "tests/host/c64_module_test.cpp"), str(source / "input.cpp"),
                 str(source / "audio.cpp"),

@@ -11,6 +11,12 @@
 #include "solar_os_http_policy.h"
 #include "solar_os_module_packages.h"
 #define SOLAR_OS_VERSION "1.2.3"
+#ifndef CONFIG_IDF_TARGET
+#define CONFIG_IDF_TARGET "esp32s3"
+#define TARGET_SUFFIX ""
+#else
+#define TARGET_SUFFIX "/" CONFIG_IDF_TARGET
+#endif
 #define SOLAR_OS_MODULE_REPOSITORY_URL "https://example.invalid"
 #define SOLAR_OS_OTA_PUBLIC_KEY_PEM "valid"
 #define SOLAR_OS_CRYPTO_SHA256_LEN 32
@@ -91,9 +97,9 @@ esp_err_t solar_os_http_perform_buffered(const solar_os_http_request_options_t *
     if (max_body_bytes > SOLAR_OS_HTTP_BUFFERED_MAX_BODY) return ESP_ERR_INVALID_ARG;
     const char *body = "current";
     char expected[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
-    snprintf(expected, sizeof(expected), "%s/" SOLAR_OS_VERSION "/catalog.json", repo_url);
+    snprintf(expected, sizeof(expected), "%s/" SOLAR_OS_VERSION TARGET_SUFFIX "/catalog.json", repo_url);
     if (strcmp(options->url, expected)) {
-        snprintf(expected, sizeof(expected), "%s/" SOLAR_OS_VERSION "/catalog.sig", repo_url);
+        snprintf(expected, sizeof(expected), "%s/" SOLAR_OS_VERSION TARGET_SUFFIX "/catalog.sig", repo_url);
         assert(!strcmp(options->url, expected));
         body = repo_signature;
     }

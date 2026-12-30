@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,15 +38,15 @@ class NativeGfxTest(unittest.TestCase):
                 definitions.append(f'const uint8_t {symbol}[] = {{{data}}};')
             font.write_text('\n'.join(definitions) + '\n')
             binary = stage / 'gfx'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1',
                 '-DSOLAR_OS_PACKAGE_SERVICE_MEDIA_WIDGETS=1',
                 '-O1', '-g', '-ffunction-sections', '-fdata-sections', '-fsanitize=address,undefined',
-                '-fno-pie', '-no-pie', '-include', str(ROOT / 'tests/host/compat.h'),
+                *host_sanitizer_flags(), '-include', str(ROOT / 'tests/host/compat.h'),
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src'),
                 '-I', str(ROOT / 'src/services'), '-I', str(component / 'src/clib'),
                 '-I', str(ROOT / 'src/shell'),
                 str(ROOT / 'tests/host/native_gfx_test.c'), str(decoder), str(font), *map(str, sources),
-                '-Wl,--gc-sections', '-o', str(binary)], check=True)
+                *host_section_gc_flags(), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True, timeout=20)
 
     def test_service_is_absent_without_core_and_sdk_keeps_backends_private(self):
@@ -57,7 +58,7 @@ class NativeGfxTest(unittest.TestCase):
                 'int main(void){assert(!solar_os_native_gfx_get_service("gfx",1,8));'
                 'assert(!solar_os_native_media_widgets_get_service("ui.media",1,8));'
                 'assert(!solar_os_native_ui_get_service("ui",1,8));return 0;}\n')
-            subprocess.run(['cc', '-std=c11', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=0', '-Wall', '-Wextra', '-Werror',
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-DSOLAR_OS_PACKAGE_CORE_RUNTIME=0', '-Wall', '-Wextra', '-Werror',
                 '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'), '-I', str(ROOT / 'src/services'),
                 str(stage / 'absent.c'), str(ROOT / 'src/services/solar_os_native_gfx.c'),
                 str(ROOT / 'src/services/solar_os_native_ui.c'),

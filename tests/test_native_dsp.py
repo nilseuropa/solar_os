@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,8 +12,8 @@ class NativeDspTest(unittest.TestCase):
         for enabled in (0, 1):
             with self.subTest(enabled=enabled), tempfile.TemporaryDirectory() as temporary:
                 binary = Path(temporary) / "dsp"
-                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
-                    "-fsanitize=address,undefined", "-fno-pie", "-no-pie", "-DSOLAR_OS_DSP_HOST_TEST",
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                    "-fsanitize=address,undefined", *host_sanitizer_flags(), "-DSOLAR_OS_DSP_HOST_TEST",
                     "-DSOLAR_OS_PACKAGE_SERVICE_DSP=" + str(enabled),
                     "-DSOLAR_OS_PACKAGE_SERVICE_SIGNAL_WIDGETS=" + str(enabled),
                     "-I" + str(ROOT / "tests/host/pwm_stubs"),

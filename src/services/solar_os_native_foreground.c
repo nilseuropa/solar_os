@@ -1540,7 +1540,7 @@ esp_err_t solar_os_native_foreground_resolve(const char *path,
     if (!file) return ESP_FAIL;
     solar_os_native_elf_info_t info;
     err = solar_os_native_elf_discover(foreground_discovery_read, file, (size_t)metadata.size_bytes,
-        SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA, &info, detail, detail_size);
+        SOLAR_OS_NATIVE_ELF_MACHINE_HOST, &info, detail, detail_size);
     fclose(file);
     if (err != ESP_OK) return err;
     if (!info.foreground) return ESP_OK; /* lifecycle-1 command */

@@ -17,7 +17,8 @@ BOARD_ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 DEVICE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 DEFINE_NAME_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 HEADER_INCLUDE_RE = re.compile(r"^[A-Za-z0-9_./-]+\.h$")
-TARGET_GPIO_MAX = {"esp32": 39, "esp32s3": 48}
+TARGET_GPIO_MAX = {"esp32": 39, "esp32s3": 48, "esp32p4": 54, "esp32s31": 61}
+TARGET_GPIO_EXCLUDED = {"esp32s31": {29, 41}}
 POLICIES = {"free", "releasable", "fixed"}
 BUS_PROTOCOLS = {"i2c", "spi", "uart", "onewire", "ps2", "midi"}
 BINDING_KINDS = {
@@ -241,7 +242,7 @@ def load_driver_catalog(path: Path) -> dict[str, DriverDef]:
             raise ManifestError(f"{prefix}.package is required")
         targets = tuple(_string_list(raw.get("targets"), f"{prefix}.targets"))
         if not targets or any(target not in TARGET_GPIO_MAX for target in targets):
-            raise ManifestError(f"{prefix}.targets must select esp32 and/or esp32s3")
+            raise ManifestError(f"{prefix}.targets must select from {', '.join(TARGET_GPIO_MAX)}")
         raw_bindings = raw.get("bindings", [])
         if not isinstance(raw_bindings, list):
             raise ManifestError(f"{prefix}.bindings must be an array of tables")
@@ -457,8 +458,11 @@ def validate_board(board: dict[str, Any], drivers: dict[str, DriverDef]) -> None
             raise ManifestError(f"board.{key} is required")
     mcu = target.get("mcu")
     if mcu not in TARGET_GPIO_MAX:
-        raise ManifestError("target.mcu must be esp32 or esp32s3")
-    if not isinstance(target.get("platformio_board"), str) or not target["platformio_board"]:
+        raise ManifestError(f"target.mcu must select from {', '.join(TARGET_GPIO_MAX)}")
+    platformio_board = target.get("platformio_board")
+    if (mcu != "esp32s31" or platformio_board is not None) and (
+        not isinstance(platformio_board, str) or not platformio_board
+    ):
         raise ManifestError("target.platformio_board is required")
     capabilities = set(_string_list(build.get("capabilities"), "build.capabilities"))
     _string_list(build.get("drivers"), "build.drivers")
@@ -515,7 +519,7 @@ def validate_board(board: dict[str, Any], drivers: dict[str, DriverDef]) -> None
     pins = _pin_map(board)
     max_gpio = TARGET_GPIO_MAX[mcu]
     for gpio, pin in pins.items():
-        if gpio < 0 or gpio > max_gpio:
+        if gpio < 0 or gpio > max_gpio or gpio in TARGET_GPIO_EXCLUDED.get(mcu, ()):
             raise ManifestError(f"GPIO{gpio} is invalid for {mcu}")
         policy = pin.get("policy")
         if policy not in POLICIES:

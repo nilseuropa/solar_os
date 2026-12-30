@@ -1,0 +1,23 @@
+schema_version = 2
+type = "app"
+id = "git"
+name = "Git version control"
+version = "1.0.0"
+description = "Git repositories, local commits, SSH and HTTPS remotes."
+target = "esp32s3"
+targets = ["esp32s3", "esp32p4", "esp32s31"]
+native_abi = 1
+lifecycle_abi = 2
+minimum_host_api_size = 24
+required_capabilities = ["psram", "wifi"]
+artifact = "git.app.elf"
+required_services = [
+    { name = "fs", abi = 1, minimum_struct_size = 104 },
+    { name = "fs.io", abi = 1, minimum_struct_size = 56 },
+    { name = "memory", abi = 1, minimum_struct_size = 60 },
+    { name = "libc", abi = 1, minimum_struct_size = 72 },
+    { name = "clock", abi = 1, minimum_struct_size = 72 },
+    { name = "crypto", abi = 1, minimum_struct_size = 36 },
+    { name = "net", abi = 1, minimum_struct_size = 76 },
+    { name = "ssh.exec", abi = 1, minimum_struct_size = 36 },
+]

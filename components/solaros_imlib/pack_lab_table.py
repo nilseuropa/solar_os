@@ -80,9 +80,9 @@ def main():
     parser.add_argument('input', type=Path)
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
-    text = '\n'.join(pack(args.input.read_text())) + '\n'
-    if not args.output.exists() or args.output.read_text() != text:
-        args.output.write_text(text)
+    text = '\n'.join(pack(args.input.read_text(encoding='utf-8'))) + '\n'
+    if not args.output.exists() or args.output.read_text(encoding='utf-8') != text:
+        args.output.write_text(text, encoding='utf-8')
 
 
 if __name__ == '__main__':

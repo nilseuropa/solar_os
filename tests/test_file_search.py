@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -183,8 +184,7 @@ class FileSearchTest(unittest.TestCase):
                 path = Path(directory)
                 (path / "test.c").write_text(harness)
                 compiled = subprocess.run([
-                    "cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
-                    "-I", str(ROOT / "src"), "-I", str(ROOT / "src/shell"),
+                    "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                     "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "include"),
                     "-I", str(ROOT / "src/apps"), "-I", str(ROOT / "src/services"),
                     str(path / "test.c"), str(ROOT / "src/services/solar_os_text_search.c"),

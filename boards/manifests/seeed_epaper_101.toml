@@ -1,0 +1,533 @@
+schema = 1
+
+[board]
+id = "seeed_epaper_101"
+name = "Seeed Studio ePaper 101 Dev Kit"
+vendor = "Seeed Studio"
+module = "ESP32-S31NRV32 (32 MB flash / 32 MB PSRAM)"
+
+[target]
+mcu = "esp32s31"
+platformio_board = "seeed_epaper_101"
+
+[build]
+drivers = ["display_e0470a10", "cdc_usb_serial_jtag", "i2c_esp_idf", "gpio_esp_idf", "adc_esp_idf",
+    "storage_expansion", "rtc_pcf8563", "sensors_sht40", "battery_expansion", "audio_es8311_duplex",
+    "pointer_ft6336"]
+capabilities = ["display", "cdc", "psram", "gfx", "gpio", "adc", "i2c", "expansion_gpio",
+    "expansion_i2c", "buttons", "wifi", "ble", "sd", "rtc", "temperature",
+    "humidity", "battery", "expansion_i2s", "audio", "audio_input", "status_led", "key", "pointer"]
+required_packages = ["system_shell", "app_io", "service_gpio", "service_buttons", "service_wifi",
+    "service_ble", "job_telnetd"]
+psram_bytes = 33554432
+
+[header]
+includes = ["solar_os_buttons.h", "solar_os_keys.h"]
+
+[runtime]
+i2s_ports = ["I2S_NUM_1"]
+
+[defines]
+SOLAR_OS_BOARD_HEADLESS_PREFER_CDC = "1"
+SOLAR_OS_BOARD_DEFAULT_PORT_SHELL = '"cdc0"'
+SOLAR_OS_BOARD_DISPLAY_CONTROLLER = '"E0470A10-AF-CF"'
+SOLAR_OS_BOARD_DISPLAY_WIDTH = "684"
+SOLAR_OS_BOARD_DISPLAY_HEIGHT = "1216"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_WIDTH = "684"
+SOLAR_OS_BOARD_DISPLAY_NATIVE_HEIGHT = "1216"
+SOLAR_OS_BOARD_DISPLAY_U8G2_ROTATION = "U8G2_R2"
+SOLAR_OS_BOARD_DISPLAY_DEFAULT_ORIENTATION = "0"
+SOLAR_OS_BOARD_DISPLAY_DEFAULT_SCALE = "3"
+SOLAR_OS_BOARD_SLEEP_SUSPEND_DISPLAY = "1"
+SOLAR_OS_BOARD_I2C_PORT = "I2C_NUM_1"
+SOLAR_OS_BOARD_PIN_I2C_SDA = "GPIO_NUM_2"
+SOLAR_OS_BOARD_PIN_I2C_SCL = "GPIO_NUM_3"
+SOLAR_OS_BOARD_PIN_KEY = "GPIO_NUM_5"
+SOLAR_OS_BOARD_KEY_PULL_UP = "1"
+SOLAR_OS_BOARD_KEY_SHORT_ACTION = "SOLAR_OS_POWER_KEY_ACTION_SLEEP"
+SOLAR_OS_BOARD_KEY_LONG_ACTION = "SOLAR_OS_POWER_KEY_ACTION_SHUTDOWN"
+SOLAR_OS_BOARD_PIN_BLE_PAIR = "GPIO_NUM_12"
+SOLAR_OS_BOARD_POWEROFF_PROVIDER = '"power-latch"'
+SOLAR_OS_BOARD_POWER_LATCH_HOLD_LINE = '"gpiox0:3"'
+SOLAR_OS_BOARD_POWER_LATCH_CLOCK_LINE = '"gpiox0:4"'
+SOLAR_OS_BOARD_STATUS_LED_GPIO_LINE = '"gpiox0:12"'
+SOLAR_OS_BOARD_STATUS_LED_ACTIVE_LEVEL = "0"
+SOLAR_OS_BOARD_BACKLIGHT_ENABLED_ON_BOOT = "0"
+# Keep both frontlight PWM inputs, panel VCOM and source output disabled.
+SOLAR_OS_BOARD_BOOT_OUTPUTS = '{{.pin = GPIO_NUM_9, .level = 0}, {.pin = GPIO_NUM_10, .level = 0}, {.pin = GPIO_NUM_11, .level = 0}, {.pin = GPIO_NUM_54, .level = 0}}'
+SOLAR_OS_BOARD_BUTTONS = '{{.pin = GPIO_NUM_12, .name = "UP", .key = SOLAR_OS_KEY_UP, .active_low = true, .emit_on_release = true, .pull = SOLAR_OS_BUTTON_PULL_UP, .long_press_ms = 2000}, {.pin = GPIO_NUM_13, .name = "DOWN", .key = SOLAR_OS_KEY_DOWN, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_UP}, {.pin = GPIO_NUM_49, .name = "PWR", .key = SOLAR_OS_KEY_ENTER, .active_low = true, .pull = SOLAR_OS_BUTTON_PULL_NONE}}'
+
+[[buses]]
+name = "i2c0"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_0"
+sda = 0
+scl = 1
+speed_hz = "100000"
+
+[[buses]]
+name = "i2c1"
+protocol = "i2c"
+sharing = "shared"
+port = "I2C_NUM_1"
+sda = 2
+scl = 3
+speed_hz = "100000"
+
+[[devices]]
+driver = "pca9535"
+name = "gpiox0"
+# XL9535 (A2 high). Enable the codec supply. Keep its amplifier, display
+# supplies, frontlight and border controls off.
+# Start the latch clock and data low. Leave detect, charger CE and interrupts as inputs.
+bindings = { i2c = "i2c1", addr = 0x24, output = 0x3044, direction = 0xc026 }
+
+[[devices]]
+driver = "e0470a10"
+name = "display0"
+bindings = { d0 = 44, d1 = 43, d2 = 42, d3 = 40, d4 = 39, d5 = 38, d6 = 37, d7 = 35, xcl = 52, xstl = 55, xle = 53, xoe = 54, ckv = 46, spv = 47, mode = 45, vcom = 11, i2c = "i2c0", power = "gpiox0:9", vcom-mv = -1200 }
+
+[[devices]]
+driver = "pwm-frontlight"
+name = "frontlight0"
+bindings = { warm = 9, cool = 10, power = "gpiox0:8" }
+
+[[devices]]
+driver = "ft6336"
+name = "touch0"
+bindings = { i2c = "i2c0", addr = 0x38, reset = 50, irq = 51, rotation = 2, width = 684, height = 1216 }
+
+[[devices]]
+driver = "pcf8563"
+name = "rtc0"
+bindings = { i2c = "i2c1", addr = 0x51, irq = 56 }
+
+[[devices]]
+driver = "sht40"
+name = "environment0"
+bindings = { i2c = "i2c1", addr = 0x44 }
+
+[[devices]]
+driver = "bq27220"
+name = "battery0"
+bindings = { i2c = "i2c1", addr = 0x55 }
+
+[[devices]]
+driver = "sy6974"
+name = "charger0"
+bindings = { i2c = "i2c0", addr = 0x6b }
+
+[[devices]]
+driver = "sdmmc"
+name = "storage0"
+bindings = { clk = 24, cmd = 25, d0 = 20, d1 = 21, d2 = 22, d3 = 23, power = "gpiox0:0" }
+
+[[devices]]
+driver = "es8311-duplex"
+name = "audio0"
+bindings = { i2c = "i2c1", i2s = 0, mclk = 15, bck = 16, ws = 17, din = 19, dout = 18, pa_line = "gpiox0:7" }
+
+[[devices]]
+driver = "lsm6dso"
+name = "imu0"
+bindings = { i2c = "i2c1", addr = 0x6a }
+
+[connector]
+title = "J2 expansion header"
+view = "component side, pin 1 to pin 10"
+rows = 10
+columns = 1
+
+[[connectors]]
+connector = "J2"
+position = 1
+row = 0
+column = 0
+kind = "power"
+label = "5V"
+
+[[connectors]]
+connector = "J2"
+position = 2
+row = 1
+column = 0
+kind = "power"
+label = "3V3"
+
+[[connectors]]
+connector = "J2"
+position = 3
+row = 2
+column = 0
+kind = "ground"
+label = "GND"
+
+[[connectors]]
+connector = "J2"
+position = 4
+row = 3
+column = 0
+kind = "gpio"
+gpio = 6
+label = "GPIO6"
+
+[[connectors]]
+connector = "J2"
+position = 5
+row = 4
+column = 0
+kind = "gpio"
+gpio = 7
+label = "GPIO7"
+
+[[connectors]]
+connector = "J2"
+position = 6
+row = 5
+column = 0
+kind = "gpio"
+gpio = 8
+label = "GPIO8"
+
+[[connectors]]
+connector = "J2"
+position = 7
+row = 6
+column = 0
+kind = "gpio"
+gpio = 57
+label = "GPIO57"
+
+[[connectors]]
+connector = "J2"
+position = 8
+row = 7
+column = 0
+kind = "gpio"
+gpio = 58
+label = "GPIO58"
+
+[[connectors]]
+connector = "J2"
+position = 9
+row = 8
+column = 0
+kind = "gpio"
+gpio = 59
+label = "GPIO59"
+
+[[connectors]]
+connector = "J2"
+position = 10
+row = 9
+column = 0
+kind = "ground"
+label = "GND"
+
+[[pins]]
+gpio = 0
+policy = "fixed"
+role = "I2C0 SDA"
+
+[[pins]]
+gpio = 1
+policy = "fixed"
+role = "I2C0 SCL"
+
+[[pins]]
+gpio = 2
+policy = "fixed"
+role = "I2C1 SDA"
+
+[[pins]]
+gpio = 3
+policy = "fixed"
+role = "I2C1 SCL"
+
+[[pins]]
+gpio = 4
+policy = "fixed"
+role = "XL9535 interrupt"
+
+[[pins]]
+gpio = 5
+policy = "fixed"
+role = "REFRESH system KEY (sleep/wake and shutdown)"
+
+[[pins]]
+gpio = 6
+policy = "free"
+role = "J2 pin 4"
+expansion = true
+user = true
+
+[[pins]]
+gpio = 7
+policy = "free"
+role = "J2 pin 5"
+expansion = true
+user = true
+
+[[pins]]
+gpio = 8
+policy = "free"
+role = "J2 pin 6"
+expansion = true
+user = true
+
+[[pins]]
+gpio = 9
+policy = "fixed"
+role = "Warm frontlight PWM"
+
+[[pins]]
+gpio = 10
+policy = "fixed"
+role = "Cool frontlight PWM"
+
+[[pins]]
+gpio = 11
+policy = "fixed"
+role = "Panel VCOM enable"
+
+[[pins]]
+gpio = 12
+policy = "fixed"
+role = "Up button"
+
+[[pins]]
+gpio = 13
+policy = "fixed"
+role = "Down button"
+
+[[pins]]
+gpio = 14
+policy = "fixed"
+role = "Charger interrupt"
+
+[[pins]]
+gpio = 15
+policy = "fixed"
+role = "Codec I2S MCLK"
+
+[[pins]]
+gpio = 16
+policy = "fixed"
+role = "Codec I2S BCLK"
+
+[[pins]]
+gpio = 17
+policy = "fixed"
+role = "Codec I2S WS"
+
+[[pins]]
+gpio = 18
+policy = "fixed"
+role = "Codec I2S input"
+
+[[pins]]
+gpio = 19
+policy = "fixed"
+role = "Codec I2S output"
+
+[[pins]]
+gpio = 20
+policy = "fixed"
+role = "MicroSD D0"
+
+[[pins]]
+gpio = 21
+policy = "fixed"
+role = "MicroSD D1"
+
+[[pins]]
+gpio = 22
+policy = "fixed"
+role = "MicroSD D2"
+
+[[pins]]
+gpio = 23
+policy = "fixed"
+role = "MicroSD D3"
+
+[[pins]]
+gpio = 24
+policy = "fixed"
+role = "MicroSD CLK"
+
+[[pins]]
+gpio = 25
+policy = "fixed"
+role = "MicroSD CMD"
+
+[[pins]]
+gpio = 26
+policy = "fixed"
+role = "Flash CS"
+
+[[pins]]
+gpio = 27
+policy = "fixed"
+role = "Flash Q"
+
+[[pins]]
+gpio = 28
+policy = "fixed"
+role = "Flash WP"
+
+[[pins]]
+gpio = 30
+policy = "fixed"
+role = "Flash HD"
+
+[[pins]]
+gpio = 31
+policy = "fixed"
+role = "Flash CLK"
+
+[[pins]]
+gpio = 32
+policy = "fixed"
+role = "Flash D"
+
+[[pins]]
+gpio = 33
+policy = "fixed"
+role = "USB Serial/JTAG D-"
+
+[[pins]]
+gpio = 34
+policy = "fixed"
+role = "USB Serial/JTAG D+"
+
+[[pins]]
+gpio = 35
+policy = "fixed"
+role = "EPD D7"
+
+[[pins]]
+gpio = 36
+policy = "fixed"
+role = "Strapping pull-up"
+
+[[pins]]
+gpio = 37
+policy = "fixed"
+role = "EPD D6"
+
+[[pins]]
+gpio = 38
+policy = "fixed"
+role = "EPD D5"
+
+[[pins]]
+gpio = 39
+policy = "fixed"
+role = "EPD D4"
+
+[[pins]]
+gpio = 40
+policy = "fixed"
+role = "EPD D3"
+
+[[pins]]
+gpio = 42
+policy = "fixed"
+role = "EPD D2"
+
+[[pins]]
+gpio = 43
+policy = "fixed"
+role = "EPD D1"
+
+[[pins]]
+gpio = 44
+policy = "fixed"
+role = "EPD D0"
+
+[[pins]]
+gpio = 45
+policy = "fixed"
+role = "EPD MODE"
+
+[[pins]]
+gpio = 46
+policy = "fixed"
+role = "EPD CKV"
+
+[[pins]]
+gpio = 47
+policy = "fixed"
+role = "EPD SPV"
+
+[[pins]]
+gpio = 48
+policy = "fixed"
+role = "EPD PGOOD"
+
+[[pins]]
+gpio = 49
+policy = "fixed"
+role = "PWR Enter button and hardware power path"
+
+[[pins]]
+gpio = 50
+policy = "fixed"
+role = "Touch reset"
+
+[[pins]]
+gpio = 51
+policy = "fixed"
+role = "Touch interrupt"
+
+[[pins]]
+gpio = 52
+policy = "fixed"
+role = "EPD XCL"
+
+[[pins]]
+gpio = 53
+policy = "fixed"
+role = "EPD XLE"
+
+[[pins]]
+gpio = 54
+policy = "fixed"
+role = "EPD XOE"
+
+[[pins]]
+gpio = 55
+policy = "fixed"
+role = "EPD XSTL"
+
+[[pins]]
+gpio = 56
+policy = "fixed"
+role = "RTC interrupt"
+
+[[pins]]
+gpio = 57
+policy = "free"
+role = "J2 pin 7"
+expansion = true
+user = true
+
+[[pins]]
+gpio = 58
+policy = "free"
+role = "J2 pin 8"
+expansion = true
+user = true
+
+[[pins]]
+gpio = 59
+policy = "free"
+role = "J2 pin 9"
+expansion = true
+user = true
+
+[[pins]]
+gpio = 61
+policy = "fixed"
+role = "BOOT/download"

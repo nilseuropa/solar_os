@@ -91,6 +91,7 @@ static void *solar_os_memory_calloc(size_t n, size_t size, int cls, const char *
 static void solar_os_memory_free(void *p) {
     if (p) { assert(live > 0); live--; free(p); }
 }
+#define strlcpy solar_os_local_strlcpy
 static size_t strlcpy(char *out, const char *in, size_t n) {
     size_t len = strlen(in);
     if (n) { size_t copy = len < n - 1 ? len : n - 1;

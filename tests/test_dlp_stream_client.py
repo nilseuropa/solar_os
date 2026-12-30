@@ -4,6 +4,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,9 +49,9 @@ class DlpStreamClientTest(unittest.TestCase):
                 "static inline void vSemaphoreDelete(SemaphoreHandle_t p) {free(p);}\n")
             (path / "dlp_client_core.inc").write_text(core)
             binary = path / "test"
-            subprocess.run(["cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
                 "-DSOLAR_OS_PACKAGE_SERVICE_DLP_CLIENT=1", "-DSOLAR_OS_PACKAGE_SERVICE_DLP_DISPLAY=1",
-                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-no-pie",
+                "-fsanitize=address,undefined", "-fno-omit-frame-pointer", *host_sanitizer_flags(),
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + directory, "-I" + str(ROOT / "tests/host"),
                 "-I" + str(ROOT / "src/drivers"), "-I" + str(ROOT / "src/services"),
@@ -68,7 +69,7 @@ class DlpStreamClientTest(unittest.TestCase):
             # Measure optimized, uninstrumented frames separately: ASan adds
             # its own stack overhead. Discovery nests these frames below the
             # display shell and network stack; they previously used >2 KiB.
-            subprocess.run(["cc", "-std=c11", "-Os", "-fstack-usage", "-c",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Os", "-fstack-usage", "-c",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I" + directory, "-I" + str(ROOT / "tests/host"),
                 "-I" + str(ROOT / "src/drivers"), "-I" + str(ROOT / "src/services"),

@@ -38,8 +38,9 @@ Required fields are `schema=1`, `id`, `version`, `runtime`, `model`, `inputs`,
 fields are rejected. Manifests are limited to 64 KiB. Identity/version strings
 contain letters, digits, dots, underscores, or hyphens, at most 100 characters.
 
-`runtime` declares the backend, exact validated version, and target:
-`{"backend":"espdl","version":"3.3.13","target":"esp32s3"}`. `model` declares
+`runtime` declares the backend, exact validated version, and target. For example,
+`{"backend":"espdl","version":"3.3.13","target":"esp32s3"}`. Supported target
+values are `esp32s3`, `esp32p4` and `esp32s31`. `model` declares
 relative `file` and lowercase hex `sha256`. `assets` maps relative filenames to
 hashes, at most 32 entries. `license` contains `id` and `file`, with that file
 declared in `assets`. Paths cannot be absolute, contain parent traversal, empty

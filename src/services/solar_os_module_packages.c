@@ -184,9 +184,14 @@ static esp_err_t module_join_url(const char *base,
 
 #include "solar_os_module_source.inc"
 
-static esp_err_t module_release_url(const module_source_t *source, char *out, size_t out_len)
+static esp_err_t module_release_url(const char *repository, const char *version,
+                                    char *out, size_t out_len)
 {
-    return module_join_url(source->url, SOLAR_OS_VERSION, out, out_len);
+    esp_err_t err = module_join_url(repository, version, out, out_len);
+    if (err != ESP_OK || strcmp(CONFIG_IDF_TARGET, "esp32s3") == 0) return err;
+    size_t length = strlen(out);
+    int written = snprintf(out + length, out_len - length, "/%s", CONFIG_IDF_TARGET);
+    return written >= 0 && (size_t)written < out_len - length ? ESP_OK : ESP_ERR_INVALID_SIZE;
 }
 
 static esp_err_t module_fetch_body(const char *url,
@@ -495,7 +500,7 @@ static esp_err_t module_parse_catalog(const uint8_t *body,
         return ESP_ERR_NOT_SUPPORTED;
     }
     char release_url[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
-    err = module_join_url(repository_url, catalog->host_version, release_url, sizeof(release_url));
+    err = module_release_url(repository_url, catalog->host_version, release_url, sizeof(release_url));
     if (err != ESP_OK) {
         solar_os_json_free(document);
         return err;
@@ -601,7 +606,7 @@ static esp_err_t module_catalog_fetch(
         module_set_detail(detail, detail_len, "could not read package source. Use 'pkg source reset'");
         goto done;
     }
-    if (module_release_url(&source, release_url, sizeof(release_url)) != ESP_OK ||
+    if (module_release_url(source.url, SOLAR_OS_VERSION, release_url, sizeof(release_url)) != ESP_OK ||
         module_join_url(release_url, "catalog.json",
                         catalog_url, sizeof(catalog_url)) != ESP_OK ||
         module_join_url(release_url, "catalog.sig",
@@ -919,7 +924,7 @@ static esp_err_t module_validate_download(const char *path,
         solar_os_native_elf_info_t info;
         err = solar_os_native_elf_validate(data,
                                            size,
-                                           SOLAR_OS_NATIVE_ELF_MACHINE_XTENSA,
+                                           SOLAR_OS_NATIVE_ELF_MACHINE_HOST,
                                            &info,
                                            detail,
                                            detail_len);

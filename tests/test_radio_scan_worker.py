@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -11,9 +12,9 @@ class RadioScanWorkerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp, "rfscan-controls")
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", "-no-pie",
-                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "-fsanitize=address,undefined", *host_sanitizer_flags(),
+                "-ffunction-sections", "-fdata-sections", *host_section_gc_flags(),
                 "-D_POSIX_C_SOURCE=200809L",
                 "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
@@ -29,8 +30,8 @@ class RadioScanWorkerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp, "radio-scan-worker")
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
-                "-pthread", "-fsanitize=address,undefined", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "-pthread", "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_RADIO_SCAN=1",
                 "-D_POSIX_C_SOURCE=200809L", "-include", str(ROOT / "tests/host/compat.h"),
                 "-I", str(ROOT / "tests/host/radio_scan_stubs"),

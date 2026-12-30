@@ -16,7 +16,7 @@ data only; it must not allocate, wait, or call foreground APIs. Check table size
 before registering. Ordinary module pointers remain fixed. See
 [memory policy](https://github.com/nilseuropa/solar_os/blob/main/doc/memory-policy.md) for the shared buffer and paging contracts.
 
-Native foreground apps are trusted ESP32-S3 modules. They use the same sessions,
+Native foreground apps are trusted, target-specific modules. They use the same sessions,
 display ownership, keyboard shortcuts and cold-state lifecycle as built-in apps.
 Emulators such as [Apple II Plus](app.apple2.md), [Commodore 64](app.c64.md),
 [Game Boy](app.gameboy.md), [amiga](app.amiga.md) and [Uxn](app.uxn.md) are
@@ -266,8 +266,7 @@ See [Apple II Plus](app.apple2.md) for bundled ROMs, NIB disk requirements, cont
 explicit disk saves. See [Game Boy](app.gameboy.md) for cartridge compatibility,
 controls, and automatic cartridge RAM saves. See [Tiny386](app.tiny386.md) for
 bootable PC floppy and IDE images, embedded BIOS, and display requirements.
-See [DOOM](app.doom.md) for IWAD requirements and keyboard controls. For example,
-with assets present:
+For example, with assets present:
 
 ```text
 apple2 /sdcard/apple2/dos33.nib

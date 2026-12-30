@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import tomllib
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 from test_foreground_presenter import production_functions
 
@@ -46,7 +47,7 @@ class RtspAppTest(unittest.TestCase):
             (tmp / "rtsp_app_test_code.h").write_text('#include "solar_os_fonts.h"\n' + helpers)
             binary = tmp / "rtsp_app_ui_test"
             subprocess.run([
-                "cc", "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O1", "-g", "-Wall", "-Wextra", "-Werror",
                 "-D_POSIX_C_SOURCE=200809L",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 f"-I{tmp}", f"-I{ROOT / 'tests/host'}", f"-I{ROOT / 'src'}",

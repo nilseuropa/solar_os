@@ -7,6 +7,7 @@
 #include "aes/esp_aes.h"
 #include "bootloader_random.h"
 #include "esp_random.h"
+#include "soc/soc_caps.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include <string.h>
@@ -24,7 +25,7 @@
 #if SOLAR_OS_PACKAGE_SERVICE_WIFI
 #include "solar_os_wifi.h"
 #endif
-#if CONFIG_BT_ENABLED
+#if CONFIG_BT_CONTROLLER_ENABLED
 #include "esp_bt.h"
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_ADC && SOLAR_OS_BOARD_HAS_ADC
@@ -149,10 +150,10 @@ static int hardware_entropy(void *context, unsigned char *out, size_t size)
 {
     (void)context;
     bool radio = false;
-#if SOLAR_OS_PACKAGE_SERVICE_WIFI
+#if SOLAR_OS_PACKAGE_SERVICE_WIFI && SOC_WIFI_SUPPORTED
     radio = solar_os_wifi_radio_started();
 #endif
-#if CONFIG_BT_ENABLED
+#if CONFIG_BT_CONTROLLER_ENABLED
     radio = radio || esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED;
 #endif
     if (radio) {

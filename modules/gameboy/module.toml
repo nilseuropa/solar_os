@@ -5,6 +5,7 @@ name = "Game Boy"
 version = "0.1.0"
 description = "Peanut-GB emulator with resumable guest state, battery saves and optional MiniGB audio."
 target = "esp32s3"
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 native_abi = 1
 lifecycle_abi = 2
 minimum_host_api_size = 24

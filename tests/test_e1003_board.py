@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "scripts"))
 from solaros_board_manifest import generate_header, load_board_manifest, load_driver_catalog, required_packages, validate_board
 from tests.test_foreground_presenter import production_functions
 from tests.test_keyboard_layouts import write_keyboard_layouts
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 class E1003BoardTest(unittest.TestCase):
@@ -68,7 +69,7 @@ int main(void) {
             path.write_text(source)
             for enabled in (True, False):
                 flags = ['-DSOLAR_OS_BOARD_DEFAULT_PORT_SHELL="uart0"'] if enabled else []
-                subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
+                subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                     "-I", str(ROOT / "tests/host"), str(path), "-o", str(binary)], check=True)
                 subprocess.run([str(binary)], check=True)
 
@@ -177,7 +178,7 @@ int main(void) {
             path, binary = Path(tmp, "buttons.c"), Path(tmp, "buttons")
             path.write_text(source)
             write_keyboard_layouts(tmp)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-include", str(ROOT / "tests/host/compat.h"), "-I", tmp,
                 "-I", str(ROOT / "tests/host/gpio_controller_stubs"), "-I", str(ROOT / "tests/host"),
                 "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"), "-idirafter", str(ROOT / "include"),
@@ -222,7 +223,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             path, binary = Path(tmp, "layout.c"), Path(tmp, "layout")
             path.write_text(source)
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "src/services"), "-I", str(ROOT / "include"),
                 str(path), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)

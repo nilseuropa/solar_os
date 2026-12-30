@@ -120,3 +120,8 @@ CONFIG_BT_CTRL_MODEM_SLEEP=y
 CONFIG_BT_CTRL_MODEM_SLEEP_MODE_1=y
 CONFIG_BT_CTRL_LPCLK_SEL_MAIN_XTAL=y
 CONFIG_BT_CTRL_MAIN_XTAL_PU_DURING_LIGHT_SLEEP=y
+# The qemu input device owns the last RTC RAM page (0x600ff000..0x60100000)
+# as its MMIO register window; the bootloader also touches the RTC reserved
+# segment on top of it. Keep the RTC fast memory out of the heap entirely so
+# heap blocks never alias the virtual device registers.
+CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n

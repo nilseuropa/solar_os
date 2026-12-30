@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from tests.test_foreground_presenter import production_functions
 from tests.test_shutdown_policy import run_c
+from host_cc import host_sanitizer_flags, host_section_gc_flags
+from host_cjson import CJSON
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,7 +93,7 @@ int main(void) {
         with tempfile.TemporaryDirectory() as tmp:
             service = Path(tmp) / "native-media.o"
             handles = Path(tmp) / "native-handles.o"
-            abi_flags = ["cc", "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
+            abi_flags = ["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-pthread",
                          "-fsanitize=address,undefined", "-fno-pie",
                          "-DSOLAR_OS_PACKAGE_SERVICE_MEDIA_SAMPLE=1", "-DSOLAR_OS_PACKAGE_SERVICE_PIPELINE=1",
                          "-I" + str(ROOT / "tests/host/native_abi_stubs"), "-I" + str(ROOT / "tests/host"),
@@ -101,8 +103,8 @@ int main(void) {
             for builtin in (0, 1):
                 binary = Path(tmp) / f"himax-processor-{builtin}"
                 subprocess.run([
-                    "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-pthread",
-                    "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", "-no-pie",
+                    "cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-pthread",
+                    "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", *host_sanitizer_flags(),
                     "-DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES=1",
                     f"-DSOLAR_OS_PACKAGE_BACKEND_PROCESSOR_HIMAX={builtin}",
                     "-I" + str(ROOT / "tests/host/pipeline_stubs"),

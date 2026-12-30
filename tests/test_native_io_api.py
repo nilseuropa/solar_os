@@ -3,6 +3,7 @@ import subprocess
 import tempfile
 import unittest
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -17,8 +18,8 @@ class NativeIoApiTest(unittest.TestCase):
                 (ROOT / 'src/services/solar_os_pins.c').read_text(),
                 ('solar_os_pin_policy_name', 'solar_os_connector_pin_kind_name')))
             binary = Path(tmp) / 'io'
-            subprocess.run(['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-I', tmp,
+            subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-fsanitize=address,undefined', *host_sanitizer_flags(), '-I', tmp,
                 '-DSOLAR_OS_PACKAGE_SERVICE_RESOURCES=1', '-DSOLAR_OS_PACKAGE_SERVICE_GPIO=1',
                 '-DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1',
                 '-DSOLAR_OS_PACKAGE_SERVICE_ADC=1', '-DSOLAR_OS_PACKAGE_SERVICE_PWM=1', '-DSOLAR_OS_BOARD_HAS_GPIO=1',
@@ -42,7 +43,7 @@ class NativeIoApiTest(unittest.TestCase):
                     source += 'esp_err_t solar_os_adc_read(int i,solar_os_adc_sample_t *p){(void)i;(void)p;return ESP_ERR_NOT_SUPPORTED;}\n'
                 source += 'int main(void){return solar_os_native_io_get_service("missing",1,8)!=NULL;}\n'
                 binary = Path(tmp) / 'disabled'
-                subprocess.run(['cc', '-x', 'c', '-std=c11', '-Wall', '-Wextra', '-Werror', *defines,
+                subprocess.run(['cc', *host_sanitizer_flags(), '-x', 'c', '-std=c11', '-Wall', '-Wextra', '-Werror', *defines,
                     '-I', str(ROOT / 'tests/host'), '-I', str(ROOT / 'include'),
                     '-I', str(ROOT / 'src'), '-I', str(ROOT / 'src/services'), '-',
                     str(ROOT / 'src/services/solar_os_native_io.c'), '-o', str(binary)], input=source, text=True, check=True)

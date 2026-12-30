@@ -17,6 +17,44 @@ PACKAGES = (ROOT / "packages/solar_os_packages.toml").read_text(
 
 
 class BleTuiTest(unittest.TestCase):
+    def test_hid_open_completes_pairing_without_intermediate_security_event(self):
+        source = r'''
+#include <assert.h>
+#include <stdio.h>
+#include "freertos/FreeRTOS.h"
+#include "solar_os_ble_keyboard.h"
+
+#define BLE_KEYBOARD_PAIRING_HISTORY 16U
+#define strlcpy(dst, src, size) snprintf(dst, size, "%s", src)
+static portMUX_TYPE pairing_progress_lock;
+static solar_os_ble_pairing_progress_t pairing_history[BLE_KEYBOARD_PAIRING_HISTORY];
+static uint32_t pairing_sequence, pairing_history_count;
+'''
+        for name in ("solar_os_ble_pairing_stage_active", "record_pairing_progress_locked",
+                     "solar_os_ble_keyboard_pairing_progress", "advance_pairing"):
+            source += function("src/services/solar_os_ble_keyboard.c", name) + "\n"
+        run_c(source + r'''
+int main(void)
+{
+    solar_os_ble_pairing_progress_t progress = {.stage = SOLAR_OS_BLE_PAIR_PREPARING};
+    record_pairing_progress_locked(&progress);
+    advance_pairing(SOLAR_OS_BLE_PAIR_READY, NULL, 0, ESP_OK);
+    assert(solar_os_ble_keyboard_pairing_progress(NULL, &progress));
+    assert(progress.stage == SOLAR_OS_BLE_PAIR_PREPARING);
+    advance_pairing(SOLAR_OS_BLE_PAIR_SCANNING, NULL, 0, ESP_OK);
+    advance_pairing(SOLAR_OS_BLE_PAIR_CONNECTING, "Keyboard", 0, ESP_OK);
+    advance_pairing(SOLAR_OS_BLE_PAIR_READY, NULL, 0, ESP_OK);
+    assert(solar_os_ble_keyboard_pairing_progress(NULL, &progress));
+    assert(progress.stage == SOLAR_OS_BLE_PAIR_READY);
+    assert(!solar_os_ble_pairing_stage_active(progress.stage));
+    assert(progress.keyboard[0] == 'K');
+    advance_pairing(SOLAR_OS_BLE_PAIR_SETUP, NULL, 0, ESP_OK);
+    assert(solar_os_ble_keyboard_pairing_progress(NULL, &progress));
+    assert(progress.stage == SOLAR_OS_BLE_PAIR_READY);
+    return 0;
+}
+''', "-I", str(ROOT / "src"), "-I", str(ROOT / "src/services"))
+
     def test_port_pairing_reports_results_even_when_input_is_idle(self):
         source = r'''
 #include <assert.h>

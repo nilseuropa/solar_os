@@ -22,6 +22,8 @@ from solaros_update_layout import select_layout
 from solaros_keymap import PROFILE_DIR, load_profile, merge, read_json
 from solaros_keymap_build import OPTIONS, dependencies, resolve_selection
 from check_memory_contracts import inventory as memory_inventory
+from solaros_tinycc import tinycc_manifests
+from solaros_espdl import espdl_build_inputs
 
 
 def _selected_flavor() -> str:
@@ -99,7 +101,7 @@ memory_report, memory_errors = memory_inventory(project_dir)
 if memory_errors:
     raise SystemExit("\n".join(memory_errors))
 build_dir.mkdir(parents=True, exist_ok=True)
-(build_dir / "memory-contracts.json").write_text(json.dumps(memory_report, indent=2) + "\n")
+(build_dir / "memory-contracts.json").write_text(json.dumps(memory_report, indent=2) + "\n", encoding="utf-8")
 # PlatformIO preprocesses memory.ld.in in two stages without tracking its
 # sdkconfig.h include. Memory-layout changes must invalidate both stages.
 env.Depends("$BUILD_DIR/esp-idf/esp_system/ld/memory.ld.in", "$BUILD_DIR/config/sdkconfig.h")
@@ -217,6 +219,11 @@ tracked_files = (
     project_dir / "packages" / "solar_os_packages.toml",
     project_dir / "scripts" / "generate_flavor_config.py",
     project_dir / "scripts" / "solaros_components.py",
+    project_dir / "scripts" / "solaros_tinycc.py",
+    *tinycc_manifests(project_dir),
+    project_dir / "cmake" / "solar_os_espdl.cmake",
+    project_dir / "scripts" / "solaros_espdl.py",
+    *espdl_build_inputs(project_dir),
     project_dir / "scripts" / "build_native_component.py",
     *sorted((project_dir / "modules").rglob("module.toml")),
     project_dir / "scripts" / "generate_expansion_profiles.py",

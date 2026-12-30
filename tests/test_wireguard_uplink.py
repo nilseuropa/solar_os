@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ class WireGuardUplinkTest(unittest.TestCase):
             (path / "wireguard_link_policy.inc").write_text(WIREGUARD[start:end], encoding="utf-8")
             test = path / "wireguard_link_policy_test"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", workdir,
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", workdir,
                 str(ROOT / "tests/host/wireguard_link_policy_test.c"), "-o", str(test),
             ], check=True)
             subprocess.run([str(test)], check=True)

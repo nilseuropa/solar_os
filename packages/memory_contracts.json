@@ -8,19 +8,17 @@
     "vendor": "src/vendor and modules/*/main/vendor retain upstream contracts; linked SDK adapters or guest port shims handle their allocations."
   },
   "exceptions": {
+    "modules/amiga/main/port.h": {
+      "calls": {
+        "heap_caps_malloc": 1
+      },
+      "reason": "Module port macro/shim delegates to the host memory service; guest pointers stay fixed."
+    },
     "modules/c64/main/c64.cpp": {
       "calls": {
         "new": 1
       },
       "reason": "Placement construction only, in checked host-memory-service storage. The guest is destroyed before its tracked host allocation is freed."
-    },
-    "modules/experimental/tinycc/native-qemu/main/main.c": {
-      "calls": {
-        "heap_caps_aligned_alloc": 1,
-        "heap_caps_calloc": 1,
-        "xTaskCreateStaticPinnedToCore": 1
-      },
-      "reason": "Standalone ESP-IDF emulator harness implements the SolarOS memory/thread host tables under test. PSRAM ELF buffers and internal worker stacks stay pinned; joins delete worker tasks before freeing their stacks. This harness is not linked into SolarOS firmware."
     },
     "src/apps/solar_os_writer_buffer.c": {
       "calls": {
@@ -39,6 +37,18 @@
         "heap_caps_calloc": 4
       },
       "reason": "Driver-owned frame, DMA or timing-worker storage: retain the capabilities and fixed lifetime selected at each call."
+    },
+    "src/drivers/epd_e0470a10.cpp": {
+      "calls": {
+        "new": 1
+      },
+      "reason": "Placement construction of the C++ panel and PMIC state in pinned SolarOS internal memory; destruction precedes the shared allocator free."
+    },
+    "src/drivers/epd_parallel.c": {
+      "calls": {
+        "heap_caps_aligned_alloc": 1
+      },
+      "reason": "ESP32-S31 PARLIO GDMA reads the pinned sample buffer from aligned PSRAM. The SDK DMA capability selects internal SRAM on this target."
     },
     "src/drivers/epd_relax.h": {
       "calls": {
@@ -73,6 +83,13 @@
         "heap_caps_calloc": 2
       },
       "reason": "Pinned CPU framebuffer prefers PSRAM with an ordinary-heap fallback; SPI line storage stays internal DMA and scan storage retains its existing capabilities."
+    },
+    "src/drivers/epd_uc8253.c": {
+      "calls": {
+        "heap_caps_malloc": 3,
+        "heap_caps_calloc": 2
+      },
+      "reason": "Pinned CPU framebuffer prefers PSRAM with an ordinary-heap fallback; SPI line storage stays internal DMA."
     },
     "src/drivers/epd_ultrachip.c": {
       "calls": {
@@ -180,12 +197,6 @@
       },
       "reason": "Existing internal SDK event queues; preserve their placement and fixed pointer contract."
     },
-    "src/services/solar_os_inference_espdl.cpp": {
-      "calls": {
-        "new": 3
-      },
-      "reason": "C++ model objects have borrowed internal pointers; load catches bad_alloc and returns no memory."
-    },
     "src/services/solar_os_memory.c": {
       "calls": {
         "heap_caps_calloc": 6,
@@ -193,12 +204,6 @@
         "heap_caps_realloc": 8
       },
       "reason": "Capability routing and retry implementation; SDK entry points break wrapper recursion."
-    },
-    "src/services/solar_os_system_api.c": {
-      "calls": {
-        "xTaskCreateStaticPinnedToCore": 1
-      },
-      "reason": "Native worker TCB and stack use an owned internal-critical block, joined before freeing."
     },
     "src/services/solar_os_native_foreground.c": {
       "calls": {
@@ -267,6 +272,12 @@
       },
       "reason": "Hardware provider owns this device or transfer storage; retain explicit capabilities and fixed addresses until teardown."
     },
+    "src/services/solar_os_system_api.c": {
+      "calls": {
+        "xTaskCreateStaticPinnedToCore": 1
+      },
+      "reason": "Native worker TCB and stack use an owned internal-critical block, joined before freeing."
+    },
     "src/services/solar_os_tft_display.c": {
       "calls": {
         "heap_caps_calloc": 1
@@ -274,6 +285,12 @@
       "reason": "Hardware provider owns this device or transfer storage; retain explicit capabilities and fixed addresses until teardown."
     },
     "src/services/solar_os_uc8179.c": {
+      "calls": {
+        "heap_caps_calloc": 1
+      },
+      "reason": "Hardware provider owns this device or transfer storage; retain explicit capabilities and fixed addresses until teardown."
+    },
+    "src/services/solar_os_uc8253.c": {
       "calls": {
         "heap_caps_calloc": 1
       },
@@ -316,18 +333,6 @@
         "xTaskCreatePinnedToCoreWithCaps": 1
       },
       "reason": "Task placement policy implementation. Stacks stay pinned, with strict capability and admission checks."
-    },
-    "modules/amiga/main/port.h": {
-      "calls": {
-        "heap_caps_malloc": 1
-      },
-      "reason": "Module port macro/shim delegates to the host memory service; guest pointers stay fixed."
-    },
-    "modules/doom/main/video.c": {
-      "calls": {
-        "malloc": 1
-      },
-      "reason": "Module port macro/shim delegates to the host memory service; guest pointers stay fixed."
     }
   }
 }

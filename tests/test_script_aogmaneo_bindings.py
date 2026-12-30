@@ -4,6 +4,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,11 +39,11 @@ class AOgmaNeoBindingsTest(unittest.TestCase):
         objects = list(self.objects)
         for path in paths:
             obj = self.output / (runtime + "-" + path.stem + ".o")
-            subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *self.flags, *self.includes,
+            subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", *self.flags, *self.includes,
                             "-c", str(path), "-o", str(obj)], check=True)
             objects.append(str(obj))
         binary = self.output / runtime
-        subprocess.run(["g++", *self.flags, "-no-pie", *objects, "-lm", "-ldl", "-o", str(binary)], check=True)
+        subprocess.run(["g++", *host_sanitizer_flags(), *self.flags, *host_sanitizer_flags(), *objects, "-lm", "-ldl", "-o", str(binary)], check=True)
         arguments = [str(binary)]
         if runtime == "lua":
             arguments.append(str(ROOT / "examples/lua/aogmaneo.lua"))

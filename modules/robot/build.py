@@ -28,48 +28,72 @@ def prepare(environment):
     return build_root / environment
 
 
-def build(sdk, output):
+def build(sdk, output, target="esp32s3", compiler=None):
     sys.path.insert(0, str(ROOT / "scripts"))
     from solaros_build_lock import acquire_project_build_lock
     from pack_native_sdk import pack_elf
+    from build_native_component import riscv_target_flags
+    from build_riscv_module_runtime import runtime_directory
     acquire_project_build_lock(ROOT, "robot-library")
-    commands = json.loads((sdk / "compile_commands.json").read_text())
-    template = next(c for c in commands if c["file"].endswith("/src/services/solar_os_motor.c"))
-    base = shlex.split(template["command"])
-    compiler = base[0]
-    if "xtensa-esp32s3-elf-gcc" not in compiler:
-        raise ValueError("robot requires an ESP32-S3 SDK")
+    arch = riscv_target_flags(target)
+    riscv = bool(arch)
+    if riscv:
+        compiler = str(compiler)
+    else:
+        commands = json.loads((sdk / "compile_commands.json").read_text())
+        template = next(c for c in commands if c["file"].endswith("/src/services/solar_os_motor.c"))
+        base = shlex.split(template["command"])
+        compiler = base[0]
+        if "xtensa-esp32s3-elf-gcc" not in compiler:
+            raise ValueError("robot requires an ESP32-S3 SDK")
     prefix = compiler[:-3]
     output.mkdir(parents=True, exist_ok=True)
     objects = []
     for source in (HERE / "main/robot.c", HERE / "main/model.c", HERE / "main/transform.c",
                    HERE / "main/library.c"):
-        target = output / (source.stem + ".o")
-        args = list(base)
-        args[args.index("-o") + 1] = str(target)
-        args[-1] = str(source)
-        args += ["-O2", "-fPIC", "-fvisibility=hidden", "-Dmain=app_main",
+        obj = output / (source.stem + ".o")
+        flags = ["-O2", "-fPIC", "-fvisibility=hidden", "-Dmain=app_main",
                  "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/services")]
-        subprocess.run(args, cwd=template["directory"], check=True)
-        objects.append(target)
-    archives = [subprocess.check_output([compiler, "-print-file-name=" + a], text=True).strip()
-                for a in ("libm.a", "libgcc.a")]
-    subprocess.run([compiler, "-r", "-nostdlib", *map(str, objects), "-Wl,--start-group", *archives,
+        if riscv:
+            args = [compiler, *arch, *flags, "-ffunction-sections", "-fdata-sections",
+                    "-c", str(source), "-o", str(obj)]
+            subprocess.run(args, check=True)
+        else:
+            args = list(base)
+            args[args.index("-o") + 1] = str(obj)
+            args[-1] = str(source)
+            subprocess.run(args + flags, cwd=template["directory"], check=True)
+        objects.append(obj)
+    link_flags = []
+    if riscv:
+        runtime = runtime_directory(compiler)
+        helper = output / "native_riscv_runtime.o"
+        subprocess.run([compiler, *arch, "-Os", "-fPIC", "-fvisibility=hidden", "-fno-builtin",
+                        "-ffunction-sections", "-fdata-sections", "-c", ROOT / "scripts/native_riscv_runtime.c",
+                        "-o", helper], check=True)
+        objects.append(helper)
+        archives = [runtime / name for name in ("libm.a", "libc.a", "libsoftfp.a")] + ["-lgcc"]
+        link_flags = ["-Wl,--gc-sections,-u,app_main"]
+    else:
+        archives = [subprocess.check_output([compiler, "-print-file-name=" + a], text=True).strip()
+                    for a in ("libm.a", "libgcc.a")]
+    subprocess.run([compiler, *arch, "-r", "-nostdlib", *link_flags, *map(str, objects), "-Wl,--start-group", *archives,
                     "-Wl,--end-group", "-o", str(output / "bundle.o")], check=True)
     subprocess.run([prefix + "objcopy", "--keep-global-symbol=app_main", str(output / "bundle.o"), str(output / "local.o")], check=True)
-    layout = ROOT / "modules/espdl/layout.ld"
+    layout = ["-Wl,-z,max-page-size=4096,--no-relax,--gc-sections"] if riscv else ["-Wl,-T," + str(ROOT / "scripts/native_module/layout.ld")]
     debug = output / "robot.debug.elf"
-    subprocess.run([compiler, "-nostartfiles", "-nostdlib", "-shared", "-Wl,-Bsymbolic",
-                    "-Wl,-T," + str(layout), "-Wl,-e,app_main", str(output / "local.o"), "-o", str(debug)], check=True)
-    sys.path.insert(0, str(ROOT / "modules/espdl"))
+    subprocess.run([compiler, *arch, "-nostartfiles", "-nostdlib", "-shared", "-Wl,-Bsymbolic",
+                    *layout, "-Wl,-e,app_main", str(output / "local.o"), "-o", str(debug)], check=True)
+    sys.path.insert(0, str(ROOT / "scripts/native_module"))
     from verify import remove_noop_relocations, verify
     artifact = output / "robot.library.elf"
     shutil.copyfile(debug, artifact)
     remove_noop_relocations(artifact)
-    imports = verify(artifact, {"solar_os_native_library_host_v1", "memcpy", "memmove", "memset", "memcmp", "strlen"})
-    subprocess.run([prefix + "strip", "--strip-unneeded", str(artifact)], check=True)
+    imports = verify(artifact, {"solar_os_native_library_host_v1", "memcpy", "memmove", "memset", "memcmp", "strlen"}, machine=243 if riscv else 94)
+    strip_flags = ["--remove-section=.riscv.attributes"] if riscv else []
+    subprocess.run([prefix + "strip", "--strip-unneeded", *strip_flags, str(artifact)], check=True)
     artifact.write_bytes(pack_elf(artifact.read_bytes(), HERE / "module.toml", ROOT / "include"))
-    verify(artifact, set(imports))
+    verify(artifact, set(imports), machine=243 if riscv else 94)
     report = {"artifact_bytes": artifact.stat().st_size, "sha256": hashlib.sha256(artifact.read_bytes()).hexdigest(), "imports": imports}
     (output / "build.json").write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report, indent=2))
@@ -80,7 +104,14 @@ if __name__ == "__main__":
     parser.add_argument("--environment", default="esp32_s3_devkitc1_n16r8")
     parser.add_argument("--firmware-project", type=Path, default=ROOT)
     parser.add_argument("--sdk-build-dir", type=Path)
+    parser.add_argument("--target", choices=("esp32s3", "esp32p4", "esp32s31"), default="esp32s3")
+    parser.add_argument("--cc", type=Path)
     parser.add_argument("--output", type=Path, default=ROOT / ".pio/modules/robot")
     args = parser.parse_args()
     ROOT = args.firmware_project.resolve()
-    build((args.sdk_build_dir or prepare(args.environment)).resolve(), args.output.resolve())
+    sdk = None
+    if args.target == "esp32s3":
+        sdk = (args.sdk_build_dir or prepare(args.environment)).resolve()
+    elif not args.cc:
+        parser.error("--cc is required for RISC-V targets")
+    build(sdk, args.output.resolve(), args.target, args.cc)

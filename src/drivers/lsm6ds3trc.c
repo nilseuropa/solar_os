@@ -1,7 +1,7 @@
 #include "lsm6ds3trc.h"
 #include <string.h>
 
-/* LSM6DS3TR-C: 104 Hz, +/-2 g, +/-250 degrees/s, little-endian samples. */
+/* LSM6DS3TR-C and LSM6DSO: 104 Hz, +/-2 g, +/-250 degrees/s. */
 #define REG_WHO_AM_I 0x0FU
 #define REG_CTRL1_XL 0x10U
 #define REG_CTRL2_G 0x11U
@@ -33,12 +33,12 @@ static esp_err_t write_reg(lsm6ds3trc_t *device, uint8_t reg, uint8_t value) {
     return device->io.write(device->io.ctx, reg, &value, 1);
 }
 
-esp_err_t lsm6ds3trc_init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io) {
+static esp_err_t init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io, uint8_t expected_identity) {
     if (!device || !io || !io->read || !io->write || !io->delay_ms) return ESP_ERR_INVALID_ARG;
     memset(device, 0, sizeof(*device));
     device->io = *io;
     esp_err_t ret = io->read(io->ctx, REG_WHO_AM_I, &device->identity, 1);
-    if (ret == ESP_OK && device->identity != LSM6DS3TRC_WHO_AM_I) ret = ESP_ERR_NOT_FOUND;
+    if (ret == ESP_OK && device->identity != expected_identity) ret = ESP_ERR_NOT_FOUND;
     if (ret != ESP_OK) {
         memset(device, 0, sizeof(*device));
         return ret;
@@ -64,6 +64,14 @@ esp_err_t lsm6ds3trc_init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io) {
     }
     device->initialized = true;
     return ESP_OK;
+}
+
+esp_err_t lsm6ds3trc_init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io) {
+    return init(device, io, LSM6DS3TRC_WHO_AM_I);
+}
+
+esp_err_t lsm6dso_init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io) {
+    return init(device, io, LSM6DSO_WHO_AM_I);
 }
 
 esp_err_t lsm6ds3trc_deinit(lsm6ds3trc_t *device) {
@@ -110,6 +118,7 @@ esp_err_t lsm6ds3trc_read_sample(lsm6ds3trc_t *device, lsm6ds3trc_sample_t *samp
 
 esp_err_t lsm6ds3trc_enable_gestures(lsm6ds3trc_t *device) {
     if (!valid(device)) return ESP_ERR_INVALID_STATE;
+    if (device->identity != LSM6DS3TRC_WHO_AM_I) return ESP_ERR_NOT_SUPPORTED;
     if (device->gestures_enabled) return ESP_OK;
     /* ST AN5130: latched taps, relative tilt and filtered 4D at 60 degrees. */
     const uint8_t settings[][2] = {

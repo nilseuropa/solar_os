@@ -1,4 +1,5 @@
 #include "solar_os_model_bundle.h"
+#include "sdkconfig.h"
 #include "solar_os_crypto.h"
 #include "solar_os_json.h"
 #include "solar_os_memory.h"
@@ -338,7 +339,7 @@ esp_err_t solar_os_model_bundle_load(const char *manifest, solar_os_inference_ca
         !identity(field(root, "version"), info->bundle_version, sizeof(info->bundle_version))) goto done;
     const cJSON *runtime = field(root, "runtime"), *definition = field(root, "model"), *assets = field(root, "assets");
     if (!fields(runtime, "|backend||version||target|", "|backend||version||target|") || !equal(field(runtime, "backend"), "espdl") ||
-        !equal(field(runtime, "version"), SOLAR_OS_INFERENCE_BACKEND_VERSION) || !equal(field(runtime, "target"), "esp32s3") ||
+        !equal(field(runtime, "version"), SOLAR_OS_INFERENCE_BACKEND_VERSION) || !equal(field(runtime, "target"), CONFIG_IDF_TARGET) ||
         !fields(definition, "|file||sha256|", "|file||sha256|") || !path_join(manifest, field(definition, "file"), model)) goto done;
     if (assets && (!cJSON_IsObject(assets) || cJSON_GetArraySize(assets) > 32)) goto done;
     const cJSON *license = field(root, "license");

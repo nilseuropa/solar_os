@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,7 +13,7 @@ class SyntaxTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             binary = Path(directory) / 'syntax_test'
             subprocess.run([
-                'cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-g',
+                'cc', *host_sanitizer_flags(), '-std=c11', '-Wall', '-Wextra', '-Werror', '-g',
                 '-fsanitize=address,undefined', '-fno-omit-frame-pointer',
                 '-I', str(ROOT / 'src/services'),
                 str(ROOT / 'tests/host/syntax_test.c'),

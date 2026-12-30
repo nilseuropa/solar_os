@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -34,12 +35,12 @@ class TerminalCursorTest(unittest.TestCase):
             )) + production_functions(commands, ("setterm_cursor",)))
             binary = str(Path(tmp, "cursor-test"))
             subprocess.run([
-                "cc", "-std=c11", "-O2", "-ffunction-sections", "-fdata-sections",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-O2", "-ffunction-sections", "-fdata-sections",
                 "-I" + str(component / "src/clib"), "-I" + tmp,
                 "-I" + str(ROOT / "tests/host"), "-I" + str(ROOT / "src"),
                 "-I" + str(ROOT / "src/services"), "-I" + str(ROOT / "include"),
                 str(ROOT / "tests/host/terminal_cursor_test.c"),
-                *sources, "-Wl,--gc-sections", "-o", binary,
+                *sources, *host_section_gc_flags(), "-o", binary,
             ], check=True)
             subprocess.run([binary], check=True)
 

@@ -1,5 +1,6 @@
 #include "solar_os_native_core.h"
 #include <string.h>
+#include <sys/time.h>
 #include "solar_os_native_crypto_abi.h"
 #include "solar_os_native_crypto_ops.h"
 #include "solar_os_native_ports_abi.h"
@@ -369,6 +370,14 @@ static int clock_epoch(uint64_t *milliseconds)
     *milliseconds=0;
     return solar_os_native_result(solar_os_time_get_utc_epoch_ms(milliseconds));
 }
+static int clock_system_epoch(uint64_t *milliseconds)
+{
+    if (!milliseconds) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    struct timeval value;
+    if (gettimeofday(&value, NULL) || value.tv_sec < 0) return SOLAR_OS_NATIVE_ERROR_IO;
+    *milliseconds = (uint64_t)value.tv_sec * 1000U + (uint64_t)value.tv_usec / 1000U;
+    return SOLAR_OS_NATIVE_OK;
+}
 static const solar_os_native_clock_api_v1_t clock_api={
     .abi_version=SOLAR_OS_NATIVE_CLOCK_ABI,.struct_size=sizeof(clock_api),
     .has_provider=solar_os_time_has_provider,.uptime_ms=solar_os_time_uptime_ms,
@@ -378,6 +387,7 @@ static const solar_os_native_clock_api_v1_t clock_api={
     .provider_register=solar_os_native_clock_provider_register,
     .provider_close=solar_os_native_clock_provider_close,
     .resolve_timezone=solar_os_timezone_resolve,.timezone_is_raw_posix=solar_os_timezone_value_is_raw_posix,
+    .system_epoch_ms=clock_system_epoch,
 };
 const void *solar_os_native_core_get_service(const char *name,uint32_t abi,uint32_t minimum)
 {

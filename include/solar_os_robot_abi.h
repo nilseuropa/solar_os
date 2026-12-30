@@ -121,7 +121,16 @@ typedef struct {
      * Keep context alive until joint close succeeds. */
     int (*joint_command_input)(uint32_t joint,
         bool (*take)(void *context, float *target, uint64_t *received_us), void *context);
+    /* Optional model-joint position output. Called with the provider mutex
+     * held; the callback must only cache the sample, without calling services.
+     * A zero validity deadline clears the position. Keep context until close. */
+    int (*joint_position_output)(uint32_t joint,
+        void (*publish)(void *context, float position, uint64_t sample_us, uint64_t valid_until_us), void *context);
+    int (*joint_state_output)(uint32_t joint,
+        void (*publish)(void *context, float position, float velocity, bool velocity_valid, uint64_t sample_us,
+                        uint64_t valid_until_us), void *context);
 } solar_os_robot_api_v3_t;
 
 #define SOLAR_OS_ROBOT_JOINT_API_SIZE offsetof(solar_os_robot_api_v3_t, model_load)
 #define SOLAR_OS_ROBOT_MODEL_DEVICE_API_SIZE offsetof(solar_os_robot_api_v3_t, joint_command_input)
+#define SOLAR_OS_ROBOT_JOINT_COMMAND_API_SIZE offsetof(solar_os_robot_api_v3_t, joint_position_output)

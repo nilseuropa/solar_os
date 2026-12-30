@@ -1,4 +1,5 @@
 #include "solar_os_files.h"
+#include "solar_os_plumb_service.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -2220,6 +2221,29 @@ static bool files_event(solar_os_context_t *ctx, const solar_os_event_t *event)
         }
         return true;
     }
+
+#if SOLAR_OS_PACKAGE_JOB_PLUMB
+    uint8_t plumb_key = event->type == SOLAR_OS_EVENT_CHAR ? ch : 0U;
+    if (event->type == SOLAR_OS_EVENT_KEY && event->data.key.action == SOLAR_OS_INPUT_KEY_PRESS &&
+        (event->data.key.modifiers & SOLAR_OS_INPUT_MOD_CTRL) &&
+        !(event->data.key.modifiers & SOLAR_OS_INPUT_MOD_ALT)) {
+        plumb_key = solar_os_input_translate_char_key(ch, event->data.key.modifiers);
+    }
+    if (files.input_mode == FILES_INPUT_NONE && solar_os_plumb_service_key(plumb_key)) {
+        char path[SOLAR_OS_PLUMB_PATH_VALUE_MAX + 1];
+        const files_entry_t *entry = files_selected_entry(pane);
+        if (!entry || entry->is_dir || entry->parent || !files_selected_path(pane, path, sizeof(path))) {
+            files_set_message("plumb: select a file");
+        } else {
+            const solar_os_plumb_request_v1_t request = {.path = path, .focus = true};
+            solar_os_plumb_result_v1_t result;
+            const int status = solar_os_plumb_service_dispatch(&request, &result);
+            files_set_message(solar_os_plumb_service_message(status, &result));
+        }
+        files_render(ctx);
+        return true;
+    }
+#endif
 
     if (files.input_mode == FILES_INPUT_NONE || files.input_mode == FILES_INPUT_SEARCH) {
         if (ch == SOLAR_OS_KEY_ALT_PREFIX) {

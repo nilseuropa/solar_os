@@ -47,6 +47,11 @@ size_t solar_os_bus_release_owner(const char *owner);
 
 esp_err_t solar_os_bus_i2c_set_speed(const char *name, uint32_t speed_hz);
 esp_err_t solar_os_bus_i2c_probe(const char *name, uint8_t address);
+/* Hold the named bus lease and controller mutex across a chip command sequence. */
+esp_err_t solar_os_bus_i2c_with_device(const char *name, uint8_t address,
+                                     uint32_t scl_wait_us,
+                                     esp_err_t (*operation)(i2c_master_dev_handle_t, void *),
+                                     void *context);
 esp_err_t solar_os_bus_i2c_receive(const char *name,
                                    uint8_t address,
                                    uint8_t *data,

@@ -38,6 +38,12 @@ esp_err_t i2c_bus_start_default_config(const i2c_bus_config_t *config,
                                        bool *initialized_here);
 void i2c_bus_lock(void);
 void i2c_bus_unlock(void);
+/* Run a sequence while holding the controller mutex. The callback must not
+ * retain the device handle or call other bus APIs. */
+esp_err_t i2c_bus_with_device(i2c_master_bus_handle_t handle, uint32_t speed_hz,
+                             uint8_t address, uint32_t scl_wait_us,
+                             esp_err_t (*operation)(i2c_master_dev_handle_t, void *),
+                             void *context);
 uint32_t i2c_bus_get_speed_hz(void);
 gpio_num_t i2c_bus_get_sda_pin(void);
 gpio_num_t i2c_bus_get_scl_pin(void);

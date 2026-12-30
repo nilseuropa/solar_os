@@ -2,6 +2,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -17,7 +18,7 @@ class AppDiscoveryCacheTest(unittest.TestCase):
             for enabled, foreground in ((1, 1), (0, 0), (0, 1)):
                 with self.subTest(native_modules=enabled, foreground=foreground):
                     subprocess.run([
-                        "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                        "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                         "-Wno-unused-function", "-Wno-unused-variable",
                         f"-DSOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES={enabled}",
                         f"-DSOLAR_OS_NATIVE_FOREGROUND_ENABLED={foreground}",

@@ -65,7 +65,21 @@ launch ends the current script; the script does not resume after the application
 closes.
 
 History is kept in memory and cached at `/.shell/history` when storage is
-available. The optional user alias file follows the default storage volume:
+available. Setup commands that take credentials are not kept. For `job start`,
+the values of options the job declares as secrets are replaced with `****`, as
+in `job start telnetd --password ****`; type the value again after recalling
+such a line. Abbreviated or slightly misspelled options, such as `--pass`, are
+masked too. A value wholly in quotes is masked by itself, so
+`job start telnetd --password "my secret" 2323` keeps the port. Without quotes,
+the mask covers everything up to the next word that starts with `-`, because
+the password may contain spaces. Quote the whole password, not part of it: in
+`--password "my" secret`, the word `secret` is kept.
+A start with arguments is not kept when no job has that name, or when two words
+in a row look like secret options, as in `--user --pass --password secret`.
+Values passed to an alias or written in a script are not recognized. Neither is
+a line whose `job start` is misspelled or quoted as one argument, as in
+`job strat telnetd --password secret`: it is kept as typed, password included.
+The optional user alias file follows the default storage volume:
 
 ```text
 /.shell/alias
@@ -128,6 +142,7 @@ The display-shell app exit chord is `CTRL+ALT+DEL`. Port shells use `Ctrl+]`.
 | `inbox` | `inbox clear` | Remove every message. |
 | `inbox` | `inbox post <source> <message>` | Post a message from a shell script or for testing. |
 | `inbox` | `inbox notify [on\|off\|test]` | Show, persist, disable, or test the Inbox notification sound. It defaults to on and is unavailable on boards without audio output. |
+| `plumb` | `plumb <path\|url>`; `plumb to:APP path:FILE [position:+LINE:COL] [-- body]` | Send a request to the running Plumb job. Use `job start plumb` first. The job resolves explicit target names, URI schemes, and file extensions using its configuration. See [Plumb](plumb.md). |
 | `contacts` | `contacts` | Open the searchable provider-neutral contact browser. |
 | `contacts` | `contacts status` | Show contact, endpoint, persistence, PSRAM, and opaque-credential counts. |
 | `contacts` | `contacts list [all\|discovered\|trusted\|blocked]` | List contacts, optionally filtered by endpoint trust. |
@@ -287,11 +302,13 @@ job for periodic polling.
 | `pkg` | `pkg remove <module>` | Remove an installed native module. |
 | `pkg` | `pkg unload <module>` | Unload an unused library, stopped job, or detached driver while keeping its installed file. |
 | `load` | `load <file.elf> [args...]` | Validate, relocate, run, and unload one native ELF module from storage. |
-| `cc` | `cc [--help]`; `cc <source.c> [more.c ...] [-I directory] [-o output.elf]`; `cc build [cc.toml]`; `cc sdk list\|show HEADER\|export NEW_DIRECTORY` | Compile native C applications and browse SDK headers. Included in `full` on ESP32-S3 boards with PSRAM; other builds can enable the `cc` group or install `cc`. Bare `cc` and `cc --help` display usage successfully. See [C development](c.md). |
+| `cc` | `cc [--help]`; `cc <source.c> [more.c ...] [-I directory] [-o output.elf]`; `cc build [cc.toml]`; `cc sdk list\|show HEADER\|export NEW_DIRECTORY` | Compile native C applications and browse SDK headers. Install with `pkg install cc` on ESP32-S3 boards with PSRAM or enable the `cc` group in custom firmware. Bare `cc` and `cc --help` display usage successfully. See [C development](c.md). |
 | `board` | `board` | Print board ID, name, and capabilities. |
 | `identity` | `identity [status]` | Show the configured user and hostname. |
 | `identity` | `identity user <name>` | Save the SolarOS user and default SSH/SCP username in NVS. |
 | `identity` | `identity hostname <name>` | Save the device hostname in NVS; reboot to update Wi-Fi. |
+| `identity` | `identity password` | Set the device password using a masked confirmation prompt. |
+| `identity` | `identity password clear` | Remove the device password. |
 | `engine` | `engine [status\|reset]` | Print or reset generic engine utilization counters for CPU/SIMD-style backends and vector bulk operations. |
 | `display` | `display [list]`; `display layouts`; `display test <target>`; `display mode <target> [mode]` | List targets and layouts, draw a test pattern, or change driver-specific display settings. |
 | `display` | `display orientation <target> [0\|90\|180\|270]` | Show or change orientation for text, graphics and touch. Runtime only; does not change NVS. |
@@ -986,6 +1003,13 @@ Start the stream consumer before connecting the client. I/O is nonblocking;
 partial writes and backpressure are preserved. A disconnected peer causes an
 I/O error for the current owner. Release and reopen the stream before attaching
 a new peer; a new connection never continues the old owner's protocol session.
+One client can wait for the next owner while another is being served; further
+connection attempts are not answered until that place is free. A waiting client
+that resets its connection is passed over, and so is one that closes without
+sending anything when the owner reads first. An owner that writes first may
+still get an I/O error from it. A client that closes only its sending side can
+still receive. If a client sent data and then closed, the next owner still reads
+that data. Removing the endpoint drops waiting clients.
 
 ### BLE byte streams
 
@@ -1270,7 +1294,7 @@ netscan wintermute 22
 | `sshkey` | `sshkey gen [-f] [2048\|3072\|4096]` | Generate `/.ssh/id_rsa` and `/.ssh/id_rsa.pub` (default: RSA-3072). |
 | `sshkey` | `sshkey pub` | Print the default public key. |
 | `sshkey` | `sshkey rm` | Remove the default key pair. |
-| `git` | `git help` | Version projects locally, over SSH or anonymous HTTPS. See [Git](git.md). |
+| `git` | `git help` | Version projects locally, over SSH or anonymous HTTPS. Install with `pkg install git`. See [Git](git.md). |
 
 OTA resolves the artifact for the compiled board and target flavor from the
 configured release index, verifies the signed index, verifies firmware SHA-256,

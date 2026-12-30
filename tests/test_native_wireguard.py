@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -25,8 +26,8 @@ class NativeWireGuardTest(unittest.TestCase):
             fixture.write_text(PRELUDE + wrappers + CHECKS)
             binary = path / "wireguard"
             subprocess.run([
-                "cc", "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
-                "-pthread", "-fsanitize=address,undefined", "-no-pie",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-D_POSIX_C_SOURCE=200809L", "-Wall", "-Wextra", "-Werror",
+                "-pthread", "-fsanitize=address,undefined", *host_sanitizer_flags(),
                 "-DSOLAR_OS_PACKAGE_SERVICE_WIREGUARD=1", f"-I{host / 'native_abi_stubs'}",
                 f"-I{host}", f"-I{ROOT / 'include'}", f"-I{services}",
                 str(fixture), str(services / "solar_os_native_wireguard.c"), "-o", str(binary),

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_clock_provider_lifetime import clock_registry_source
+from host_cc import host_sanitizer_flags, host_section_gc_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -20,8 +21,8 @@ class NativeDeviceApiTest(unittest.TestCase):
                 ',\n'.join(f'ESP_SLEEP_WAKEUP_{name} = {1000 + i * 3}' for i, name in enumerate(names)) +
                 '\n} esp_sleep_wakeup_cause_t;\n')
             binary = Path(tmp) / 'device'
-            command = ['cc', '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
-                '-fsanitize=address,undefined', '-fno-pie', '-no-pie']
+            command = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_GNU_SOURCE', '-Wall', '-Wextra', '-Werror', '-pthread',
+                '-fsanitize=address,undefined', *host_sanitizer_flags()]
             command += [f'-DSOLAR_OS_PACKAGE_{package}=1' for package in enabled]
             command += ['-include', str(ROOT / 'tests/host/compat.h')]
             command += ['-I', tmp, '-I', str(ROOT / 'tests/host/native_abi_stubs'), '-I', str(ROOT / 'tests/host'),

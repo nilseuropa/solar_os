@@ -167,6 +167,12 @@ static void model_servo_test(void)
     assert(!servo_claimed && !workers && !solar_os_controller_count() && leases==1);
     fail_servo_open=false;
     assert(solar_os_robot_start()==ESP_OK && servo_claimed && workers==2 && solar_os_controller_count()==1);
+    const char *pan_position = "robot.joint.pan.position";
+    solar_os_stream_info_t position_info;
+    solar_os_stream_scalar_sample_t position;
+    assert(solar_os_stream_get_info(pan_position,&position_info)==ESP_OK &&
+        position_info.direction==SOLAR_OS_STREAM_DIRECTION_SOURCE && !strcmp(position_info.unit,"rad"));
+    assert(solar_os_stream_observe_scalar_sample(pan_position,NULL,&position)==ESP_ERR_TIMEOUT);
     solar_os_robot_joint_info_v3_t servo;
     assert(solar_os_robot_joint_status("pan",&servo)==ESP_OK && servo.state==SOLAR_OS_ROBOT_WAITING);
     assert(servo.config.position_min==-.5f && servo.config.position_max==.375f);
@@ -185,12 +191,15 @@ static void model_servo_test(void)
     assert(servo_pulsing && servo_shaft==-.25f);
     assert(solar_os_robot_model_get_joint_state(1,&joint,&source)==ESP_OK);
     assert(joint.position_known && joint.position==.25f && !strcmp(source,"commanded"));
+    assert(solar_os_stream_observe_scalar_sample(pan_position,NULL,&position)==ESP_OK && position.value==.25f);
+    assert(position.uptime_ms==time_value/1000);
     assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_OK);
     assert(fabsf(transform.rotation[2]-sinf(.125f))<1e-6f);
     assert(solar_os_robot_joint_status("pan",&servo)==ESP_OK && !servo.position_valid);
     model_tick();
     model_tick();
     assert(servo_claimed && !servo_pulsing);
+    assert(solar_os_stream_observe_scalar_sample(pan_position,NULL,&position)==ESP_ERR_TIMEOUT);
     assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_ERR_INVALID_STATE);
     assert(solar_os_robot_joint_command("pan",.125f)==ESP_OK);
     model_tick();
@@ -198,9 +207,11 @@ static void model_servo_test(void)
     fail_servo_write=true;
     model_tick();
     assert(!servo_pulsing && servo_claimed);
+    assert(solar_os_stream_observe_scalar_sample(pan_position,NULL,&position)==ESP_ERR_TIMEOUT);
     assert(solar_os_robot_model_transform("root","camera",&transform)==ESP_ERR_INVALID_STATE);
     fail_servo_write=false;
     assert(solar_os_robot_stop()==ESP_OK && !servo_claimed && !workers && !solar_os_controller_count());
+    assert(solar_os_stream_get_info(pan_position,&position_info)==ESP_ERR_NOT_FOUND);
     assert(solar_os_robot_start()==ESP_OK);
     assert(solar_os_robot_joint_command("pan",0)==ESP_OK);
     model_tick();
@@ -428,6 +439,9 @@ static void model_feedback_test(void)
     solar_os_robot_model_joint_info_t joint;
     solar_os_robot_joint_info_v3_t state;
     const char *name = "model_wheel";
+    const char *position_stream = "robot.joint.model_wheel.position";
+    solar_os_stream_scalar_sample_t position;
+    solar_os_stream_info_t position_info;
     float manual = .7f;
     assert(solar_os_robot_model_load_xml(model_velocity_fixture,strlen(model_velocity_fixture),NULL,0)==ESP_OK);
     assert(solar_os_robot_model_update(&name,&manual,1)==ESP_OK);
@@ -436,6 +450,7 @@ static void model_feedback_test(void)
      * The prior manual pose is superseded, but no zero measurement is invented. */
     encoder_count = 12345;
     assert(solar_os_robot_start()==ESP_OK && encoder_count==12345);
+    assert(solar_os_stream_observe_scalar_sample(position_stream,NULL,&position)==ESP_ERR_TIMEOUT);
     assert(solar_os_robot_model_transform("root","wheel",&t)==ESP_ERR_INVALID_STATE);
     assert(solar_os_robot_model_transform("wheel","wheel",&t)==ESP_OK);
     assert(solar_os_robot_model_update(&name,&manual,1)==ESP_ERR_INVALID_STATE);
@@ -449,6 +464,8 @@ static void model_feedback_test(void)
     assert(solar_os_robot_model_get_info(&model_info)==ESP_OK && model_info.known_joints==1);
     assert(solar_os_robot_model_get_joint(0,&joint)==ESP_OK && joint.position_known);
     assert(fabsf(joint.position-state.position)<1e-5f);
+    assert(solar_os_stream_observe_scalar_sample(position_stream,NULL,&position)==ESP_OK);
+    assert(fabsf(position.value-state.position)<1e-5f && position.uptime_ms==state.sample_us/1000);
     assert(solar_os_robot_model_transform("root","wheel",&t)==ESP_OK);
     assert(fabsf(t.rotation[0]-sqrtf(.5f))<1e-5f && fabsf(t.rotation[3]-sqrtf(.5f))<1e-5f);
     assert(solar_os_robot_model_transform("wheel","root",&t)==ESP_OK && t.rotation[0]<0);
@@ -458,6 +475,7 @@ static void model_feedback_test(void)
     assert(drive_calls==writes); /* Feedback queries and idle sampling do not drive motors. */
     /* Aging alone invalidates the cached state even if the worker has stalled. */
     time_value += 100001;
+    assert(solar_os_stream_observe_scalar_sample(position_stream,NULL,&position)==ESP_ERR_TIMEOUT);
     assert(solar_os_robot_model_transform("root","wheel",&t)==ESP_ERR_INVALID_STATE);
     assert(solar_os_robot_model_get_joint(0,&joint)==ESP_OK && !joint.position_known);
     time_value += 20000;
@@ -468,6 +486,7 @@ static void model_feedback_test(void)
     assert(solar_os_robot_model_transform("root","wheel",&t)==ESP_ERR_INVALID_STATE);
     fail_read_from=0;
     assert(solar_os_robot_stop()==ESP_OK);
+    assert(solar_os_stream_get_info(position_stream,&position_info)==ESP_ERR_NOT_FOUND);
     assert(solar_os_robot_model_get_info(&model_info)==ESP_OK && !model_info.known_joints);
     assert(solar_os_robot_model_update(&name,&manual,1)==ESP_OK);
     assert(solar_os_robot_start()==ESP_OK);
@@ -475,7 +494,14 @@ static void model_feedback_test(void)
     time_value+=20000;
     lock(); for(unsigned i=0;i<SOLAR_OS_ROBOT_JOINT_MAX;++i) if(joints[i]) cycle(joints[i]); unlock();
     assert(solar_os_robot_model_get_joint(0,&joint)==ESP_OK && joint.position_known && !joint.position);
+    solar_os_stream_handle_t reader=SOLAR_OS_STREAM_HANDLE_INIT;
+    assert(solar_os_stream_open(position_stream,"test",&reader)==ESP_OK);
+    assert(solar_os_stream_read_scalar_sample(&reader,NULL,&position)==ESP_OK && position.value==0);
+    assert(solar_os_robot_stop()==ESP_ERR_INVALID_STATE && !workers && !motor_value);
+    assert(solar_os_stream_read_scalar_sample(&reader,NULL,&position)==ESP_ERR_TIMEOUT);
+    assert(solar_os_stream_close_ex(&reader)==ESP_OK);
     assert(solar_os_robot_stop()==ESP_OK);
+    assert(solar_os_stream_get_info(position_stream,&position_info)==ESP_ERR_NOT_FOUND);
     assert(solar_os_robot_model_transform("root","wheel",&t)==ESP_ERR_INVALID_STATE);
     assert(solar_os_robot_model_unload()==ESP_OK);
 }
@@ -620,6 +646,12 @@ static void legacy_model_test(void)
     solar_os_stream_info_t stream;
     assert(solar_os_stream_get_info("robot.joint.model_wheel.command",&stream)==ESP_ERR_NOT_FOUND);
     assert(solar_os_robot_joint_command("model_wheel",0)==ESP_OK);
+    assert(solar_os_robot_stop()==ESP_OK && solar_os_robot_model_unload()==ESP_OK);
+    legacy.struct_size=SOLAR_OS_ROBOT_JOINT_COMMAND_API_SIZE;
+    assert(solar_os_robot_model_load_xml(model_velocity_fixture,strlen(model_velocity_fixture),NULL,0)==ESP_OK);
+    assert(solar_os_robot_start()==ESP_OK);
+    assert(solar_os_stream_get_info("robot.joint.model_wheel.command",&stream)==ESP_OK);
+    assert(solar_os_stream_get_info("robot.joint.model_wheel.position",&stream)==ESP_ERR_NOT_FOUND);
     assert(solar_os_robot_stop()==ESP_OK && solar_os_robot_model_unload()==ESP_OK);
     provider=current;
 }

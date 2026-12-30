@@ -26,9 +26,23 @@
 #include "solar_os_time.h"
 
 #define SOLAR_OS_MESHCORE_PORT_ABI 1U
+#if CONFIG_IDF_TARGET_ARCH_RISCV
+#if CONFIG_FREERTOS_UNICORE
+#define SOLAR_OS_MESHCORE_CRITICAL_LAYOUT 0x52560001U
+#elif CONFIG_FREERTOS_CHECK_PORT_CRITICAL_COMPLIANCE
+#define SOLAR_OS_MESHCORE_CRITICAL_LAYOUT 0x52560002U
+#else
+#define SOLAR_OS_MESHCORE_CRITICAL_LAYOUT 0x52560003U
+#endif
+#define SOLAR_OS_MESHCORE_TICK_LAYOUT (((uint32_t)configTICK_RATE_HZ ^ 1000U) * 16777619U)
+#else
+#define SOLAR_OS_MESHCORE_CRITICAL_LAYOUT 0U
+#define SOLAR_OS_MESHCORE_TICK_LAYOUT 0U
+#endif
 #define SOLAR_OS_MESHCORE_PORT_LAYOUT \
     ((uint32_t)sizeof(StaticQueue_t) * 16777619U ^ \
-     (uint32_t)sizeof(portMUX_TYPE) * 65599U ^ (uint32_t)sizeof(esp_aes_context))
+     (uint32_t)sizeof(portMUX_TYPE) * 65599U ^ (uint32_t)sizeof(esp_aes_context) ^ \
+     SOLAR_OS_MESHCORE_CRITICAL_LAYOUT ^ SOLAR_OS_MESHCORE_TICK_LAYOUT)
 
 struct meshcore_instance;
 

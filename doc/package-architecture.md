@@ -13,8 +13,8 @@ files.
 ## Ownership Rules
 
 - `bootstrap` is immutable and contains only the runtime and shell needed to
-  start SolarOS. A flavor cannot disable its members. On ESP32-S3 boards with
-  PSRAM it also contains the native-module loader service and its `load`
+  start SolarOS. A flavor cannot disable its members. On ESP32-S3, ESP32-P4 and ESP32-S31
+  boards with PSRAM it also contains the native-module loader service and its `load`
   maintainer command, plus signed-catalog installation through `pkg`; target
   and capability pruning remove those services from other boards.
 - Native module manifests and signed catalogs carry an explicit `app`, `job`,
@@ -90,6 +90,50 @@ are installed as [external foreground apps](manual/native-app.md) through the mo
 catalog and require native-module support in the firmware. They do not add
 firmware flavor groups.
 
+## Native module MCU compatibility
+
+CID publishes target-specific artifacts from the `targets` array in each
+module manifest. The ESP32-S3 catalog lives at the firmware version's root;
+ESP32-P4 and ESP32-S31 catalogs use the `esp32p4/` and `esp32s31/`
+subdirectories. Each catalog is signed independently. Classic ESP32 has no
+native ELF loader.
+
+The following inventory covers the official modules, including supervised
+community packages. Compatibility here means that a target artifact can be
+built and passes native ELF validation. Installation also requires firmware
+with the native-module service, executable PSRAM, the declared host services,
+and the module's board capabilities. In particular, graphical foreground apps
+require a display, and the Himax provider requires the HX6538 camera for use.
+The Seeed ePaper 101 firmware provides the native loader and executable PSRAM
+for ESP32-S31 artifacts.
+
+| Modules | ESP32-S3 | ESP32-P4 / ESP32-S31 |
+| --- | --- | --- |
+| `hello` | Supported | Supported |
+| `amiga`, `apple2`, `c64`, `gameboy`, `mac`, `tiny386` | Supported | Supported |
+| `emotion`, `processor-himax`, `lua`, `robot`, `git`, `aogmaneo`, `jet` | Supported | Supported |
+| `uxn`, `uxncli` | Supported | Supported |
+| `cc`, `tinycc` | Supported | RV32 ELF writer available; requires an ILP32F code generator and target SDK support |
+| `livescript` | Supported | Xtensa code generator; requires a RISC-V backend |
+| `espdl` | Supported | Requires position-independent builds of the engine and FbsModel dependency |
+| `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Supported |
+| `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Supported |
+
+RISC-V native modules link position-independent code, with private integer
+arithmetic and integer-to-float compiler helpers where needed.
+`scripts/build_riscv_module_runtime.py` builds and caches position-independent
+Newlib C/math archives, GCC software floating-point routines, `libstdc++`, and
+the exception unwinder from the matching, pinned Espressif toolchain source
+revisions. Modules link these private archives when needed. The listed S3-only
+modules retain their existing target declarations until their RISC-V artifacts
+pass the same validation. The ESP-DL dependency distributes FbsModel as
+target-specific static archives. Its RV32 archives contain absolute instruction
+relocations that cannot be linked into the current native shared ELF format.
+Built-in components are independently selected by the firmware package resolver.
+The ESP-DL provider is maintained in [solaros-espdl](https://github.com/vulcanlogic/solaros-espdl).
+The generic inference service and public provider ABI remain in the firmware;
+native module linker scripts and validation are shared through `scripts/native_module`.
+
 ## Compiled native components
 
 A native module can declare its built-in form in its existing `module.toml`:
@@ -108,6 +152,10 @@ configuration. The core lifecycle manager uses this registry for compiled
 resident components, with the same registration checks, leases and shutdown
 as ELFs. Compiled components work without the optional ELF backend.
 The compiler command also resolves its entry through this registry.
+The optional `cc` group reads the canonical `cc` and `tinycc` manifests from
+the sibling [solaros-tinycc](https://github.com/vulcanlogic/solaros-tinycc)
+checkout. Set `SOLAROS_TINYCC_DIR` to use a different local checkout.
+The compiler source is required when the group is enabled for ESP32-S3.
 
 The built-in entry contract accepts lifecycle ABI 1 apps, jobs, drivers and
 libraries. A foreground lifecycle ABI 2 app also names its compiled manifest
@@ -138,8 +186,12 @@ defines = { FEATURE_LEVEL = 1 }
 Run `python3 scripts/build_native_component.py --manifest path/module.toml
 --output build/component` to produce both a firmware archive and the manifest's
 ELF artifact. `--mode builtin` or `--mode external` selects one output. The
-default compiler targets ESP32-S3; ESP32 archives use the matching Xtensa `--cc`
-and `--mode builtin`. External ELF loading requires ESP32-S3. Building external
+default compiler follows the manifest's `target`. A module may list additional
+supported MCUs in `targets`, selected with `--target esp32p4` or
+`--target esp32s31` (for example, the `hello` module). ESP32 archives use
+`--mode builtin`. The SDK builder creates target-specific ESP32-S3, ESP32-P4,
+and ESP32-S31 ELF artifacts. External ELF loading supports ESP32-S3,
+ESP32-P4 and ESP32-S31 firmware. Building external
 output also requires a host C compiler for the OS ELF
 validator. Sources, local includes and archives must stay within the module
 directory. Archives may supply precompiled dependencies. C and freestanding
@@ -185,6 +237,8 @@ The ABI lock records public declarations. The Xtensa layout baseline records
 sizes, alignments and member offsets. Use `--update-lock` with the SDK generator
 and `--update-baseline` with `scripts/check_native_layout.py` to record compatible
 additions. Check them with the SDK generator's `--check` and the layout script.
+Use `scripts/check_native_layout.py --target esp32p4` or `--target esp32s31`
+to confirm that RISC-V GCC layouts still match the shared baseline.
 
 `api/native/system.toml` maps Core declarations to public operations and names
 reviewed private interfaces. For a review, export the declaration inventory with
@@ -197,7 +251,8 @@ to have a mapping or an explicit review.
 ## Service boundaries
 
 Git, device flashing, and the model-zoo catalog/installer are application
-implementations. Their backends live in `src/apps/` and belong to `app_git`,
+implementations. Git is available as an installable native app from
+`modules/git`. Their firmware backends live in `src/apps/` and belong to `app_git`,
 `app_flash`, and `app_zoo`; selecting OS services does not select these apps.
 They consume the shared transport, storage, crypto, and inference services.
 

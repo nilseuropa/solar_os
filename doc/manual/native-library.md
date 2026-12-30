@@ -10,8 +10,9 @@ agent_reference_sections = true
 # Native libraries
 
 A native library supplies a reusable, versioned C API to native apps, jobs, or
-firmware services. Libraries require ESP32-S3 with executable PSRAM and the
-native-module service. Each loaded library has one shared instance.
+firmware services. Libraries require a compatible MCU artifact, executable
+PSRAM and the native-module service. Each loaded library has one shared
+instance.
 
 ## Quick reference
 
@@ -47,9 +48,9 @@ library before reinstalling it.
 largest free block before and after cleanup. Active leases prevent reclamation.
 Application sessions, including suspended foreground apps, keep their state.
 
-`cc` compiles C sources into native SolarOS executables. It is included in the
-`full` flavor on ESP32-S3 boards with PSRAM. Other builds can select the `cc`
-firmware group or install it with `pkg install cc`. Run `cc` or `cc --help`
+`cc` compiles C sources into native SolarOS executables. Install it with
+`pkg install cc` on ESP32-S3 boards with PSRAM. Custom builds can select the
+`cc` firmware group. Run `cc` or `cc --help`
 to display usage successfully. Compile with `cc main.c -o main.elf`, then run
 `load main.elf`; use `cc build [cc.toml]` for projects and `cc sdk list` to
 discover headers.
@@ -136,11 +137,10 @@ consumer lease while a background worker is executing library code.
 
 ## Compile C on the device
 
-The `full` flavor includes the `cc` command and TinyCC provider on every
-supported ESP32-S3 board with PSRAM. Check `pkg system` for the compiled
-`app.cc` package. Other flavors can enable the `cc` group in a custom build,
-or use `pkg install cc` to install the command and its matching `tinycc`
-library from the signed catalog. The built-in form needs no compiler packages
+On supported ESP32-S3 boards with PSRAM, use `pkg install cc` to install the
+command and its matching `tinycc` library from the signed catalog. Custom
+flavors can enable the `cc` group. Check `pkg system` for the compiled
+`app.cc` package. The built-in form needs no compiler packages
 on storage. See [firmware packages and flavors](packages.md).
 
 Run `cc` or `cc --help` to show usage. Both return success without starting a
@@ -171,10 +171,10 @@ output; compilation errors and cooperative cancellation preserve that output.
 
 Both compiler forms use the same SDK and limits: up to eight source files
 totalling 64 KiB, eight include directories, a 2 MiB private compiler heap and
-a 20-second cooperative deadline. The SDK provides SolarOS ABI headers and a
-bounded C library. Variable-length arrays, inline assembly, optimization and
-general object/archive linking are unavailable. See the
-[compiler reference](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc#c-sdk-and-projects)
+a 120-second cooperative deadline for file builds. The SDK provides SolarOS
+ABI headers and a bounded C library. Variable-length arrays, inline assembly,
+optimization and general object/archive linking are unavailable. See the
+[compiler reference](https://github.com/vulcanlogic/solaros-tinycc/tree/main/compiler#c-sdk-and-projects)
 for supported language features and C library functions.
 
 ## C headers in library packages
@@ -228,7 +228,7 @@ The `cc` compiler discovers these declarations by module ID:
 
 Jet includes its public headers in the library package. With `cc` available,
 run `pkg install jet`, then use `#include <jet/solar_os_jet_abi.h>`. The
-[native C graphics example](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc/examples/jet-cube)
+[native C graphics example](https://github.com/vulcanlogic/solaros-tinycc/tree/main/compiler/examples/jet-cube)
 shows a resumable foreground app with input and explicit library cleanup.
 
 Other installed libraries expose these entry headers:

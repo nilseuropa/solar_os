@@ -7,6 +7,7 @@
 #include "esp_err.h"
 #include "solar_os_native_app_abi.h"
 #include "../../src/services/solar_os_memory.h"
+#include "solar_os_arguments.h"
 #define FOREGROUND_STOP_WAIT_US 5000000ULL
 #define FOREGROUND_CONSOLE_QUEUE_LENGTH 8U
 #define SOLAR_OS_TASK_STOP_POLL_MS 20U
@@ -53,9 +54,11 @@ typedef struct { solar_os_native_app_manifest_v2_t manifest; atomic_bool active;
 #define portENTER_CRITICAL(lock) ((void)(lock))
 #define portEXIT_CRITICAL(lock) ((void)(lock))
 static int foreground_slots_lock;
+#if !defined(__APPLE__)
 static size_t strlcpy(char *out, const char *in, size_t size) {
     size_t n=strlen(in); if(size) {size_t k=n<size-1?n:size-1; memcpy(out,in,k);out[k]=0;} return n;
 }
+#endif
 typedef struct {
     const foreground_slot_t *slot;
     _Atomic(TaskHandle_t) worker;
@@ -70,8 +73,14 @@ typedef struct {
     int result, exit_code;
     char detail[160];
     int command_storage;
+    solar_os_arguments_t arguments;
     void *gfx, *keys, *pointers, *axes, *presenter, *audio, *console;
 } foreground_state_t;
+void solar_os_arguments_clear(solar_os_arguments_t *arguments)
+{
+    assert(!arguments->heap);
+    memset(arguments, 0, sizeof(*arguments));
+}
 static foreground_state_t first, second;
 static unsigned cache_calls;
 static size_t release_cache(void *user) { assert(user == &first); cache_calls++; return 4096; }
