@@ -111,11 +111,11 @@ loader and executable-PSRAM configuration before these packages can run.
 | --- | --- | --- |
 | `hello` | Supported | Supported |
 | `amiga`, `apple2`, `c64`, `gameboy`, `mac`, `tiny386` | Supported | Supported |
-| `emotion`, `processor-himax`, `lua`, `robot`, `git`, `aogmaneo` | Supported | Supported |
+| `emotion`, `processor-himax`, `lua`, `robot`, `git`, `aogmaneo`, `jet` | Supported | Supported |
 | `uxn`, `uxncli` | Supported | Supported |
 | `cc`, `tinycc` | Supported | Xtensa code generator; requires a RISC-V backend |
 | `livescript` | Supported | Requires an adapted native build and position-independent C++ runtime |
-| `espdl`, `jet` | Supported | Require a RISC-V native provider build |
+| `espdl` | Supported | Requires a RISC-V native provider build |
 | `messaging-meshcore`, `meshcore`, `meshcore-worker`, `meshcore-ble-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
 | `messaging-reticulum`, `reticulum`, `reticulum-worker` | Supported | Require the RISC-V messaging provider and entry-point builds |
 
