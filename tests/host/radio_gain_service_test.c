@@ -314,6 +314,11 @@ static void test_native_radio(void)
     assert(packet.len == 2 && packet.data[0] == 3 && packet.has_source && packet.source == 42);
     solar_os_radio_activity_t activity;
     assert(info.features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY);
+    char features[64];
+    api->format_features(SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY, features, sizeof(features));
+    assert(!strcmp(features, "rx_activity"));
+    api->format_features(info.features, features, sizeof(features));
+    assert(!strcmp(features, "live_rssi fast_tune rx_activity"));
     assert(api->receive_activity(handle, &packet, &activity) == SOLAR_OS_NATIVE_ERROR_TIMEOUT);
     assert(!packet.len && activity.state == SOLAR_OS_RADIO_ACTIVITY_BUSY && activity.sequence == 7);
     assert(api->receive_activity(handle, &packet, NULL) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);

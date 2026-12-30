@@ -29,7 +29,7 @@ static bool antenna_tx, fail_antenna;
 static unsigned antenna_calls;
 static bool uses_rx_enable, rx_enabled, fail_rx_enable;
 static unsigned tcxo_commands;
-static uint16_t irq_flags = SX1262_IRQ_TX_DONE, irq_mask, dio1_mask, during_read;
+static uint16_t irq_flags = SX1262_IRQ_TX_DONE, irq_mask, dio1_mask, before_clear, during_read;
 static bool fail_irq;
 
 static esp_err_t set_antenna(void *ctx, bool tx)
@@ -116,7 +116,11 @@ esp_err_t solar_os_bus_spi_transfer(const char *name, int cs, uint8_t mode,
         rx[2] = irq_flags >> 8;
         rx[3] = irq_flags;
     }
-    if (tx[0] == SX1262_OP_CLEAR_IRQ_STATUS) irq_flags &= ~((tx[1] << 8) | tx[2]);
+    if (tx[0] == SX1262_OP_CLEAR_IRQ_STATUS) {
+        irq_flags |= before_clear;
+        before_clear = 0;
+        irq_flags &= ~((tx[1] << 8) | tx[2]);
+    }
     if (tx[0] == SX1262_OP_GET_RX_BUFFER_STATUS) rx[2] = 1;
     if (tx[0] == SX1262_OP_READ_BUFFER) {
         rx[3] = 0x42;
@@ -211,6 +215,27 @@ static void test_activity(sx1262_t *dev)
     assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_OK);
     assert(a.lost && !a.packet_sequence && packet.len == 1);
     assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+
+    /* A ends and B starts between reading and clearing A's start flags.
+     * The next poll can be either during B or after B replaced A. */
+    for (int late = 0; late <= 1; late++) {
+        irq_flags = starts;
+        before_clear = SX1262_IRQ_RX_DONE | SX1262_IRQ_PREAMBLE_DETECTED;
+        assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+        assert(a.lost && a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+        if (late) irq_flags |= SX1262_IRQ_HEADER_VALID | SX1262_IRQ_RX_DONE;
+        assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_OK && packet.crc_ok);
+        assert(a.lost && !a.packet_sequence && a.state == SOLAR_OS_RADIO_ACTIVITY_UNKNOWN);
+    }
+
+    /* B replaces A before A's RX_DONE is cleared. B's CRC error survives. */
+    irq_flags = starts;
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    irq_flags = SX1262_IRQ_RX_DONE;
+    before_clear = starts | SX1262_IRQ_RX_DONE | SX1262_IRQ_CRC_ERR;
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT);
+    assert(a.lost && !a.packet_sequence && !packet.len && !packet.crc_ok);
+    assert(sx1262_receive_activity(dev, 2, &packet, &a) == ESP_ERR_TIMEOUT && !packet.len);
 
     /* A legacy client can immediately take over and consume pending RX. */
     irq_flags = SX1262_IRQ_RX_DONE;

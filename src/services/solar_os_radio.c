@@ -1264,9 +1264,7 @@ solar_os_radio_modulation_t solar_os_radio_modulation_from_name(const char *name
 
 const char *solar_os_radio_feature_name(solar_os_radio_feature_t feature)
 {
-    switch ((uint32_t)feature) {
-    case SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY:
-        return "rx_activity";
+    switch (feature) {
     case SOLAR_OS_RADIO_FEATURE_PACKET:
         return "packet";
     case SOLAR_OS_RADIO_FEATURE_RSSI:
@@ -1386,7 +1384,6 @@ void solar_os_radio_features_format(solar_os_radio_features_t features,
         SOLAR_OS_RADIO_FEATURE_RSSI,
         SOLAR_OS_RADIO_FEATURE_LIVE_RSSI,
         SOLAR_OS_RADIO_FEATURE_FAST_TUNE,
-        SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY,
         SOLAR_OS_RADIO_FEATURE_SNR,
         SOLAR_OS_RADIO_FEATURE_TX_POWER,
         SOLAR_OS_RADIO_FEATURE_RX_GAIN,
@@ -1404,6 +1401,9 @@ void solar_os_radio_features_format(solar_os_radio_features_t features,
         if ((features & (solar_os_radio_features_t)values[i]) != 0) {
             format_append(buffer, buffer_len, &used, &any, solar_os_radio_feature_name(values[i]));
         }
+    }
+    if (features & SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY) {
+        format_append(buffer, buffer_len, &used, &any, "rx_activity");
     }
     if (!any) {
         strlcpy(buffer, "none", buffer_len);

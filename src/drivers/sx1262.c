@@ -1011,8 +1011,7 @@ static esp_err_t sx1262_receive_packet(sx1262_t *dev, solar_os_radio_packet_t *p
         if (err != ESP_OK) {
             break;
         }
-        /* Acknowledge only observed flags. A later preamble or completion
-         * must still be visible on the next nonblocking poll. */
+        /* Acknowledge only the observed flags. Recheck below for races. */
         if (activity && irq) {
             err = sx1262_clear_irq_status(dev, irq);
             if (err != ESP_OK) break;
@@ -1072,13 +1071,14 @@ static esp_err_t sx1262_receive_packet(sx1262_t *dev, solar_os_radio_packet_t *p
     }
 
     if (activity) {
-        /* A second completion may have replaced the FIFO while we read it.
-         * Leave the new flags pending and never deliver that packet twice. */
+        /* A second start can share a bit being cleared. Recheck for a
+         * completion across the acknowledgement and for FIFO replacement
+         * during a read. Leave new flags for the next poll. */
         uint16_t pending = 0;
-        if (rx_done && err == ESP_OK) {
+        if (irq && err == ESP_OK) {
             err = sx1262_get_irq_status(dev, &pending);
         }
-        if (err != ESP_OK || (pending & SX1262_IRQ_RX_DONE)) {
+        if (err != ESP_OK || (pending & (SX1262_IRQ_RX_DONE | SX1262_IRQ_CRC_ERR))) {
             memset(packet, 0, sizeof(*packet));
             rx_done = false;
         }

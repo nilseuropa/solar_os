@@ -45,7 +45,8 @@ typedef enum {
     SOLAR_OS_RADIO_FEATURE_FAST_TUNE = 1U << 15,
 } solar_os_radio_feature_t;
 
-/* The original feature enum is part of the v1 ABI. */
+/* The v1 feature enum is fixed. Test this mask in info.features and
+ * use format_features() to display it, including as a single feature. */
 #define SOLAR_OS_RADIO_FEATURE_RX_ACTIVITY (1U << 16)
 
 typedef enum {
