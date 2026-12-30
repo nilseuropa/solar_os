@@ -74,6 +74,7 @@ http_client = true
 web_browser = true
 ftp = true
 telnet = true
+ssh_server = true
 tcp_streams = true
 http_server = true
 display_server = true

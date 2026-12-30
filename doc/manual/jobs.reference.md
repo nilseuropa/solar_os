@@ -983,7 +983,58 @@ Notes:
 - The log job starts from the latest entry, so it follows new logs rather than
   dumping the whole ring.
 
+## sshd
+
+Remote SSH shell server. The listener is a background job; each accepted
+connection is attached to its own normal SolarOS port-shell session.
+
+Usage:
+
+```text
+job start sshd [port] [--password password | --identity]
+job stop sshd
+job status sshd
+```
+
+Examples:
+
+```text
+job start sshd --password local-secret
+job start sshd --identity
+```
+
+Notes:
+
+- The default port is `22`.
+- `--identity` uses the device identity password. Set it with `identity password`
+  before starting the job. The flag is mutually exclusive with `--password`.
+- Public-key authentication reads `.ssh/authorized_keys` from the default
+  storage. One key per line, in the OpenSSH `authorized_keys` format. Keys for
+  the supported algorithms are accepted: `ecdsa-sha2-nistp256` and `ssh-rsa`
+  (with `rsa-sha2-256` signatures). Use `sshkey pub` on the client device to
+  print its public key line.
+- The host key pair is an ECDSA P-256 key generated on first start and stored
+  under `.ssh/ssh_host_ecdsa_key`. Delete that file to regenerate the host key;
+  clients will re-verify the host key fingerprint on the next connect.
+- One remote client is supported at a time. Additional clients are
+  disconnected.
+- Exec and shell channels are supported. An exec command runs through the
+  normal shell with exit-status reporting.
+- While a client is attached, sshd holds a low-latency Wi-Fi lease that
+  disables modem sleep. Disconnecting restores the normal Wi-Fi power-save
+  policy.
+- Disconnecting closes the child shell session and releases any foreground app
+  or resource it owns.
+- Remote sessions do not run `/.shell/startup`.
+- The transport uses curve25519-sha256 or ecdh-sha2-nistp256 key exchange,
+  an ecdsa-sha2-nistp256 host key, and aes128-gcm@openssh.com encryption.
+  Password authentication is password-verified over the encrypted channel;
+  prefer public keys where possible.
+
 ## telnetd
+
+Remote Telnet shell server. The listener is a background job; each accepted
+connection is attached to its own normal SolarOS port-shell session.
 
 Remote Telnet shell server. The listener is a background job; each accepted
 connection is attached to its own normal SolarOS port-shell session.

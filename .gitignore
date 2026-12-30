@@ -146,6 +146,8 @@ usb_hal_isr.lf
 
 # Generated host test executables
 /tests/host/*_test
+/tests/host/sshd_psa_objs/
+/tests/host/sshd_shim/
 
 # Host-test working-directory artifacts
 edit.state

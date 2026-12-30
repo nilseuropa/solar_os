@@ -29,6 +29,7 @@ http_client = true
 web_browser = true
 ftp = true
 telnet = true
+ssh_server = true
 http_server = true
 wireguard = true
 ntp = true
