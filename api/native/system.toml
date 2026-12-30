@@ -3555,6 +3555,37 @@ review = "a7435e3d41400ce9a646b723a1a39f67fe9484e212de2967d00ce4be6cf9bd31"
 reason = "Core identity administration removes the persisted verifier and disables identity login."
 review = "b334e556dabdf91f6897e13f130d70cdf5065a35dba6cebf725c3dc09ef4e11e"
 
+[internal.solar_os_sshd_host_key_ensure]
+reason = "The sshd job loads or creates the host key pair before a client session starts."
+review = "456c50b58997e6d6d82c6bfc02a8ad791f1e41239516ff8b2123efd68dc31c14"
+
+[internal.solar_os_sshd_notify_shell_exit]
+reason = "The port shell worker reports session completion to the sshd transport loop."
+review = "20be5b9bbd6b50df960bac31251866319c0691cb543913446c7ad3a48ba0f208"
+
+[internal.solar_os_sshd_port_read]
+reason = "The port shell worker reads client keystrokes through the sshd channel ring."
+review = "be82a49e7ac5fa92162af279362465caa65ce8ef66bf7d2c157f67e2145902b0"
+
+[internal.solar_os_sshd_port_write]
+reason = "The port shell worker writes output through the sshd channel ring."
+review = "3858989d3cb83f9a3021e37eb43aca389e317a4ab1465af1ce0a43a40381ad11"
+
+[internal.solar_os_sshd_session_create]
+reason = "The sshd job builds one session per accepted client connection."
+review = "f33ec0fda9d367a00d3d112d8cb89440879a324a1018de5a01b8035389ef5123"
+
+[internal.solar_os_sshd_session_destroy]
+reason = "The sshd job releases the session buffers and crypto keys after a client leaves."
+review = "d2c2d69ecf557371494123c666488ce60b685b96211f2f39dab6799af10b2d8b"
+
+[internal.solar_os_sshd_session_run]
+reason = "The sshd job worker drives the SSH transport loop for one client connection."
+review = "7dd233d914b41f8f98b062f456a45712f2c046bc23bf004dbdbf91f8ed8599fa"
+
+[internal.solar_os_sshd_session_stop]
+reason = "The sshd job stop path requests the transport loop to unwind."
+review = "533858d379b896913b2c6b66ff6020ecb10cf8f5e57dec5b26a53702b1bc8cc5"
 [internal.solar_os_identity_verify_password]
 reason = "Trusted device login services verify locally supplied passwords against the cached device verifier."
 review = "4aeb8fab273a6cbbbb56fb32ef4e163c5059b607a77fb37ba04d7881c14066bf"
