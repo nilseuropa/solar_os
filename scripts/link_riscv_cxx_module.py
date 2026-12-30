@@ -15,7 +15,7 @@ def run(*args):
     subprocess.run([str(arg) for arg in args], check=True)
 
 
-def build(root, compiler, artifact, manifest, target, objects):
+def build(root, compiler, artifact, manifest, target, objects, math_only=False):
     arch = riscv_target_flags(target)
     if not arch:
         raise ValueError(f"expected an ESP32 RISC-V target: {target}")
@@ -24,8 +24,9 @@ def build(root, compiler, artifact, manifest, target, objects):
     allowed = {expected, "memcpy", "memmove", "memcmp", "memset", "strlen", "setjmp", "longjmp"}
     verify = support_module("riscv_cxx_verify", root / "modules/espdl/verify.py")
     gcc = compiler.with_name("riscv32-esp-elf-gcc")
-    runtime = runtime_directory(gcc, cxx=True)
-    archives = [runtime / name for name in ("libstdc++.a", "libunwind_pic.a", "libm.a", "libc.a", "libsoftfp.a")]
+    runtime = runtime_directory(gcc, cxx=not math_only)
+    names = ("libm.a", "libsoftfp.a") if math_only else ("libstdc++.a", "libunwind_pic.a", "libm.a", "libc.a", "libsoftfp.a")
+    archives = [runtime / name for name in names]
     prefix = str(gcc).removesuffix("gcc")
     artifact.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".riscv-cxx-", dir=artifact.parent) as temp:
@@ -47,9 +48,10 @@ def build(root, compiler, artifact, manifest, target, objects):
             manifest_flags.append("-Wl,--undefined=solar_os_native_app_manifest")
         run(prefix + "objcopy", *exports, bundle, local)
         elf = stage / artifact.name
+        layout = [] if math_only else ["-Wl,-T," + str(root / "modules/espdl/riscv_layout.ld")]
         run(gcc, *arch, "-nostdlib", "-nostartfiles", "-shared", "-Wl,-Bsymbolic,--gc-sections,-e,app_main",
             "-Wl,-z,max-page-size=4096,--no-relax", *manifest_flags,
-            "-Wl,-T," + str(root / "modules/espdl/riscv_layout.ld"), local, "-o", elf)
+            *layout, local, "-o", elf)
         run(prefix + "strip", "--strip-unneeded", "--remove-section=.riscv.attributes", elf)
         verify.remove_noop_relocations(elf)
         imports = verify.verify(elf, allowed, machine=243)
@@ -72,6 +74,8 @@ if __name__ == "__main__":
     parser.add_argument("--target", choices=("esp32p4", "esp32s31"), required=True)
     parser.add_argument("--manifest", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--math-only", action="store_true", help="module supplies its own C and C++ runtime")
     parser.add_argument("objects", nargs="+", type=Path)
     args = parser.parse_args()
-    build(args.firmware.resolve(), args.cc.resolve(), args.output.resolve(), args.manifest.resolve(), args.target, args.objects)
+    build(args.firmware.resolve(), args.cc.resolve(), args.output.resolve(), args.manifest.resolve(),
+          args.target, args.objects, args.math_only)
