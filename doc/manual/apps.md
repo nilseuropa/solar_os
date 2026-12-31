@@ -2564,7 +2564,7 @@ the address, Tab returns focus to the page without opening the edited URL.
 
 Browse the hosted model zoo and install complete model bundles on mounted SD
 or flash storage. The text interface works on the display and VT100 port shells.
-It requires the Zoo package, ESP32-S3, and PSRAM. Networking is needed to refresh
+It requires the Zoo package, an ESP32-S3, ESP32-P4 or ESP32-S31, and PSRAM. Networking is needed to refresh
 the catalog or download a bundle; browsing and removing installed bundles work offline.
 
 ```text
@@ -2580,7 +2580,7 @@ zoo remove ID VERSION
 The default source is `https://solar-os.eu/zoo/catalog-v2.json`. Zoo opens immediately
 using its cached catalog and installed inventory. Press `r` or run `zoo refresh`
 to fetch the catalog, including on first use. Models are grouped into folders by
-execution target and backend, such as `esp32s3 (espdl)` and `hx6538 (himax)`.
+execution target and backend, such as `esp32s3 (espdl)`, `esp32p4 (cactus)` and `hx6538 (himax)`.
 Explicit source preferences are preserved; use `zoo source reset` to switch an
 older saved source to the current default. The legacy `catalog.json` endpoint
 continues to serve ESP-DL entries for older clients.
@@ -2591,7 +2591,7 @@ collapses a selected folder, or returns from details. `/` or Alt+S searches, and
 `t` toggles installed models only. `i` installs the selected version and `u` removes
 its stored bundle; both ask for confirmation. The older `d` download and `x` remove
 shortcuts also work. `zoo remove ID VERSION` removes a bundle directly. Unload
-resident ESP-DL models before removing their bundles. Arrows and page keys scroll
+resident models before removing their bundles. Arrows and page keys scroll
 long details. `[I]` marks an installed bundle and `[!]` marks an incompatible entry.
 Esc or `c` cancels a running operation. Enter or Esc closes the result dialog.
 `q` or Esc returns from details to the tree, then exits; the app-exit key exits
@@ -2616,14 +2616,17 @@ cache. Installation also needs enough storage for the ZIP and extracted files.
 Installation downloads a bundle to storage. Himax downloads do not program or
 select an accelerator model; use [Himax model management](himax-models.md) for that separate step.
 Removing a bundle never erases a model from accelerator flash.
-For ESP-DL, use the displayed `bundle.json` path with
+For ESP-DL and Cactus, use the displayed `bundle.json` path with
 `model bundle PATH` or the native, Python, or Lua inference APIs. Loaded models
 remain resident until explicitly unloaded or the device reboots. See
 [Model bundles](model-bundles.md) for inputs, results, and execution, and
 [Native image pipelines](pipelines.md#install-a-model-and-process-the-local-camera)
 for a Zoo-to-camera workflow and a Python detection example. Catalog task
 names describe the model; check its result adapter before selecting a script.
-Raw tensor bundles need model-specific interpretation.
+Raw tensor bundles need model-specific interpretation. On ESP32-P4, Whistle
+bundles use the `cactus` library and `service.stt`. Install the library through
+`pkg` if the Zoo shows the provider is missing. Load the installed bundle and
+use `stt listen` or `stt transcribe` for local speech recognition.
 
 ## Quick reference
 

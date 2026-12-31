@@ -2,6 +2,9 @@
 #include "sdkconfig.h"
 #include "solar_os_inference.h"
 #include "solar_os_model_bundle.h"
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+#include "solar_os_stt.h"
+#endif
 static solar_os_inference_t *python_inference_session;
 static bool python_inference_active(void)
 {
@@ -62,8 +65,11 @@ static mp_obj_t solaros_inference_load(size_t n, const mp_obj_t *args)
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     python_resolve_path_obj(args[0], path, sizeof(path));
     uint32_t handle = 0;
+    const char *extension = strrchr(path, '.');
+    uint32_t timeout = n > 1 ? python_inference_timeout(n, args, 1) :
+        (extension && !strcmp(extension, ".cact") ? 60000U : 10000U);
     python_check_esp(solar_os_inference_load(python_inference_get(), path,
-        python_inference_timeout(n, args, 1), &handle));
+        timeout, &handle));
     return mp_obj_new_int_from_uint(handle);
 }
 MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_inference_load_obj, 1, 2, solaros_inference_load);
@@ -92,8 +98,14 @@ static mp_obj_t solaros_inference_info(mp_obj_t handle)
 {
     const solar_os_inference_model_info_t *i = python_inference_info(handle);
     mp_obj_t d = mp_obj_new_dict(0);
-    python_dict_store_cstr(d, "backend", "espdl");
-    python_dict_store_cstr(d, "backend_version", SOLAR_OS_INFERENCE_BACKEND_VERSION);
+    solar_os_model_provider_info_v1_t provider;
+    python_check_esp(solar_os_inference_provider_info(python_u32_from_obj(handle), &provider));
+    python_dict_store_cstr(d, "backend", provider.provider);
+    python_dict_store_cstr(d, "backend_version", provider.version);
+    python_dict_store_cstr(d, "family", provider.family);
+    python_dict_store_uint(d, "capabilities", provider.capabilities);
+    python_dict_store_uint(d, "audio_sample_rate", provider.audio_sample_rate);
+    python_dict_store_uint(d, "max_audio_samples", provider.max_audio_samples);
     python_dict_store_cstr(d, "target", CONFIG_IDF_TARGET);
     python_dict_store_cstr(d, "mode", solar_os_inference_mode_name(i->mode));
     python_dict_store_uint(d, "references", i->references);
@@ -113,6 +125,39 @@ static mp_obj_t solaros_inference_info(mp_obj_t handle)
     return d;
 }
 MP_DEFINE_CONST_FUN_OBJ_1(solaros_inference_info_obj, solaros_inference_info);
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+static mp_obj_t python_stt_result(const solar_os_model_transcript_v1_t *result)
+{
+    mp_obj_t d = mp_obj_new_dict(0);
+    python_dict_store_cstr(d, "text", result->text);
+    python_dict_store_cstr(d, "language", result->language);
+    python_dict_store_uint(d, "token_count", result->token_count);
+    python_dict_store_u64(d, "inference_us", result->inference_us);
+    return d;
+}
+static mp_obj_t solaros_stt_transcribe(size_t n, const mp_obj_t *args)
+{
+    char path[SOLAR_OS_STORAGE_PATH_MAX]; python_resolve_path_obj(args[0], path, sizeof(path));
+    solar_os_stt_options_t options = {.model = n > 1 ? python_u32_from_obj(args[1]) : 0,
+        .language = n > 2 ? python_inference_name(args[2]) : NULL, .cancel = python_should_cancel};
+    solar_os_model_transcript_v1_t *result = m_new0(solar_os_model_transcript_v1_t, 1);
+    python_check_esp(solar_os_stt_file(path, &options, result));
+    return python_stt_result(result);
+}
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_stt_transcribe_obj, 1, 3, solaros_stt_transcribe);
+static mp_obj_t solaros_stt_listen(size_t n, const mp_obj_t *args)
+{
+    uint32_t seconds = python_u32_from_obj(args[0]);
+    if (!seconds || seconds > 3600U) mp_raise_ValueError(MP_ERROR_TEXT("invalid duration"));
+    solar_os_stt_options_t options = {.model = n > 1 ? python_u32_from_obj(args[1]) : 0,
+        .language = n > 3 ? python_inference_name(args[3]) : NULL, .cancel = python_should_cancel};
+    const char *stream = n > 2 && args[2] != mp_const_none ? python_inference_name(args[2]) : NULL;
+    solar_os_model_transcript_v1_t *result = m_new0(solar_os_model_transcript_v1_t, 1);
+    python_check_esp(solar_os_stt_listen(stream, seconds * 1000U, &options, result));
+    return python_stt_result(result);
+}
+MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(solaros_stt_listen_obj, 1, 4, solaros_stt_listen);
+#endif
 static mp_obj_t python_inference_json(const char *json)
 {
     mp_obj_t module = mp_import_name(qstr_from_str("json"), mp_const_none, MP_OBJ_NEW_SMALL_INT(0));

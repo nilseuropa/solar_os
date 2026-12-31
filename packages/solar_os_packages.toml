@@ -84,6 +84,11 @@ label = "Built-in inference engine"
 category = "Media"
 members = ["backend_inference_espdl"]
 
+[groups.stt]
+label = "Speech recognition"
+category = "Audio"
+members = ["service_stt"]
+
 [groups.zoo]
 label = "Model zoo"
 category = "Media"
@@ -1805,6 +1810,13 @@ targets = ["esp32s3", "esp32p4", "esp32s31"]
 label = "backend.inference-espdl"
 depends = ["service_inference"]
 requires = ["esp-dl", "espdl_schema", "esp_timer"]
+capabilities = ["psram"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
+
+[packages.service_stt]
+label = "service.stt"
+depends = ["service_inference", "service_audio"]
+sources = ["services/solar_os_stt.c", "shell/solar_os_shell_stt.c"]
 capabilities = ["psram"]
 targets = ["esp32s3", "esp32p4", "esp32s31"]
 
@@ -3875,7 +3887,7 @@ depends = ["service_inference", "service_download", "service_http_client", "serv
 sources = ["apps/solar_os_zoo_app.c", "apps/solar_os_zoo.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.app_dlp]
 label = "app.dlp"

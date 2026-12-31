@@ -16,6 +16,10 @@
 #include "solar_os_native_vision_abi.h"
 #include "solar_os_native_inference_abi.h"
 #include "solar_os_memory.h"
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+#include "solar_os_stt.h"
+#include "solar_os_native_stt_abi.h"
+#endif
 
 static void *native_memory_alloc_class(size_t bytes, uint32_t memory_class, const char *tag)
 {
@@ -455,6 +459,26 @@ static int native_inference_retain(uint32_t model)
 { return native_result(solar_os_inference_retain(model)); }
 static int native_inference_release(uint32_t model)
 { return native_result(solar_os_inference_release(model)); }
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+static int native_inference_provider_info(uint32_t model, solar_os_model_provider_info_v1_t *info)
+{ return native_result(solar_os_inference_provider_info(model, info)); }
+static int native_inference_transcribe(solar_os_inference_t *client, uint32_t model,
+    const solar_os_model_transcription_v1_t *request, uint32_t timeout, solar_os_model_transcript_v1_t *result)
+{ return native_result(solar_os_inference_transcribe(client, model, request, timeout, result)); }
+static int native_stt_model(uint32_t requested, uint32_t *model, solar_os_model_provider_info_v1_t *info)
+{ return native_result(solar_os_stt_model(requested, model, info)); }
+static int native_stt_file(const char *path, const solar_os_stt_options_v1_t *options,
+    solar_os_model_transcript_v1_t *result)
+{ return native_result(solar_os_stt_file(path, options, result)); }
+static int native_stt_listen(const char *stream, uint32_t duration_ms,
+    const solar_os_stt_options_v1_t *options, solar_os_model_transcript_v1_t *result)
+{ return native_result(solar_os_stt_listen(stream, duration_ms, options, result)); }
+static const solar_os_native_stt_api_v1_t stt_api = {
+    .abi_version = SOLAR_OS_NATIVE_STT_ABI, .struct_size = sizeof(stt_api),
+    .provider_info = native_inference_provider_info, .transcribe = native_inference_transcribe,
+    .model = native_stt_model, .file = native_stt_file, .listen = native_stt_listen,
+};
+#endif
 static int native_tensor_inspect(const solar_os_raster_image_pixels_t *source,
     const solar_os_inference_tensor_t *port, const solar_os_tensor_image_options_t *options,
     solar_os_tensor_image_transform_t *transform)

@@ -2386,6 +2386,11 @@ solar_os_inference_load_bundle = ["inference.load_bundle"]
 solar_os_inference_list = ["inference.list"]
 solar_os_inference_find = ["inference.find"]
 solar_os_inference_info = ["inference.info"]
+solar_os_inference_provider_info = ["stt.provider_info"]
+solar_os_inference_transcribe = ["stt.transcribe"]
+solar_os_stt_model = ["stt.model"]
+solar_os_stt_file = ["stt.file"]
+solar_os_stt_listen = ["stt.listen"]
 solar_os_inference_run = ["inference.run"]
 solar_os_inference_run_bundle = ["inference.run_bundle"]
 solar_os_inference_reset = ["inference.reset"]
@@ -4079,44 +4084,44 @@ reason = "Private formatter for libssh2 error codes and session messages. The SS
 review = "58580d96cbf5681c3d452c0b8623aae42194b016d6ef5eab4c70539eef98544a"
 
 [internal.solar_os_inference_backend_load]
-reason = "The inference worker opens the selected model engine and binds its tensors to a private resident model. Public loads return Core model IDs."
-review = "47cfa22b6df5e54952ea4dc771620657bc92689a6b9ef25ab1803ecc20dc71ef"
+reason = "The inference worker opens the selected model engine and binds its capabilities to a private resident model. Public loads return Core model IDs."
+review = "2b3903952ebbb02b71d2c67f1752acfd5bd591164b1934bdd091469c82de80d8"
 
 [internal.solar_os_inference_backend_close]
 reason = "The resident model releases its private engine after registry admission and reference checks."
-review = "78018079a4d047115882fa608e7de8dbe54565285557f53f7ac31e4c6fef4a5e"
+review = "32dbe6b65c49c6771846a9e87cb134cf254c581ddc33dd5be2f0706ea3a926a9"
 
 [internal.solar_os_inference_backend_run]
 reason = "The inference worker invokes the selected engine after checking model identity, input layout, timeout and retention."
-review = "0809964533ad0cfcd35891ca8e1f62a6c965fb4f48cff1c22be4cf52883b1ac3"
+review = "e37ad8eee8eed128648756f51c4fb0fc31929f97b3cce6835fcbf4b4b95c129e"
 
 [internal.solar_os_inference_backend_reset]
 reason = "The inference service invokes this engine reset through the public model lifecycle and its admission rules."
-review = "631abc34882dd3907bfbdd683eb68b1aba714ebf6cde2748474b5d57d70c198e"
+review = "780b8fc0b2dd85d70b9e3454631aa49ca6d19556dfbfadb0d250610f159f0d4a"
 
 [internal.solar_os_inference_backend_set_mode]
 reason = "The inference service applies an accepted execution mode to the private model engine."
-review = "14f57f0fd3406211a19714a7471dad5eceb44dccec755beee3386d00c2a3c150"
+review = "26a366ff680180cc11b33165a8fd42dec29fdf370262b559004d0f57a60c37a5"
 
 [internal.solar_os_model_bundle_load]
 reason = "The bundle worker validates the manifest and opens its private model engine before publishing a shared inference model ID."
-review = "4241ee894b98ef2d6827b108a178c8ea96753d8e8b8b4e96ac8885c4751b3018"
+review = "dfcaf5ed9c5696beee28a947e50d4ca4816bd11771062737c3117286b1075faf"
 
 [internal.solar_os_model_bundle_run]
 reason = "The inference worker invokes this backend adapter to prepare tensor inputs and transform model results according to the manifest."
-review = "b5217f2fb22ed1365a3eb5e8c6ec2ca442efa2b773639309cc2b55ad83ea2ec5"
+review = "e168250cde194a527f5ff5ce50fcf26fc2c9c1074012e99c81beedfacfdc230d"
 
 [internal.solar_os_model_bundle_free]
 reason = "The resident model releases its private adaptation records and parsed manifest when staging fails or the model is retired."
-review = "62f40a2f20c322ccb7b2c970b1ae51ae60e6033f8931dbe6ee8cdcf50ead1577"
+review = "73da1610ed71d860f9110488e68b18e2e4e860fb193560fb316ee04a00eeab7a"
 
 [internal.solar_os_audio_register_streams]
 reason = "The built-in codec and DAC adapters publish their PCM endpoints together as part of hardware attachment. Consumers discover routes and open endpoints through the audio routes and stream tables."
-review = "6025f54b1ffd81ff356a81baac3c8c9914393dd711d8ad6489ac603bcc6aaf5b"
+review = "6254cb143904dbf4918513f1dff4e7715f276dc800c480fd90b663a5bf4f9a2a"
 
 [internal.solar_os_audio_unregister_streams]
 reason = "The built-in audio hardware adapters retire their endpoints during hardware detachment, with its claim and rollback rules. Public consumers close stream leases and use expansion lifecycle operations."
-review = "1bbdf198add918425a01b020d2d6a6545da4ee96ce1decf9dce2dad276a03628"
+review = "bb2a566735414785a4e0c13387771501f4bf14dc613ba0557322d422d5f50200"
 
 [internal.solar_os_synth_voice_note_on_from]
 reason = "The built-in Synth arpeggiator supplies its previous pitch to preserve mono portamento across the step gate."
@@ -4252,7 +4257,7 @@ review = "c81b317fee3b01e4d039e0d1a754c3990a0be6369a8d4a8f57730a1e590e1d7c"
 
 [internal.solar_os_script_media_option_valid]
 reason = "The Python and Lua built-in adapters validate dictionary keys for their stream opening options. Native clients use structured stream options."
-review = "7dca7f0fc95da1a394430b45c59e1747ebea31c8dc52eaabd8be95eda6c7d113"
+review = "91ad2d36a08189e8f17b23e557f274cf51b55afa148f89169999f38e24e5a4cf"
 
 [internal.solar_os_shell_io_with_fallback]
 reason = "The application host binds caller-owned terminal channel storage when it did not inherit a shell channel. Native code borrows the context channel through shell_io.current."
@@ -4396,19 +4401,19 @@ review = "ffa33788fd086d9d02409e9103142dbbe0952db111eb8fba50ffd68bdfca374c"
 
 [internal.solar_os_script_media_open]
 reason = "The script adapter owns its local source IDs and applies its timeout and cancellation policy around the shared stream open operation."
-review = "8437e2aa56fe703096b9518290551cdcb76cacc350c9a17e6392bfdc4eb02839"
+review = "6e3fe53fadcd932c5f08c219bd7c7e04278938a1508d33b336ec5e13381a8ea6"
 
 [internal.solar_os_script_media_read]
 reason = "The script adapter polls its own cancellation function between bounded calls to the shared stream read operation."
-review = "69e45d74e65dbef7dc2b72a22ab603ab04913d410c12e2d4c365f2f6cb6750ec"
+review = "08f415f76d8d904248b5d11e626c6ce42e98031fe8e73037676bd20ba12a7c31"
 
 [internal.solar_os_script_media_write]
 reason = "The script adapter resolves its local source ID and checks its transfer budget and cancellation before the shared stream write operation."
-review = "e68b4fe8f19a30d353eeb5ff6c2500a59f3047d77e43fb55f1f99389c40fbce4"
+review = "16fb2242eef57a13f04938e940ea0bb4c9e86a377008224f7576f9aea53d71eb"
 
 [internal.solar_os_script_media_scalar]
 reason = "The script adapter resolves its local source ID and checks its interpreter wait budget before the shared scalar read operation."
-review = "6caca565ea462ff09ec1463e3715422b48d7bd5cb5276960309f757929015602"
+review = "11feeb6d3262bab26b182f7b268403b3edc6e3d921476f79e28d83cd774385c6"
 
 [internal.solar_os_native_handle_acquire_exclusive]
 reason = "A Core ABI adapter reserves its typed state for one operation. Its public service reports busy when another operation or cleanup holds the same handle."
@@ -5181,3 +5186,19 @@ review = "41a665606b9ff488c16bc0ec507194e959eef31a830047408227e72f1069d1fb"
 [internal.solar_os_terminal_scroll_lines]
 reason = "The built-in SSH emulator shifts rows within its private scrolling margins to implement ANSI line and scroll commands."
 review = "5d4b53d200ddc7d2890bf1e58d803d8c75a6c0da7790a82dea88eef27dbd7047"
+
+[internal.solar_os_audio_wav_open_read]
+reason = "Internal host PCM reader opens a WAV at its data chunk for the transcription service. Native callers use stt.file or the file and audio services."
+review = "fa5af5949abdd582e475cf6b88848722f97a51c4de392650c30dbb650a45bfae"
+
+[internal.solar_os_inference_backend_info]
+reason = "Private provider capability snapshot, surfaced by the model manager through stt.provider_info."
+review = "4ca3e8e72ae18787f6b6e098cc697c2b08fc990676280d769440388590d9f099"
+
+[internal.solar_os_inference_backend_transcribe]
+reason = "Private provider task dispatch after model admission, capability and input checks by stt.transcribe."
+review = "4e2dfda0f98d0a2be0ad1dae9aadaf2f417dba3bc1a9791ebb338ca0b9a39746"
+
+[internal.solar_os_inference_backend_external_stack]
+reason = "Private inference worker stack policy for models using an open SD-backed source."
+review = "64a7cbc26dae82e78df2d428d4f539df79ec5f3ededf2401f357e3f59ac4b180"

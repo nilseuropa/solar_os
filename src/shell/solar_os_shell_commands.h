@@ -30,6 +30,7 @@ void solar_os_shell_cmd_usb(solar_os_context_t *ctx, int argc, char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_INFERENCE
 void solar_os_shell_cmd_model(solar_os_context_t *ctx, int argc, char **argv);
+void solar_os_shell_cmd_stt(solar_os_context_t *ctx, int argc, char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_PIPELINE
 void solar_os_shell_cmd_pipeline(solar_os_context_t *ctx, int argc, char **argv);

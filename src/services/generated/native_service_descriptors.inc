@@ -25,6 +25,7 @@
 {"vision.imlib", 1U, 0U},
 {"inference", 1U, 0U},
 {"tensor.image", 1U, 0U},
+{"stt", 1U, 0U},
 {"foreground", 1U, SOLAR_OS_NATIVE_SYSTEM_SCOPED},
 {"crypto", 1U, 0U},
 {"io.ports", 1U, 0U},

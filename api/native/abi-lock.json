@@ -330,6 +330,14 @@
     "SOLAR_OS_MESSAGING_TITLE_MAX": "64U",
     "SOLAR_OS_MESSAGING_WORKER_FORM": "UINT32_MAX",
     "SOLAR_OS_MIDI_DATA_MAX": "127U",
+    "SOLAR_OS_MODEL_CAP_EMBEDDINGS": "( 1U < < 3 )",
+    "SOLAR_OS_MODEL_CAP_TENSORS": "( 1U < < 0 )",
+    "SOLAR_OS_MODEL_CAP_TEXT_GENERATION": "( 1U < < 2 )",
+    "SOLAR_OS_MODEL_CAP_TRANSCRIPTION": "( 1U < < 1 )",
+    "SOLAR_OS_MODEL_CAP_VISION": "( 1U < < 4 )",
+    "SOLAR_OS_MODEL_PROVIDER_ABI": "1U",
+    "SOLAR_OS_MODEL_PROVIDER_API_V1_SIZE": "sizeof ( solar_os_model_provider_api_v1_t )",
+    "SOLAR_OS_MODEL_TRANSCRIPT_MAX": "4096U",
     "SOLAR_OS_MODEM_ADDRESS_MAX": "46U",
     "SOLAR_OS_MODEM_APN_MAX": "100U",
     "SOLAR_OS_MODEM_AUTH_AUTO": "3U",
@@ -1142,6 +1150,8 @@
     "SOLAR_OS_NATIVE_STREAM_SOURCE": "0U",
     "SOLAR_OS_NATIVE_STREAM_VIDEO": "4U",
     "SOLAR_OS_NATIVE_STREAM_VIDEO_JPEG": "0U",
+    "SOLAR_OS_NATIVE_STT_ABI": "1U",
+    "SOLAR_OS_NATIVE_STT_SERVICE": "\"stt\"",
     "SOLAR_OS_NATIVE_SYNTH_ABI": "1U",
     "SOLAR_OS_NATIVE_SYNTH_SERVICE": "\"audio.synth\"",
     "SOLAR_OS_NATIVE_SYSTEM_ABI": "1U",
@@ -1874,6 +1884,10 @@
     "solar_os_native_mjpeg_abi.h": [
       "solar_os_native_service_abi.h"
     ],
+    "solar_os_native_model_provider_abi.h": [
+      "solar_os_inference_types_v1.h",
+      "solar_os_native_service_abi.h"
+    ],
     "solar_os_native_modem_abi.h": [
       "solar_os_native_service_abi.h"
     ],
@@ -2044,6 +2058,9 @@
     ],
     "solar_os_native_stream_provider_abi.h": [
       "solar_os_native_stream_abi.h"
+    ],
+    "solar_os_native_stt_abi.h": [
+      "solar_os_native_model_provider_abi.h"
     ],
     "solar_os_native_synth_abi.h": [
       "solar_os_native_service_abi.h",
@@ -3197,6 +3214,12 @@
       "scoped": false,
       "type": "solar_os_native_stream_provider_api_v1_t"
     },
+    "stt": {
+      "abi": 1,
+      "name": "stt",
+      "scoped": false,
+      "type": "solar_os_native_stt_api_v1_t"
+    },
     "synth": {
       "abi": 1,
       "name": "audio.synth",
@@ -4234,6 +4257,31 @@
     },
     "solar_os_midi_status_t": {
       "declaration": "struct { bool running ; char bus_name [ 16 ] ; uint32_t rx_bytes , rx_messages , tx_bytes , tx_messages ; uint32_t parser_unsupported , subscriber_drops , tx_drops ; int32_t last_error ; } solar_os_midi_status_t"
+    },
+    "solar_os_model_provider_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "int ( * load_owned_buffer ) ( void * , uint8_t * , size_t , solar_os_inference_cancel_fn , void * , void * * , solar_os_model_provider_info_v1_t * )",
+        "int ( * close ) ( void * )",
+        "int ( * reset ) ( void * )",
+        "int ( * set_mode ) ( void * , solar_os_inference_mode_t )",
+        "int ( * transcribe ) ( void * , const solar_os_model_transcription_v1_t * , solar_os_inference_cancel_fn , void * , solar_os_model_transcript_v1_t * )"
+      ]
+    },
+    "solar_os_model_provider_info_v1_t": {
+      "declaration": "struct { char provider [ 32 ] , version [ 32 ] , family [ 32 ] ; uint32_t capabilities ; uint32_t audio_sample_rate , max_audio_samples ; size_t internal_bytes , external_bytes ; } solar_os_model_provider_info_v1_t"
+    },
+    "solar_os_model_provider_source_api_v1_t": {
+      "declaration": "struct { solar_os_model_provider_api_v1_t base ; int ( * load_source ) ( const solar_os_model_source_v1_t * , solar_os_inference_cancel_fn , void * , void * * , solar_os_model_provider_info_v1_t * ) ; } solar_os_model_provider_source_api_v1_t"
+    },
+    "solar_os_model_source_v1_t": {
+      "declaration": "struct { void * context ; size_t bytes ; int ( * read_at ) ( void * , size_t , void * , size_t ) ; } solar_os_model_source_v1_t"
+    },
+    "solar_os_model_transcript_v1_t": {
+      "declaration": "struct { char text [ SOLAR_OS_MODEL_TRANSCRIPT_MAX ] ; char language [ 16 ] ; uint32_t token_count ; uint64_t inference_us ; } solar_os_model_transcript_v1_t"
+    },
+    "solar_os_model_transcription_v1_t": {
+      "declaration": "struct { const int16_t * samples ; size_t count ; uint32_t sample_rate ; const char * language ; } solar_os_model_transcription_v1_t"
     },
     "solar_os_modem_auth_t": {
       "declaration": "uint32_t solar_os_modem_auth_t"
@@ -8135,6 +8183,16 @@
     "solar_os_native_stream_sample_v1_t": {
       "declaration": "struct { float value ; uint64_t uptime_ms ; } solar_os_native_stream_sample_v1_t"
     },
+    "solar_os_native_stt_api_v1_t": {
+      "table": [
+        "uint32_t abi_version , struct_size",
+        "int ( * provider_info ) ( uint32_t , solar_os_model_provider_info_v1_t * )",
+        "int ( * transcribe ) ( solar_os_inference_t * , uint32_t , const solar_os_model_transcription_v1_t * , uint32_t , solar_os_model_transcript_v1_t * )",
+        "int ( * model ) ( uint32_t , uint32_t * , solar_os_model_provider_info_v1_t * )",
+        "int ( * file ) ( const char * , const solar_os_stt_options_v1_t * , solar_os_model_transcript_v1_t * )",
+        "int ( * listen ) ( const char * , uint32_t , const solar_os_stt_options_v1_t * , solar_os_model_transcript_v1_t * )"
+      ]
+    },
     "solar_os_native_synth_api_v1_t": {
       "table": [
         "uint32_t abi_version , struct_size",
@@ -8923,6 +8981,9 @@
     },
     "solar_os_storage_browser_filter_t": {
       "declaration": "bool ( * solar_os_storage_browser_filter_t ) ( const char * , void * )"
+    },
+    "solar_os_stt_options_v1_t": {
+      "declaration": "struct { uint32_t model ; const char * language ; solar_os_inference_cancel_fn cancel ; void * user ; } solar_os_stt_options_v1_t"
     },
     "solar_os_synth_filter_config_t": {
       "declaration": "struct { uint32_t cutoff_hz ; uint8_t resonance_percent ; uint8_t envelope_amount_percent ; uint32_t attack_ms ; uint32_t decay_ms ; uint8_t sustain_percent ; uint32_t release_ms ; } solar_os_synth_filter_config_t"

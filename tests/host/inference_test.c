@@ -11,7 +11,8 @@
 #include "solar_os_task.h"
 
 static atomic_int allocations, failures = -1, workers, backend_wait, backend_entered;
-static bool deny_worker;
+static bool deny_worker, sd_transcription;
+static unsigned external_creates, external_deletes;
 void *solar_os_memory_alloc(size_t size, solar_os_memory_class_t kind, const char *tag)
 {
     (void)tag; assert(kind == SOLAR_OS_MEMORY_EXTERNAL_REQUIRED);
@@ -47,7 +48,7 @@ BaseType_t solar_os_task_create_pinned_internal(TaskFunction_t run, const char *
     BaseType_t core, solar_os_task_role_t role)
 {
     (void)name; (void)priority; (void)core; (void)role;
-    assert(stack == 12U * 1024U);
+    assert(stack == 12U * 1024U || stack == 48U * 1024U);
     if (deny_worker) return 0;
     struct test_task *t = malloc(sizeof(*t)); assert(t);
     t->run = run; t->user = user; *handle = t; atomic_fetch_add(&workers, 1);
@@ -56,6 +57,19 @@ BaseType_t solar_os_task_create_pinned_internal(TaskFunction_t run, const char *
 void solar_os_task_delete_internal(TaskHandle_t t)
 {
     assert(!pthread_join(t->thread, NULL)); free(t); atomic_fetch_sub(&workers, 1);
+}
+BaseType_t solar_os_task_create_pinned_external(TaskFunction_t run, const char *name,
+    uint32_t stack, void *user, UBaseType_t priority, TaskHandle_t *handle,
+    BaseType_t core, solar_os_task_role_t role)
+{
+    assert(stack == 48U * 1024U);
+    ++external_creates;
+    return solar_os_task_create_pinned_internal(run, name, stack, user, priority, handle, core, role);
+}
+void solar_os_task_delete_external(TaskHandle_t t)
+{
+    ++external_deletes;
+    solar_os_task_delete_internal(t);
 }
 /* Deliberately provide no solar_os_task_wait_done implementation: inference's
  * owner-deleted worker must not use the self-delete helper and its reap delay. */
@@ -108,6 +122,29 @@ esp_err_t solar_os_inference_backend_set_mode(solar_os_inference_backend_t *b, s
     return ESP_OK;
 }
 void solar_os_inference_backend_close(solar_os_inference_backend_t *b) { solar_os_memory_free(b); }
+bool solar_os_inference_backend_external_stack(const solar_os_inference_backend_t *b)
+{ return b && sd_transcription; }
+esp_err_t solar_os_inference_backend_info(solar_os_inference_backend_t *b,
+    solar_os_model_provider_info_v1_t *info)
+{
+    assert(b);
+    if (sd_transcription) {
+        *info = (solar_os_model_provider_info_v1_t){.provider = "cactus", .family = "whistle",
+            .capabilities = SOLAR_OS_MODEL_CAP_TRANSCRIPTION, .audio_sample_rate = 16000, .max_audio_samples = 128000};
+        return ESP_OK;
+    }
+    *info = (solar_os_model_provider_info_v1_t){.provider = "espdl", .family = "espdl",
+        .capabilities = SOLAR_OS_MODEL_CAP_TENSORS};
+    return ESP_OK;
+}
+esp_err_t solar_os_inference_backend_transcribe(solar_os_inference_backend_t *b,
+    const solar_os_model_transcription_v1_t *request, solar_os_inference_cancel_fn cancel,
+    void *user, solar_os_model_transcript_v1_t *result)
+{
+    (void)b; (void)request; (void)cancel; (void)user; (void)result;
+    if (sd_transcription) return ESP_OK;
+    return ESP_ERR_NOT_SUPPORTED;
+}
 #ifndef INFERENCE_NATIVE_BUNDLE_TEST
 void solar_os_model_bundle_free(solar_os_model_bundle_t *bundle) { assert(!bundle); }
 esp_err_t solar_os_model_bundle_load(const char *path, solar_os_inference_cancel_fn cancel,
@@ -148,6 +185,14 @@ int main(void)
     deny_worker = false;
     assert(solar_os_inference_load(s, "/missing", 1000, &id) == ESP_ERR_NOT_FOUND);
     assert(solar_os_inference_load(s, "/model.espdl", 1000, &id) == ESP_OK);
+    sd_transcription = true;
+    int16_t pcm[160] = {0};
+    const solar_os_model_transcription_v1_t request = {pcm, 160, 16000, "en"};
+    solar_os_model_transcript_v1_t transcript;
+    assert(solar_os_inference_transcribe(s, id, &request,
+        SOLAR_OS_INFERENCE_TRANSCRIPTION_TIMEOUT_MAX_MS, &transcript) == ESP_OK);
+    assert(external_creates == 1 && external_deletes == 1 && !workers);
+    sd_transcription = false;
     baseline = allocations;
     const solar_os_inference_model_info_t *info;
     assert(solar_os_inference_info(other, id, &info) == ESP_OK);

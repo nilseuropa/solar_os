@@ -12,6 +12,8 @@ class InferenceProviderTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             model=Path(tmp)/'model.espdl'
             model.write_bytes(bytes(16))
+            cactus=Path(tmp)/'model.cact'
+            cactus.write_bytes(bytes(16))
             for builtin in (0,1):
                 binary=Path(tmp)/f'provider-{builtin}'
                 subprocess.run(['cc', *host_sanitizer_flags(),'-std=c11','-Wall','-Wextra','-Werror',
@@ -23,4 +25,4 @@ class InferenceProviderTest(unittest.TestCase):
                     str(ROOT/'tests/host/inference_provider_test.c'),
                     str(ROOT/'src/services/solar_os_inference_backend.c'),
                     '-o',str(binary)],check=True)
-                subprocess.run([str(binary),str(model)],check=True)
+                subprocess.run([str(binary),str(model),str(cactus)],check=True)
