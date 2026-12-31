@@ -22,6 +22,9 @@
 #if SOLAR_OS_PACKAGE_SERVICE_INFERENCE
 #include "solar_os_inference.h"
 #endif
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+#include "solar_os_module_packages.h"
+#endif
 #include "solar_os_json.h"
 #include "solar_os_memory.h"
 #include "solar_os_zip.h"
@@ -476,6 +479,22 @@ bool solar_os_zoo_get(const solar_os_zoo_t *z, size_t index, solar_os_zoo_model_
     number(get(a, "bytes"), ZOO_FILE_MAX, &model->archive_bytes); number(get(a, "unpacked_bytes"), ZOO_FILE_MAX, &model->unpacked_bytes);
     model->compatible = eq(get(r, "backend"), "espdl") && eq(get(r, "version"), SOLAR_OS_INFERENCE_BACKEND_VERSION) && eq(get(r, "target"), CONFIG_IDF_TARGET);
     model->downloadable = model->compatible;
+    bool cactus = false, cactus_installed = false;
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+    uint32_t abi;
+    const cJSON *capabilities = get(r, "capabilities");
+    cactus = eq(get(r, "backend"), "cactus") && !strcmp(CONFIG_IDF_TARGET, "esp32p4") &&
+        eq(get(r, "target"), CONFIG_IDF_TARGET) && plain_string(get(r, "family"), 31) &&
+        number(get(r, "abi"), SOLAR_OS_MODEL_PROVIDER_ABI, &abi) && abi == SOLAR_OS_MODEL_PROVIDER_ABI &&
+        cJSON_IsArray(capabilities) && cJSON_GetArraySize(capabilities) == 1 &&
+        eq(cJSON_GetArrayItem(capabilities, 0), "transcription") && eq(get(get(e, "result"), "type"), "transcription");
+    if (cactus) {
+        char path[SOLAR_OS_STORAGE_PATH_MAX];
+        cactus_installed = solar_os_module_package_path(SOLAR_OS_MODULE_TYPE_LIBRARY, "cactus", path, sizeof(path)) == ESP_OK && path_type(path, false);
+        model->compatible = cactus_installed;
+        model->downloadable = true;
+    }
+#endif
 #if SOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538 && SOLAR_OS_PACKAGE_SERVICE_PIPELINE
     if (eq(get(r, "backend"), "himax") && eq(get(r, "version"), "sscma-v0") && eq(get(r, "target"), "hx6538"))
         model->downloadable = true;
@@ -489,6 +508,9 @@ bool solar_os_zoo_get(const solar_os_zoo_t *z, size_t index, solar_os_zoo_model_
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_IMAGE
         available |= eq(package, "service_image");
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+        available |= eq(package, "service_stt");
 #endif
 #if SOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538
         available |= eq(package, "driver_himax_hx6538");
@@ -504,6 +526,7 @@ bool solar_os_zoo_get(const solar_os_zoo_t *z, size_t index, solar_os_zoo_model_
     model->memory_known = number(get(requirements, "min_free_internal_bytes"), UINT32_MAX, &model->min_internal_bytes) &&
         number(get(requirements, "min_free_psram_bytes"), UINT32_MAX, &model->min_psram_bytes);
     if (model->compatible) strlcpy(model->reason, model->memory_known ? "memory requirements declared" : "memory requirements unmeasured", sizeof(model->reason));
+    else if (model->downloadable && cactus && !cactus_installed) strlcpy(model->reason, "Install provider with pkg install cactus", sizeof(model->reason));
     else if (model->downloadable) strlcpy(model->reason, "requires explicit accelerator slot upload", sizeof(model->reason));
     if (strlen(z->root) + strlen(model->id) + strlen(model->version) + 26 >= SOLAR_OS_STORAGE_PATH_MAX) {
         model->compatible = model->downloadable = false; strlcpy(model->reason, "installation path exceeds device limit", sizeof(model->reason));
@@ -588,6 +611,8 @@ static esp_err_t install(solar_os_zoo_t *z, size_t i, const volatile bool *cance
         !hash(get(model_file, "sha256")) || !cJSON_IsObject(assets) ||
         !add_member(members, "bundle.json") || !add_member(members, "zoo.json") ||
         !add_member(members, str(get(model_file, "file"))))) error = ESP_ERR_INVALID_RESPONSE;
+    if (!error && eq(get(get(bundle, "runtime"), "backend"), "cactus") &&
+        !cJSON_Compare(model_file, get(e, "model"), true)) error = ESP_ERR_INVALID_RESPONSE;
     const cJSON *asset;
     if (!error) cJSON_ArrayForEach(asset, assets)
         if (!hash(asset) || !add_member(members, asset->string)) { error = ESP_ERR_INVALID_ARG; break; }

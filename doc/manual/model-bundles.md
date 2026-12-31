@@ -2,8 +2,8 @@
 id = "model-bundles"
 title = "Model bundles and pipelines"
 section = "api"
-summary = "Checked model manifests, reusable adapters, and resident file or stream inference"
-keywords = "espdl model bundle manifest preprocessing classifier detector pipeline rtsp tensor"
+summary = "Checked model manifests, task providers, reusable adapters, and resident file or stream inference"
+keywords = "espdl cactus whistle stt model bundle manifest preprocessing classifier detector pipeline rtsp tensor"
 packages_any = ["service_inference"]
 agent_reference_sections = true
 +++
@@ -22,8 +22,9 @@ Python, and Lua.
 
 ## Quick reference
 
-- Bundles contain `bundle.json`, one `.espdl` file, and declared assets.
-- Contract: `schemas/solaros-model-bundle.schema.json`, version one.
+- Bundles contain `bundle.json`, one model file, and declared assets.
+- Tensor contract: `schemas/solaros-model-bundle.schema.json`, version one.
+- Provider task contract: `schemas/solaros-provider-model-bundle.schema.json`, version three.
 - Native Python/Lua API: `solaros.inference.load_bundle` and `run_bundle`.
 - Python client helper: `examples/python/model_bundle.py`. Copy it alongside
   your calling script; it is not a built-in module.
@@ -32,6 +33,21 @@ Python, and Lua.
 - Models belong to the OS and stay resident until explicit unload or reboot.
 
 ## Contract and validation
+
+For Whistle and future resident task providers, version-three manifests describe
+the required backend, provider ABI, model family, execution target and task
+capabilities. The model record also declares its format, exact byte count and
+SHA-256. SolarOS checks the model and declared assets before accepting the
+loaded provider's identity and audio contract. Transcription bundles expose
+mono signed 16-bit PCM, a sample rate and maximum sample count, and UTF-8
+transcript and language results.
+
+Install the `cactus` library and a Whistle bundle on ESP32-P4. Load the displayed
+`bundle.json` with `model bundle` and use the resident handle with `stt` or
+`solaros.stt`. The tensor `run_bundle` API is for tensor bundles. See
+[Local speech recognition](inference.md#local-speech-recognition).
+
+### Tensor bundles (version one)
 
 Required fields are `schema=1`, `id`, `version`, `runtime`, `model`, `inputs`,
 `outputs`, and `result`. Optional fields are `assets` and `license`. Unknown

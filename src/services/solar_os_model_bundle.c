@@ -15,7 +15,7 @@
 
 #define MANIFEST_MAX 65536U
 #define BUNDLE_PATH_MAX 256U
-typedef enum { RESULT_RAW, RESULT_CLASSIFICATION, RESULT_PICO } result_kind_t;
+typedef enum { RESULT_RAW, RESULT_CLASSIFICATION, RESULT_PICO, RESULT_TASK } result_kind_t;
 typedef struct { uint32_t score, bbox, stride, bins; } pico_stage_t;
 struct solar_os_model_bundle {
     solar_os_tensor_image_options_t images[SOLAR_OS_INFERENCE_PORTS_MAX];
@@ -325,6 +325,45 @@ void solar_os_model_bundle_free(solar_os_model_bundle_t *b)
     for (unsigned i = 0; i < b->label_count; ++i) solar_os_memory_free(b->labels[i]);
     solar_os_memory_free(b->labels); solar_os_memory_free(b);
 }
+static bool provider_task_contract(const cJSON *root)
+{
+    const cJSON *runtime = field(root, "runtime"), *definition = field(root, "model");
+    const cJSON *capabilities = field(runtime, "capabilities");
+    const cJSON *inputs = field(root, "inputs"), *audio = field(inputs, "audio");
+    const cJSON *outputs = field(root, "outputs"), *result = field(root, "result");
+    const cJSON *transcript = field(outputs, "text"), *language = field(outputs, "language");
+    char name[32]; uint32_t value;
+    return fields(runtime, "|backend||version||target||family||abi||capabilities|", "|backend||version||target||family||abi||capabilities|") &&
+        identity(field(runtime, "backend"), name, sizeof(name)) && identity(field(runtime, "version"), name, sizeof(name)) &&
+        identity(field(runtime, "family"), name, sizeof(name)) && equal(field(runtime, "target"), CONFIG_IDF_TARGET) &&
+        integer(field(runtime, "abi"), SOLAR_OS_MODEL_PROVIDER_ABI, SOLAR_OS_MODEL_PROVIDER_ABI, &value) &&
+        cJSON_IsArray(capabilities) && cJSON_GetArraySize(capabilities) == 1 && equal(cJSON_GetArrayItem(capabilities, 0), "transcription") &&
+        fields(definition, "|file||format||sha256||bytes|", "|file||format||sha256||bytes|") &&
+        equal(field(definition, "format"), "cact") && equal(field(runtime, "backend"), "cactus") &&
+        integer(field(definition, "bytes"), 16, 64U * 1024U * 1024U, &value) &&
+        fields(inputs, "|audio|", "|audio|") && fields(audio, "|type||sample_rate||channels||max_samples|", "|type||sample_rate||channels||max_samples|") &&
+        equal(field(audio, "type"), "pcm-s16le") && integer(field(audio, "channels"), 1, 1, &value) &&
+        integer(field(audio, "sample_rate"), 1, 192000, &value) && integer(field(audio, "max_samples"), 1, 4194304, &value) &&
+        fields(outputs, "|text||language|", "|text||language|") && fields(transcript, "|type|", "|type|") &&
+        fields(language, "|type|", "|type|") && equal(field(transcript, "type"), "utf8") && equal(field(language, "type"), "utf8") &&
+        fields(result, "|type|", "|type|") && equal(field(result, "type"), "transcription");
+}
+static esp_err_t verify_provider_task(const cJSON *root, solar_os_inference_backend_t *backend,
+    const solar_os_inference_model_info_t *info)
+{
+    solar_os_model_provider_info_v1_t provider;
+    esp_err_t error = solar_os_inference_backend_info(backend, &provider);
+    if (error) return error;
+    const cJSON *runtime = field(root, "runtime"), *audio = field(field(root, "inputs"), "audio");
+    if (!equal(field(runtime, "backend"), provider.provider) || !equal(field(runtime, "version"), provider.version) ||
+        !equal(field(runtime, "family"), provider.family) || !(provider.capabilities & SOLAR_OS_MODEL_CAP_TRANSCRIPTION) ||
+        info->input_count || info->output_count ||
+        field(audio, "sample_rate")->valuedouble != provider.audio_sample_rate ||
+        field(audio, "max_samples")->valuedouble != provider.max_audio_samples ||
+        field(field(root, "model"), "bytes")->valuedouble != info->model_bytes)
+        return ESP_ERR_INVALID_RESPONSE;
+    return ESP_OK;
+}
 esp_err_t solar_os_model_bundle_load(const char *manifest, solar_os_inference_cancel_fn cancel,
     void *user, solar_os_model_bundle_t **out, solar_os_inference_backend_t **backend,
     solar_os_inference_model_info_t *info)
@@ -335,10 +374,14 @@ esp_err_t solar_os_model_bundle_load(const char *manifest, solar_os_inference_ca
     char model[BUNDLE_PATH_MAX]; uint32_t schema;
     error = ESP_ERR_INVALID_ARG;
     if (!fields(root, "|schema||id||version||runtime||model||inputs||outputs||result||assets||license|", "|schema||id||version||runtime||model||inputs||outputs||result|") ||
-        !integer(field(root, "schema"), 1, 1, &schema) || !identity(field(root, "id"), info->bundle_id, sizeof(info->bundle_id)) ||
+        !integer(field(root, "schema"), 1, 3, &schema) || schema == 2 || !identity(field(root, "id"), info->bundle_id, sizeof(info->bundle_id)) ||
         !identity(field(root, "version"), info->bundle_version, sizeof(info->bundle_version))) goto done;
     const cJSON *runtime = field(root, "runtime"), *definition = field(root, "model"), *assets = field(root, "assets");
-    if (!fields(runtime, "|backend||version||target|", "|backend||version||target|") || !equal(field(runtime, "backend"), "espdl") ||
+    if (schema == 3) {
+        if (!provider_task_contract(root) || !path_join(manifest, field(definition, "file"), model)) goto done;
+        const char *extension = strrchr(model, '.');
+        if (!extension || strcmp(extension, ".cact") || !assets || !field(root, "license")) goto done;
+    } else if (!fields(runtime, "|backend||version||target|", "|backend||version||target|") || !equal(field(runtime, "backend"), "espdl") ||
         !equal(field(runtime, "version"), SOLAR_OS_INFERENCE_BACKEND_VERSION) || !equal(field(runtime, "target"), CONFIG_IDF_TARGET) ||
         !fields(definition, "|file||sha256|", "|file||sha256|") || !path_join(manifest, field(definition, "file"), model)) goto done;
     if (assets && (!cJSON_IsObject(assets) || cJSON_GetArraySize(assets) > 32)) goto done;
@@ -356,6 +399,13 @@ esp_err_t solar_os_model_bundle_load(const char *manifest, solar_os_inference_ca
     }
     b = allocate(sizeof(*b)); error = ESP_ERR_NO_MEM; if (!b) goto done;
     error = solar_os_inference_backend_load(model, cancel, user, backend, info); if (error) goto done;
+    if (schema == 3) {
+        error = verify_provider_task(root, *backend, info); if (error) goto done;
+        b->result = RESULT_TASK;
+        if (cancel(user)) { error = ESP_ERR_TIMEOUT; goto done; }
+        info->bundle = true; *out = b; b = NULL;
+        goto done;
+    }
     /* Backend fills port metadata without overwriting bundle identity fields. */
     for (unsigned side = 0; side < 2; ++side) {
         const cJSON *ports = field(root, side ? "outputs" : "inputs");
@@ -532,6 +582,7 @@ esp_err_t solar_os_model_bundle_run(const solar_os_model_bundle_t *b,
     void *user, solar_os_inference_result_t *r)
 {
     if (!b || count != info->input_count) return ESP_ERR_INVALID_ARG;
+    if (b->result == RESULT_TASK) return ESP_ERR_NOT_SUPPORTED;
     solar_os_inference_input_t *inputs = allocate(count * sizeof(*inputs));
     solar_os_tensor_image_transform_t *transforms = allocate(count * sizeof(*transforms));
     void *buffers[SOLAR_OS_INFERENCE_PORTS_MAX] = {0}; bool used[SOLAR_OS_INFERENCE_PORTS_MAX] = {0};

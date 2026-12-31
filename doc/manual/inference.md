@@ -166,9 +166,15 @@ checks every reference first, so a retained model prevents any partial unload.
 ## Local speech recognition
 
 Enable the `stt` group (`service.stt`) and install the `cactus` resident library
-on ESP32-P4. The provider supports the full and four-encoder-layer Whistle
+on ESP32-P4. The provider supports the full and four-decoder-layer Whistle
 exports described in the [Cactus provider repository](https://github.com/vulcanlogic/solaros-cactus).
 Put the model on a mounted storage volume and load it using the model manager.
+
+The Zoo offers `whistle-d4-p4` and `whistle-full-p4` provider bundles. Use
+`zoo install whistle-d4-p4 1.0.0` and `model bundle` with the installed manifest
+path. Install the Cactus library with `pkg install cactus`. The Zoo's staged ZIP
+installation needs enough free storage for both the downloaded and unpacked
+bundle. Use SD storage for these releases.
 
 ```text
 model load /sdcard/whistle-d4.cact

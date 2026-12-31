@@ -249,6 +249,29 @@ class ZooInstallTest(unittest.TestCase):
         self.assertFalse(result["compatible"])
         self.assertEqual(result["target"], "hx6538")
 
+    def test_cactus_download_and_provider_dependency(self):
+        self.bundle.update(schema=3,
+            runtime={"backend":"cactus","version":"1.0.0","target":"esp32p4","family":"whistle",
+                     "abi":1,"capabilities":["transcription"]},
+            inputs={"audio":{"type":"pcm-s16le","sample_rate":16000,"channels":1,"max_samples":128000}},
+            outputs={"text":{"type":"utf8"},"language":{"type":"utf8"}}, result={"type":"transcription"})
+        self.bundle["model"].update(file="whistle.cact",format="cact",bytes=len(self.data))
+        self.publish(mutate_catalog=lambda c: (c.update(schema=2), c["models"][0].update(
+            packages=["service_inference", "service_stt"], model=self.bundle["model"])))
+        p4=HOST.with_name("zoo_test_p4")
+        mismatch=self.run_native(host=HOST.with_name("zoo_test_s31"))
+        self.assertFalse(mismatch["downloadable"])
+        result=self.run_native(host=p4)
+        self.assertEqual(result["error"],0)
+        self.assertTrue(result["installed"] and result["downloadable"])
+        self.assertFalse(result["compatible"])
+        installed=self.storage / "modules/libraries/cactus.elf"
+        installed.parent.mkdir(parents=True)
+        installed.write_bytes(b"library fixture")
+        result=self.run_native(host=p4)
+        self.assertTrue(result["compatible"])
+        self.assertEqual((self.installation / "whistle.cact").read_bytes(), self.data)
+
     def test_catalog_backup_is_recovered_after_interrupted_swap(self):
         self.publish()
         self.assertEqual(self.run_native("refresh-only")["error"], 0)

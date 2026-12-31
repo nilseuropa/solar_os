@@ -18,12 +18,24 @@
 #include "solar_os_json.h"
 #include "solar_os_memory.h"
 #include "solar_os_work.h"
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+#include "solar_os_module_packages.h"
+#endif
 #include "freertos/task.h"
 
 static const char *mount_root, *server, *mode;
 static char custom_source[320];
 static volatile bool cancel;
 static size_t allocations;
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+esp_err_t solar_os_module_package_path(solar_os_module_type_t type, const char *id,
+    char *path, size_t capacity)
+{
+    assert(type == SOLAR_OS_MODULE_TYPE_LIBRARY);
+    int n = snprintf(path, capacity, "%s/modules/libraries/%s.elf", mount_root, id);
+    return n < 0 || (size_t)n >= capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
+}
+#endif
 esp_err_t solar_os_inference_find(const char *path, uint32_t *handle)
 { (void)path; (void)handle; return !strcmp(mode, "remove-loaded") ? ESP_OK : ESP_ERR_NOT_FOUND; }
 void *solar_os_memory_alloc(size_t n, solar_os_memory_class_t c, const char *tag)

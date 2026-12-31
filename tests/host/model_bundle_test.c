@@ -3,10 +3,12 @@
 #define main ownership_suite
 #define solar_os_inference_backend_load base_load
 #define solar_os_inference_backend_run base_run
+#define solar_os_inference_backend_info base_info
 #include "inference_test.c"
 #undef main
 #undef solar_os_inference_backend_load
 #undef solar_os_inference_backend_run
+#undef solar_os_inference_backend_info
 #include "solar_os_crypto.h"
 #include "solar_os_json.h"
 #include "cJSON.h"
@@ -48,6 +50,14 @@ void solar_os_json_free(solar_os_json_doc_t *doc)
 const solar_os_json_value_t *solar_os_json_root(const solar_os_json_doc_t *doc) { return doc->root; }
 
 static int profile;
+esp_err_t solar_os_inference_backend_info(solar_os_inference_backend_t *b, solar_os_model_provider_info_v1_t *info)
+{
+    if (profile != 3) return base_info(b, info);
+    assert(b);
+    *info = (solar_os_model_provider_info_v1_t){.provider="cactus", .version="1.0.0", .family="whistle",
+        .capabilities=SOLAR_OS_MODEL_CAP_TRANSCRIPTION, .audio_sample_rate=16000, .max_audio_samples=128000};
+    return ESP_OK;
+}
 esp_err_t solar_os_inference_backend_load(const char *path, solar_os_inference_cancel_fn cancel,
     void *user, solar_os_inference_backend_t **out, solar_os_inference_model_info_t *info)
 {
@@ -55,6 +65,7 @@ esp_err_t solar_os_inference_backend_load(const char *path, solar_os_inference_c
     (void)path;
     *out = solar_os_memory_calloc(1, sizeof(**out), SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "test.backend");
     if (!*out) return ESP_ERR_NO_MEM;
+    if (profile == 3) { info->model_bytes=16; return ESP_OK; }
     info->input_count = 1; info->output_count = profile == 1 ? 1 : 2;
     esp_err_t error = tensor(&info->inputs[0], "pixels"); if (error) return error;
     info->inputs[0].rank = 4; info->inputs[0].shape[0] = 1; info->inputs[0].shape[1] = 2;
@@ -240,7 +251,26 @@ int main(void)
         if (!error) solar_os_inference_result_free(r);
         assert(allocations == baseline && !workers);
     }
-    assert(solar_os_inference_close_all(client) == ESP_OK); solar_os_inference_destroy(client);
+    assert(solar_os_inference_close_all(client) == ESP_OK);
+    profile=3; char speech[256], speech_sha[65]; snprintf(speech,sizeof(speech),"%s/model.cact",directory);
+    write_file(speech,"test-model-cact!"); digest("test-model-cact!",speech_sha);
+    const char *provider_format="{\"schema\":3,\"id\":\"speech\",\"version\":\"1\","
+        "\"runtime\":{\"backend\":\"cactus\",\"version\":\"1.0.0\",\"target\":\"esp32s3\",\"family\":\"%s\",\"abi\":1,\"capabilities\":[\"transcription\"]},"
+        "\"model\":{\"file\":\"model.cact\",\"format\":\"cact\",\"bytes\":16,\"sha256\":\"%s\"},"
+        "\"assets\":{\"labels.txt\":\"%s\"},\"license\":{\"id\":\"Apache-2.0\",\"file\":\"labels.txt\"},"
+        "\"inputs\":{\"audio\":{\"type\":\"pcm-s16le\",\"channels\":1,\"sample_rate\":16000,\"max_samples\":128000}},"
+        "\"outputs\":{\"text\":{\"type\":\"utf8\"},\"language\":{\"type\":\"utf8\"}},\"result\":{\"type\":\"transcription\"}}";
+    baseline=allocations;
+    snprintf(source,sizeof(source),provider_format,"wrong",speech_sha,labels_sha);write_file(manifest,source);
+    assert(solar_os_inference_load_bundle(client,manifest,1000,&handle)==ESP_ERR_INVALID_RESPONSE);
+    assert(allocations==baseline && !workers);
+    snprintf(source,sizeof(source),provider_format,"whistle",speech_sha,labels_sha);write_file(manifest,source);
+    assert(solar_os_inference_load_bundle(client,manifest,1000,&handle)==ESP_OK);
+    const solar_os_inference_model_info_t *info;
+    assert(solar_os_inference_info(client,handle,&info)==ESP_OK && info->bundle && !info->input_count);
+    assert(solar_os_inference_run_bundle(client,handle,&input,0,1000,&r)==ESP_ERR_NOT_SUPPORTED);
+    assert(solar_os_inference_close(client,handle)==ESP_OK);
+    unlink(speech);solar_os_inference_destroy(client);
     assert(!allocations && !workers);
     unlink(model); unlink(manifest); unlink(labels); assert(!rmdir(directory));
     puts("native bundle hashes, contracts, OOM rollback, image preparation, raw/classification/PICO results passed");
