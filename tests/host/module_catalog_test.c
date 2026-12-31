@@ -83,7 +83,7 @@ int main(int argc, char **argv)
         if (count) {
             const solar_os_module_package_t *package = &catalog->packages[count - 1];
             char release[SOLAR_OS_MODULE_PACKAGE_URL_MAX];
-            assert(module_join_url(source.url, catalog->host_version, release, sizeof(release)) == ESP_OK);
+            assert(module_release_url(source.url, catalog->host_version, release, sizeof(release)) == ESP_OK);
             assert(!strncmp(package->artifact_url, release, strlen(release)));
             assert(!strcmp(package->version, "1.0.0"));
         }

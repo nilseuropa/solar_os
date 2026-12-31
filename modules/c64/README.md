@@ -1,6 +1,6 @@
 # Commodore 64 foreground app
 
-PAL C64 emulator for SolarOS on ESP32-S3, using the CPU6502, VIC-II, CIA
+PAL C64 emulator for SolarOS, using the CPU6502, VIC-II, CIA
 and SID cores from [retroelec/T-HMI-C64](https://github.com/retroelec/T-HMI-C64).
 The module includes the standard BASIC, KERNAL and character ROMs, so `c64`
 boots directly to BASIC without external ROM files. `--roms DIRECTORY`
@@ -11,7 +11,8 @@ program loading, controls and compatibility.
 
 ## Build
 
-Build with ESP-IDF 6.1 for ESP32-S3:
+Build with ESP-IDF 6.1 for ESP32-S3, ESP32-P4 or ESP32-S31. Select the
+MCU with `idf.py set-target`; the example uses ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3

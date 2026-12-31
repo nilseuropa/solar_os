@@ -70,6 +70,8 @@ The standard `full` flavor leaves Git and TinyCC on the module catalog
 to make more firmware flash available. The compiler automatically installs
 its matching `tinycc` library. Custom flavors can include either tool in
 firmware with `git = true` or `cc = true` under `[groups]`.
+For `cc = true`, check out [solaros-tinycc](https://github.com/vulcanlogic/solaros-tinycc)
+beside the firmware repository, or set `SOLAROS_TINYCC_DIR` to its location.
 Built-in tools take precedence over their downloaded copies.
 
 Python and Lua remain included in `full` on eligible boards with PSRAM.
@@ -170,7 +172,8 @@ native modules. Native-module installation is unavailable on classic ESP32;
 Python and Playground remain available on its PSRAM boards. Builds that
 include the inference service can use the downloadable `espdl` library.
 Custom profiles can select `inference_backend` to include the ESP-DL engine
-in firmware.
+in firmware when the [solaros-espdl checkout](https://github.com/vulcanlogic/solaros-espdl)
+is available. Set `SOLAROS_ESPDL_DIR` if it is outside the sibling layout.
 
 ## Application requirements
 

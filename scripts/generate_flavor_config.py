@@ -709,6 +709,8 @@ def main() -> int:
                 "board-required package(s) unavailable after capability pruning: "
                 + ", ".join(unavailable_required)
             )
+        if packages_enabled.get("app_cc") and not {"cc", "tinycc"} <= {component.id for component in catalog.components}:
+            raise ValueError("the cc group requires the solaros-tinycc checkout; set SOLAROS_TINYCC_DIR")
         write_if_changed(args.header,
                          generate_header(name,
                                          description,

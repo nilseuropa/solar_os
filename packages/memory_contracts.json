@@ -20,20 +20,6 @@
       },
       "reason": "Placement construction only, in checked host-memory-service storage. The guest is destroyed before its tracked host allocation is freed."
     },
-    "modules/doom/main/video.c": {
-      "calls": {
-        "malloc": 1
-      },
-      "reason": "Module port macro/shim delegates to the host memory service; guest pointers stay fixed."
-    },
-    "modules/experimental/tinycc/native-qemu/main/main.c": {
-      "calls": {
-        "heap_caps_aligned_alloc": 1,
-        "heap_caps_calloc": 1,
-        "xTaskCreateStaticPinnedToCore": 1
-      },
-      "reason": "Standalone ESP-IDF emulator harness implements the SolarOS memory/thread host tables under test. PSRAM ELF buffers and internal worker stacks stay pinned; joins delete worker tasks before freeing their stacks. This harness is not linked into SolarOS firmware."
-    },
     "src/apps/solar_os_writer_buffer.c": {
       "calls": {
         "malloc": 1
@@ -51,6 +37,18 @@
         "heap_caps_calloc": 4
       },
       "reason": "Driver-owned frame, DMA or timing-worker storage: retain the capabilities and fixed lifetime selected at each call."
+    },
+    "src/drivers/epd_e0470a10.cpp": {
+      "calls": {
+        "new": 1
+      },
+      "reason": "Placement construction of the C++ panel and PMIC state in pinned SolarOS internal memory; destruction precedes the shared allocator free."
+    },
+    "src/drivers/epd_parallel.c": {
+      "calls": {
+        "heap_caps_aligned_alloc": 1
+      },
+      "reason": "ESP32-S31 PARLIO GDMA reads the pinned sample buffer from aligned PSRAM. The SDK DMA capability selects internal SRAM on this target."
     },
     "src/drivers/epd_relax.h": {
       "calls": {
@@ -198,12 +196,6 @@
         "xQueueCreate": 1
       },
       "reason": "Existing internal SDK event queues; preserve their placement and fixed pointer contract."
-    },
-    "src/services/solar_os_inference_espdl.cpp": {
-      "calls": {
-        "new": 3
-      },
-      "reason": "C++ model objects have borrowed internal pointers; load catches bad_alloc and returns no memory."
     },
     "src/services/solar_os_memory.c": {
       "calls": {

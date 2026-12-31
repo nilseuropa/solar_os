@@ -50,7 +50,10 @@ typedef struct {
 esp_err_t bq25896_init(bq25896_t *device, const bq25896_io_t *io);
 esp_err_t bq25896_deinit(bq25896_t *device);
 esp_err_t bq25896_power_off(bq25896_t *device);
+/* Reading the status clears the faults that the chip has latched. */
 esp_err_t bq25896_read_status(bq25896_t *device, bq25896_status_t *status);
+/* Reads the status register alone, so latched faults stay for read_status. */
+esp_err_t bq25896_read_input_present(bq25896_t *device, bool *present);
 esp_err_t bq25896_set_enabled(bq25896_t *device, bool enabled);
 esp_err_t bq25896_set_input_current_limit(bq25896_t *device,
                                          uint16_t current_ma);

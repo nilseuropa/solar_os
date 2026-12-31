@@ -129,7 +129,8 @@ Available when the firmware includes the driver-agnostic charger service.
 - `list()`: return registered chargers, concrete drivers, and the supported
   `minimum`, `maximum`, and `step` for each configurable value.
 - `status([name])`: return charging state, input and power-good flags, enabled
-  state, configured limits, and the driver's raw fault byte.
+  state, configured limits, and the driver's raw fault byte. The power-good
+  flag, limits and fault are `None` when the charger does not report them.
 - `enable(enabled[, name])`: enable or disable charging.
 - `set_input_limit(mA[, name])`, `set_current(mA[, name])`, and
   `set_voltage(mV[, name])`: set an exact value in the range reported by

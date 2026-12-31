@@ -11,6 +11,10 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
+#include "sdkconfig.h"
+#if defined(CONFIG_ESP_HOSTED_ENABLED)
+#include "esp_hosted.h"
+#endif
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
@@ -18,6 +22,7 @@
 #include "solar_os_identity.h"
 #include "solar_os_log.h"
 #include "solar_os_network.h"
+#include "solar_os_sync_dynamic.h"
 #include "solar_os_task.h"
 #include "solar_os_wifi_repeater.h"
 
@@ -57,6 +62,7 @@ typedef struct {
 } wifi_profile_t;
 
 static SemaphoreHandle_t wifi_mutex;
+static SemaphoreHandle_t wifi_init_mutex;
 static esp_netif_t *wifi_sta_netif;
 static esp_netif_t *wifi_ap_netif;
 static bool wifi_initialized;
@@ -1552,7 +1558,7 @@ const char *solar_os_wifi_state_name(solar_os_wifi_state_t state)
     }
 }
 
-esp_err_t solar_os_wifi_init(void)
+static esp_err_t wifi_init_locked(void)
 {
     if (wifi_initialized) {
         return ESP_OK;
@@ -1579,32 +1585,51 @@ esp_err_t solar_os_wifi_init(void)
         return ret;
     }
 
+#if defined(CONFIG_ESP_HOSTED_ENABLED)
+    /* PlatformIO links components as archives, so the Hosted constructor may
+     * not be linked. The explicit initializer is idempotent. */
+    ret = esp_hosted_init();
+    if (ret != ESP_OK) {
+        return ret;
+    }
+#endif
+
+    bool driver_ready = false;
+    bool path_registered = false;
+    esp_event_handler_instance_t wifi_events = NULL;
+    esp_event_handler_instance_t got_ip = NULL;
+    esp_event_handler_instance_t lost_ip = NULL;
+    esp_event_handler_instance_t paths_changed = NULL;
+
     wifi_sta_netif = esp_netif_create_default_wifi_sta();
     if (wifi_sta_netif == NULL) {
-        return ESP_FAIL;
+        ret = ESP_FAIL;
+        goto failed;
     }
 
     wifi_ap_netif = esp_netif_create_default_wifi_ap();
     if (wifi_ap_netif == NULL) {
-        return ESP_FAIL;
+        ret = ESP_FAIL;
+        goto failed;
     }
 
     char hostname[SOLAR_OS_IDENTITY_HOSTNAME_MAX];
     solar_os_identity_get_hostname(hostname, sizeof(hostname));
     ret = esp_netif_set_hostname(wifi_sta_netif, hostname);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
     ret = esp_netif_set_hostname(wifi_ap_netif, hostname);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
     ret = esp_wifi_init(&config);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
+    driver_ready = true;
 
     /* SolarOS persists station and AP profiles itself. Keep the driver's
      * working configuration in RAM so esp_wifi_set_config() does not duplicate
@@ -1612,30 +1637,30 @@ esp_err_t solar_os_wifi_init(void)
      */
     ret = esp_wifi_set_storage(WIFI_STORAGE_RAM);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     ret = esp_wifi_set_mode(WIFI_MODE_NULL);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     ret = esp_event_handler_instance_register(WIFI_EVENT,
                                               ESP_EVENT_ANY_ID,
                                               wifi_event_handler,
                                               NULL,
-                                              NULL);
+                                              &wifi_events);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     ret = esp_event_handler_instance_register(IP_EVENT,
                                               IP_EVENT_STA_GOT_IP,
                                               wifi_event_handler,
                                               NULL,
-                                              NULL);
+                                              &got_ip);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     const esp_timer_create_args_t repeater_timer_args = {
@@ -1644,33 +1669,34 @@ esp_err_t solar_os_wifi_init(void)
     };
     ret = esp_timer_create(&repeater_timer_args, &wifi_repeater_reconnect_timer);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     ret = esp_event_handler_instance_register(IP_EVENT,
                                               IP_EVENT_STA_LOST_IP,
                                               wifi_event_handler,
                                               NULL,
-                                              NULL);
+                                              &lost_ip);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     ret = esp_event_handler_instance_register(SOLAR_OS_NETWORK_EVENT,
                                               SOLAR_OS_NETWORK_EVENT_PATHS_CHANGED,
                                               wifi_event_handler,
                                               NULL,
-                                              NULL);
+                                              &paths_changed);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     ret = solar_os_network_path_register("wifi-sta",
                                          wifi_sta_netif,
                                          WIFI_STA_ROUTE_PRIORITY);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
+    path_registered = true;
 
     const solar_os_network_router_provider_t router_provider = {
         .name = "wifi-ap",
@@ -1680,7 +1706,7 @@ esp_err_t solar_os_wifi_init(void)
     };
     ret = solar_os_network_router_register(&router_provider);
     if (ret != ESP_OK) {
-        return ret;
+        goto failed;
     }
 
     wifi_lock();
@@ -1716,6 +1742,53 @@ esp_err_t solar_os_wifi_init(void)
     wifi_update_saved_config();
     SOLAR_OS_LOGI(TAG, "Wi-Fi service ready as %s", hostname);
     return ESP_OK;
+
+failed:
+    /* A missing or unresponsive radio can fail initialization. Release the
+     * default netifs so a subsequent attempt cannot assert on duplicate keys. */
+    if (path_registered) {
+        (void)solar_os_network_path_unregister(wifi_sta_netif);
+    }
+    if (paths_changed) {
+        (void)esp_event_handler_instance_unregister(SOLAR_OS_NETWORK_EVENT,
+            SOLAR_OS_NETWORK_EVENT_PATHS_CHANGED, paths_changed);
+    }
+    if (lost_ip) {
+        (void)esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_LOST_IP, lost_ip);
+    }
+    if (got_ip) {
+        (void)esp_event_handler_instance_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, got_ip);
+    }
+    if (wifi_events) {
+        (void)esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_events);
+    }
+    if (wifi_repeater_reconnect_timer) {
+        (void)esp_timer_delete(wifi_repeater_reconnect_timer);
+        wifi_repeater_reconnect_timer = NULL;
+    }
+    if (driver_ready) {
+        (void)esp_wifi_deinit();
+    }
+    if (wifi_ap_netif) {
+        esp_netif_destroy_default_wifi(wifi_ap_netif);
+        wifi_ap_netif = NULL;
+    }
+    if (wifi_sta_netif) {
+        esp_netif_destroy_default_wifi(wifi_sta_netif);
+        wifi_sta_netif = NULL;
+    }
+    return ret;
+}
+
+esp_err_t solar_os_wifi_init(void)
+{
+    if (solar_os_mutex_get_dynamic(&wifi_init_mutex) == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    xSemaphoreTake(wifi_init_mutex, portMAX_DELAY);
+    const esp_err_t ret = wifi_init_locked();
+    xSemaphoreGive(wifi_init_mutex);
+    return ret;
 }
 
 esp_err_t solar_os_wifi_start(void)

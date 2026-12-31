@@ -1,6 +1,11 @@
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
+
+from host_cc import host_sanitizer_flags
 from script_sources import script_source
+from test_foreground_presenter import production_functions
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -34,6 +39,37 @@ class ScriptHttpBindingsTest(unittest.TestCase):
             self.assertIn('#include "solar_os_script_api.inc"', source)
             self.assertIn("solar_os_http_perform_buffered", source)
         self.assertIn("#if SOLAR_OS_PACKAGE_SERVICE_HTTP_CLIENT", API_DESCRIPTOR)
+
+    def test_lua_get_and_head_never_send_a_body(self):
+        functions = production_functions(LUA_SOURCE, (
+            "solua_http_headers_from_table", "solua_http_max_bytes",
+            "solua_http_timeout_ms", "solua_http_push_response",
+            "solua_http_perform", "solua_http_request", "solua_http_get",
+            "solua_http_head",
+        ))
+        parse = production_functions(HTTP_SOURCE, ("solar_os_http_method_parse",))
+        code = (REPOSITORY / "tests/host/http_lua_bindings_test.inc").read_text(
+            encoding="utf-8"
+        ).replace("/* HTTP_BINDINGS */", parse + "\n" + functions)
+        lua = REPOSITORY / "components/lua/lua/src"
+        with tempfile.TemporaryDirectory() as directory:
+            test = Path(directory) / "test.c"
+            test.write_text(code, encoding="utf-8")
+            result = subprocess.run(
+                ["cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE",
+                 "-Wall", "-Wextra", "-Werror",
+                 "-include", str(REPOSITORY / "tests/host/compat.h"),
+                 "-I", str(REPOSITORY / "tests/host"),
+                 "-I", str(REPOSITORY / "src/services"), "-I", str(lua),
+                 str(test),
+                 *(str(path) for path in sorted(lua.glob("*.c"))
+                   if path.name not in {"lua.c", "luac.c"}),
+                 "-lm", "-ldl", "-o", str(test.with_suffix(""))],
+                capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            result = subprocess.run([str(test.with_suffix(""))],
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_stream_bindings_are_bounded_and_have_python_lua_parity(self):
         stream_header = (

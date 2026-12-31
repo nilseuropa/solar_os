@@ -17,9 +17,10 @@ Native modules use versioned public services through `get_service`. Include
 Signed catalogs support up to 256 modules. A module can declare up to eight
 exact library dependencies and 64 required system service tables.
 
-`load` validates and runs trusted Xtensa ELF32 dynamic modules on ESP32-S3
-boards with PSRAM. Paths use the calling shell's directory. It reads at most
-2 MiB into executable PSRAM, checks headers and table boundaries, relocates
+`load` validates and runs trusted ELF32 dynamic modules on ESP32-S3 (Xtensa),
+ESP32-P4 and ESP32-S31 (RISC-V) boards with PSRAM. Each target requires its own binary.
+Paths use the calling shell's directory. It reads at most 2 MiB into executable
+PSRAM, checks headers and table boundaries, relocates
 the image, and calls its entry with the supplied arguments. Native code shares
 the firmware address space.
 
@@ -29,7 +30,7 @@ The published ABI supplies version information, UTF-8 output and optional
 versioned services, along with a small set of standard runtime helper imports.
 See [Native media and inference](native-media.md).
 
-On ESP32-S3 builds with native-module support, the `code` service ABI 1
+On builds with native-module support, the `code` service ABI 1
 publishes machine code from a caller-owned, pinned PSRAM buffer. Its
 `publish` method synchronizes the data and instruction caches and returns an
 executable address on success. Publish again after changing the bytes. Keep
@@ -49,7 +50,11 @@ The standalone `modules/examples/hello` ESP-IDF project builds an example
 module. Use the firmware's ESP-IDF 6.1.1 and GCC 15 toolchain for cross-builds.
 
 `pkg` verifies the catalog's ECDSA signature, SolarOS version, ESP target and
-host ABI. Each ELF must match its signed size and SHA-256 and pass `load`'s
+host ABI. `pkg` requests ESP32-S3 catalogs at `<repository>/<version>/catalog.json`
+ESP32-P4 catalogs at `<repository>/<version>/esp32p4/catalog.json`, and
+ESP32-S31 catalogs at `<repository>/<version>/esp32s31/catalog.json`, with the
+signature and artifacts relative to the corresponding directory. Each ELF must match its
+signed size and SHA-256 and pass `load`'s
 validation before staged activation. Entries declare lifecycle ABI and host
 API size. Signed types select `/modules/apps/<module>.elf`, `/modules/jobs`,
 `/modules/drivers`, or `/modules/libraries`.

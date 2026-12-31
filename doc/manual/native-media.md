@@ -43,6 +43,7 @@ no workers. Always check availability before calling the table.
 | --- | --- | --- |
 | `memory` | `solar_os_native_service_abi.h` | `bootstrap.native-modules` |
 | `image` | `solar_os_native_image_abi.h` | `service.image` |
+| `document` | `solar_os_native_document_abi.h` | `media.document` |
 | `media.video` | `solar_os_native_media_abi.h` | `service.script-media` |
 | `vision.qr` | `solar_os_native_vision_abi.h` | `service.vision` |
 | `vision.imlib` | `solar_os_native_vision_abi.h` | `service.imlib` |
@@ -54,6 +55,13 @@ Each table has ABI version one and its own `struct_size`. The accompanying
 table members can be appended; incompatible data layouts require a new ABI.
 Use the target's normal C ABI and enum sizing.
 
+The optional `gfx.text_metrics` and `gfx.text_scaled` methods measure a bounded
+UTF-8 run and draw the selected built-in font at a larger size. Metrics include
+the advance, horizontal ink extents and vertical face bounds, including any
+fallback faces. Supply scale as unsigned Q16.16 (`65536` means the original
+size). Scaled drawing preserves the palette and baseline and does not allocate
+an additional frame buffer.
+
 The host additionally exports the standard C helpers `memcpy`, `memset`,
 `memmove`, `memcmp` and `strlen`, including compiler-generated uses. Allocate
 dynamic module buffers through `memory.alloc`; they use PSRAM and must be
@@ -63,6 +71,20 @@ Raw allocations keep fixed addresses. Optional `buffer_create`, `buffer_pin`,
 table's `struct_size` before calling them. Retain a returned pointer only while
 pinned, balance every pin, and destroy handles before module unload. Destruction
 returns false while a pin is outstanding. See [memory policy](https://github.com/nilseuropa/solar_os/blob/main/doc/memory-policy.md).
+
+## Documents
+
+`document.create` returns an owned document handle. Use `load` for plain text
+and Markdown files, or `parse` for text, Markdown and HTML source bytes. Use
+`info`, `block` and `read_block` to read the parsed text without rendering the
+document. `read_block` returns copied byte counts without a NUL terminator.
+
+When the table includes `open_epub` and `load_epub_chapter`, open an EPUB with
+its resolved storage path. The first call loads the first spine document and
+returns the chapter count. Load subsequent chapters by their zero-based index.
+The handle owns the book metadata and current chapter; failed chapter changes
+preserve the current document. These operations provide parsed text blocks;
+image assets are not loaded. Close the document when finished.
 
 ## Images and video
 

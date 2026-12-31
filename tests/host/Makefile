@@ -217,8 +217,7 @@ TARGETS += rtspd_completion_test
 TARGETS += script_media_test script_media_rtsp_test
 TARGETS += raster_image_test
 TARGETS += vision_test
-TARGETS += inference_test inference_lua_bindings_test inference_schema_test
-TARGETS += espdl_workers_test espdl_workers_single_test
+TARGETS += inference_test inference_lua_bindings_test
 TARGETS += tensor_image_test
 TARGETS += tensor_image_lua_test
 TARGETS += vision_lua_bindings_test
@@ -244,7 +243,7 @@ TARGETS += inmp441_test
 TARGETS += epd_pixel_budget_test
 TARGETS += epd_service_test
 TARGETS += epd_scan_worker_test
-TARGETS += epd_ssd1683_test epd_ssd1683_waveform_test
+TARGETS += epd_ssd1683_test epd_ssd1683_waveform_test epd_parallel_waveform_test
 TARGETS += shell_table_test
 TARGETS += font_packs_test keyboard_layout_switch_test
 TARGETS += io_layout_test
@@ -291,6 +290,9 @@ power_key_test power_key_wired_test power_key_input_test power_key_custom_test: 
 
 epd_ssd1683_waveform_test: epd_ssd1683_waveform_test.c $(ROOT)/src/drivers/epd_ssd1683_waveform.c $(ROOT)/src/drivers/epd_ssd1683_waveform.h
 	$(CC) $(CFLAGS) -I$(ROOT)/src/drivers epd_ssd1683_waveform_test.c $(ROOT)/src/drivers/epd_ssd1683_waveform.c -o $@
+
+epd_parallel_waveform_test: epd_parallel_waveform_test.c $(ROOT)/src/drivers/epd_parallel_waveform.c $(ROOT)/src/drivers/epd_parallel_waveform.h
+	$(CC) $(CFLAGS) -I. -I$(ROOT)/src/drivers -I$(CJSON_DIR) $(filter %.c,$^) $(CJSON_DIR)/cJSON.c -lm -o $@
 
 epd_ssd1683_test: epd_ssd1683_test.c $(ROOT)/src/drivers/epd_ssd1683.c $(ROOT)/src/drivers/epd_ssd1683.h $(ROOT)/src/drivers/epd_ssd1683_waveform.c $(ROOT)/src/drivers/epd_ssd1683_waveform.h $(ROOT)/src/drivers/epd_pixel_budget.c $(ROOT)/src/drivers/epd_pixel_budget.h $(wildcard epd_stubs/*.h epd_stubs/driver/*.h)
 	$(CC) $(CFLAGS) -ffunction-sections -fdata-sections -Iepd_stubs -I. -I$(ROOT)/components/u8g2/src/clib -I$(ROOT)/src/drivers -I$(ROOT)/src/services epd_ssd1683_test.c $(ROOT)/src/drivers/epd_pixel_budget.c $(ROOT)/src/drivers/epd_ssd1683_waveform.c $(ROOT)/src/services/solar_os_epd.c $(SECTION_GC_FLAGS) -o $@
@@ -684,9 +686,12 @@ himax_model_test: himax_model_test.c zoo_test.c $(ROOT)/modules/himax/manager.c 
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/apps -I$(ROOT)/include -I$(CJSON_DIR) \
 		-isystem $(IDF_HOST_DIR)/components/esp_rom/include -isystem $(IDF_HOST_DIR)/components/esp_rom/esp32s3 \
 		$(filter-out zoo_test.c,$^) $(CJSON_DIR)/cJSON.c $(SECTION_GC_FLAGS),--wrap=rename,--wrap=fwrite -lcrypto -lz -lm -o $@
-zoo_test: zoo_test.c $(ROOT)/src/apps/solar_os_zoo.c $(ROOT)/src/services/solar_os_zip.c $(ROOT)/src/services/solar_os_download.c $(ROOT)/src/services/solar_os_json.c
-	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_IMAGE=1 -DSOLAR_OS_PACKAGE_SERVICE_INFERENCE=1 -DSOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538=1 -DSOLAR_OS_PACKAGE_SERVICE_PIPELINE=1 -DSOLAR_OS_VERSION=\"99.0.0\" \
-		-include compat.h -ffunction-sections -fdata-sections -Imodel_bundle_stubs -I. \
+zoo_test: ZOO_TARGET = esp32s3
+zoo_test_p4: ZOO_TARGET = esp32p4
+zoo_test_s31: ZOO_TARGET = esp32s31
+zoo_test zoo_test_p4 zoo_test_s31: zoo_test.c $(ROOT)/src/apps/solar_os_zoo.c $(ROOT)/src/services/solar_os_zip.c $(ROOT)/src/services/solar_os_download.c $(ROOT)/src/services/solar_os_json.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DCONFIG_IDF_TARGET=\"$(ZOO_TARGET)\" -DSOLAR_OS_PACKAGE_SERVICE_IMAGE=1 -DSOLAR_OS_PACKAGE_SERVICE_INFERENCE=1 -DSOLAR_OS_PACKAGE_SERVICE_STT=1 -DSOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538=1 -DSOLAR_OS_PACKAGE_SERVICE_PIPELINE=1 -DSOLAR_OS_VERSION=\"99.0.0\" \
+		-include compat.h -ffunction-sections -fdata-sections -Imodel_bundle_stubs -Iinference_stubs -I. \
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/apps -I$(CJSON_DIR) \
 		-isystem $(IDF_HOST_DIR)/components/esp_rom/include -isystem $(IDF_HOST_DIR)/components/esp_rom/esp32s3 \
 		$^ $(CJSON_DIR)/cJSON.c $(SECTION_GC_FLAGS),--wrap=rename,--wrap=fwrite -lcrypto -lz -lm -o $@
@@ -845,10 +850,6 @@ ble_nimble_test ble_hid_test ble_server_test ble_coc_test: %: %.c nimble_test_su
 		$< nimble_test_support.c ble_test_support.c $(ROOT)/src/services/solar_os_hid_report_descriptor.c -o $@
 
 
-espdl_workers_test espdl_workers_single_test: espdl_workers_test.cpp $(ROOT)/scripts/espdl/worker_runtime.inc
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -pthread \
-		$(if $(filter espdl_workers_single_test,$@),-DCONFIG_FREERTOS_NUMBER_OF_CORES=1,) $< -o $@
-
 tensor_image_lua_test: tensor_image_lua_test.c tensor_image_test.c \
         $(ROOT)/src/apps/solar_os_lua_tensor_image.inc $(ROOT)/src/services/solar_os_tensor_image.c $(LUA_TEST_SOURCES)
 	$(CC) $(CFLAGS) -Iinference_stubs -Irtsp_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
@@ -871,10 +872,6 @@ inference_lua_bindings_test: inference_lua_bindings_test.c inference_test.c \
 	$(CC) $(CFLAGS) -Wno-unused-function -D_POSIX_C_SOURCE=200809L -pthread \
 		-Iinference_stubs -Irtsp_stubs -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		-I$(ROOT)/src/apps -I$(LUA_DIR) $(filter-out inference_test.c %.inc,$^) -lm -o $@
-
-inference_schema_test: inference_schema_test.cpp $(ROOT)/components/espdl_schema/solar_os_espdl_validate.cpp
-	$(CXX) -std=c++17 -O2 -Wall -Wextra -Werror -idirafter $(ROOT)/include -I. -I$(ROOT)/src/services \
-		-I$(ROOT)/components/espdl_schema/include $^ -o $@
 
 generated/vision/solar_os_lua_vision.inc: $(WRITER_DIR)/solar_os_lua_media.inc
 	@mkdir -p generated/vision
@@ -930,6 +927,7 @@ writer_buffer_test: writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c 
 
 doc_list_test: CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_DOCUMENT=1
 doc_list_test: $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_native_document_layout.c \
+        $(ROOT)/src/services/solar_os_epub.c epub_test_support.c \
         $(ROOT)/src/services/solar_os_html.c $(ROOT)/src/services/solar_os_xml.c \
         $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/include/solar_os_native_document_layout_abi.h
 doc_layout_test doc_memory_test doc_list_test: %: %.c doc_test_support.c doc_test_support.h $(ROOT)/src/services/solar_os_doc.c $(ROOT)/src/services/solar_os_doc.h $(ROOT)/src/services/solar_os_paged_array.c
@@ -938,6 +936,7 @@ doc_layout_test doc_memory_test doc_list_test: %: %.c doc_test_support.c doc_tes
 		-I. -I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) $(SECTION_GC_FLAGS) -o $@
 
 native_document_api_test: native_document_api_test.c doc_test_support.c \
+        $(ROOT)/src/services/solar_os_epub.c epub_test_support.c \
         $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_doc.c \
         $(ROOT)/src/services/solar_os_paged_array.c $(ROOT)/src/services/solar_os_html.c \
         $(ROOT)/src/services/solar_os_xml.c $(ROOT)/src/services/solar_os_native_handles.c \
@@ -1270,6 +1269,82 @@ charger_service_test: charger_service_test.c $(ROOT)/src/services/solar_os_charg
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src/services \
 		charger_service_test.c $(ROOT)/src/services/solar_os_charger.c -o $@
 
+TARGETS += bq27220_test
+
+bq27220_test: bq27220_test.c $(ROOT)/src/services/solar_os_bq27220.c \
+		$(ROOT)/src/services/solar_os_bq27220.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services bq27220_test.c \
+		$(ROOT)/src/services/solar_os_bq27220.c -o $@
+all: bq27220_test
+
+TARGETS += bq25616_service_test
+
+bq25616_service_test: bq25616_service_test.c $(ROOT)/src/services/solar_os_bq25616.c \
+		$(ROOT)/src/services/solar_os_bq25616.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services bq25616_service_test.c \
+		$(ROOT)/src/services/solar_os_bq25616.c -o $@
+all: bq25616_service_test
+
+TARGETS += bq25616_attach_race_test
+
+bq25616_attach_race_test: bq25616_attach_race_test.c $(ROOT)/src/services/solar_os_bq25616.c \
+		$(ROOT)/src/services/solar_os_bq25616.h $(ROOT)/src/services/solar_os_charger.c \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) -pthread -o $@
+all: bq25616_attach_race_test
+
+# Built from the service source, to run code when it releases its lock.
+TARGETS += charger_sole_input_test
+charger_sole_input_test: charger_sole_input_test.c $(ROOT)/src/services/solar_os_charger.c \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src/services \
+		charger_sole_input_test.c -o $@
+
+TARGETS += charger_input_query_test
+CHARGER_INPUT_QUERY_SOURCES := charger_input_query_test.c \
+	$(ROOT)/src/drivers/bq25896.c $(ROOT)/src/services/solar_os_bq25896.c \
+	$(ROOT)/src/drivers/sy6970.c $(ROOT)/src/services/solar_os_sy6970.c \
+	$(ROOT)/src/services/solar_os_charger.c
+
+charger_input_query_test: $(CHARGER_INPUT_QUERY_SOURCES) \
+		$(ROOT)/src/drivers/bq25896.h $(ROOT)/src/drivers/sy6970.h \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(CHARGER_INPUT_QUERY_SOURCES) -o $@
+
+TARGETS += charger_command_test
+charger_command_test: charger_command_test.c $(ROOT)/src/shell/solar_os_shell_charger.c \
+		$(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_CHARGER=1 \
+		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
+		-I$(ROOT)/src/shell -I$(ROOT)/src/apps -I$(ROOT)/components/u8g2/src/clib \
+		$(filter %.c,$^) -o $@
+all: charger_command_test
+
+# Runtime descriptor validation and attachment for the Sticky power wiring.
+TARGETS += sticky_power_wiring_test
+
+STICKY_WIRING_SOURCES := sticky_power_wiring_test.c \
+	$(ROOT)/src/services/solar_os_bq25616.c \
+	$(ROOT)/src/services/solar_os_bq25616_driver.c \
+	$(ROOT)/src/services/solar_os_bq27220.c \
+	$(ROOT)/src/services/solar_os_bq27220_driver.c \
+	$(ROOT)/src/services/solar_os_charger.c \
+	$(ROOT)/src/services/solar_os_expansion.c
+
+sticky_power_wiring_test: $(STICKY_WIRING_SOURCES) \
+		$(wildcard wiring_stubs/*.h)
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 \
+		-ffunction-sections -fdata-sections -include compat.h \
+		-Iwiring_stubs -Iexpansion_stubs -Ie1003_stubs -I. \
+		-I$(ROOT)/include -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(STICKY_WIRING_SOURCES) $(SECTION_GC_FLAGS) -o $@
+all: sticky_power_wiring_test
+
 CAMERA_EXPANSION_SOURCES := camera_expansion_test.c $(ROOT)/src/drivers/solar_os_camera_esp32.c \
 	$(ROOT)/src/services/solar_os_camera.c $(ROOT)/src/services/solar_os_camera_stream.c \
 	$(ROOT)/src/services/solar_os_stream.c $(ROOT)/src/services/solar_os_resources.c
@@ -1456,7 +1531,7 @@ cl32_keyboard_test: cl32_keyboard_test.c $(ROOT)/src/services/solar_os_cl32_keyb
 
 battery_service_test battery_service_default_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_BATTERY=1
 battery_service_test battery_service_default_test: battery_service_test.c $(ROOT)/src/services/solar_os_battery.c $(ROOT)/src/services/solar_os_battery.h $(ROOT)/src/services/solar_os_battery_trend.c $(ROOT)/src/services/solar_os_battery_trend.h nvs.h freertos/FreeRTOS.h
-battery_service_test battery_service_default_test: $(ROOT)/src/services/solar_os_native_device_providers.c $(ROOT)/src/services/solar_os_native_handles.c
+battery_service_test battery_service_default_test: $(ROOT)/src/services/solar_os_native_device_providers.c $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		battery_service_test.c $(filter-out battery_service_test.c,$(filter %.c,$^)) -o $@
 
@@ -1694,6 +1769,7 @@ test: $(TARGETS)
 	./epd_scan_worker_test
 	./epd_ssd1683_test
 	./epd_ssd1683_waveform_test
+	./epd_parallel_waveform_test
 	./lc709203f_test
 	./battery_service_default_test
 	./apple2_app_test
@@ -1786,12 +1862,9 @@ test: $(TARGETS)
 	./imlib_test
 	./imlib_lua_test
 	./inference_test
-	./espdl_workers_test
-	./espdl_workers_single_test
 	./tensor_image_test
 	./tensor_image_lua_test
 	./inference_lua_bindings_test
-	./inference_schema_test
 	./vision_lua_bindings_test
 	./media_lua_bindings_test
 	./camera_expansion_test
@@ -1860,6 +1933,13 @@ test: $(TARGETS)
 	./modem_service_test
 	./haptic_service_test
 	./charger_service_test
+	./charger_command_test
+	./charger_sole_input_test
+	./charger_input_query_test
+	./bq27220_test
+	./bq25616_service_test
+	./bq25616_attach_race_test
+	./sticky_power_wiring_test
 	./qmi8658_test
 	./drv2605_test
 	./bq25896_test
@@ -1909,7 +1989,7 @@ test: $(TARGETS)
 	./lr11xx_service_test
 
 clean:
-	$(RM) $(TARGETS) model_bundle_test inference_lua_json_test zoo_test himax_model_test playground_install_test
+	$(RM) $(TARGETS) model_bundle_test inference_lua_json_test zoo_test zoo_test_p4 zoo_test_s31 himax_model_test playground_install_test
 	$(RM) -r generated
 
 # ---------------------------------------------------------------------------

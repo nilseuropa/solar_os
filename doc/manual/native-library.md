@@ -10,8 +10,9 @@ agent_reference_sections = true
 # Native libraries
 
 A native library supplies a reusable, versioned C API to native apps, jobs, or
-firmware services. Libraries require ESP32-S3 with executable PSRAM and the
-native-module service. Each loaded library has one shared instance.
+firmware services. Libraries require a compatible MCU artifact, executable
+PSRAM and the native-module service. Each loaded library has one shared
+instance.
 
 ## Quick reference
 
@@ -173,7 +174,7 @@ totalling 64 KiB, eight include directories, a 2 MiB private compiler heap and
 a 120-second cooperative deadline for file builds. The SDK provides SolarOS
 ABI headers and a bounded C library. Variable-length arrays, inline assembly,
 optimization and general object/archive linking are unavailable. See the
-[compiler reference](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc#c-sdk-and-projects)
+[compiler reference](https://github.com/vulcanlogic/solaros-tinycc/tree/main/compiler#c-sdk-and-projects)
 for supported language features and C library functions.
 
 ## C headers in library packages
@@ -227,7 +228,7 @@ The `cc` compiler discovers these declarations by module ID:
 
 Jet includes its public headers in the library package. With `cc` available,
 run `pkg install jet`, then use `#include <jet/solar_os_jet_abi.h>`. The
-[native C graphics example](https://github.com/nilseuropa/solar_os/tree/main/modules/experimental/tinycc/examples/jet-cube)
+[native C graphics example](https://github.com/vulcanlogic/solaros-tinycc/tree/main/compiler/examples/jet-cube)
 shows a resumable foreground app with input and explicit library cleanup.
 
 Other installed libraries expose these entry headers:

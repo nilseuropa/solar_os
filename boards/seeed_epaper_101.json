@@ -1,0 +1,29 @@
+{
+  "build": {
+    "core": "esp32",
+    "extra_flags": ["-DBOARD_HAS_PSRAM"],
+    "f_cpu": "240000000L",
+    "f_flash": "40000000L",
+    "flash_mode": "dio",
+    "mcu": "esp32s31",
+    "psram_type": "opi",
+    "variant": "esp32s31"
+  },
+  "connectivity": ["bluetooth", "wifi"],
+  "debug": {
+    "default_tool": "esp-builtin",
+    "onboard_tools": ["esp-builtin"],
+    "openocd_target": "esp32s31.cfg"
+  },
+  "frameworks": ["espidf"],
+  "name": "Seeed Studio ePaper 101 Dev Kit (ESP32-S31NRV32)",
+  "upload": {
+    "flash_size": "32MB",
+    "maximum_ram_size": 327680,
+    "maximum_size": 33554432,
+    "require_upload_port": true,
+    "speed": 460800
+  },
+  "url": "https://www.seeedstudio.com/",
+  "vendor": "Seeed Studio"
+}

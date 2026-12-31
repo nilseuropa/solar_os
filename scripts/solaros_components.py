@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import tomllib
 
+from solaros_tinycc import tinycc_manifests
+
 
 @dataclass(frozen=True)
 class BuiltinComponent:
@@ -26,7 +28,10 @@ class BuiltinComponent:
 def load_builtin_components(root: Path, packages) -> tuple[BuiltinComponent, ...]:
     components = []
     ids = set()
-    for path in sorted((root / "modules").rglob("module.toml")):
+    paths = sorted((root / "modules").rglob("module.toml"))
+    if "app_cc" in packages and (root / "scripts/platformio_cc.py").is_file():
+        paths.extend(tinycc_manifests(root))
+    for path in paths:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         if "builtin" not in data:
             continue

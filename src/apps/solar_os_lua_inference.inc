@@ -1,6 +1,10 @@
 #if SOLAR_OS_PACKAGE_SERVICE_INFERENCE
+#include "sdkconfig.h"
 #include "solar_os_inference.h"
 #include "solar_os_model_bundle.h"
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+#include "solar_os_stt.h"
+#endif
 static solar_os_inference_t *solua_inference_session;
 static bool solua_inference_active(void)
 {
@@ -71,8 +75,11 @@ static int solua_inference_load(lua_State *L)
     char path[SOLAR_OS_STORAGE_PATH_MAX];
     solua_resolve_path(L, 1, path, sizeof(path));
     uint32_t handle = 0;
+    const char *extension = strrchr(path, '.');
+    uint32_t timeout = lua_isnoneornil(L, 2) && extension && !strcmp(extension, ".cact") ?
+        60000U : solua_inference_timeout(L, 2);
     (void)solua_check_esp(L, solar_os_inference_load(solua_inference_get(L), path,
-        solua_inference_timeout(L, 2), &handle));
+        timeout, &handle));
     lua_pushinteger(L, handle); return 1;
 }
 static int solua_inference_load_bundle(lua_State *L)
@@ -97,8 +104,14 @@ static int solua_inference_info_api(lua_State *L)
 {
     const solar_os_inference_model_info_t *i = solua_inference_info(L);
     lua_newtable(L);
-    solua_set_str(L, -1, "backend", "espdl"); solua_set_str(L, -1, "target", "esp32s3");
-    solua_set_str(L, -1, "backend_version", SOLAR_OS_INFERENCE_BACKEND_VERSION);
+    solar_os_model_provider_info_v1_t provider;
+    (void)solua_check_esp(L, solar_os_inference_provider_info(solua_inference_uint(L, 1), &provider));
+    solua_set_str(L, -1, "backend", provider.provider); solua_set_str(L, -1, "target", CONFIG_IDF_TARGET);
+    solua_set_str(L, -1, "backend_version", provider.version);
+    solua_set_str(L, -1, "family", provider.family);
+    solua_set_int(L, -1, "capabilities", provider.capabilities);
+    solua_set_int(L, -1, "audio_sample_rate", provider.audio_sample_rate);
+    solua_set_int(L, -1, "max_audio_samples", provider.max_audio_samples);
     solua_set_str(L, -1, "mode", solar_os_inference_mode_name(i->mode));
     solua_set_int(L, -1, "references", i->references);
     solua_set_str(L, -1, "path", i->path);
@@ -115,6 +128,37 @@ static int solua_inference_info_api(lua_State *L)
     solua_inference_ports(L, i->outputs, i->output_count); lua_setfield(L, -2, "outputs");
     return 1;
 }
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+static int lua_stt_result(lua_State *L, const solar_os_model_transcript_v1_t *result)
+{
+    lua_newtable(L);
+    solua_set_str(L, -1, "text", result->text);
+    solua_set_str(L, -1, "language", result->language);
+    solua_set_int(L, -1, "token_count", result->token_count);
+    solua_set_int(L, -1, "inference_us", result->inference_us);
+    return 1;
+}
+static int solua_stt_transcribe(lua_State *L)
+{
+    char path[SOLAR_OS_STORAGE_PATH_MAX]; solua_resolve_path(L, 1, path, sizeof(path));
+    solar_os_stt_options_t options = {.model = lua_isnoneornil(L, 2) ? 0 : solua_inference_uint(L, 2),
+        .language = luaL_optstring(L, 3, NULL), .cancel = solua_should_cancel};
+    solar_os_model_transcript_v1_t *result = lua_newuserdatauv(L, sizeof(*result), 0);
+    (void)solua_check_esp(L, solar_os_stt_file(path, &options, result));
+    return lua_stt_result(L, result);
+}
+static int solua_stt_listen(lua_State *L)
+{
+    uint32_t seconds = solua_inference_uint(L, 1);
+    if (!seconds || seconds > 3600U) return luaL_error(L, "invalid duration");
+    solar_os_stt_options_t options = {.model = lua_isnoneornil(L, 2) ? 0 : solua_inference_uint(L, 2),
+        .language = luaL_optstring(L, 4, NULL), .cancel = solua_should_cancel};
+    const char *stream = luaL_optstring(L, 3, NULL);
+    solar_os_model_transcript_v1_t *result = lua_newuserdatauv(L, sizeof(*result), 0);
+    (void)solua_check_esp(L, solar_os_stt_listen(stream, seconds * 1000U, &options, result));
+    return lua_stt_result(L, result);
+}
+#endif
 #if SOLAR_OS_PACKAGE_SERVICE_JSON
 #include "cJSON.h"
 static void solua_inference_json_value(lua_State *L, const cJSON *value)

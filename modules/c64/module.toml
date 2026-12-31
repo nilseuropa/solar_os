@@ -5,6 +5,7 @@ name = "Commodore 64"
 version = "0.1.0"
 description = "PAL Commodore 64 with built-in BASIC/KERNAL/character ROMs, keyboard, joystick, SID audio and PRG loading."
 target = "esp32s3"
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 native_abi = 1
 lifecycle_abi = 2
 minimum_host_api_size = 24

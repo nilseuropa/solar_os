@@ -1,6 +1,6 @@
 # Git for SolarOS
 
-Install Git with `pkg install git` on ESP32-S3 boards with PSRAM and the
+Install Git with `pkg install git` on compatible boards with PSRAM and the
 required filesystem and networking services. The same libgit2 engine and
 commands are available in custom firmware with the `git` group enabled.
 
@@ -10,7 +10,9 @@ Repositories use the standard desktop Git format.
 
 ## Build
 
-With the ESP32-S3 GCC toolchain on PATH, build from the SolarOS checkout:
+With the target GCC toolchain on PATH, build from the SolarOS checkout.
+The default is ESP32-S3; add `-DIDF_TARGET=esp32p4` or
+`-DIDF_TARGET=esp32s31` for RISC-V.
 
 ```sh
 cmake -S modules/git -B build/git

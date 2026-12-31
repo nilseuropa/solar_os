@@ -53,7 +53,7 @@ def local_path(root, name, directory=False):
     return path
 
 
-def load_spec(manifest):
+def load_spec(manifest, target=None):
     manifest = Path(manifest).resolve()
     meta = tomllib.loads(manifest.read_text(encoding='utf-8'))
     identity = meta.get('id', '')
@@ -64,9 +64,14 @@ def load_spec(manifest):
     lifecycle = meta.get('lifecycle_abi')
     if lifecycle != 1 and not (lifecycle == 2 and meta['type'] == 'app'):
         raise ValueError('unsupported component lifecycle ABI')
-    target = meta.get('target')
-    if target not in {'esp32', 'esp32s3'}:
+    default_target = meta.get('target')
+    targets = meta.get('targets', [default_target])
+    if (not isinstance(targets, list) or not targets or default_target not in targets or
+            any(item not in ('esp32', 'esp32s3', 'esp32p4', 'esp32s31') for item in targets)):
         raise ValueError('unsupported component target')
+    target = target or default_target
+    if target not in targets:
+        raise ValueError('component target does not match the firmware target')
     artifact = meta.get('artifact', '')
     if not isinstance(artifact, str) or not re.fullmatch(r'[A-Za-z0-9_.-]+\.elf', artifact):
         raise ValueError('artifact must be an ELF filename')
@@ -121,8 +126,8 @@ def sdk_headers():
 def inputs(spec):
     # Track local included headers as well as explicit object/archive inputs.
     return tuple(sorted({spec.manifest, Path(__file__).resolve(),
-        ROOT / 'scripts/pack_native_sdk.py', ROOT / 'modules/espdl/verify.py',
-        ROOT / 'modules/espdl/layout.ld', *spec.sources, *spec.archives,
+        ROOT / 'scripts/pack_native_sdk.py', ROOT / 'scripts/native_riscv_runtime.c', ROOT / 'scripts/native_module/verify.py',
+        ROOT / 'scripts/native_module/layout.ld', *spec.sources, *spec.archives,
         ROOT / 'scripts/native_component_check.c', ROOT / 'src/services/solar_os_native_elf.c',
         ROOT / 'src/services/solar_os_native_elf.h', ROOT / 'src/services/solar_os_native_app_manifest.h',
         *sdk_headers().values(),
@@ -146,19 +151,28 @@ def symbols(nm, path, defined=False):
     return {line.split()[0] for line in output.splitlines() if line.strip()}
 
 
+def riscv_target_flags(target):
+    if target not in ('esp32p4', 'esp32s31'):
+        return []
+    # Use the instruction subset common to both P4 silicon revisions.
+    march = 'rv32imafcb_zicsr_zifencei' if target == 'esp32s31' else 'rv32imafc_zicsr_zifencei'
+    return ['-march=' + march, '-mabi=ilp32f', '-mno-relax']
+
+
 def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
     cc = Path(shutil.which(str(cc)) or cc).resolve()
     if not cc.name.endswith('gcc'):
-        raise ValueError('use the Xtensa GCC toolchain for the component target')
+        raise ValueError('use the GCC toolchain for the component target')
     prefix = str(cc)[:-3]
     machine = subprocess.check_output([str(cc), '-dumpmachine'], text=True).strip()
-    if not machine.startswith('xtensa-'):
-        raise ValueError('component requires an Xtensa compiler')
+    riscv = spec.target in ('esp32p4', 'esp32s31')
+    target_flags = riscv_target_flags(spec.target)
     # A firmware archive must not accidentally contain code for another MCU.
-    if machine not in {'xtensa-esp-elf', 'xtensa-' + spec.target + '-elf'}:
+    machines = {'riscv32-esp-elf'} if riscv else {'xtensa-esp-elf', 'xtensa-' + spec.target + '-elf'}
+    if machine not in machines:
         raise ValueError('compiler target does not match module target')
-    if external and spec.target != 'esp32s3':
-        raise ValueError('external ELF deployment requires ESP32-S3; use builtin mode for ESP32')
+    if external and spec.target == 'esp32':
+        raise ValueError('use builtin mode for ESP32')
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=True)
     if output == spec.manifest.parent or any(path.is_relative_to(output) for path in (*spec.sources, *spec.archives)):
@@ -173,7 +187,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
         sdk = stage / 'sdk'; sdk.mkdir()
         for name, path in sdk_headers().items():
             shutil.copyfile(path, sdk / name)
-        flags = ['-Os', '-g0', '-fPIC', '-fvisibility=hidden', '-ffunction-sections', '-fdata-sections',
+        flags = [*target_flags, '-Os', '-g0', '-fPIC', '-fvisibility=hidden', '-ffunction-sections', '-fdata-sections',
                  '-fno-common', '-fno-builtin', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables',
                  '-I' + str(sdk), *['-I' + str(path) for path in spec.includes],
                  *['-D' + definition for definition in spec.defines]]
@@ -193,9 +207,13 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
                 if not any(path.is_relative_to(root) for root in (sdk, spec.manifest.parent, cc.parent.parent)):
                     raise ValueError('component includes a non-SDK header outside its module: ' + str(path))
             objects.append(obj)
-        libgcc = subprocess.check_output([str(cc), '-print-libgcc-file-name'], text=True).strip()
+        if riscv:
+            runtime_object = stage / 'native_riscv_runtime.o'
+            run(cc, *flags, '-std=gnu11', '-c', ROOT / 'scripts/native_riscv_runtime.c', '-o', runtime_object)
+            objects.append(runtime_object)
+        libgcc = subprocess.check_output([str(cc), *target_flags, '-print-libgcc-file-name'], text=True).strip()
         raw = stage / 'component.raw.o'
-        run(cc, '-r', '-nostdlib', '-Wl,-u,' + spec.entry, '-Wl,--start-group', *objects,
+        run(cc, *target_flags, '-r', '-nostdlib', '-Wl,-u,' + spec.entry, '-Wl,--start-group', *objects,
             *spec.archives, libgcc, '-Wl,--end-group', '-o', raw)
         sections = subprocess.check_output([prefix + 'objdump', '-h', str(raw)], text=True)
         for line in sections.splitlines():
@@ -243,16 +261,19 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
                     local, external_object)
                 external_exports.remove(manifest_symbol)
                 external_exports.append('solar_os_native_app_manifest')
-            run(cc, '-nostdlib', '-nostartfiles', '-shared', '-Wl,-Bsymbolic', '-Wl,--gc-sections',
-                '-Wl,-e,' + exports[spec.entry], '-Wl,-T,' + str(ROOT / 'modules/espdl/layout.ld'),
+            layout_flags = (['-Wl,-z,max-page-size=4096'] if riscv else
+                            ['-Wl,-T,' + str(ROOT / 'scripts/native_module/layout.ld')])
+            run(cc, *target_flags, '-nostdlib', '-nostartfiles', '-shared', '-Wl,-Bsymbolic', '-Wl,--gc-sections',
+                '-Wl,-e,' + exports[spec.entry], *layout_flags,
                 *['-Wl,--export-dynamic-symbol=' + name for name in external_exports], external_object, '-o', artifact)
             # Preserve allocated sections: removing them with Xtensa strip can
             # leave stale dynamic-symbol section indices (including the app
             # manifest). The loader ignores unneeded metadata sections.
-            run(prefix + 'strip', '--strip-unneeded', artifact)
-            verify = support_module('component_elf_verify', ROOT / 'modules/espdl/verify.py')
+            strip_flags = ['--remove-section=.riscv.attributes'] if riscv else []
+            run(prefix + 'strip', '--strip-unneeded', *strip_flags, artifact)
+            verify = support_module('component_elf_verify', ROOT / 'scripts/native_module/verify.py')
             verify.remove_noop_relocations(artifact)
-            report['imports'] = verify.verify(artifact, HOST_IMPORTS)
+            report['imports'] = verify.verify(artifact, HOST_IMPORTS, machine=243 if riscv else 94)
             if tomllib.loads(spec.manifest.read_text(encoding='utf-8')).get('sdk', {}).get('headers'):
                 from pack_native_sdk import pack_elf
                 artifact.write_bytes(pack_elf(artifact.read_bytes(), spec.manifest))
@@ -261,7 +282,7 @@ def build(spec, output, cc, *, cxx=None, builtin=True, external=True):
                 '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
                 '-I' + str(ROOT / 'src/services'), ROOT / 'scripts/native_component_check.c',
                 ROOT / 'src/services/solar_os_native_elf.c', '-o', checker)
-            run(checker, artifact, spec.identity, '2' if manifest_symbol else '1')
+            run(checker, artifact, spec.identity, '2' if manifest_symbol else '1', '243' if riscv else '94')
             report['artifacts']['external'] = artifact.name
         # Publish artifacts only after every requested deployment form validates.
         for name in report['artifacts'].values():
@@ -274,17 +295,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--manifest', required=True, type=Path)
     parser.add_argument('--output', type=Path)
-    parser.add_argument('--cc', default=str(Path.home() / '.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc'))
+    parser.add_argument('--cc')
     parser.add_argument('--cxx')
-    parser.add_argument('--target', choices=('esp32', 'esp32s3'))
+    parser.add_argument('--target', choices=('esp32', 'esp32s3', 'esp32p4', 'esp32s31'))
     parser.add_argument('--mode', choices=('both', 'builtin', 'external'), default='both')
     parser.add_argument('--list-inputs', action='store_true')
     parser.add_argument('--describe', action='store_true')
     parser.add_argument('--identity', action='store_true')
     args = parser.parse_args()
-    spec = load_spec(args.manifest)
-    if args.target and args.target != spec.target:
-        parser.error('component target does not match the firmware target')
+    spec = load_spec(args.manifest, args.target)
     if args.identity:
         print(spec.identity, end='')
         return
@@ -296,7 +315,10 @@ def main():
         return
     if not args.output:
         parser.error('--output is required')
-    report = build(spec, args.output, args.cc, cxx=args.cxx,
+    default_cc = (Path.home() / '.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
+                  if spec.target in ('esp32p4', 'esp32s31') else
+                  Path.home() / '.platformio/packages/toolchain-xtensa-esp-elf/bin' / ('xtensa-' + spec.target + '-elf-gcc'))
+    report = build(spec, args.output, args.cc or default_cc, cxx=args.cxx,
                    builtin=args.mode != 'external', external=args.mode != 'builtin')
     print(json.dumps(report['artifacts'], indent=2))
 

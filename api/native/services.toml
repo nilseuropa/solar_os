@@ -295,6 +295,17 @@ table = "tensor_image_api"
 gate = "SOLAR_OS_PACKAGE_SERVICE_INFERENCE"
 
 [[service]]
+id = "stt"
+name = "stt"
+abi = 1
+header = "solar_os_native_stt_abi.h"
+type = "solar_os_native_stt_api_v1_t"
+scoped = false
+provider = "media"
+table = "stt_api"
+gate = "SOLAR_OS_PACKAGE_SERVICE_STT"
+
+[[service]]
 id = "foreground"
 name = "foreground"
 abi = 1

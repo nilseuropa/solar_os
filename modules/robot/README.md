@@ -1,6 +1,6 @@
 # Robot library
 
-Optional ESP32-S3 native library implementing URDF models, transforms,
+Optional target-specific native library implementing URDF models, transforms,
 calibrated rotary joints and differential drive. The versioned C API is
 [solar_os_robot_abi.h](../../include/solar_os_robot_abi.h).
 Motor/encoder velocity joints configure and tick bound OS controllers through
@@ -90,6 +90,14 @@ Build against a configured ESP32-S3 firmware SDK:
 
 ```sh
 python3 modules/robot/build.py --sdk-build-dir .pio/build/goouuu_esp32_s3cam
+```
+
+For ESP32-P4 or ESP32-S31, put the RISC-V toolchain on PATH and configure
+the module for its target. The build uses the private PIC math runtime.
+
+```sh
+cmake -S modules/robot -B build/robot-p4 -DIDF_TARGET=esp32p4
+cmake --build build/robot-p4 --target typed_elf
 ```
 
 Without `--sdk-build-dir`, the builder configures an isolated SDK under

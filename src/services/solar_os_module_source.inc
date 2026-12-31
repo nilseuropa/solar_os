@@ -9,7 +9,8 @@ typedef struct {
 static bool module_source_url_valid(const char *url)
 {
     /* Reserve space to append the release version and catalog filename. */
-    if (strlen(url) + sizeof("/" SOLAR_OS_VERSION "/catalog.json") > SOLAR_OS_MODULE_PACKAGE_URL_MAX ||
+    size_t target_suffix = strcmp(CONFIG_IDF_TARGET, "esp32s3") == 0 ? 0 : sizeof("/" CONFIG_IDF_TARGET) - 1;
+    if (strlen(url) + target_suffix + sizeof("/" SOLAR_OS_VERSION "/catalog.json") > SOLAR_OS_MODULE_PACKAGE_URL_MAX ||
         strpbrk(url, "?#\\")) return false;
     const char *authority = strstr(url, "://");
     if (!authority) return false;

@@ -30,7 +30,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -51,6 +50,7 @@
 #include "solar_os_log.h"
 #include "solar_os_memory.h"
 #if SOLAR_OS_PACKAGE_SERVICE_OTA
+#include "esp_ota_ops.h"
 #include "solar_os_ota.h"
 #endif
 #include "solar_os_port.h"

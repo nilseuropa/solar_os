@@ -11,8 +11,16 @@ idf.py set-target esp32s3
 idf.py build
 ```
 
-The module is written to `build/solaros_native_hello.app.elf`. A manually copied
-artifact can be run directly:
+The module is written to `build/solaros_native_hello.app.elf`. The same sources
+can be built with the SDK-only component builder for ESP32-S3, ESP32-P4 or ESP32-S31:
+
+```sh
+python3 scripts/build_native_component.py --manifest modules/examples/hello/module.toml \
+    --target esp32p4 --mode external --output /tmp/hello-p4
+```
+
+Run the command from the SolarOS checkout with the RISC-V GCC toolchain installed. Use `--target esp32s31` for S31.
+A manually copied artifact for the matching MCU can be run directly:
 
 ```text
 load solaros_native_hello.app.elf SolarOS

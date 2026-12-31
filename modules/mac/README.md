@@ -1,6 +1,6 @@
 # Macintosh Plus foreground app
 
-External ESP32-S3 SolarOS app based on
+External SolarOS app based on
 [epatel/esp32_mac](https://github.com/epatel/esp32_mac), revision
 `eaffb010eee2267672f1f766fcc4c5eb80cb5baa`.
 The Musashi 68000 core, VIA, SCC, RTC, mouse and SCSI controller run in the
@@ -15,7 +15,8 @@ foreground input service; keyboard mouse controls remain available.
 
 ## Build and install
 
-Build with ESP-IDF 6.1 for ESP32-S3:
+Build with ESP-IDF 6.1 for ESP32-S3, ESP32-P4 or ESP32-S31. Select the
+MCU with `idf.py set-target`; the example uses ESP32-S3:
 
 ```sh
 idf.py set-target esp32s3

@@ -6,6 +6,7 @@ Requires flatc 2.0.8 and Python flatbuffers 2.0.7; no training or model download
 import argparse
 import importlib
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -13,13 +14,14 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
+ESPDL = Path(os.environ.get("SOLAROS_ESPDL_DIR", ROOT.parent / "solaros-espdl"))
 
 
 def generate(flatc: str) -> None:
     import flatbuffers
     with tempfile.TemporaryDirectory() as generated:
         subprocess.run([flatc, "--python", "-o", generated,
-                        str(ROOT / "components/espdl_schema/espdl.fbs")], check=True)
+                        str(ESPDL / "schema/espdl.fbs")], check=True)
         sys.path.insert(0, generated)
         modules = {name: importlib.import_module("espdl." + name) for name in (
             "DimensionValue", "Dimension", "TensorShape", "TensorTypeAndShape",

@@ -8,6 +8,7 @@
 #define LSM6DS3TRC_I2C_ADDRESS_LOW 0x6AU
 #define LSM6DS3TRC_I2C_ADDRESS_HIGH 0x6BU
 #define LSM6DS3TRC_WHO_AM_I 0x6AU
+#define LSM6DSO_WHO_AM_I 0x6CU
 #define LSM6DS3TRC_EVENT_TAP (1U << 0)
 #define LSM6DS3TRC_EVENT_DOUBLE_TAP (1U << 1)
 #define LSM6DS3TRC_EVENT_TILT (1U << 2)
@@ -43,6 +44,7 @@ typedef struct {
 } lsm6ds3trc_events_t;
 
 esp_err_t lsm6ds3trc_init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io);
+esp_err_t lsm6dso_init(lsm6ds3trc_t *device, const lsm6ds3trc_io_t *io);
 esp_err_t lsm6ds3trc_deinit(lsm6ds3trc_t *device);
 esp_err_t lsm6ds3trc_data_ready(lsm6ds3trc_t *device, bool *ready);
 esp_err_t lsm6ds3trc_read_sample(lsm6ds3trc_t *device, lsm6ds3trc_sample_t *sample);

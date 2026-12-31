@@ -770,7 +770,8 @@ static solar_os_gfx_color_t solua_gfx_color_from_arg(lua_State *L, int index)
 static solar_os_gfx_font_t solua_gfx_font_from_arg(lua_State *L, int index)
 {
     const lua_Integer value = luaL_checkinteger(L, index);
-    if (value < SOLAR_OS_GFX_FONT_SMALL || value >= SOLAR_OS_GFX_FONT_COUNT) {
+    if (value < SOLAR_OS_GFX_FONT_SMALL || value == SOLAR_OS_GFX_FONT_COUNT ||
+        value > SOLAR_OS_GFX_FONT_BOLD_ITALIC_24) {
         luaL_error(L, "expected gfx font");
     }
     return (solar_os_gfx_font_t)value;
@@ -4121,8 +4122,9 @@ static int solua_charger_status(lua_State *L)
     solua_set_str(L, -1, "name", name);
     solua_set_bool(L, -1, "enabled", status.enabled);
     solua_set_bool(L, -1, "input_present", status.input_present);
-    solua_set_bool(L, -1, "power_good", status.power_good);
     solua_set_str(L, -1, "state", solar_os_charger_state_name(status.state));
+    if (status.telemetry_unavailable) return 1; /* absent fields read as nil */
+    solua_set_bool(L, -1, "power_good", status.power_good);
     solua_set_int(L, -1, "input_current_limit_ma", status.input_current_limit_ma);
     solua_set_int(L, -1, "charge_current_ma", status.charge_current_ma);
     solua_set_int(L, -1, "charge_voltage_mv", status.charge_voltage_mv);

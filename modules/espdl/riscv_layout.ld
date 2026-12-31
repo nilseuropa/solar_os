@@ -1,0 +1,1 @@
+../../scripts/native_module/riscv_layout.ld

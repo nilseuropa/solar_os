@@ -49,6 +49,12 @@ static int gfx_present_frame(solar_os_gfx_t *gfx, const solar_os_display_raster_
 { return solar_os_native_result(solar_os_gfx_present_frame(gfx, frame)); }
 static int gfx_present_frame_at(solar_os_gfx_t *gfx, const solar_os_display_raster_t *frame, int x, int y)
 { return solar_os_native_result(solar_os_gfx_present_frame_at(gfx, frame, x, y)); }
+static int gfx_text_metrics(solar_os_gfx_t *gfx, const char *text, size_t length,
+    solar_os_native_gfx_text_metrics_v1_t *metrics)
+{ return solar_os_native_result(solar_os_gfx_text_metrics(gfx, text, length, metrics)); }
+static int gfx_text_scaled(solar_os_gfx_t *gfx, int x, int baseline_y,
+    const char *text, size_t length, uint32_t scale_q16)
+{ return solar_os_native_result(solar_os_gfx_text_scaled(gfx, x, baseline_y, text, length, scale_q16)); }
 
 static const solar_os_native_gfx_api_v1_t gfx_api = {
     .abi_version = SOLAR_OS_NATIVE_GFX_ABI, .struct_size = sizeof(gfx_api),
@@ -74,6 +80,7 @@ static const solar_os_native_gfx_api_v1_t gfx_api = {
     .text_span = solar_os_gfx_text_span,
     .text_tail = solar_os_gfx_text_tail,
     .present_regions = solar_os_gfx_present_regions,
+    .text_metrics = gfx_text_metrics, .text_scaled = gfx_text_scaled,
 };
 #endif
 

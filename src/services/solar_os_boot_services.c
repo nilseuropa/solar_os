@@ -1,6 +1,10 @@
 #include "solar_os_boot_services.h"
 
 #include "esp_err.h"
+#include "sdkconfig.h"
+#if defined(CONFIG_ESP_HOSTED_ENABLED)
+#include "esp_hosted.h"
+#endif
 #include "solar_os_config.h"
 #if SOLAR_OS_PACKAGE_SERVICE_NETWORK
 #include "solar_os_network.h"
@@ -86,6 +90,24 @@ void solar_os_boot_services_init(uint32_t now_ms)
     /* Startup jobs may use sockets even when the Wi-Fi boot policy skips the
      * radio driver. Their lwIP mailbox must exist before any service starts. */
     ESP_ERROR_CHECK(solar_os_network_init());
+#endif
+
+#if defined(CONFIG_ESP_HOSTED_ENABLED)
+    /* Bring up the radio's SDIO slot before probing removable storage. */
+    bool radio_enabled = false;
+#if SOLAR_OS_PACKAGE_SERVICE_WIFI
+    radio_enabled = solar_os_wifi_enabled_for_current_boot();
+#endif
+#if SOLAR_OS_PACKAGE_SERVICE_BLE
+    radio_enabled = radio_enabled || solar_os_ble_keyboard_enabled_for_current_boot();
+#endif
+    esp_err_t hosted_err = esp_hosted_init();
+    if (hosted_err == ESP_OK && radio_enabled) {
+        hosted_err = esp_hosted_connect_to_slave();
+    }
+    if (hosted_err != ESP_OK) {
+        SOLAR_OS_LOGW(TAG, "Hosted transport unavailable: %s", esp_err_to_name(hosted_err));
+    }
 #endif
 
 #if SOLAR_OS_PACKAGE_SERVICE_JSON

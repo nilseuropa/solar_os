@@ -45,9 +45,9 @@ def build(root, sdk, output):
                     str(output / "local.o")], check=True)
     artifact = output / "processor-himax.library.elf"
     subprocess.run([compiler, "-nostartfiles", "-nostdlib", "-shared", "-Wl,-Bsymbolic",
-                    "-Wl,--gc-sections", "-Wl,-T," + str(root / "modules/espdl/layout.ld"),
+                    "-Wl,--gc-sections", "-Wl,-T," + str(root / "scripts/native_module/layout.ld"),
                     "-Wl,-e,app_main", str(output / "local.o"), "-o", str(artifact)], check=True)
-    sys.path.insert(0, str(root / "modules/espdl"))
+    sys.path.insert(0, str(root / "scripts/native_module"))
     from verify import remove_noop_relocations, verify
     remove_noop_relocations(artifact)
     imports = verify(artifact, {"solar_os_native_library_host_v1", "memcpy", "memmove", "memset", "memcmp", "strlen"})
@@ -57,7 +57,7 @@ def build(root, sdk, output):
     probe = output / "himax-check.app.elf"
     probe_object = compile_source(HERE / "probe.c")
     subprocess.run([compiler, "-nostartfiles", "-nostdlib", "-shared", "-Wl,-Bsymbolic",
-                    "-Wl,--gc-sections", "-Wl,-T," + str(root / "modules/espdl/layout.ld"),
+                    "-Wl,--gc-sections", "-Wl,-T," + str(root / "scripts/native_module/layout.ld"),
                     "-Wl,-e,app_main", str(probe_object), "-o", str(probe)], check=True)
     remove_noop_relocations(probe)
     verify(probe, {"solar_os_native_host_v1", "memcpy", "memmove", "memset", "memcmp", "strlen"})

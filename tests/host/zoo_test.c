@@ -18,12 +18,24 @@
 #include "solar_os_json.h"
 #include "solar_os_memory.h"
 #include "solar_os_work.h"
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+#include "solar_os_module_packages.h"
+#endif
 #include "freertos/task.h"
 
 static const char *mount_root, *server, *mode;
 static char custom_source[320];
 static volatile bool cancel;
 static size_t allocations;
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+esp_err_t solar_os_module_package_path(solar_os_module_type_t type, const char *id,
+    char *path, size_t capacity)
+{
+    assert(type == SOLAR_OS_MODULE_TYPE_LIBRARY);
+    int n = snprintf(path, capacity, "%s/modules/libraries/%s.elf", mount_root, id);
+    return n < 0 || (size_t)n >= capacity ? ESP_ERR_INVALID_SIZE : ESP_OK;
+}
+#endif
 esp_err_t solar_os_inference_find(const char *path, uint32_t *handle)
 { (void)path; (void)handle; return !strcmp(mode, "remove-loaded") ? ESP_OK : ESP_ERR_NOT_FOUND; }
 void *solar_os_memory_alloc(size_t n, solar_os_memory_class_t c, const char *tag)
@@ -57,6 +69,19 @@ esp_err_t solar_os_storage_normalize_path(const char *path, char *out, size_t ca
 }
 esp_err_t solar_os_storage_join_path(const char *base,const char *name,char *out,size_t size)
 { int n=snprintf(out,size,"%s/%s",base,name); return n<0||(size_t)n>=size?ESP_ERR_INVALID_SIZE:0; }
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name)
+{
+    size_t length = strlen(directory);
+    size_t separator = length && directory[length - 1] != '/';
+    size_t bytes = strlen(name) + 1U;
+    if (length >= capacity || bytes > capacity - length - separator) return false;
+    if (out != directory) memcpy(out, directory, length);
+    if (separator) out[length] = '/';
+    memcpy(out + length + separator, name, bytes);
+    return true;
+}
+esp_err_t solar_os_storage_check_destination(const char *path)
+{ return path && path[0] && strlen(path) < SOLAR_OS_STORAGE_LONG_PATH_MAX ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 esp_err_t solar_os_storage_sibling_path(const char *base,const char *suffix,char *out,size_t size)
 { int n=snprintf(out,size,"%s%s",base,suffix); return n<0||(size_t)n>=size?ESP_ERR_INVALID_SIZE:0; }
 esp_err_t solar_os_storage_makedirs(const char *path,bool ok)
@@ -97,8 +122,11 @@ size_t __wrap_fwrite(const void *data, size_t size, size_t count, FILE *file)
         if (n >= 0) {
             path[n] = 0;
             const char *name = strrchr(path, '/');
-            if (strstr(path, ".stage/") && name && !strcmp(name, "/bundle.json")) {
-                size_t bytes = size * count;
+            size_t bytes = size * count;
+            if (strstr(path, ".stage/") && name &&
+                (!strcmp(name, "/bundle.json") ||
+                 (strstr(path, "/.solarzip-") && !strcmp(name, "/new") &&
+                  memmem(data, bytes, "\"runtime\"", 9)))) {
                 unsigned char *changed = malloc(bytes); assert(changed);
                 memcpy(changed, data, bytes); changed[0] ^= 1;
                 size_t written = __real_fwrite(changed, size, count, file);
@@ -136,6 +164,12 @@ esp_err_t solar_os_http_request_destroy(solar_os_http_request_t *r) {free(r);ret
 esp_err_t solar_os_http_request_perform(solar_os_http_request_t *r,solar_os_http_response_t *out)
 {
     const char *name=strrchr(r->options.url,'/');assert(name);char path[512];
+    /* Simulate the connection's allocation budget while a large cached
+     * catalog exists. Refresh must release its parsed records first. */
+    if (!strcmp(mode,"refresh-budget") && !strcmp(name+1,"catalog-v2.json") && allocations>128)
+        return ESP_ERR_NO_MEM;
+    if (!strcmp(mode,"install-budget") && strstr(name,".zip") && allocations>256)
+        return ESP_ERR_NO_MEM;
     const char *fixture = !strcmp(name+1,"catalog-v2.json") ? "catalog.json" : name+1;
     snprintf(path,sizeof(path),"%s/%s",server,fixture);
     FILE *f=fopen(path,"rb");if(!f)return ESP_ERR_NOT_FOUND;
@@ -185,7 +219,7 @@ int main(int argc,char **argv)
     if (!strcmp(mode,"remove-cancel")) cancel = true;
     if (!strncmp(mode,"remove",6)) error=solar_os_zoo_remove(z,0,&cancel,NULL,NULL);
     if(!error&&!strcmp(mode,"source-change")) {solar_os_zoo_set_source("https://other.example/catalog.json");solar_os_zoo_close(z);assert(!solar_os_zoo_open(&z));error=solar_os_zoo_reload(z);}
-    else if(!offline&&!error&&strcmp(mode,"refresh-only")) error=solar_os_zoo_install(z,0,&cancel,NULL,NULL);
+    else if(!offline&&!error&&strcmp(mode,"refresh-only")&&strcmp(mode,"refresh-budget")) error=solar_os_zoo_install(z,0,&cancel,NULL,NULL);
     size_t count=solar_os_zoo_count(z);bool installed=count&&solar_os_zoo_installed(z,0);
     solar_os_zoo_model_t info = {0}; if (count) assert(solar_os_zoo_get(z,0,&info));
     printf("{\"error\":%d,\"cached\":%d,\"count\":%zu,\"installed\":%s,\"local_only\":%s,\"compatible\":%s,\"downloadable\":%s,\"target\":\"%s\"}\n",

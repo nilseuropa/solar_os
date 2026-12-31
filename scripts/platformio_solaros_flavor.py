@@ -22,6 +22,8 @@ from solaros_update_layout import select_layout
 from solaros_keymap import PROFILE_DIR, load_profile, merge, read_json
 from solaros_keymap_build import OPTIONS, dependencies, resolve_selection
 from check_memory_contracts import inventory as memory_inventory
+from solaros_tinycc import tinycc_manifests
+from solaros_espdl import espdl_build_inputs
 
 
 def _selected_flavor() -> str:
@@ -217,6 +219,11 @@ tracked_files = (
     project_dir / "packages" / "solar_os_packages.toml",
     project_dir / "scripts" / "generate_flavor_config.py",
     project_dir / "scripts" / "solaros_components.py",
+    project_dir / "scripts" / "solaros_tinycc.py",
+    *tinycc_manifests(project_dir),
+    project_dir / "cmake" / "solar_os_espdl.cmake",
+    project_dir / "scripts" / "solaros_espdl.py",
+    *espdl_build_inputs(project_dir),
     project_dir / "scripts" / "build_native_component.py",
     *sorted((project_dir / "modules").rglob("module.toml")),
     project_dir / "scripts" / "generate_expansion_profiles.py",

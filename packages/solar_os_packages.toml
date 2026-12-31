@@ -84,6 +84,11 @@ label = "Built-in inference engine"
 category = "Media"
 members = ["backend_inference_espdl"]
 
+[groups.stt]
+label = "Speech recognition"
+category = "Audio"
+members = ["service_stt"]
+
 [groups.zoo]
 label = "Model zoo"
 category = "Media"
@@ -192,7 +197,7 @@ members = ["service_pwm", "driver_pwm_native"]
 [groups.pwm_backlight]
 label = "PWM backlight"
 category = "Expansion hardware"
-members = ["expansion_pwm_backlight"]
+members = ["expansion_pwm_backlight", "expansion_pwm_frontlight"]
 
 [groups.servo]
 label = "Servo"
@@ -645,6 +650,11 @@ label = "IT8951 ED103TC2 e-paper display"
 category = "Expansion hardware"
 members = ["expansion_it8951"]
 
+[groups.epd_parallel]
+label = "Raw parallel e-paper display"
+category = "Expansion hardware"
+members = ["expansion_epd_parallel", "expansion_e0470a10"]
+
 [groups.ssd1677]
 label = "SSD1677 e-paper display"
 category = "Expansion hardware"
@@ -759,6 +769,11 @@ members = ["sy6974"]
 label = "BQ25896 battery charger"
 category = "Expansion hardware"
 members = ["bq25896"]
+
+[groups.bq25616]
+label = "BQ25616 battery charger"
+category = "Expansion hardware"
+members = ["bq25616"]
 
 [groups.axp2101]
 label = "AXP2101 power manager"
@@ -1214,6 +1229,10 @@ sources = [
 ]
 requires = [
   "esp_driver_gpio",
+  "esp_driver_i2c",
+  "esp_driver_i2s",
+  "esp_driver_spi",
+  "esp_driver_uart",
   "esp_driver_usb_serial_jtag",
   "esp_event",
   "esp_pm",
@@ -1223,6 +1242,7 @@ requires = [
   "heap",
   "mbedtls",
   "nvs_flash",
+  "spi_flash",
   "u8g2",
   "wear_levelling",
 ]
@@ -1373,7 +1393,7 @@ sources = [
   "services/solar_os_native_elf.c",
 ]
 requires = ["espressif__elf_loader", "esp_mm", "esp_timer", "nvs_flash", "pthread"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 capabilities = ["psram"]
 
 [packages.service_docs]
@@ -1524,6 +1544,7 @@ requires = ["esp_event", "esp_netif", "esp_system", "lwip", "nvs_flash", "wiregu
 
 [packages.service_espnow]
 label = "service.espnow"
+targets = ["esp32", "esp32s3"]
 depends = ["service_wifi"]
 sources = [
   "services/solar_os_espnow.c",
@@ -1783,15 +1804,21 @@ sources = [
 ]
 requires = ["esp_timer"]
 capabilities = ["psram"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.backend_inference_espdl]
 label = "backend.inference-espdl"
 depends = ["service_inference"]
-sources = ["services/solar_os_inference_espdl.cpp", "services/solar_os_inference_espdl_api.cpp"]
 requires = ["esp-dl", "espdl_schema", "esp_timer"]
 capabilities = ["psram"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
+
+[packages.service_stt]
+label = "service.stt"
+depends = ["service_inference", "service_audio"]
+sources = ["services/solar_os_stt.c", "shell/solar_os_shell_stt.c"]
+capabilities = ["psram"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.backend_processor_himax]
 label = "backend.processor-himax"
@@ -1823,10 +1850,11 @@ sources = ["services/solar_os_xml.c"]
 
 [packages.service_document]
 label = "media.document"
-depends = ["service_image", "service_xml"]
+depends = ["service_image", "service_xml", "service_zip"]
 sources = [
   "services/solar_os_doc.c",
   "services/solar_os_html.c",
+  "services/solar_os_epub.c",
 ]
 
 [packages.service_text_search]
@@ -2081,7 +2109,7 @@ capabilities = ["spi"]
 
 [packages.service_expansion]
 label = "service.expansion"
-depends = ["service_resources"]
+depends = ["service_resources", "driver_gpio_port"]
 sources = [
   "services/solar_os_expansion.c",
   "services/solar_os_gpio_controller.c",
@@ -2185,7 +2213,7 @@ label = "service.meshcore-common"
 depends = ["service_contacts", "service_messaging", "service_native_modules"]
 sources = ["services/solar_os_meshcore_client.c"]
 requires = ["mbedtls", "nvs_flash"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 capabilities = ["psram"]
 
 [packages.service_meshcore]
@@ -2337,6 +2365,41 @@ sources = [
 ]
 requires = ["esp_driver_gpio", "esp_driver_spi", "esp_timer", "u8g2"]
 capabilities = ["gfx", "psram"]
+
+[packages.expansion_e0470a10]
+label = "expansion.e0470a10"
+targets = ["esp32s31"]
+expansion_drivers = ["solar_os_e0470a10_expansion_driver"]
+depends = ["service_expansion", "service_sensors"]
+sources = [
+  "board/solar_os_board_display_expansion.c",
+  "drivers/epd_e0470a10.cpp",
+  "services/solar_os_e0470a10.c",
+  "vendor/e0470a10/panel/e0470a10_af_cf_panel.cpp",
+  "vendor/e0470a10/panel/ckv_rmt.cpp",
+  "vendor/e0470a10/panel/phase_line_encoder.cpp",
+  "vendor/e0470a10/panel/source_lcdcam.cpp",
+  "vendor/e0470a10/panel/source_line_timing.cpp",
+  "vendor/e0470a10/panel/transition_pie.S",
+  "vendor/e0470a10/panel/epdw.cpp",
+  "vendor/e0470a10/pmic/sy7696b.cpp",
+]
+requires = ["esp_driver_dma", "esp_driver_gpio", "esp_driver_rmt", "esp_hal_lcd", "esp_lcd",
+            "esp_mm", "esp_rom", "esp_timer", "u8g2"]
+capabilities = ["gfx", "psram", "expansion_gpio", "expansion_i2c"]
+
+[packages.expansion_epd_parallel]
+label = "expansion.epd-parallel"
+targets = ["esp32s31"]
+expansion_drivers = ["solar_os_epd_parallel_expansion_driver"]
+depends = ["service_expansion"]
+sources = [
+  "drivers/epd_parallel.c",
+  "drivers/epd_parallel_waveform.c",
+  "services/solar_os_epd_parallel.c",
+]
+requires = ["esp_driver_gpio", "esp_driver_parlio", "esp_timer", "json", "u8g2"]
+capabilities = ["gfx", "psram", "expansion_gpio"]
 
 [packages.expansion_ssd1677]
 label = "expansion.ssd1677"
@@ -2559,8 +2622,8 @@ capabilities = ["i2c"]
 
 [packages.lsm6ds3trc]
 label = "expansion.lsm6ds3trc"
-targets = ["esp32", "esp32s3"]
-expansion_drivers = ["solar_os_lsm6ds3trc_expansion_driver"]
+targets = ["esp32", "esp32s3", "esp32s31"]
+expansion_drivers = ["solar_os_lsm6ds3trc_expansion_driver", "solar_os_lsm6dso_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_imu"]
 sources = [
   "drivers/lsm6ds3trc.c",
@@ -2620,12 +2683,24 @@ capabilities = ["expansion_gpio"]
 
 [packages.sy6974]
 label = "expansion.sy6974"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_sy6974_expansion_driver"]
 depends = ["service_charger", "service_expansion", "service_i2c", "service_adc", "service_battery"]
 sources = ["drivers/sy6974.c", "services/solar_os_sy6974.c", "services/solar_os_sy6974_driver.c"]
 requires = ["esp_driver_i2c", "esp_driver_gpio"]
 capabilities = ["expansion_i2c"]
+
+[packages.bq25616]
+label = "expansion.bq25616"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_bq25616_expansion_driver"]
+depends = ["service_charger", "service_expansion", "service_gpio"]
+sources = [
+  "services/solar_os_bq25616.c",
+  "services/solar_os_bq25616_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["gpio"]
 
 [packages.bq25896]
 label = "expansion.bq25896"
@@ -2752,7 +2827,7 @@ capabilities = ["expansion_gpio"]
 
 [packages.service_input_keymap]
 label = "service.input-keymap"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32p4"]
 depends = ["service_json"]
 sources = [
   "services/solar_os_input_keymap.c",
@@ -2832,7 +2907,7 @@ capabilities = ["gpio"]
 
 [packages.bq27220]
 label = "expansion.bq27220"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_bq27220_expansion_driver"]
 depends = ["service_battery", "service_expansion", "service_i2c"]
 sources = [
@@ -2992,7 +3067,7 @@ capabilities = ["expansion_spi"]
 
 [packages.expansion_sdmmc]
 label = "expansion.sdmmc"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32p4", "esp32s31"]
 expansion_drivers = ["solar_os_sdmmc_expansion_driver"]
 depends = ["service_expansion"]
 sources = [
@@ -3109,7 +3184,7 @@ capabilities = ["i2c", "expansion_i2s"]
 
 [packages.driver_audio_es8311_codecs]
 label = "driver.audio-es8311"
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 expansion_drivers = [
   "solar_os_es8311_es7210_expansion_driver",
   "solar_os_es8311_duplex_expansion_driver",
@@ -3349,7 +3424,7 @@ capabilities = ["qemu"]
 
 [packages.driver_ft6336]
 label = "driver.ft6336"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_ft6336_expansion_driver"]
 depends = ["service_expansion"]
 sources = [
@@ -3400,7 +3475,7 @@ capabilities = ["i2c"]
 
 [packages.driver_pcf8563]
 label = "driver.pcf8563"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_pcf8563_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_rtc"]
 sources = [
@@ -3436,7 +3511,7 @@ capabilities = ["i2c"]
 
 [packages.driver_sht40]
 label = "driver.sht40"
-targets = ["esp32", "esp32s3"]
+targets = ["esp32", "esp32s3", "esp32s31"]
 expansion_drivers = ["solar_os_sht40_expansion_driver"]
 depends = ["service_expansion", "service_i2c", "service_sensors"]
 sources = [
@@ -3481,7 +3556,7 @@ capabilities = ["uart"]
 
 [packages.service_battery]
 label = "service.battery"
-depends = ["service_streams"]
+depends = ["service_streams", "service_charger"]
 sources = [
   "services/solar_os_battery.c",
   "services/solar_os_battery_trend.c",
@@ -3518,11 +3593,17 @@ depends = ["service_pwm", "service_gpio", "service_resources", "driver_pwm_port"
 sources = ["services/solar_os_pwm_native.c"]
 capabilities = ["pwm", "gpio"]
 
+[packages.driver_gpio_port]
+label = "driver.gpio-port"
+sources = ["drivers/gpio_port.c"]
+requires = ["esp_driver_gpio"]
+
 # Backlights use chip PWM even when the board exposes no native PWM provider.
 [packages.driver_pwm_port]
 label = "driver.pwm-port"
-targets = ["esp32", "esp32s3"]
-sources = ["drivers/pwm_port.c", "drivers/gpio_port.c"]
+targets = ["esp32", "esp32s3", "esp32p4"]
+depends = ["driver_gpio_port"]
+sources = ["drivers/pwm_port.c"]
 requires = ["esp_driver_gpio", "esp_driver_ledc"]
 
 [packages.expansion_pwm_backlight]
@@ -3532,6 +3613,15 @@ expansion_drivers = ["solar_os_pwm_backlight_expansion_driver"]
 depends = ["service_expansion", "driver_pwm_port"]
 sources = ["services/solar_os_pwm_backlight.c"]
 capabilities = ["expansion_pwm"]
+
+[packages.expansion_pwm_frontlight]
+label = "expansion.pwm-frontlight"
+targets = ["esp32s31"]
+expansion_drivers = ["solar_os_pwm_frontlight_expansion_driver"]
+depends = ["service_expansion"]
+sources = ["drivers/frontlight_pwm.c", "services/solar_os_pwm_frontlight.c"]
+requires = ["esp_driver_gpio", "esp_driver_ledc"]
+capabilities = ["expansion_gpio"]
 
 [packages.service_servo]
 label = "service.servo"
@@ -3776,7 +3866,7 @@ label = "app.cc"
 depends = ["service_native_modules"]
 sources = ["shell/solar_os_shell_cc.c"]
 capabilities = ["psram"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.app_lua]
 label = "app.lua"
@@ -3798,7 +3888,7 @@ depends = ["service_inference", "service_download", "service_http_client", "serv
 sources = ["apps/solar_os_zoo_app.c", "apps/solar_os_zoo.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.app_dlp]
 label = "app.dlp"
@@ -3874,7 +3964,6 @@ label = "app.reader"
 depends = ["service_document", "service_text_search"]
 sources = [
   "apps/solar_os_reader.c",
-  "services/solar_os_epub.c",
 ]
 capabilities = ["psram", "gfx"]
 

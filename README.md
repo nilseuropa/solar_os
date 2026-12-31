@@ -58,7 +58,9 @@ and workflows.
 
 Install the `cc` command and TinyCC compiler with `pkg install cc` on ESP32-S3
 boards with PSRAM. Compile a source file with `cc hello.c -o hello.elf`, then
-run it with `load hello.elf`. A custom build can enable the `cc` firmware group.
+run it with `load hello.elf`. A custom build can enable the `cc` firmware group
+with the [solaros-tinycc repository](https://github.com/vulcanlogic/solaros-tinycc)
+checked out beside SolarOS, or set `SOLAROS_TINYCC_DIR` to its path.
 See
 [C development](doc/manual/c.md)
 for a complete example, project builds, and SDK browsing.
@@ -302,8 +304,8 @@ components remain applicable and must be preserved in redistributions.
 | [MicroPython `d901e98349`](https://github.com/micropython/micropython/commit/d901e98349) | Embedded Python runtime | MIT; Damien P. George and MicroPython contributors. Notices are retained in the vendored source files. |
 | [libgit2 1.9.7](components/solaros_git/README.md) | Native Git version control | GPL-2.0 with linking exception; libgit2 contributors. The downloaded source retains `COPYING`, `AUTHORS` and the bundled dependencies' notices. |
 | [ESP-DSP 1.8.x](https://github.com/espressif/esp-dsp) | ESP32-S3 PIE-accelerated DSP kernels | Apache-2.0; Espressif Systems and contributors. The managed component includes the upstream `LICENSE` and notice metadata. |
-| [ESP-DL 3.3.13](https://github.com/espressif/esp-dl/tree/v3.3.13) | Generic resident model inference and ESP32-S3 SIMD kernels | MIT; Espressif Systems and contributors. The managed component retains upstream notices; the local schema copy retains [LICENSE](components/espdl_schema/LICENSE.esp-dl). Reviewed ownership/allocation fixes are applied by [the pinned overlay](scripts/patch_espdl.py). |
-| [FlatBuffers 2.0.8](https://github.com/google/flatbuffers/tree/v2.0.8) | Structural verification of ESP-DL model files | Apache-2.0; Google and contributors. See [provenance](components/espdl_schema/README.solaros.md) and [LICENSE](components/espdl_schema/LICENSE.flatbuffers). |
+| [ESP-DL 3.3.13](https://github.com/espressif/esp-dl/tree/v3.3.13) | Generic resident model inference and ESP32-S3 SIMD kernels | MIT; Espressif Systems and contributors. The managed component retains upstream notices; the local schema copy retains [LICENSE](https://github.com/vulcanlogic/solaros-espdl/blob/main/schema/LICENSE.esp-dl). Reviewed ownership/allocation fixes are applied by [the pinned overlay](https://github.com/vulcanlogic/solaros-espdl/blob/main/scripts/patch_espdl.py). |
+| [FlatBuffers 2.0.8](https://github.com/google/flatbuffers/tree/v2.0.8) | Structural verification of ESP-DL model files | Apache-2.0; Google and contributors. See [provenance](https://github.com/vulcanlogic/solaros-espdl/blob/main/schema/README.solaros.md) and [LICENSE](https://github.com/vulcanlogic/solaros-espdl/blob/main/schema/LICENSE.flatbuffers). |
 | [esp32-camera 2.1.7 (`202df95`)](https://github.com/espressif/esp32-camera/commit/202df95d7b1dc72e9303ad78f47b8dc9f339e6a1) | ESP32-S3 DVP/SCCB camera capture and OV2640 sensor support | Apache-2.0; Espressif Systems and contributors. The managed component includes the upstream `LICENSE` and notice metadata. |
 | [quirc `927d680`](https://github.com/dlbeer/quirc/commit/927d680904dc95fdff4cd9d022eb374b438ff8f2) | Native QR recognition and decoding | ISC; Daniel Beer and contributors. See [provenance and port details](components/quirc/README.solaros.md) and the retained [LICENSE](components/quirc/LICENSE). |
 | [OpenMV imlib subset](components/solaros_imlib/README.solaros.md) | Native image statistics, filtering, morphology, differences, and blobs | MIT; OpenMV, LLC and Espressif Systems. The selected kernels and compatibility headers retain their upstream notices. |
@@ -316,7 +318,6 @@ components remain applicable and must be preserved in redistributions.
 | [solaros-reticulum](https://github.com/vulcanlogic/solaros-reticulum) | External Reticulum and LXMF module with its own vendored sources. | See the module repository. |
 | [Peanut-GB `8e65698`](https://github.com/deltabeard/Peanut-GB/commit/8e656982f08663785794b84823d3e27f856fdb7f) | External Game Boy module emulation and `minigb_apu` audio | MIT; Mahyar Koshkouei, Alex Baines, and contributors. See the retained [provenance and notices](modules/gameboy/main/vendor/peanut_gb/README.solaros.md). |
 | [Reinette II Plus `b272efd`](modules/apple2/README.md) | External Apple II Plus module and 6502 interpreter | MIT; Arthur Ferreira and contributors. See the retained [license and notices](modules/apple2/main/vendor/LICENSE). |
-| [Espressif esp32-doom `085f21b`](modules/doom/README.md) | External DOOM foreground module based on PrBoom 2.5.0 | GPL-2.0-or-later; id Software, PrBoom authors and Espressif. See the retained [license](modules/doom/main/vendor/prboom/COPYING) and [authors](modules/doom/main/vendor/prboom/AUTHORS). |
 | [Uxn `79K`](https://git.sr.ht/~rabbits/uxn) | External Uxn and Uxncli Varvara module core | Devine Lu Linvega, Andrew Alderwick, and contributors. See the retained [provenance and license notice](https://github.com/vulcanlogic/solaros-uxn/blob/main/src/vendor/uxn/README.solaros.md). |
 
  _Third-party code is adapted and modified it where needed, and integrated it into a shared system designed for constrained hardware by the authors of SolarOS._

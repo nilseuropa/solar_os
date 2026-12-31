@@ -40,6 +40,14 @@ int main(void) {
     fake_t bus = fresh(); lsm6ds3trc_t device;
     bus.registers[0x0f] = 0x69;
     assert(init(&bus, &device) == ESP_ERR_NOT_FOUND && !device.initialized && bus.writes == 0);
+    bus.registers[0x0f] = LSM6DSO_WHO_AM_I;
+    assert(init(&bus, &device) == ESP_ERR_NOT_FOUND && bus.writes == 0);
+    const lsm6ds3trc_io_t dso_io = {.read=read_regs, .write=write_regs, .delay_ms=delay_ms, .ctx=&bus};
+    assert(lsm6dso_init(&device, &dso_io) == ESP_OK && device.identity == LSM6DSO_WHO_AM_I);
+    assert(bus.registers[0x10] == 0x40 && bus.registers[0x11] == 0x40);
+    const unsigned dso_writes = bus.writes;
+    assert(lsm6ds3trc_enable_gestures(&device) == ESP_ERR_NOT_SUPPORTED && bus.writes == dso_writes);
+    assert(lsm6ds3trc_deinit(&device) == ESP_OK);
     for (int write = 0; write < 4; write++) {
         bus = fresh(); bus.fail_write = write;
         assert(init(&bus, &device) == ESP_FAIL && !device.initialized);

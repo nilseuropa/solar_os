@@ -9,6 +9,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from solaros_components import load_builtin_components, selected_components
+from solaros_tinycc import tinycc_manifests
 from generate_flavor_config import load_catalog, load_flavor, generate_header, apply_target_pruning
 from host_cc import host_sanitizer_flags, host_section_gc_flags
 
@@ -77,6 +78,7 @@ class ComponentsTest(unittest.TestCase):
             catalog = dataclasses.replace(catalog, components=(component,))
             flavor = ROOT / "flavors/full.toml"
             _, _, groups, enabled = load_flavor(flavor, catalog)
+            groups['cc'] = enabled['app_cc'] = True
             header = generate_header("test", "", groups, enabled, catalog, flavor, ROOT / "packages/solar_os_packages.toml")
             self.assertIn("&solar_os_engine_manifest", header)
             self.assertIn("X(solar_os_engine_manifest)", header)
@@ -100,10 +102,12 @@ int main(void) {
             with self.assertRaisesRegex(ValueError, "only valid for a foreground"):
                 load_builtin_components(root, {"app_cc"})
 
+    @unittest.skipUnless(tinycc_manifests(ROOT), 'optional solaros-tinycc checkout required')
     def test_flavor_emits_manifest_versions_and_prunes_components_with_their_package(self):
         catalog = load_catalog(ROOT / "packages/solar_os_packages.toml")
         flavor = ROOT / "flavors/full.toml"
         _, _, groups, enabled = load_flavor(flavor, catalog)
+        groups['cc'] = enabled['app_cc'] = True
         self.assertEqual({c.id for c in selected_components(catalog.components, enabled)}, {"cc", "tinycc"})
         classic = apply_target_pruning(catalog, enabled, "esp32")
         self.assertFalse(selected_components(catalog.components, classic))

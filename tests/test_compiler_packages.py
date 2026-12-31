@@ -4,6 +4,7 @@ import tempfile
 import tomllib
 import unittest
 from test_flavor_packages import generate_flavor_config
+from solaros_tinycc import tinycc_manifests
 
 ROOT=Path(__file__).resolve().parents[1]
 CC=Path.home()/'.platformio/packages/toolchain-xtensa-esp-elf/bin/xtensa-esp32s3-elf-gcc'
@@ -18,6 +19,8 @@ class CompilerPackagesTest(unittest.TestCase):
             self.assertFalse(packages['app_cc'], path.name)
             components = generate_flavor_config.selected_components(catalog.components, packages)
             self.assertFalse({'cc', 'tinycc'} & {component.id for component in components})
+        if not tinycc_manifests(ROOT):
+            self.skipTest('optional solaros-tinycc checkout required for opt-in registry checks')
         with tempfile.TemporaryDirectory() as temporary:
             flavor = Path(temporary)/'cc.toml'
             flavor.write_text('[flavor]\nname="cc-only"\n[groups]\ncc=true\n')
@@ -26,7 +29,11 @@ class CompilerPackagesTest(unittest.TestCase):
             components = generate_flavor_config.selected_components(catalog.components, packages)
             self.assertTrue({'cc', 'tinycc'} <= {component.id for component in components})
             for target, capabilities, expected in (('esp32s3', {'psram', 'wifi'}, True),
+                                                    ('esp32p4', {'psram', 'wifi'}, True),
+                                                    ('esp32s31', {'psram', 'wifi'}, True),
                                                     ('esp32s3', {'wifi'}, False),
+                                                    ('esp32p4', {'wifi'}, False),
+                                                    ('esp32s31', {'wifi'}, False),
                                                     ('esp32', {'psram', 'wifi'}, False)):
                 selected = generate_flavor_config.apply_target_pruning(catalog, packages, target)
                 _, selected = generate_flavor_config.apply_board_capability_pruning(catalog, groups, selected, capabilities)
@@ -36,8 +43,9 @@ class CompilerPackagesTest(unittest.TestCase):
     def test_requirements_match_target_service_tables(self):
         headers=('service','thread','time','libc','storage','library')
         code=['#include "solar_os_native_'+h+'_abi.h"' for h in headers]
-        for module in ('cc','tinycc','jet'):
-            meta=tomllib.loads((ROOT/'modules'/module/'module.toml').read_text())
+        for manifest in (*tinycc_manifests(ROOT), ROOT/'modules/jet/module.toml'):
+            meta=tomllib.loads(manifest.read_text())
+            module=meta['id']
             for service in meta['required_services']:
                 name=service['name']
                 typename='solar_os_native_'+('library_service' if name=='library' else name)+'_api_v1_t'

@@ -12,7 +12,7 @@
     "runtime": {
       "type": "object", "additionalProperties": false,
       "required": ["backend", "version", "target"],
-      "properties": {"backend": {"const": "espdl"}, "version": {"type": "string", "minLength": 1}, "target": {"const": "esp32s3"}}
+      "properties": {"backend": {"const": "espdl"}, "version": {"type": "string", "minLength": 1}, "target": {"enum": ["esp32s3", "esp32p4", "esp32s31"]}}
     },
     "model": {
       "type": "object", "additionalProperties": false, "required": ["file", "sha256"],

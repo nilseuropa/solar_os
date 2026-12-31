@@ -12,6 +12,7 @@ sdkconfig.old
 sdkconfig.*
 !sdkconfig.defaults
 !sdkconfig.defaults.*
+!tests/host/usb_stubs/sdkconfig.h
 managed_components/
 dependencies.lock
 
@@ -24,8 +25,8 @@ scripts/__pycache__/
 tests/__pycache__/
 tests/hil/__pycache__/
 modules/experimental/*/__pycache__/
-modules/experimental/tinycc/differential/__pycache__/
 modules/espdl/__pycache__/
+scripts/native_module/__pycache__/
 modules/jet/__pycache__/
 modules/robot/__pycache__/
 modules/aogmaneo/__pycache__/
@@ -51,6 +52,7 @@ tests/host/power_key_custom_test
 /tests/host/epd_uc8179_test
 /tests/host/epd_it8951_test
 /tests/host/epd_service_test
+/tests/host/epd_parallel_waveform_test
 /tests/host/sy6974_test
 /tests/host/sy6974_service_test
 /tests/host/uc8179_expansion_test
@@ -91,6 +93,8 @@ tests/host/tensor_image_test
 tests/host/tensor_image_lua_test
 tests/host/model_bundle_test
 tests/host/zoo_test
+tests/host/zoo_test_p4
+tests/host/zoo_test_s31
 tests/host/himax_model_test
 examples/python/__pycache__/
 /tests/host/inference_lua_json_test

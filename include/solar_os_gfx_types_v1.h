@@ -44,6 +44,17 @@ typedef enum {
     SOLAR_OS_GFX_FONT_COUNT,
 } solar_os_gfx_font_t;
 
+/* Extended selectors preserve every native v1 font ID, including its legacy
+ * count sentinel. These values are used with the same gfx font methods. */
+#define SOLAR_OS_GFX_FONT_MONO_22 ((solar_os_gfx_font_t)25)
+#define SOLAR_OS_GFX_FONT_MONO_24 ((solar_os_gfx_font_t)26)
+#define SOLAR_OS_GFX_FONT_BOLD_22 ((solar_os_gfx_font_t)27)
+#define SOLAR_OS_GFX_FONT_BOLD_24 ((solar_os_gfx_font_t)28)
+#define SOLAR_OS_GFX_FONT_ITALIC_22 ((solar_os_gfx_font_t)29)
+#define SOLAR_OS_GFX_FONT_ITALIC_24 ((solar_os_gfx_font_t)30)
+#define SOLAR_OS_GFX_FONT_BOLD_ITALIC_22 ((solar_os_gfx_font_t)31)
+#define SOLAR_OS_GFX_FONT_BOLD_ITALIC_24 ((solar_os_gfx_font_t)32)
+
 typedef enum {
     SOLAR_OS_GFX_LINE_SOLID,
     SOLAR_OS_GFX_LINE_DOTTED,

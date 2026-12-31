@@ -949,7 +949,8 @@ policy.
 | `stream` | `stream ble status <name>` | Show connection state, negotiated SDU sizes, queued bytes, and connection interval. |
 | `stream` | `stream ble remove <name>` | Remove an unclaimed BLE stream. |
 | `model` | `model backend`; `model list`; `model info <handle>` | Inspect engine, model inventories across backends, or a resident handle. |
-| `model` | `model load <file.espdl> [timeout_ms]`; `model bundle <bundle.json> [timeout_ms]` | Load a resident raw model or a checked model bundle from storage. |
+| `model` | `model load <file.espdl\|file.cact> [timeout_ms]`; `model bundle <bundle.json> [timeout_ms]` | Load a resident raw model through its provider or a checked model bundle from storage. |
+| `stt` | `stt status`; `stt transcribe <file.wav> [--model HANDLE] [--language LANG]`; `stt listen [--duration SEC] [--input STREAM] [--model HANDLE] [--language LANG]` | Transcribe WAV audio or a bounded microphone capture using a loaded transcription-capable model. Select the sole speech model automatically or specify its handle. |
 | `model` | `model mode <handle> <single\|auto\|dual>` | Select execution mode without reloading the model. |
 | `model` | `model unload <handle\|all>` | Explicitly unload models; active operations and retained model references report busy. |
 | `model` | `model slots <processor> <source>`; `model select <processor> <source> <slot>` | List accelerator inventory or select a slot. |

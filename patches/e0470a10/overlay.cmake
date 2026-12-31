@@ -1,0 +1,47 @@
+# ESP-IDF 6.1.1 needs the AXI GDMA shutdown ordering fix from the
+# E0470A10 reference. Build patched copies; the installed SDK stays pristine.
+set(epd_overlay "${CMAKE_BINARY_DIR}/solar_os_e0470a10_sdk")
+set(epd_patch "${CMAKE_CURRENT_LIST_DIR}/14895d6d-axi-gdma-reset.patch")
+idf_component_get_property(epd_dma_target esp_hal_dma COMPONENT_LIB)
+idf_component_get_property(epd_dma_dir esp_hal_dma COMPONENT_DIR)
+idf_component_get_property(epd_lcd_target esp_lcd COMPONENT_LIB)
+idf_component_get_property(epd_lcd_dir esp_lcd COMPONENT_DIR)
+set(epd_dma_source "${epd_dma_dir}/gdma_hal_axi.c")
+set(epd_lcd_source "${epd_lcd_dir}/rgb/esp_lcd_panel_rgb.c")
+set(epd_dma_copy "${epd_overlay}/components/esp_hal_dma/gdma_hal_axi.c")
+set(epd_lcd_copy "${epd_overlay}/components/esp_lcd/rgb/esp_lcd_panel_rgb.c")
+configure_file("${epd_dma_source}" "${epd_dma_copy}" COPYONLY)
+configure_file("${epd_lcd_source}" "${epd_lcd_copy}" COPYONLY)
+execute_process(COMMAND patch --dry-run --batch --forward -p1 -i "${epd_patch}"
+    WORKING_DIRECTORY "${epd_overlay}" RESULT_VARIABLE epd_patch_needed
+    OUTPUT_QUIET ERROR_QUIET)
+if(epd_patch_needed EQUAL 0)
+    execute_process(COMMAND patch --batch --forward -p1 -i "${epd_patch}"
+        WORKING_DIRECTORY "${epd_overlay}" RESULT_VARIABLE epd_patch_result)
+    if(NOT epd_patch_result EQUAL 0)
+        message(FATAL_ERROR "Could not apply E0470A10 AXI GDMA fix")
+    endif()
+    target_include_directories(${epd_lcd_target} PRIVATE "${epd_lcd_dir}/rgb")
+    set(epd_targets "${epd_dma_target}" "${epd_lcd_target}")
+    set(epd_sources "${epd_dma_source}" "${epd_lcd_source}")
+    set(epd_copies "${epd_dma_copy}" "${epd_lcd_copy}")
+    foreach(target source replacement IN ZIP_LISTS epd_targets epd_sources epd_copies)
+        get_target_property(sources ${target} SOURCES)
+        list(FIND sources "${source}" index)
+        if(index EQUAL -1)
+            message(FATAL_ERROR "E0470A10 patch source missing: ${source}")
+        endif()
+        list(REMOVE_AT sources ${index})
+        list(INSERT sources ${index} "${replacement}")
+        set_property(TARGET ${target} PROPERTY SOURCES ${sources})
+    endforeach()
+else()
+    execute_process(COMMAND patch --dry-run --batch --reverse -p1 -i "${epd_patch}"
+        WORKING_DIRECTORY "${epd_overlay}" RESULT_VARIABLE epd_already_patched
+        OUTPUT_QUIET ERROR_QUIET)
+    if(NOT epd_already_patched EQUAL 0)
+        message(FATAL_ERROR "Review E0470A10 AXI GDMA fix for this SDK revision")
+    endif()
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    "${epd_patch}" "${epd_dma_source}" "${epd_lcd_source}")

@@ -1,5 +1,6 @@
 """Common TUI/GUI selection model works from an isolated public SDK."""
 from pathlib import Path
+from tinycc_test_support import CACHE, TINYCC
 import shutil
 import json
 import subprocess
@@ -33,11 +34,11 @@ class UiViewportTest(unittest.TestCase):
                 '-I', str(ROOT / 'include'), str(source), '-o', str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
-    @unittest.skipUnless((ROOT / '.pio/tinycc/solar-tcc').is_file(), 'OS C frontend required')
+    @unittest.skipUnless((CACHE / 'solar-tcc').is_file(), 'OS C frontend required')
     def test_os_c_frontend_emits_a_loader_valid_module(self):
-        from test_external_library_sdk import builtin_headers
-        cache = ROOT / '.pio/tinycc'
-        pin = json.loads((ROOT / 'modules/experimental/tinycc/upstream.json').read_text())['revision']
+        from tinycc_test_support import builtin_headers
+        cache = CACHE
+        pin = json.loads((TINYCC / 'compiler/upstream.json').read_text())['revision']
         with tempfile.TemporaryDirectory() as directory:
             stage = Path(directory)
             sdk = stage / 'sdk'; sdk.mkdir()

@@ -361,13 +361,18 @@ class FlavorPackagesTest(unittest.TestCase):
         self.assertFalse(classic["service_inference"])
         self.assertNotIn("service_inference", self.catalog.package_defs["service_pipeline"].depends)
 
-    def test_zoo_works_on_headless_s3_and_is_pruned_without_platform_requirements(self):
+    def test_zoo_works_on_supported_targets_and_is_pruned_without_platform_requirements(self):
         _, _, groups, packages = self.resolve("full")
         _, headless = generate_flavor_config.apply_board_capability_pruning(
             self.catalog, groups, packages, {"psram", "wifi"})
         self.assertTrue(headless["app_zoo"])
         self.assertTrue(headless["service_inference"])
         self.assertTrue(headless["job_model_upload"])
+        for target in ("esp32s3", "esp32p4", "esp32s31"):
+            with self.subTest(target=target):
+                selected = generate_flavor_config.apply_target_pruning(self.catalog, headless, target)
+                self.assertTrue(selected["app_zoo"])
+                self.assertTrue(selected["service_inference"])
         classic = generate_flavor_config.apply_target_pruning(self.catalog, packages, "esp32")
         self.assertFalse(classic["app_zoo"])
         self.assertFalse(classic["job_model_upload"])
@@ -724,7 +729,7 @@ class FlavorPackagesTest(unittest.TestCase):
         service = self.catalog.package_defs["service_input_keymap"]
         self.assertEqual(service.capabilities, ())
         self.assertEqual(service.depends, ("service_json",))
-        for target in ("esp32", "esp32s3"):
+        for target in ("esp32", "esp32s3", "esp32p4"):
             target_packages = generate_flavor_config.apply_target_pruning(self.catalog, packages, target)
             _, no_hardware = generate_flavor_config.apply_board_capability_pruning(
                 self.catalog, groups, target_packages, set())
@@ -1394,6 +1399,23 @@ class FlavorPackagesTest(unittest.TestCase):
             {"expansion_gpio"},
         )
         self.assertTrue(classic["driver_audio_esp32_dac"])
+
+    def test_full_retains_native_modules_on_riscv_boards(self):
+        from solaros_board_manifest import load_board_manifest, load_driver_catalog, required_packages
+        manifest_dir = REPOSITORY / "boards/manifests"
+        drivers = load_driver_catalog(REPOSITORY / "boards/expansion_drivers.toml")
+        for board_id in ("waveshare_esp32_p4_wifi6", "seeed_epaper_101"):
+            with self.subTest(board=board_id):
+                _, _, groups, packages = self.resolve("full")
+                board = load_board_manifest(manifest_dir / f"{board_id}.toml", manifest_dir)
+                selected = generate_flavor_config.enable_required_packages(
+                    self.catalog, packages, set(required_packages(board, drivers)))
+                selected = generate_flavor_config.apply_target_pruning(
+                    self.catalog, selected, board["target"]["mcu"])
+                _, selected = generate_flavor_config.apply_board_capability_pruning(
+                    self.catalog, groups, selected, set(board["build"]["capabilities"]))
+                self.assertTrue(selected["service_native_modules"])
+                self.assertTrue(selected["service_meshcore_common"])
 
     def test_compact_retains_installation_and_scripting_on_supported_targets(self):
         from solaros_board_manifest import load_board_manifest, load_driver_catalog, required_packages

@@ -215,11 +215,24 @@ else()
     file(GLOB_RECURSE SOLAR_OS_MODULE_MANIFESTS CONFIGURE_DEPENDS
         "${SOLAR_OS_PROJECT_DIR}/modules/*/module.toml")
 endif()
+if(DEFINED ENV{SOLAROS_TINYCC_DIR})
+    set(SOLAROS_TINYCC_DIR "$ENV{SOLAROS_TINYCC_DIR}")
+else()
+    get_filename_component(SOLAROS_TINYCC_DIR "${SOLAR_OS_PROJECT_DIR}/../solaros-tinycc" ABSOLUTE)
+endif()
+if(SOLAROS_TINYCC_DIR)
+    foreach(cc_module cc tinycc)
+        if(EXISTS "${SOLAROS_TINYCC_DIR}/packages/${cc_module}/module.toml")
+            list(APPEND SOLAR_OS_MODULE_MANIFESTS "${SOLAROS_TINYCC_DIR}/packages/${cc_module}/module.toml")
+        endif()
+    endforeach()
+endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
     "${SOLAR_OS_FLAVOR_INPUT}"
     "${SOLAR_OS_PACKAGE_CATALOG}"
     "${SOLAR_OS_PROJECT_DIR}/scripts/generate_flavor_config.py"
     "${SOLAR_OS_PROJECT_DIR}/scripts/solaros_components.py"
+    "${SOLAR_OS_PROJECT_DIR}/scripts/solaros_tinycc.py"
     ${SOLAR_OS_MODULE_MANIFESTS}
     "${SOLAR_OS_GENERATED_FONT_SENTINEL}"
 )
@@ -370,11 +383,16 @@ if(SOLAR_OS_PACKAGE_SERVICE_NATIVE_MODULES)
     endif()
 endif()
 
-if(SOLAR_OS_PACKAGE_SERVICE_INFERENCE)
+if(SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL)
+    include("${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_espdl.cmake")
+    if(NOT SOLAROS_ESPDL_DIR OR NOT EXISTS "${SOLAROS_ESPDL_DIR}/src/solar_os_inference_espdl.cpp")
+        message(FATAL_ERROR "The inference_backend group requires the solaros-espdl checkout; set SOLAROS_ESPDL_DIR")
+    endif()
     set(SOLAR_OS_ESPDL_DIR "${SOLAR_OS_PROJECT_DIR}/managed_components/espressif__esp-dl")
-    set(SOLAR_OS_ESPDL_PATCH "${SOLAR_OS_PROJECT_DIR}/scripts/patch_espdl.py")
+    set(SOLAR_OS_ESPDL_PATCH "${SOLAROS_ESPDL_DIR}/scripts/patch_espdl.py")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-        "${SOLAR_OS_ESPDL_PATCH}" "${SOLAR_OS_PROJECT_DIR}/scripts/espdl/worker_runtime.inc")
+        "${SOLAR_OS_PROJECT_DIR}/cmake/solar_os_espdl.cmake"
+        "${SOLAR_OS_ESPDL_PATCH}" "${SOLAROS_ESPDL_DIR}/scripts/espdl/worker_runtime.inc")
     execute_process(COMMAND "${Python3_EXECUTABLE}" "${SOLAR_OS_ESPDL_PATCH}"
         "${SOLAR_OS_ESPDL_DIR}" RESULT_VARIABLE SOLAR_OS_ESPDL_PATCH_RESULT)
     if(NOT SOLAR_OS_ESPDL_PATCH_RESULT EQUAL 0)
@@ -551,7 +569,17 @@ endif()
 list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_BOARD_REQUIRES})
 
 list(APPEND SOLAR_OS_SRCS ${SOLAR_OS_PACKAGE_SRCS})
+if(SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL)
+    list(APPEND SOLAR_OS_SRCS
+        "${SOLAROS_ESPDL_DIR}/src/solar_os_inference_espdl.cpp"
+        "${SOLAROS_ESPDL_DIR}/src/solar_os_inference_espdl_api.cpp")
+endif()
 list(APPEND SOLAR_OS_REQUIRES ${SOLAR_OS_PACKAGE_REQUIRES})
+if(IDF_TARGET STREQUAL "esp32s31")
+    list(APPEND SOLAR_OS_REQUIRES esp_driver_i2s)
+    # The DSP service uses its portable implementation on the S31.
+    list(REMOVE_ITEM SOLAR_OS_REQUIRES espressif__esp-dsp)
+endif()
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     list(APPEND SOLAR_OS_REQUIRES esp_hal_i2s solaros_ssh2)
     if("json" IN_LIST SOLAR_OS_REQUIRES)
@@ -572,6 +600,9 @@ set(SOLAR_OS_FLAVOR_STAMP
 )
 
 set(SOLAR_OS_EXTRA_INCLUDE_DIRS)
+if(SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL)
+    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "${SOLAROS_ESPDL_DIR}/src")
+endif()
 if(SOLAR_OS_PACKAGE_SERVICE_DISPLAY_LINK)
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "../protocol/display_link/include")
 endif()
@@ -581,6 +612,11 @@ if(SOLAR_OS_PACKAGE_SERVICE_SC2)
         "../protocol/sc2/include"
         "../src/vendor/ed25519"
     )
+endif()
+
+if(SOLAR_OS_PACKAGE_EXPANSION_E0470A10)
+    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "vendor/e0470a10/panel" "vendor/e0470a10/pmic")
+    set_property(GLOBAL PROPERTY SOLAR_OS_E0470A10 ON)
 endif()
 
 if(SOLAR_OS_PACKAGE_BHI260AP)
@@ -611,8 +647,22 @@ idf_component_register(
     LDFRAGMENTS ${SOLAR_OS_LINKER_FRAGMENTS}
 )
 
+if(SOLAR_OS_PACKAGE_EXPANSION_E0470A10)
+    target_add_binary_data(${COMPONENT_LIB} "vendor/e0470a10/panel/E0470_epdw.bin" BINARY)
+    target_link_options(${COMPONENT_LIB} INTERFACE "LINKER:--wrap=gdma_start")
+endif()
+
 if(IDF_VERSION_MAJOR GREATER_EQUAL 6)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE SOLAR_OS_SDK_PSA_CRYPTO=1)
+endif()
+
+if(IDF_VERSION_MAJOR GREATER_EQUAL 6 AND IDF_TARGET STREQUAL "esp32s31")
+    # Optional completion tables and bounded formatting in the shell trigger
+    # additional GCC diagnostics when building a small firmware flavor.
+    set_property(SOURCE apps/solar_os_shell.c shell/solar_os_shell_hardware.c
+        APPEND PROPERTY COMPILE_OPTIONS -Wno-error=unused-const-variable)
+    set_property(SOURCE apps/solar_os_shell.c APPEND PROPERTY COMPILE_OPTIONS
+        -Wno-error=format-truncation)
 endif()
 
 if(SOLAR_OS_PACKAGE_APP_CC)

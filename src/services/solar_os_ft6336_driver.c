@@ -8,6 +8,8 @@ static const solar_os_expansion_binding_spec_t binding_specs[] = {
     {.key = "power", .value_hint = "gpio|controller:line", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO_LINE, .role = "power"},
     {.key = "irq", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "irq", .required = true},
     {.key = "rotation", .value_hint = "0..3", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "rotation", .required = true, .has_value_range = true, .min_value = 0, .max_value = 3},
+    {.key = "width", .value_hint = "1..4096", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "width", .has_value_range = true, .min_value = 1, .max_value = 4096},
+    {.key = "height", .value_hint = "1..4096", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "height", .has_value_range = true, .min_value = 1, .max_value = 4096},
 };
 
 const solar_os_expansion_driver_t solar_os_ft6336_expansion_driver = {

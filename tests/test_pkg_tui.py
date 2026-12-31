@@ -48,3 +48,4 @@ class PackageTuiTest(unittest.TestCase):
         code = fixture.replace("/* LIMITS */", limits).replace(
             "/* CACHE */", "\n".join((join_url, repository, catalog_helpers, cache, fetch)))
         self.compile_run("pkg-cache", code, ("-lcrypto",))
+        self.compile_run("pkg-cache-p4", '#define CONFIG_IDF_TARGET "esp32p4"\n' + code, ("-lcrypto",))

@@ -139,6 +139,46 @@ logic domain as the ESP32. The module keeps its last image after detach.
 If SolarOS creates a display shell on `epd0`, run `sessions`, close that session
 with `session close <id>`, and then detach the expansion.
 
+### Raw parallel e-paper
+
+On ESP32-S31 boards with graphics, PSRAM, and expansion GPIO, enable the
+`epd_parallel` flavor group for 8-bit raw monochrome e-paper. Run
+`expansion attach epd-parallel` to see the pin bindings. Bind D0–D7, XCL, XLE,
+XOE, XSTL, CKV, SPV, MODE, and PGOOD to native GPIOs. `power` and optional
+`vcom` accept native GPIOs or expander lines. Both control outputs and the
+PGOOD input are active high.
+
+Use a panel power circuit that generates the prescribed rails and has the
+panel's calibrated VCOM programmed. SolarOS checks PGOOD before scanning and
+disables the rails after each refresh. The panel retains its image between
+refreshes.
+
+`profile=N` (1–9999) loads `epd-parallel/N.json` from internal flash storage.
+Supply calibrated values for the exact panel and operating temperature
+range. The JSON file must be smaller than 8 KiB and contain these fields.
+
+| Field | Value |
+| --- | --- |
+| `schema` | `1` |
+| `width`, `height` | Native pixels, each at most 2040. Width must be a multiple of eight. |
+| `sample_hz` | PARLIO sample rate in Hz, from 1 to 40 MHz. |
+| `power_timeout_ms` | Time to allow for each PGOOD transition, from 1 to 1000 ms. |
+| `vcom_settle_ms`, `power_off_ms` | Wait after enabling VCOM and wait before removing panel power during shutdown, each from 0 to 1000 ms. |
+| `frame_start`, `row_start`, `row_end`, `frame_end` | Timing runs for each phase and each row. Each array has up to 32 runs of `[samples, signals, data]`. The optional eight-bit `data` defaults to zero. A run lasts 1–65535 samples. |
+| `pixel_signals` | Control mask to hold while shifting each group of four pixels. Keep XCL clear here. |
+| `pixel_low_samples`, `pixel_high_samples` | Samples per low and high XCL interval, each from 1 to 32. The source byte stays stable across both intervals. |
+| `first_pixel_msb`, `reverse_x`, `reverse_y` | Optional booleans. Place the first pixel in D7:D6, reverse source scan order, or reverse gate scan order. Each defaults to `false`. |
+| `recovery` | Full-screen phases for an unknown starting image. Each phase has two source codes, ordered by next color `[white, black]`. |
+| `update` | Transition phases. Each phase has four codes, ordered `[white-to-white, white-to-black, black-to-white, black-to-black]`. |
+
+Control-mask bits 0–6 are XCL, XLE, XOE, XSTL, CKV, SPV, and MODE. Source
+codes are two-bit values from 0 to 3 with meanings specified by the panel.
+Each waveform has 1–128 phases. All phases in a refresh run in one DMA
+transfer, with a zeroed bus at its boundaries. A waveform must fit in 16 MiB
+and at most five seconds of samples. The expansion reserves enough PSRAM for
+the larger waveform and uses the recovery waveform on
+the first refresh and after a failed transfer.
+
 An M5Stack Unit CardKB attaches at its fixed I2C address and becomes a shared
 keyboard source for the shell and foreground apps:
 

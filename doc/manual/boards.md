@@ -17,10 +17,13 @@ For attaching hardware to an existing board, start with [Expansion](expansion.md
 
 The current tree includes these board targets:
 
-| Target | PlatformIO env | Hardware | Highlights |
+| Target | Build environment | Hardware | Highlights |
 | --- | --- | --- | --- |
+| `seeed_epaper_101` | `seeed_epaper_101` | Seeed Studio ePaper 101 Dev Kit prototype | ESP32-S31 with 32 MB flash and 32 MB PSRAM, 684×1216 E0470A10 e-paper, USB Serial/JTAG shell, four-bit microSD, ES8311 audio, Wi-Fi, BLE, RTC, environmental and motion sensors, and battery telemetry. |
 | `seeed_sensecap_watcher` | `seeed_sensecap_watcher` | [Seeed Studio SenseCAP Watcher](https://wiki.seeedstudio.com/watcher_hardware_overview/) | 412x412 SPD2010 QSPI display and touch, Himax HX6538 JPEG camera sampling, ES8311/ES7243E audio, microSD, battery ADC, PCF8563 RTC, wheel with push switch, one RGB LED, Wi-Fi, BLE keyboard input, and an optional USB-to-UART console. J2 exposes GPIO19/20 and shared I2C; Grove carries the same I2C bus. See [Watcher](watcher.md). |
 | `solar_term` | `solar_term` | [SolarTerm](https://github.com/nilseuropa/solar_term), built from the Waveshare ESP32-S3-RLCD-4.2 | Primary ST7305 reflective display target with SDMMC, CDC, UART, RTC, SHTC3, battery ADC, ES8311/ES7210 audio, expansion I2C/SPI/UART/GPIO/ADC/PWM, and runtime-routable SPI3 on GPIO1/GPIO2/GPIO3/GPIO17. SolarOS refers to this hardware configuration as SolarTerm. |
+| `waveshare_esp32_p4_wifi6` | `waveshare_esp32_p4_wifi6` | [Waveshare ESP32-P4-WIFI6](https://docs.waveshare.com/ESP32-P4-WIFI6) | Headless dual-core RISC-V ESP32-P4 rev 3.x, 32 MB flash and PSRAM, CH343 UART console, four-bit microSD, ES8311 duplex audio, C6-hosted Wi-Fi and BLE, I2C and routable expansion GPIO, ADC, PWM, SPI and UART. |
+| `waveshare_esp32_p4_wifi6_rev1_3` | `waveshare_esp32_p4_wifi6_rev1_3` | Waveshare ESP32-P4-WIFI6 rev 1.x silicon | Same peripherals, with the separate 360 MHz legacy silicon configuration. |
 | `solar_writer` | `solar_writer` | SolarWriter, built from the Elecrow CrowPanel 5.79-inch | 792x272 dual-SSD1683 display, ICS-43432 microphone, shared PCM5102A line output and MAX98357A speaker output, DAC/amp power enabled by default on GPIO21, MAX17048G fuel gauge, DS3231MZ RTC, microSD, and CH340/UART console. GPIO18/19/20/38 belong to the I/O board's USB host wiring. |
 | `solar_synth` | `solar_synth` | [Solar Synth](#solar-synth-pin-map), built from the ESP32-S3-DevKitC-1-N16R8 | 480x320 landscape ILI9488 and XPT2046 resistive touch on the LCDWIKI MSP3520, PCM5102 stereo line output, UART MIDI IN/OUT, and rotary navigation with push buttons. |
 | `freenove_esp32_s3_display_4_0` | `freenove_esp32_s3_display_4_0` | Freenove ESP32-S3 Display 4.0-inch (FNK0104S) | Integrated 480x320 ST7796 display, FT6336 capacitive pointer, ES8311 speaker and microphone, four-bit SDMMC, battery ADC, one WS2812B RGB LED, native USB CDC/host switching, and UART/I2C/GPIO expansion connectors. |
@@ -55,6 +58,92 @@ The current tree includes these board targets:
 | `lilygo_t_hmi` | `lilygo_t_hmi` | [LilyGO T-HMI](https://github.com/Xinyuan-LilyGO/T-HMI) | ESP32-S3R8 with 16 MB flash, 8 MB PSRAM, a 320x240 parallel ST7789 LCD with PWM brightness, XPT2046 resistive touch, microSD over one-bit SDMMC, battery voltage, USB Serial/JTAG, Wi-Fi, and BLE. Grove1 and Grove2 expose GPIO15–18. Grove3 exposes UART0. The ON/OFF button requests shutdown on a short press. |
 | `waveshare_esp32_s3_sim7670g_4g` | `waveshare_esp32_s3_sim7670g_4g` | [Waveshare ESP32-S3-SIM7670G-4G V2.0](https://www.waveshare.com/esp32-s3-sim7670g-4g.htm) | Headless ESP32-S3R8 target with 16 MB flash, 8 MB PSRAM, CH343/UART console, SIM7670G AT, GNSS, and IPv4 PPP access over UART1, MAX17048 battery gauge, one-bit SDMMC, one WS2812B, Wi-Fi, BLE, and expansion GPIO/ADC/PWM/SPI/I2S. Set the DIP switches to CAM OFF, HUB ON, 4G OFF, USB OFF. With CAM off, the unused camera signal pins are available as expansion GPIOs and can form runtime SPI or I2S buses; GPIO15/GPIO16 remain the shared MAX17048 I2C bus and GPIO46 remains blocked as an input-only strapping pin. SolarOS drives GPIO21 active-high to control the modem VBAT rail; leave the 4G switch OFF to avoid contention and permit software power-off/reset. The modem UART belongs exclusively to PPP while connected; disconnect it before AT or GNSS use. Camera support is not included. |
 | `waveshare_esp32_s3_sim7670g_4g_epaper` | `solar_term_lte` | Waveshare ESP32-S3-SIM7670G-4G E-paper workbench | Fixed 400x300 SSD1683 on SPI2, M5Stack TAB5 keyboard on `i2c0` at `0x6d` with INT on GPIO14, and a quadrature encoder on GPIO41 and GPIO40 with its KEY switch on GPIO39. |
+
+### Seeed ePaper 101 prototype
+
+The `seeed_epaper_101` image provides a 684×1216 portrait e-paper display
+and a USB Serial/JTAG shell on `cdc0`. Its PlatformIO environment uses
+ESP-IDF 6.1.1 and the full flavor by default.
+
+```sh
+pio run -e seeed_epaper_101
+```
+
+Use `pio run -e seeed_epaper_101 -t upload` with the connected prototype's
+USB serial port. Run `board` and `mem` at the shell to verify the target and PSRAM.
+The native module service uses the ESP32-S31 signed package catalog. The
+firmware allows execution in the PSRAM heap for native modules while keeping
+the other ESP-IDF memory protections enabled.
+
+The E0470A10 driver uses the embedded panel waveform data, LCDCAM source
+scanning, RMT gate timing and the SY7696B power controller. The calibrated
+VCOM is −1200 mV. Drive rails are enabled during a refresh and disabled
+afterward. Complete waveform phases are prepared in PSRAM and transferred
+by AXI DMA. The first update clears the panel to establish its image history.
+A scan timeout or incomplete scan receives one retry after a confirmed safe
+shutdown. A failed rail transition or a repeated scan failure inhibits subsequent scans until
+`display mode display0 retry` is requested. For a supply measurement,
+`display mode display0 probe` holds the PMIC input supply in standby for
+15 seconds with the drive rails off.
+The default DU mode is intended for fast monochrome updates; use
+`display mode display0 refresh=gc16` or `display mode display0 refresh=gl16`
+for grayscale waveforms. The 6.1.1 build applies the reference AXI GDMA reset
+fix to build-local copies of SDK sources.
+
+The frontlight starts off and responds to `setterm backlight 0..100` over USB. Brightness uses a fixed warm
+and cool mix. The panel and touch controller have a 180-degree base orientation.
+`input test touch0` reports aligned 684×1216 portrait coordinates over USB.
+
+KEY1 and KEY2 send Up and Down arrow keys, respectively. Hold KEY1 for two seconds
+to start BLE keyboard pairing. REFRESH is the system KEY. Tap it to sleep or wake,
+or hold it to shut down through the board's power latch. PWR powers the board on
+and sends Enter during operation. The green user LED
+responds to `led`. Run `io` over the USB terminal to inspect the pin layout,
+buses and resource claims. J2 exposes 5 V, 3.3 V, ground and GPIO6–8 and GPIO57–59.
+
+`expansion devices` lists the onboard XL9535 GPIO expander, PCF8563 RTC,
+SHT40 temperature and humidity sensor, BQ27220 fuel gauge, SY6974B charger,
+LSM6DSO IMU, four-bit microSD and ES8311 speaker and microphone. Read the
+microSD card-detect signal with `gpio read gpiox0:1`. A low level indicates
+an inserted card.
+
+### Waveshare ESP32-P4-WIFI6
+
+Build with `pio run -e waveshare_esp32_p4_wifi6` for ESP32-P4 rev 3.x silicon
+at 400 MHz. For rev 1.x (including v1.3), use
+`pio run -e waveshare_esp32_p4_wifi6_rev1_3` at 360 MHz. The two profiles
+have distinct board IDs, configurations, and firmware images. The USB-C CH343
+bridge provides the `uart0` shell at 115200 baud. USB Serial/JTAG is available
+through the board's USB FS signals.
+The BOOT button on GPIO35 doubles as the system key after boot.
+
+| Resource | Wiring |
+| --- | --- |
+| `uart0` | TX GPIO37, RX GPIO38 |
+| `i2c0` | SDA GPIO7, SCL GPIO8 (shared with ES8311 and accessory connectors) |
+| `storage0` | SDMMC slot 0, CLK 43, CMD 44, D0–D3 39–42, active-low power GPIO45, I/O LDO4 |
+| `audio0` | I2S0 MCLK 13, BCLK 12, WS 10, input 11, output 9, active-high amplifier enable GPIO53 |
+| ESP32-C6 | SDMMC slot 1, CLK 18, CMD 19, D0–D3 14–17, reset 54, C6 IO2 on GPIO6 |
+
+ESP-Hosted 2.13.1 on the P4 requires compatible C6 coprocessor firmware with
+SDIO and Bluetooth support. The P4 upload target programs the host only.
+SolarOS also supports factory C6 firmware that starts its Bluetooth controller
+automatically, as ESP-Hosted releases before 2.5.2 did.
+If the coprocessor firmware needs updating, use the
+[ESP-Hosted v2.13.1 slave project](https://github.com/espressif/esp-hosted-mcu/tree/v2.13.1/slave)
+with target `esp32c6`, SDIO transport, and Bluetooth HCI over the transport.
+The H4 pads expose the C6 UART and IO9 download strap; consult the
+[Waveshare schematic](https://files.waveshare.com/wiki/ESP32-P4-WIFI6/ESP32-P4-WIFI6.pdf)
+for the pad order and the [vendor FAQ](https://docs.waveshare.com/ESP32-P4-WIFI6/FAQ)
+for the C6 download procedure.
+Use `gpio list` to inspect the header GPIOs. Reserved onboard hardware pins
+cannot be assigned as expansion GPIO. Use `expansion bus create` to allocate
+a SPI or UART bus on free header pins. MIPI-DSI panels, MIPI-CSI cameras and
+the high-speed USB OTG connector require additional drivers. ESP-NOW is
+unavailable on this profile. Native modules use ESP32-P4 RISC-V ELF artifacts
+from a target-specific signed package catalog. The P4 firmware allows execution
+in the PSRAM heap for native modules while keeping the other ESP-IDF memory
+protections enabled.
 
 The Waveshare ESP32-S3-CAM V1.1 shell runs on USB-C through `cdc0`.
 The J11 UART header shares GPIO43 and GPIO44 with the microSD slot, so keep
@@ -1533,7 +1622,8 @@ Pins follow the Seeed hardware overview:
 - E-paper: SCK GPIO13, MOSI GPIO14, CS GPIO15, DC GPIO16, RST GPIO17, BUSY GPIO18, EN GPIO47
 - Touch (GT911): SCL GPIO2, SDA GPIO3, INT GPIO21, RST GPIO41, EN GPIO42; 180-degree panel alignment before display rotation.
 - Buttons: AI/Power GPIO4 (tap: light sleep/wake, hold: shutdown), Up GPIO5 (tap: Up arrow, hold for two seconds: BLE pairing), Down GPIO6 (tap: Down arrow, hold for two seconds: app exit); all active-low.
-- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 charger enable GPIO39 is configured as an output and driven LOW at boot to enable charging.
+- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 `charger0`: active-low charge
+  enable GPIO39, USB power detect GPIO9 (HIGH while present)
 - Console: UART0 GPIO43/44 (CH343 USB-C bridge), DIO flash
 - Sensor I2C: SCL GPIO0, SDA GPIO1; PCF8563 RTC at `0x51`, SHT40 at `0x44`, BQ27220 at `0x55`
 - microSD: shared display SPI bus, MISO GPIO12, CS GPIO8, power GPIO10
@@ -1628,8 +1718,15 @@ is open; capture can run alongside the PWM buzzer output. Use `audio mic 1000`
 for a level check, or select `mic0.capture` in `arecord` or Recorder.
 Native four-level grayscale and full peripheral power optimization remain
 unimplemented for this target.
-Battery percentage comes from the BQ27220 state-of-charge register; charging
-state is inferred from its discharge flag.
+Battery level comes from the BQ27220. Charging is unknown while almost no current
+flows, as with a full battery on USB. External power comes from `charger0` while
+it is the only charger.
+
+The BQ25616 has no registers: `power-good`, the limits, and `fault` show `n/a`,
+and native modules read them as zero. Board resistors fix the limits. `state` is
+`not-charging` when charging is disabled or USB is absent, and `unknown`
+otherwise. `charger enable off` survives light sleep; a reboot, deep sleep, or
+shutdown lets the board charge again.
 
 Power-key shutdown runs after release and releases the hardware power latch
 after jobs, storage, and display shut down. With USB power connected, the

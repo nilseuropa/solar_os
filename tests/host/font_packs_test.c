@@ -24,7 +24,7 @@ FACE(u8g2_font_5x8_tf)
     FACE(u8g2_font_solar_os_default_b_##size##_tf) \
     FACE(u8g2_font_solar_os_default_i_##size##_tf) \
     FACE(u8g2_font_solar_os_default_bi_##size##_tf)
-FACES(10) FACES(12) FACES(14) FACES(16) FACES(18) FACES(20)
+FACES(10) FACES(12) FACES(14) FACES(16) FACES(18) FACES(20) FACES(22) FACES(24)
 
 static char volume[256];
 static size_t psram_bytes;
@@ -315,13 +315,15 @@ static void test_full_load_with_psram(void)
     solar_os_font_pack_info_t info;
     assert(solar_os_font_pack_get(0, &info));
     assert(strcmp(info.name, "cyrillic") == 0);
-    assert(info.faces_total == 25U && info.faces_loaded == 25U && !info.reduced);
+    assert(info.faces_total == 33U && info.faces_loaded == 33U && !info.reduced);
 
     /* Every built-in face, including the 5x8 terminal face, gets a fallback
      * for Cyrillic and none for what the pack does not cover. */
     assert(has_fallback(u8g2_font_5x8_tf, 0x043f));
     assert(has_fallback(u8g2_font_solar_os_default_r_10_tf, 0x0490));
     assert(has_fallback(u8g2_font_solar_os_default_bi_20_tf, 0x0401));
+    assert(has_fallback(u8g2_font_solar_os_default_b_22_tf, 0x0401));
+    assert(has_fallback(u8g2_font_solar_os_default_bi_24_tf, 0x0401));
     assert(!has_fallback(u8g2_font_solar_os_default_r_14_tf, 0x0400));
     assert(!has_fallback(u8g2_font_solar_os_default_r_14_tf, 0x0105));
     assert(!has_fallback(u8g2_font_solar_os_default_r_14_tf, 'A'));
@@ -336,6 +338,14 @@ static void test_full_load_with_psram(void)
     solar_os_font_face_release(&r8);
     solar_os_font_face_release(&r10);
     solar_os_font_face_release(&b10);
+    solar_os_font_face_ref_t b20 = {0}, b22 = {0}, b24 = {0};
+    assert(solar_os_font_fallback(u8g2_font_solar_os_default_b_20_tf, 0x043f, &b20));
+    assert(solar_os_font_fallback(u8g2_font_solar_os_default_b_22_tf, 0x043f, &b22));
+    assert(solar_os_font_fallback(u8g2_font_solar_os_default_b_24_tf, 0x043f, &b24));
+    assert(b20.face != b22.face && b22.face != b24.face);
+    solar_os_font_face_release(&b20);
+    solar_os_font_face_release(&b22);
+    solar_os_font_face_release(&b24);
 
     /* A second pack covers its own ranges; loading the same pack again
      * replaces it instead of taking another slot. */
@@ -458,7 +468,7 @@ static void test_native_font_packs(void)
     assert(!api->load("cyrillic") && api->count() == 1 && api->generation() == generation + 1);
     assert(!api->load("cyrillic") && api->count() == 1 && api->generation() == generation + 2);
     solar_os_font_pack_info_t snapshot;
-    assert(!api->info(0, &snapshot) && !strcmp(snapshot.name, "cyrillic") && snapshot.faces_loaded == 25);
+    assert(!api->info(0, &snapshot) && !strcmp(snapshot.name, "cyrillic") && snapshot.faces_loaded == 33);
     assert(!api->save_selection());
     char names[32];
     assert(api->saved_selection(names, 2) == SOLAR_OS_NATIVE_ERROR_INVALID_SIZE && !names[0]);

@@ -106,6 +106,24 @@ esp_err_t bq25896_deinit(bq25896_t *device)
     return ESP_OK;
 }
 
+static bool vbus_present(uint8_t state)
+{
+    /* 0 is no input and 7 is OTG, where the chip itself drives VBUS. */
+    const uint8_t vbus = (state & VBUS_STATUS_MASK) >> 5;
+    return vbus != 0U && vbus != 7U;
+}
+
+esp_err_t bq25896_read_input_present(bq25896_t *device, bool *present)
+{
+    if (!device_valid(device) || present == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint8_t state;
+    const esp_err_t ret = read_u8(device, REG_STATUS, &state);
+    if (ret == ESP_OK) *present = vbus_present(state);
+    return ret;
+}
+
 esp_err_t bq25896_read_status(bq25896_t *device, bq25896_status_t *status)
 {
     if (!device_valid(device) || status == NULL) {
@@ -126,10 +144,9 @@ esp_err_t bq25896_read_status(bq25896_t *device, bq25896_status_t *status)
     if (ret != ESP_OK) {
         return ret;
     }
-    const uint8_t vbus = (state & VBUS_STATUS_MASK) >> 5;
     *status = (bq25896_status_t) {
         .enabled = (control & CHARGE_ENABLE_MASK) != 0U,
-        .input_present = vbus != 0U && vbus != 7U,
+        .input_present = vbus_present(state),
         .power_good = (state & POWER_GOOD_MASK) != 0U,
         .state = (bq25896_charge_state_t)((state & CHARGE_STATUS_MASK) >> 3),
         .input_current_limit_ma = BQ25896_INPUT_CURRENT_MIN_MA +

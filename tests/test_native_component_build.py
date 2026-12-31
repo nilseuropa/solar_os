@@ -101,6 +101,84 @@ class NativeComponentSpecTest(unittest.TestCase):
             self.assertIn(manifest.parent / 'local.h', inputs(load_spec(manifest)))
 
 
+class RiscvNativeComponentBuildTest(unittest.TestCase):
+    def test_position_independent_arithmetic_helpers(self):
+        harness = r'''
+#include <assert.h>
+#include <stdint.h>
+uint64_t __udivdi3(uint64_t, uint64_t);
+uint64_t __umoddi3(uint64_t, uint64_t);
+int64_t __divdi3(int64_t, int64_t);
+int64_t __moddi3(int64_t, int64_t);
+float __floatundisf(uint64_t);
+float __floatdisf(int64_t);
+int __clzsi2(uint32_t);
+int __ctzsi2(uint32_t);
+int __clzdi2(uint64_t);
+int __ctzdi2(uint64_t);
+
+static void check(uint64_t a, uint64_t b) {
+    assert(__udivdi3(a, b) == a / b);
+    assert(__umoddi3(a, b) == a % b);
+    assert(__floatundisf(a) == (float)a);
+    assert(__clzsi2((uint32_t)a) == ((uint32_t)a ? __builtin_clz((uint32_t)a) : 32));
+    assert(__ctzsi2((uint32_t)a) == ((uint32_t)a ? __builtin_ctz((uint32_t)a) : 32));
+    assert(__clzdi2(a) == (a ? __builtin_clzll(a) : 64));
+    assert(__ctzdi2(a) == (a ? __builtin_ctzll(a) : 64));
+    int64_t x = (int64_t)a, y = (int64_t)b;
+    if (x != INT64_MIN || y != -1) {
+        assert(__divdi3(x, y) == x / y);
+        assert(__moddi3(x, y) == x % y);
+    }
+    assert(__floatdisf(x) == (float)x);
+}
+
+int main(void) {
+    const uint64_t edges[] = {0, 1, 3, 0xffffff, 0x1000000, 0x1000001,
+        0x1000003, UINT32_MAX, UINT64_C(1) << 32, INT64_MAX,
+        UINT64_C(1) << 63, UINT64_MAX - 1, UINT64_MAX};
+    for (unsigned i = 0; i < sizeof(edges) / sizeof(*edges); ++i)
+        for (unsigned j = 1; j < sizeof(edges) / sizeof(*edges); ++j)
+            check(edges[i], edges[j]);
+    uint64_t state = 0xbeef;
+    for (unsigned i = 0; i < 10000; ++i) {
+        state = state * UINT64_C(6364136223846793005) + 1;
+        uint64_t a = state;
+        state = state * UINT64_C(6364136223846793005) + 1;
+        check(a, state | 1);
+    }
+    return 0;
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            binary = Path(directory) / 'runtime-test'
+            subprocess.run(['cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror',
+                            '-fno-builtin', '-x', 'c', '-',
+                            str(ROOT / 'scripts/native_riscv_runtime.c'), '-o', str(binary)],
+                           input=harness, text=True, check=True)
+            subprocess.run([str(binary)], check=True)
+
+    def test_hello_builds_for_each_supported_target(self):
+        manifest = ROOT / 'modules/examples/hello/module.toml'
+        self.assertEqual(load_spec(manifest).target, 'esp32s3')
+        self.assertEqual(load_spec(manifest, 'esp32p4').target, 'esp32p4')
+        self.assertEqual(load_spec(manifest, 'esp32s31').target, 'esp32s31')
+        with self.assertRaisesRegex(ValueError, 'does not match'):
+            load_spec(manifest, 'esp32')
+        compiler = Path.home() / '.platformio/packages/toolchain-riscv32-esp/bin/riscv32-esp-elf-gcc'
+        if not compiler.is_file():
+            self.skipTest('RISC-V compiler is installed by the P4 firmware job')
+        for target in ('esp32p4', 'esp32s31'):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory)
+                report = build(load_spec(manifest, target), output, compiler,
+                               builtin=False, external=True)
+                self.assertEqual(report['target'], target)
+                self.assertEqual(report['imports'], ['solar_os_native_host_v1'])
+                data = (output / report['artifacts']['external']).read_bytes()
+                self.assertEqual(data[18:20], b'\xf3\x00')  # EM_RISCV
+
+
 @unittest.skipUnless(CC.is_file(), 'Xtensa compiler is installed by firmware job')
 class NativeComponentBuildTest(unittest.TestCase):
     @classmethod
@@ -110,7 +188,7 @@ class NativeComponentBuildTest(unittest.TestCase):
         cls.validator = cls.root / 'elf-check'
         subprocess.run(['cc', *host_sanitizer_flags(), '-std=c11', '-O2', '-include', 'stdbool.h',
             '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
-            '-I' + str(ROOT / 'src/services'), str(ROOT / 'modules/experimental/tinycc/elf_check.c'),
+            '-I' + str(ROOT / 'src/services'), str(ROOT / 'scripts/native_component_check.c'),
             str(ROOT / 'src/services/solar_os_native_elf.c'), '-o', str(cls.validator)], check=True)
 
     @classmethod
@@ -133,7 +211,7 @@ class NativeComponentBuildTest(unittest.TestCase):
                                  {replacement for _, replacement in spec.exports})
                 self.assertEqual(symbols(PREFIX + 'nm', root / 'component.o'), {'solar_os_native_host_v1'})
                 artifact = root / 'out' / report['artifacts']['external']
-                subprocess.run([str(self.validator), str(artifact)], check=True)
+                subprocess.run([str(self.validator), str(artifact), spec.identity, "2" if foreground else "1"], check=True)
                 if foreground:
                     # The loader discovers this exact symbol; it is not an arbitrary export.
                     dynamic = subprocess.check_output([PREFIX + 'nm', '-D', '--defined-only', str(artifact)], text=True)
@@ -205,7 +283,7 @@ int main(void) { return solar_os_build_probe_entry(0, 0); }
             manifest.write_text((example / 'module.toml').read_text())
             report = build(load_spec(manifest), root / 'out', CC)
             artifact = root / 'out' / report['artifacts']['external']
-            subprocess.run([str(self.validator), str(artifact)], check=True)
+            subprocess.run([str(self.validator), str(artifact), "hello-library", "1"], check=True)
             self.assertIn(b'hello-library/hello_library_api.h', artifact.read_bytes())
 
     def test_bad_foreground_metadata_never_publishes_either_form(self):
