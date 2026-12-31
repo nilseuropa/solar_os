@@ -1,4 +1,5 @@
 #include "solar_os_zoo.h"
+#include "sdkconfig.h"
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
@@ -473,7 +474,7 @@ bool solar_os_zoo_get(const solar_os_zoo_t *z, size_t index, solar_os_zoo_model_
     model->local_only = index >= z->remote_count;
     join_tags(get(m, "tasks"), model->tasks, sizeof(model->tasks)); join_tags(get(m, "modalities"), model->modalities, sizeof(model->modalities));
     number(get(a, "bytes"), ZOO_FILE_MAX, &model->archive_bytes); number(get(a, "unpacked_bytes"), ZOO_FILE_MAX, &model->unpacked_bytes);
-    model->compatible = eq(get(r, "backend"), "espdl") && eq(get(r, "version"), SOLAR_OS_INFERENCE_BACKEND_VERSION) && eq(get(r, "target"), "esp32s3");
+    model->compatible = eq(get(r, "backend"), "espdl") && eq(get(r, "version"), SOLAR_OS_INFERENCE_BACKEND_VERSION) && eq(get(r, "target"), CONFIG_IDF_TARGET);
     model->downloadable = model->compatible;
 #if SOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538 && SOLAR_OS_PACKAGE_SERVICE_PIPELINE
     if (eq(get(r, "backend"), "himax") && eq(get(r, "version"), "sscma-v0") && eq(get(r, "target"), "hx6538"))

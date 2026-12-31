@@ -2564,7 +2564,7 @@ the address, Tab returns focus to the page without opening the edited URL.
 
 Browse the hosted model zoo and install complete model bundles on mounted SD
 or flash storage. The text interface works on the display and VT100 port shells.
-It requires the Zoo package, ESP32-S3, and PSRAM. Networking is needed to refresh
+It requires the Zoo package, an ESP32-S3, ESP32-P4 or ESP32-S31, and PSRAM. Networking is needed to refresh
 the catalog or download a bundle; browsing and removing installed bundles work offline.
 
 ```text

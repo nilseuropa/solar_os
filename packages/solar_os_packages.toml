@@ -3875,7 +3875,7 @@ depends = ["service_inference", "service_download", "service_http_client", "serv
 sources = ["apps/solar_os_zoo_app.c", "apps/solar_os_zoo.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.app_dlp]
 label = "app.dlp"

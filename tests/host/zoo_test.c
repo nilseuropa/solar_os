@@ -57,6 +57,19 @@ esp_err_t solar_os_storage_normalize_path(const char *path, char *out, size_t ca
 }
 esp_err_t solar_os_storage_join_path(const char *base,const char *name,char *out,size_t size)
 { int n=snprintf(out,size,"%s/%s",base,name); return n<0||(size_t)n>=size?ESP_ERR_INVALID_SIZE:0; }
+bool solar_os_storage_join_child(char *out, size_t capacity, const char *directory, const char *name)
+{
+    size_t length = strlen(directory);
+    size_t separator = length && directory[length - 1] != '/';
+    size_t bytes = strlen(name) + 1U;
+    if (length >= capacity || bytes > capacity - length - separator) return false;
+    if (out != directory) memcpy(out, directory, length);
+    if (separator) out[length] = '/';
+    memcpy(out + length + separator, name, bytes);
+    return true;
+}
+esp_err_t solar_os_storage_check_destination(const char *path)
+{ return path && path[0] && strlen(path) < SOLAR_OS_STORAGE_LONG_PATH_MAX ? ESP_OK : ESP_ERR_INVALID_SIZE; }
 esp_err_t solar_os_storage_sibling_path(const char *base,const char *suffix,char *out,size_t size)
 { int n=snprintf(out,size,"%s%s",base,suffix); return n<0||(size_t)n>=size?ESP_ERR_INVALID_SIZE:0; }
 esp_err_t solar_os_storage_makedirs(const char *path,bool ok)
@@ -97,8 +110,11 @@ size_t __wrap_fwrite(const void *data, size_t size, size_t count, FILE *file)
         if (n >= 0) {
             path[n] = 0;
             const char *name = strrchr(path, '/');
-            if (strstr(path, ".stage/") && name && !strcmp(name, "/bundle.json")) {
-                size_t bytes = size * count;
+            size_t bytes = size * count;
+            if (strstr(path, ".stage/") && name &&
+                (!strcmp(name, "/bundle.json") ||
+                 (strstr(path, "/.solarzip-") && !strcmp(name, "/new") &&
+                  memmem(data, bytes, "\"runtime\"", 9)))) {
                 unsigned char *changed = malloc(bytes); assert(changed);
                 memcpy(changed, data, bytes); changed[0] ^= 1;
                 size_t written = __real_fwrite(changed, size, count, file);

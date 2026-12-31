@@ -361,13 +361,18 @@ class FlavorPackagesTest(unittest.TestCase):
         self.assertFalse(classic["service_inference"])
         self.assertNotIn("service_inference", self.catalog.package_defs["service_pipeline"].depends)
 
-    def test_zoo_works_on_headless_s3_and_is_pruned_without_platform_requirements(self):
+    def test_zoo_works_on_supported_targets_and_is_pruned_without_platform_requirements(self):
         _, _, groups, packages = self.resolve("full")
         _, headless = generate_flavor_config.apply_board_capability_pruning(
             self.catalog, groups, packages, {"psram", "wifi"})
         self.assertTrue(headless["app_zoo"])
         self.assertTrue(headless["service_inference"])
         self.assertTrue(headless["job_model_upload"])
+        for target in ("esp32s3", "esp32p4", "esp32s31"):
+            with self.subTest(target=target):
+                selected = generate_flavor_config.apply_target_pruning(self.catalog, headless, target)
+                self.assertTrue(selected["app_zoo"])
+                self.assertTrue(selected["service_inference"])
         classic = generate_flavor_config.apply_target_pruning(self.catalog, packages, "esp32")
         self.assertFalse(classic["app_zoo"])
         self.assertFalse(classic["job_model_upload"])

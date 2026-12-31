@@ -16,7 +16,7 @@ HOST = ROOT / "tests/host/zoo_test"
 class ZooInstallTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run(["make", "-C", str(ROOT / "tests/host"), "zoo_test"], check=True,
+        subprocess.run(["make", "-C", str(ROOT / "tests/host"), "zoo_test", "zoo_test_p4", "zoo_test_s31"], check=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def setUp(self):
@@ -66,8 +66,8 @@ class ZooInstallTest(unittest.TestCase):
         (self.server / "catalog.json").write_text(json.dumps(catalog))
         return digest
 
-    def run_native(self, mode="normal"):
-        process = subprocess.run([str(HOST), str(self.storage), str(self.server), mode],
+    def run_native(self, mode="normal", host=HOST):
+        process = subprocess.run([str(host), str(self.storage), str(self.server), mode],
                                  text=True, capture_output=True)
         self.assertEqual(process.returncode, 0, process.stderr + process.stdout)
         return json.loads(process.stdout)
@@ -142,6 +142,21 @@ class ZooInstallTest(unittest.TestCase):
         self.publish(mutate_catalog=lambda c: c["models"][0].update(packages=["service_missing"]))
         self.assertNotEqual(self.run_native()["error"], 0)
         self.assertFalse(self.installation.exists())
+
+    def test_p4_and_s31_accept_only_their_own_target(self):
+        for target, suffix in (("esp32p4", "p4"), ("esp32s31", "s31")):
+            with self.subTest(target=target):
+                host = HOST.with_name("zoo_test_" + suffix)
+                self.publish()
+                self.assertFalse(self.run_native("refresh-only", host)["compatible"])
+                self.bundle["runtime"]["target"] = target
+                self.publish()
+                result = self.run_native(host=host)
+                self.assertTrue(result["compatible"])
+                self.assertTrue(result["installed"])
+                self.assertEqual(result["error"], 0)
+                self.assertEqual(self.run_native("remove", host)["error"], 0)
+                self.bundle["runtime"]["target"] = "esp32s3"
 
     def test_cancellation_low_storage_and_failed_directory_swap_preserve_old_install(self):
         self.publish()
