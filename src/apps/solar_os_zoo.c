@@ -423,10 +423,21 @@ static esp_err_t reload(solar_os_zoo_t *z)
     if (inventory) index_entries(z);
     return inventory ? inventory : error && !cJSON_GetArraySize(z->installed) ? error : ESP_OK;
 }
+/* Transfers own the context exclusively. The previous catalog can be
+ * recovered from its on-disk cache; release its parsed records before HTTPS. */
+static void release_catalog(solar_os_zoo_t *z)
+{
+    solar_os_json_free(z->doc);
+    z->doc = NULL;
+    z->catalog = NULL;
+    index_entries(z);
+}
 static esp_err_t refresh(solar_os_zoo_t *z, const volatile bool *cancel, solar_os_zoo_progress_fn fn, void *user)
 {
     char temp[SOLAR_OS_STORAGE_PATH_MAX], path[SOLAR_OS_STORAGE_PATH_MAX], backup[SOLAR_OS_STORAGE_PATH_MAX];
     if (cache_path(z, ".catalog.new", temp) || cache_path(z, "catalog.json", path) || cache_path(z, ".catalog.old", backup)) return ESP_ERR_INVALID_SIZE;
+    bool had_catalog = z->doc != NULL;
+    release_catalog(z);
     esp_err_t error = download(z->source, temp, SOLAR_OS_ZOO_CATALOG_MAX - 1024, cancel, fn, user, "catalog");
     solar_os_json_doc_t *doc = NULL;
     if (!error) error = read_doc(temp, SOLAR_OS_ZOO_CATALOG_MAX, &doc);
@@ -442,8 +453,10 @@ static esp_err_t refresh(solar_os_zoo_t *z, const volatile bool *cancel, solar_o
         if (!error) error = solar_os_storage_replace_file(temp, path, backup);
     }
     unlink(temp);
-    if (error) solar_os_json_free(doc);
-    else { solar_os_json_free(z->doc); z->doc = doc; z->catalog = solar_os_json_root(doc); index_entries(z); }
+    if (error) {
+        solar_os_json_free(doc);
+        if (had_catalog) (void)reload(z);
+    } else { z->doc = doc; z->catalog = solar_os_json_root(doc); index_entries(z); }
     return error;
 }
 size_t solar_os_zoo_count(const solar_os_zoo_t *z) { return z ? z->count : 0; }
@@ -584,13 +597,20 @@ static esp_err_t install(solar_os_zoo_t *z, size_t i, const volatile bool *cance
     /* Recover an interrupted previous directory swap before starting a new transaction. */
     struct stat st;
     if (stat(final, &st) && !stat(backup, &st) && rename(backup, final)) return ESP_FAIL;
-    esp_err_t error = remove_tree(stage); if (!error) error = remove_tree(backup);
-    if (!error) error = solar_os_storage_makedirs(stage, true);
     strlcpy(url, z->source, sizeof(url)); char *slash = strrchr(url, '/');
     if (!slash) return ESP_ERR_INVALID_ARG;
-    const cJSON *e = entry(z, i), *artifact = get(e, "artifact");
+    /* Keep the selected contract for the whole verified install, independent
+     * of the full parsed catalog. The caller reloads the catalog on return. */
+    cJSON *e = cJSON_Duplicate(entry(z, i), true);
+    if (!e) return ESP_ERR_NO_MEM;
+    const cJSON *artifact = get(e, "artifact");
     snprintf(slash + 1, sizeof(url) - (size_t)(slash + 1 - url), "%s", str(get(artifact, "file")));
-    if (!error) error = download(url, archive, model.archive_bytes, cancel, fn, user, "download");
+    esp_err_t error = remove_tree(stage); if (!error) error = remove_tree(backup);
+    if (!error) error = solar_os_storage_makedirs(stage, true);
+    if (!error) {
+        release_catalog(z);
+        error = download(url, archive, model.archive_bytes, cancel, fn, user, "download");
+    }
     if (!error && (stat(archive, &st) || (uint64_t)st.st_size != model.archive_bytes)) error = ESP_ERR_INVALID_SIZE;
     if (!error) { report(fn, user, "verify archive", 0, 0); error = hash_file(archive, str(get(artifact, "sha256")), cancel); }
     uint8_t *manifest = NULL; size_t length = 0; solar_os_json_doc_t *doc = NULL;
@@ -645,7 +665,7 @@ static esp_err_t install(solar_os_zoo_t *z, size_t i, const volatile bool *cance
     if (!error && rename(stage, final)) { rename(backup, final); error = ESP_FAIL; }
     if (!error) { remove_tree(backup); report(fn, user, "installed", model.archive_bytes, model.archive_bytes); }
     else remove_tree(stage);
-    unlink(archive); solar_os_memory_free(members); solar_os_json_free(doc); return error;
+    unlink(archive); solar_os_memory_free(members); solar_os_json_free(doc); cJSON_Delete(e); return error;
 }
 esp_err_t solar_os_zoo_refresh(solar_os_zoo_t *z, const volatile bool *cancel, solar_os_zoo_progress_fn fn, void *user)
 {
@@ -663,8 +683,9 @@ esp_err_t solar_os_zoo_install(solar_os_zoo_t *z, size_t i, const volatile bool 
 {
     if (!z) return ESP_ERR_INVALID_ARG;
     if (!transaction_begin()) return ESP_ERR_INVALID_STATE;
+    bool had_catalog = z->doc != NULL;
     esp_err_t error = install(z, i, cancel, fn, user);
-    esp_err_t inventory = scan_installed(z);
+    esp_err_t inventory = had_catalog && !z->doc ? reload(z) : scan_installed(z);
     transaction_end(); return error ? error : inventory;
 }
 esp_err_t solar_os_zoo_remove(solar_os_zoo_t *z, size_t i, const volatile bool *cancel, solar_os_zoo_progress_fn fn, void *user)

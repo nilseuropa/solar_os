@@ -164,6 +164,12 @@ esp_err_t solar_os_http_request_destroy(solar_os_http_request_t *r) {free(r);ret
 esp_err_t solar_os_http_request_perform(solar_os_http_request_t *r,solar_os_http_response_t *out)
 {
     const char *name=strrchr(r->options.url,'/');assert(name);char path[512];
+    /* Simulate the connection's allocation budget while a large cached
+     * catalog exists. Refresh must release its parsed records first. */
+    if (!strcmp(mode,"refresh-budget") && !strcmp(name+1,"catalog-v2.json") && allocations>128)
+        return ESP_ERR_NO_MEM;
+    if (!strcmp(mode,"install-budget") && strstr(name,".zip") && allocations>256)
+        return ESP_ERR_NO_MEM;
     const char *fixture = !strcmp(name+1,"catalog-v2.json") ? "catalog.json" : name+1;
     snprintf(path,sizeof(path),"%s/%s",server,fixture);
     FILE *f=fopen(path,"rb");if(!f)return ESP_ERR_NOT_FOUND;
@@ -213,7 +219,7 @@ int main(int argc,char **argv)
     if (!strcmp(mode,"remove-cancel")) cancel = true;
     if (!strncmp(mode,"remove",6)) error=solar_os_zoo_remove(z,0,&cancel,NULL,NULL);
     if(!error&&!strcmp(mode,"source-change")) {solar_os_zoo_set_source("https://other.example/catalog.json");solar_os_zoo_close(z);assert(!solar_os_zoo_open(&z));error=solar_os_zoo_reload(z);}
-    else if(!offline&&!error&&strcmp(mode,"refresh-only")) error=solar_os_zoo_install(z,0,&cancel,NULL,NULL);
+    else if(!offline&&!error&&strcmp(mode,"refresh-only")&&strcmp(mode,"refresh-budget")) error=solar_os_zoo_install(z,0,&cancel,NULL,NULL);
     size_t count=solar_os_zoo_count(z);bool installed=count&&solar_os_zoo_installed(z,0);
     solar_os_zoo_model_t info = {0}; if (count) assert(solar_os_zoo_get(z,0,&info));
     printf("{\"error\":%d,\"cached\":%d,\"count\":%zu,\"installed\":%s,\"local_only\":%s,\"compatible\":%s,\"downloadable\":%s,\"target\":\"%s\"}\n",
