@@ -424,6 +424,21 @@ static esp_err_t audio_wav_read_info_from_file(FILE *file,
     return ESP_ERR_INVALID_RESPONSE;
 }
 
+esp_err_t solar_os_audio_wav_open_read(const char *path, FILE **file,
+                                      solar_os_audio_wav_info_t *info)
+{
+    if (!path || !file || !info) return ESP_ERR_INVALID_ARG;
+    *file = NULL;
+    FILE *source = fopen(path, "rb");
+    if (!source) return ESP_ERR_NOT_FOUND;
+    long offset = 0;
+    esp_err_t error = audio_wav_read_info_from_file(source, info, &offset);
+    if (!error && fseek(source, offset, SEEK_SET) != 0) error = ESP_FAIL;
+    if (error) fclose(source);
+    else *file = source;
+    return error;
+}
+
 #if SOLAR_OS_PACKAGE_SERVICE_AUDIO_CODECS
 static void *audio_heap_alloc(size_t size)
 {

@@ -645,6 +645,9 @@ static const shell_command_t shell_builtin_commands[] = {
 #if SOLAR_OS_PACKAGE_SERVICE_INFERENCE
     {"model", "manage resident inference models", solar_os_shell_cmd_model},
 #endif
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+    {"stt", "transcribe audio using a resident model", solar_os_shell_cmd_stt},
+#endif
 #if SOLAR_OS_PACKAGE_SERVICE_PIPELINE
     {"pipeline", "manage native image pipelines", solar_os_shell_cmd_pipeline},
 #endif
@@ -2830,6 +2833,16 @@ static const char * const path_model_load[] = {"model", "load"};
 static const char * const path_model_bundle[] = {"model", "bundle"};
 static const char * const path_model_mode_handle[] = {"model", "mode", SHELL_COMPLETION_ANY};
 static const char * const path_model_unload[] = {"model", "unload"};
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+static const char * const stt_subcommands[] = {"status", "transcribe", "listen"};
+static const char * const stt_transcribe_options[] = {"--model", "--language"};
+static const char * const stt_listen_options[] = {"--duration", "--input", "--model", "--language"};
+static const char * const path_stt[] = {"stt"};
+static const char * const path_stt_transcribe[] = {"stt", "transcribe"};
+static const char * const path_stt_transcribe_options[] = {"stt", "transcribe", SHELL_COMPLETION_ANY};
+static const char * const path_stt_listen[] = {"stt", "listen"};
+static const char * const path_stt_input[] = {"stt", "listen", "--input"};
+#endif
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
 static const char * const model_processors[] = {"himax"};
 static const char * const path_model_select[] = {"model", "select"};
@@ -3746,6 +3759,13 @@ static const shell_completion_rule_t shell_completion_rules[] = {
     SHELL_COMPLETION_PATH(path_model_bundle, false),
     SHELL_COMPLETION_STATIC(path_model_mode_handle, model_modes),
     SHELL_COMPLETION_STATIC(path_model_unload, model_unload_values),
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+    SHELL_COMPLETION_STATIC(path_stt, stt_subcommands),
+    SHELL_COMPLETION_PATH(path_stt_transcribe, false),
+    SHELL_COMPLETION_OPTIONS(path_stt_transcribe_options, stt_transcribe_options),
+    SHELL_COMPLETION_OPTIONS(path_stt_listen, stt_listen_options),
+    SHELL_COMPLETION_STREAMS(path_stt_input),
+#endif
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
     SHELL_COMPLETION_STATIC(path_model_select, model_processors),
     SHELL_COMPLETION_STATIC(path_model_slots, model_processors),

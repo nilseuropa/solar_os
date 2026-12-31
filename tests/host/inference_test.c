@@ -108,6 +108,21 @@ esp_err_t solar_os_inference_backend_set_mode(solar_os_inference_backend_t *b, s
     return ESP_OK;
 }
 void solar_os_inference_backend_close(solar_os_inference_backend_t *b) { solar_os_memory_free(b); }
+esp_err_t solar_os_inference_backend_info(solar_os_inference_backend_t *b,
+    solar_os_model_provider_info_v1_t *info)
+{
+    assert(b);
+    *info = (solar_os_model_provider_info_v1_t){.provider = "espdl", .family = "espdl",
+        .capabilities = SOLAR_OS_MODEL_CAP_TENSORS};
+    return ESP_OK;
+}
+esp_err_t solar_os_inference_backend_transcribe(solar_os_inference_backend_t *b,
+    const solar_os_model_transcription_v1_t *request, solar_os_inference_cancel_fn cancel,
+    void *user, solar_os_model_transcript_v1_t *result)
+{
+    (void)b; (void)request; (void)cancel; (void)user; (void)result;
+    return ESP_ERR_NOT_SUPPORTED;
+}
 #ifndef INFERENCE_NATIVE_BUNDLE_TEST
 void solar_os_model_bundle_free(solar_os_model_bundle_t *bundle) { assert(!bundle); }
 esp_err_t solar_os_model_bundle_load(const char *path, solar_os_inference_cancel_fn cancel,

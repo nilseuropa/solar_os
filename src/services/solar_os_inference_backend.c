@@ -11,6 +11,8 @@
 
 struct solar_os_inference_backend {
     const solar_os_inference_backend_api_v1_t *api;
+    const solar_os_model_provider_api_v1_t *provider;
+    solar_os_model_provider_info_v1_t provider_info;
     void *engine;
     uint32_t lease;
 };
@@ -36,6 +38,23 @@ static void release_provider(solar_os_inference_backend_t *b)
     if (b->lease) solar_os_native_library_release(b->lease);
     solar_os_memory_free(b);
 }
+static const char *task_provider(const char *path)
+{
+    const char *extension = strrchr(path, '.');
+    return extension && !strcmp(extension, ".cact") ? "cactus" : NULL;
+}
+static esp_err_t acquire_task_provider(solar_os_inference_backend_t *b, const char *id)
+{
+    const void *api = NULL;
+    esp_err_t error = provider_error(solar_os_native_library_acquire(id,
+        SOLAR_OS_MODEL_PROVIDER_ABI, SOLAR_OS_MODEL_PROVIDER_API_V1_SIZE, &b->lease, &api));
+    if (error) return error;
+    b->provider = api;
+    return b->provider && b->provider->abi_version == SOLAR_OS_MODEL_PROVIDER_ABI &&
+        b->provider->struct_size >= SOLAR_OS_MODEL_PROVIDER_API_V1_SIZE &&
+        b->provider->load_owned_buffer && b->provider->close && b->provider->reset &&
+        b->provider->set_mode ? ESP_OK : ESP_ERR_NOT_SUPPORTED;
+}
 esp_err_t solar_os_inference_backend_load(const char *path,
     solar_os_inference_cancel_fn cancel, void *user,
     solar_os_inference_backend_t **out, solar_os_inference_model_info_t *info)
@@ -46,11 +65,17 @@ esp_err_t solar_os_inference_backend_load(const char *path,
     solar_os_storage_metadata_t metadata;
     esp_err_t error = solar_os_storage_stat(path, &metadata);
     if (error) return error;
+    const char *provider = task_provider(path);
+    size_t max_bytes = provider ? 64U * 1024U * 1024U : SOLAR_OS_INFERENCE_FILE_MAX;
     if (metadata.type != SOLAR_OS_STORAGE_ENTRY_FILE || metadata.size_bytes < 16 ||
-        metadata.size_bytes > SOLAR_OS_INFERENCE_FILE_MAX) return ESP_ERR_INVALID_SIZE;
+        metadata.size_bytes > max_bytes) return ESP_ERR_INVALID_SIZE;
     solar_os_inference_backend_t *b = solar_os_memory_calloc(1, sizeof(*b),
         SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "inference.provider");
     if (!b) return ESP_ERR_NO_MEM;
+    if (provider) {
+        error = acquire_task_provider(b, provider);
+        if (error) { release_provider(b); return error; }
+    } else {
 #if SOLAR_OS_PACKAGE_BACKEND_INFERENCE_ESPDL
     b->api = solar_os_inference_espdl_api();
 #else
@@ -60,11 +85,12 @@ esp_err_t solar_os_inference_backend_load(const char *path,
     if (error) { release_provider(b); return error; }
     b->api = api;
 #endif
-    if (!b->api || b->api->abi_version != SOLAR_OS_INFERENCE_BACKEND_ABI ||
+        if (!b->api || b->api->abi_version != SOLAR_OS_INFERENCE_BACKEND_ABI ||
         b->api->struct_size < SOLAR_OS_INFERENCE_BACKEND_API_V1_SIZE || !b->api->load_buffer || !b->api->run || !b->api->reset ||
         !b->api->set_mode || !b->api->close || !b->api->version ||
         strcmp(b->api->version, SOLAR_OS_INFERENCE_BACKEND_VERSION)) {
-        release_provider(b); return ESP_ERR_NOT_SUPPORTED;
+            release_provider(b); return ESP_ERR_NOT_SUPPORTED;
+        }
     }
     void *allocation = solar_os_memory_alloc(metadata.size_bytes + 31,
         SOLAR_OS_MEMORY_EXTERNAL_REQUIRED, "inference.source");
@@ -83,7 +109,26 @@ esp_err_t solar_os_inference_backend_load(const char *path,
     if (file && fclose(file) && !error) error = ESP_FAIL;
     if (!error && cancel(user)) error = ESP_ERR_TIMEOUT;
     if (!error) {
-        if (b->api->struct_size >= sizeof(*b->api) && b->api->load_owned_buffer) {
+        if (b->provider) {
+            error = provider_error(b->provider->load_owned_buffer(allocation, data, metadata.size_bytes,
+                cancel, user, &b->engine, &b->provider_info));
+            allocation = NULL;
+            if (!error) {
+                const solar_os_model_provider_info_v1_t *p = &b->provider_info;
+                if (!memchr(p->provider, 0, sizeof(p->provider)) || strcmp(p->provider, provider) ||
+                    !p->version[0] || !memchr(p->version, 0, sizeof(p->version)) ||
+                    !p->family[0] || !memchr(p->family, 0, sizeof(p->family)) ||
+                    !p->capabilities || (p->capabilities & SOLAR_OS_MODEL_CAP_TENSORS) ||
+                    ((p->capabilities & SOLAR_OS_MODEL_CAP_TRANSCRIPTION) &&
+                    (!b->provider->transcribe || !p->audio_sample_rate || !p->max_audio_samples)))
+                    error = ESP_ERR_INVALID_RESPONSE;
+                else {
+                    info->model_bytes = metadata.size_bytes;
+                    info->internal_bytes = p->internal_bytes;
+                    info->external_bytes = p->external_bytes;
+                }
+            }
+        } else if (b->api->struct_size >= sizeof(*b->api) && b->api->load_owned_buffer) {
             error = provider_error(b->api->load_owned_buffer(allocation, data, metadata.size_bytes,
                 cancel, user, &b->engine, info));
             allocation = NULL;
@@ -92,7 +137,10 @@ esp_err_t solar_os_inference_backend_load(const char *path,
     }
     solar_os_memory_free(allocation);
     if (error) {
-        if (b->engine) b->api->close(b->engine);
+        if (b->engine) {
+            if (b->provider) b->provider->close(b->engine);
+            else b->api->close(b->engine);
+        }
         release_provider(b); return error;
     }
     if (!b->engine) { release_provider(b); return ESP_FAIL; }
@@ -102,15 +150,38 @@ esp_err_t solar_os_inference_backend_run(solar_os_inference_backend_t *b,
     const solar_os_inference_input_t *inputs, size_t count,
     solar_os_inference_cancel_fn cancel, void *user, solar_os_inference_result_t *result)
 {
-    return b ? provider_error(b->api->run(b->engine, inputs, count, cancel, user, result)) : ESP_ERR_INVALID_ARG;
+    if (!b) return ESP_ERR_INVALID_ARG;
+    return b->api ? provider_error(b->api->run(b->engine, inputs, count, cancel, user, result)) : ESP_ERR_NOT_SUPPORTED;
 }
 esp_err_t solar_os_inference_backend_reset(solar_os_inference_backend_t *b)
-{ return b ? provider_error(b->api->reset(b->engine)) : ESP_ERR_INVALID_ARG; }
+{ return b ? provider_error(b->provider ? b->provider->reset(b->engine) : b->api->reset(b->engine)) : ESP_ERR_INVALID_ARG; }
 esp_err_t solar_os_inference_backend_set_mode(solar_os_inference_backend_t *b, solar_os_inference_mode_t mode)
-{ return b ? provider_error(b->api->set_mode(b->engine, mode)) : ESP_ERR_INVALID_ARG; }
+{ return b ? provider_error(b->provider ? b->provider->set_mode(b->engine, mode) : b->api->set_mode(b->engine, mode)) : ESP_ERR_INVALID_ARG; }
 void solar_os_inference_backend_close(solar_os_inference_backend_t *b)
 {
     if (!b) return;
-    b->api->close(b->engine); /* Joins all engine workers before releasing code. */
+    if (b->provider) b->provider->close(b->engine);
+    else b->api->close(b->engine); /* Joins all engine workers before releasing code. */
     release_provider(b);
+}
+
+esp_err_t solar_os_inference_backend_info(solar_os_inference_backend_t *b,
+    solar_os_model_provider_info_v1_t *info)
+{
+    if (!b || !info) return ESP_ERR_INVALID_ARG;
+    if (b->provider) *info = b->provider_info;
+    else *info = (solar_os_model_provider_info_v1_t){.provider = "espdl",
+        .version = SOLAR_OS_INFERENCE_BACKEND_VERSION, .family = "espdl",
+        .capabilities = SOLAR_OS_MODEL_CAP_TENSORS};
+    return ESP_OK;
+}
+
+esp_err_t solar_os_inference_backend_transcribe(solar_os_inference_backend_t *b,
+    const solar_os_model_transcription_v1_t *request, solar_os_inference_cancel_fn cancel,
+    void *user, solar_os_model_transcript_v1_t *result)
+{
+    if (!b || !request || !result) return ESP_ERR_INVALID_ARG;
+    if (!b->provider || !(b->provider_info.capabilities & SOLAR_OS_MODEL_CAP_TRANSCRIPTION))
+        return ESP_ERR_NOT_SUPPORTED;
+    return provider_error(b->provider->transcribe(b->engine, request, cancel, user, result));
 }

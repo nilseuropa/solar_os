@@ -47,13 +47,37 @@ static int load_owned(void *allocation,uint8_t *data,size_t bytes,
     int rc=load(data,bytes,fn,user,out,info);solar_os_memory_free(allocation);return rc;
 }
 static solar_os_inference_backend_api_v1_t table={1,sizeof(table),"3.3.13",load,run,reset,mode,close_engine,NULL};
+static int load_task(void *allocation,uint8_t *data,size_t bytes,
+    solar_os_inference_cancel_fn fn,void *user,void **out,solar_os_model_provider_info_v1_t *info)
+{
+    assert((uintptr_t)data%16==0 && bytes==16 && !fn(user));
+    solar_os_memory_free(allocation);
+    *out=solar_os_memory_alloc(1,0,"task model");
+    if(!*out)return SOLAR_OS_NATIVE_ERROR_NO_MEMORY;
+    *info=(solar_os_model_provider_info_v1_t){.provider="cactus",.version="1.0.0",.family="whistle",
+        .capabilities=SOLAR_OS_MODEL_CAP_TRANSCRIPTION,.audio_sample_rate=16000,.max_audio_samples=128000};
+    return SOLAR_OS_NATIVE_OK;
+}
+static int transcribe(void *engine,const solar_os_model_transcription_v1_t *request,
+    solar_os_inference_cancel_fn fn,void *user,solar_os_model_transcript_v1_t *out)
+{
+    assert(engine && request->sample_rate==16000 && request->count==160 && !fn(user));
+    strcpy(out->text,"hello");return SOLAR_OS_NATIVE_OK;
+}
+static const solar_os_model_provider_api_v1_t task_table={SOLAR_OS_MODEL_PROVIDER_ABI,
+    sizeof(task_table),load_task,close_engine,reset,mode,transcribe};
 const solar_os_inference_backend_api_v1_t *solar_os_inference_espdl_api(void) { return &table; }
 int solar_os_native_library_acquire(const char *id,uint32_t abi,uint32_t size,uint32_t *lease,const void **api)
-{ assert(!strcmp(id,"espdl") && abi==1 && size==SOLAR_OS_INFERENCE_BACKEND_API_V1_SIZE);++acquired;*lease=0;*api=NULL;if(acquire_error)return acquire_error;*lease=1;*api=&table;++leases;return 0; }
+{
+    assert(abi==1);++acquired;*lease=0;*api=NULL;if(acquire_error)return acquire_error;
+    if(!strcmp(id,"cactus")) { assert(size==SOLAR_OS_MODEL_PROVIDER_API_V1_SIZE);*api=&task_table; }
+    else { assert(!strcmp(id,"espdl") && size==SOLAR_OS_INFERENCE_BACKEND_API_V1_SIZE);*api=&table; }
+    *lease=1;++leases;return 0;
+}
 int solar_os_native_library_release(uint32_t lease) { assert(lease==1 && leases==1);--leases;return 0; }
 int main(int argc,char **argv)
 {
-    assert(argc==2);model_path=argv[1];solar_os_inference_backend_t *b=NULL;
+    assert(argc==3);model_path=argv[1];solar_os_inference_backend_t *b=NULL;
     table.struct_size=SOLAR_OS_INFERENCE_BACKEND_API_V1_SIZE;
     solar_os_inference_model_info_t info={0};solar_os_inference_result_t output={0};
     assert(!solar_os_inference_backend_load(model_path,cancel,NULL,&b,&info) && b);
@@ -90,5 +114,16 @@ int main(int argc,char **argv)
     assert(solar_os_inference_backend_load(model_path,cancel,NULL,&b,&info)==ESP_ERR_NOT_FOUND && !b);
     assert(!allocations && !leases);
 #endif
+    acquire_error=0;model_path=argv[2];
+    assert(!solar_os_inference_backend_load(model_path,cancel,NULL,&b,&info) && b && leases==1);
+    solar_os_model_provider_info_v1_t provider;
+    assert(!solar_os_inference_backend_info(b,&provider) && !strcmp(provider.family,"whistle"));
+    assert(provider.capabilities==SOLAR_OS_MODEL_CAP_TRANSCRIPTION);
+    int16_t pcm[160]={0};solar_os_model_transcript_v1_t transcript={0};
+    const solar_os_model_transcription_v1_t request={pcm,160,16000,"en"};
+    assert(!solar_os_inference_backend_transcribe(b,&request,cancel,NULL,&transcript));
+    assert(!strcmp(transcript.text,"hello"));
+    assert(solar_os_inference_backend_run(b,NULL,0,cancel,NULL,&output)==ESP_ERR_NOT_SUPPORTED);
+    solar_os_inference_backend_close(b);assert(!allocations && !leases);
     puts("inference provider ownership passed");return 0;
 }

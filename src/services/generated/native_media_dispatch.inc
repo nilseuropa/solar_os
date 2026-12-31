@@ -38,6 +38,11 @@ _Static_assert(__builtin_types_compatible_p(__typeof__(tensor_image_api), const 
 if (name && !strcmp(name, "tensor.image") && abi == 1U &&
     minimum <= sizeof(tensor_image_api)) return &tensor_image_api;
 #endif
+#if SOLAR_OS_PACKAGE_SERVICE_STT
+_Static_assert(__builtin_types_compatible_p(__typeof__(stt_api), const solar_os_native_stt_api_v1_t), "native service table type");
+if (name && !strcmp(name, "stt") && abi == 1U &&
+    minimum <= sizeof(stt_api)) return &stt_api;
+#endif
 #if SOLAR_OS_PACKAGE_SERVICE_MEDIA_SAMPLE
 _Static_assert(__builtin_types_compatible_p(__typeof__(media_sample_api), const solar_os_native_media_sample_api_v1_t), "native service table type");
 if (name && !strcmp(name, "media.sample") && abi == 1U &&

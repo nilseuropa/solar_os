@@ -7,6 +7,7 @@
 #include "solar_os_task.h"
 
 #define INFERENCE_STACK_BYTES (12U * 1024U)
+#define TRANSCRIPTION_STACK_BYTES (48U * 1024U)
 typedef struct {
     uint32_t id;
     solar_os_inference_backend_t *backend;
@@ -29,6 +30,8 @@ typedef struct {
     const solar_os_inference_value_t *values;
     size_t count;
     solar_os_inference_result_t *result;
+    const solar_os_model_transcription_v1_t *transcription;
+    solar_os_model_transcript_v1_t *transcript;
     esp_err_t error;
 } inference_work_t;
 
@@ -188,6 +191,14 @@ esp_err_t solar_os_inference_list(uint32_t *handles, size_t capacity, size_t *co
     }
     leave(); return error;
 }
+esp_err_t solar_os_inference_provider_info(uint32_t id, solar_os_model_provider_info_v1_t *info)
+{
+    if (!info) return ESP_ERR_INVALID_ARG;
+    if (!admit()) return ESP_ERR_INVALID_STATE;
+    inference_model_t *m = find(id);
+    esp_err_t error = m ? solar_os_inference_backend_info(m->backend, info) : ESP_ERR_NOT_FOUND;
+    leave(); return error;
+}
 esp_err_t solar_os_inference_find(const char *path, uint32_t *handle)
 {
     if (!path || !handle) return ESP_ERR_INVALID_ARG;
@@ -226,6 +237,9 @@ static void worker(void *user)
         w->error = w->adapted ? solar_os_model_bundle_load(w->path, progress, w,
             &w->model->bundle, &w->model->backend, &w->model->info) :
             solar_os_inference_backend_load(w->path, progress, w, &w->model->backend, &w->model->info);
+    } else if (w->transcription) {
+        w->error = solar_os_inference_backend_transcribe(w->model->backend,
+            w->transcription, progress, w, w->transcript);
     } else {
         w->error = w->adapted ? solar_os_model_bundle_run(w->model->bundle, &w->model->info,
             w->model->backend, w->values, w->count, progress, w, w->result) :
@@ -243,7 +257,8 @@ static esp_err_t execute(solar_os_inference_t *s, inference_work_t *w, uint32_t 
     w->deadline = esp_timer_get_time() + timeout * 1000LL;
     TaskHandle_t task = NULL;
     /* Loading can read flash-backed storage; the worker's stack must be internal. */
-    if (solar_os_task_create_pinned_internal(worker, "inference", INFERENCE_STACK_BYTES,
+    size_t stack_bytes = w->transcription ? TRANSCRIPTION_STACK_BYTES : INFERENCE_STACK_BYTES;
+    if (solar_os_task_create_pinned_internal(worker, "inference", stack_bytes,
         w, tskIDLE_PRIORITY + 1, &task, tskNO_AFFINITY,
         SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) return ESP_ERR_NO_MEM;
     bool cancelled = false;
@@ -299,6 +314,30 @@ esp_err_t solar_os_inference_load(solar_os_inference_t *client, const char *path
 esp_err_t solar_os_inference_load_bundle(solar_os_inference_t *client, const char *path,
     uint32_t timeout, uint32_t *handle)
 { return load_model(client, path, timeout, handle, true); }
+
+esp_err_t solar_os_inference_transcribe(solar_os_inference_t *s, uint32_t id,
+    const solar_os_model_transcription_v1_t *request, uint32_t timeout,
+    solar_os_model_transcript_v1_t *result)
+{
+    if (!s || !request || !request->samples || !request->count || !result) return ESP_ERR_INVALID_ARG;
+    memset(result, 0, sizeof(*result));
+    if (!admit()) return ESP_ERR_INVALID_STATE;
+    inference_model_t *m = find(id);
+    solar_os_model_provider_info_v1_t info;
+    esp_err_t error = m ? solar_os_inference_backend_info(m->backend, &info) : ESP_ERR_NOT_FOUND;
+    if (!error && !(info.capabilities & SOLAR_OS_MODEL_CAP_TRANSCRIPTION)) error = ESP_ERR_NOT_SUPPORTED;
+    if (!error && (request->sample_rate != info.audio_sample_rate ||
+        request->count > info.max_audio_samples)) error = ESP_ERR_INVALID_SIZE;
+    if (!error) {
+        inference_work_t work = {.model = m, .transcription = request, .transcript = result};
+        error = execute(s, &work, timeout);
+        if (error) {
+            solar_os_inference_backend_reset(m->backend);
+            memset(result, 0, sizeof(*result));
+        }
+    }
+    leave(); return error;
+}
 static bool matches(const solar_os_inference_tensor_t *a, const solar_os_inference_tensor_t *b)
 {
     return a->dtype == b->dtype && a->rank == b->rank && a->bytes == b->bytes &&

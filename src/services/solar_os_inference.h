@@ -10,6 +10,7 @@ extern "C" {
 #endif
 
 #include "solar_os_inference_types_v1.h"
+#include "solar_os_native_model_provider_abi.h"
 
 const char *solar_os_tensor_dtype_name(solar_os_tensor_dtype_t dtype);
 esp_err_t solar_os_tensor_dtype_parse(const char *name, solar_os_tensor_dtype_t *dtype);
@@ -32,6 +33,10 @@ esp_err_t solar_os_inference_load(solar_os_inference_t *client, const char *path
  * It survives another client's unloading/changing the actual model. */
 esp_err_t solar_os_inference_info(solar_os_inference_t *client, uint32_t handle,
                                  const solar_os_inference_model_info_t **info);
+esp_err_t solar_os_inference_provider_info(uint32_t handle, solar_os_model_provider_info_v1_t *info);
+esp_err_t solar_os_inference_transcribe(solar_os_inference_t *client, uint32_t handle,
+    const solar_os_model_transcription_v1_t *request, uint32_t timeout_ms,
+    solar_os_model_transcript_v1_t *result);
 esp_err_t solar_os_inference_run(solar_os_inference_t *client, uint32_t handle,
     const solar_os_inference_input_t *inputs, size_t count, uint32_t timeout_ms,
     solar_os_inference_result_t **result);

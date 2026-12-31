@@ -148,6 +148,7 @@
 #include "solar_os_native_storage_control_abi.h"
 #include "solar_os_native_stream_abi.h"
 #include "solar_os_native_stream_provider_abi.h"
+#include "solar_os_native_stt_abi.h"
 #include "solar_os_native_synth_abi.h"
 #include "solar_os_native_system_abi.h"
 #include "solar_os_native_task_admission_abi.h"
