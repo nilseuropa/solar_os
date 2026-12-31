@@ -927,6 +927,7 @@ writer_buffer_test: writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c 
 
 doc_list_test: CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_DOCUMENT=1
 doc_list_test: $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_native_document_layout.c \
+        $(ROOT)/src/services/solar_os_epub.c epub_test_support.c \
         $(ROOT)/src/services/solar_os_html.c $(ROOT)/src/services/solar_os_xml.c \
         $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/include/solar_os_native_document_layout_abi.h
 doc_layout_test doc_memory_test doc_list_test: %: %.c doc_test_support.c doc_test_support.h $(ROOT)/src/services/solar_os_doc.c $(ROOT)/src/services/solar_os_doc.h $(ROOT)/src/services/solar_os_paged_array.c
@@ -935,6 +936,7 @@ doc_layout_test doc_memory_test doc_list_test: %: %.c doc_test_support.c doc_tes
 		-I. -I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) $(SECTION_GC_FLAGS) -o $@
 
 native_document_api_test: native_document_api_test.c doc_test_support.c \
+        $(ROOT)/src/services/solar_os_epub.c epub_test_support.c \
         $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_doc.c \
         $(ROOT)/src/services/solar_os_paged_array.c $(ROOT)/src/services/solar_os_html.c \
         $(ROOT)/src/services/solar_os_xml.c $(ROOT)/src/services/solar_os_native_handles.c \

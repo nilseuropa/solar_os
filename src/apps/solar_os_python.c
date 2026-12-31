@@ -858,7 +858,8 @@ static solar_os_gfx_color_t python_gfx_color_from_obj(mp_obj_t obj)
 static solar_os_gfx_font_t python_gfx_font_from_obj(mp_obj_t obj)
 {
     const mp_int_t value = mp_obj_get_int(obj);
-    if (value < SOLAR_OS_GFX_FONT_SMALL || value >= SOLAR_OS_GFX_FONT_COUNT) {
+    if (value < SOLAR_OS_GFX_FONT_SMALL || value == SOLAR_OS_GFX_FONT_COUNT ||
+        value > SOLAR_OS_GFX_FONT_BOLD_ITALIC_24) {
         mp_raise_ValueError(MP_ERROR_TEXT("expected gfx font"));
     }
     return (solar_os_gfx_font_t)value;

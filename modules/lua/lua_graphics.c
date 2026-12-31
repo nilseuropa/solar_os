@@ -100,8 +100,10 @@ static int gfx_font(lua_State *L)
         lua_pushinteger(L, lua_runtime.graphics->font(gfx));
         return 1;
     }
-    lua_runtime.graphics->set_font(gfx, (solar_os_gfx_font_t)
-        solar_os_lua_integer(L, 1, 0, SOLAR_OS_GFX_FONT_COUNT - 1, SOLAR_OS_GFX_FONT_MONO));
+    solar_os_gfx_font_t selected = (solar_os_gfx_font_t)
+        solar_os_lua_integer(L, 1, 0, SOLAR_OS_GFX_FONT_BOLD_ITALIC_24, SOLAR_OS_GFX_FONT_MONO);
+    if (selected == SOLAR_OS_GFX_FONT_COUNT) return luaL_argerror(L, 1, "expected gfx font");
+    lua_runtime.graphics->set_font(gfx, selected);
     return 0;
 }
 
@@ -201,6 +203,14 @@ void solar_os_lua_graphics(lua_State *L)
     solar_os_lua_set_number(L, "DARK", SOLAR_OS_GFX_COLOR_DARK);
     solar_os_lua_set_number(L, "BLACK", SOLAR_OS_GFX_COLOR_BLACK);
     solar_os_lua_set_number(L, "FONT_MONO_12", SOLAR_OS_GFX_FONT_MONO_12);
+    solar_os_lua_set_number(L, "FONT_MONO_22", SOLAR_OS_GFX_FONT_MONO_22);
+    solar_os_lua_set_number(L, "FONT_MONO_24", SOLAR_OS_GFX_FONT_MONO_24);
+    solar_os_lua_set_number(L, "FONT_BOLD_22", SOLAR_OS_GFX_FONT_BOLD_22);
+    solar_os_lua_set_number(L, "FONT_BOLD_24", SOLAR_OS_GFX_FONT_BOLD_24);
+    solar_os_lua_set_number(L, "FONT_ITALIC_22", SOLAR_OS_GFX_FONT_ITALIC_22);
+    solar_os_lua_set_number(L, "FONT_ITALIC_24", SOLAR_OS_GFX_FONT_ITALIC_24);
+    solar_os_lua_set_number(L, "FONT_BOLD_ITALIC_22", SOLAR_OS_GFX_FONT_BOLD_ITALIC_22);
+    solar_os_lua_set_number(L, "FONT_BOLD_ITALIC_24", SOLAR_OS_GFX_FONT_BOLD_ITALIC_24);
     solar_os_lua_set_number(L, "FONT_BOLD_14", SOLAR_OS_GFX_FONT_BOLD_14);
     solar_os_lua_set_number(L, "KEY_ESCAPE", SOLAR_OS_KEY_ESCAPE);
     solar_os_lua_set_number(L, "KEY_UP", SOLAR_OS_KEY_UP);

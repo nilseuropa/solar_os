@@ -44,7 +44,7 @@ The source and license for each face are recorded in its C file.
 
 The built-in faces at sizes 7 and up cover Latin-1. A font pack
 (`fonts/packs/<name>.sfp`) provides glyphs for extra code point ranges at sizes
-8 to 20, and the device loads it from `<default volume>/fonts/` with
+8 to 24, and the device loads it from `<default volume>/fonts/` with
 `setterm font load <name>`. Regenerate the packs in `fonts/packs/`:
 
 ```sh
@@ -55,7 +55,9 @@ python3 fonts/generate_u8g2_fonts.py --pack latin-ext \
     --glyph-ranges 0x100-0x17f,0x218-0x21b,0x2010-0x2027,0x2030-0x203a,0x20ac-0x20ac
 ```
 
-The TTF faces give the sizes 10 to 20 in all four styles. The regular face for
+The TTF faces give the sizes 10 to 24 in all four styles. Existing packs that
+end at size 20 can still supply fallback glyphs for the larger graphics faces.
+The regular face for
 text size 8 comes from `misc-fixed/5x8.bdf`, the public-domain misc-fixed font
 the built-in U8g2 `5x8` face was cut from, so its glyphs match that face. Glyphs
 the source font lacks are left out of the pack.
@@ -95,7 +97,7 @@ python3 fonts/generate_u8g2_fonts.py --bdfconv /path/to/bdfconv
 
 Defaults:
 
-- Sizes: `10, 12, 14, 16, 18, 20`
+- Sizes: `10, 12, 14, 16, 18, 20, 22, 24`
 - Styles: regular, bold, italic, bold italic
 - Glyphs: ASCII plus Latin-1 supplement, `0x20-0x7e` and `0xa0-0xff`
 - Rendering: monochrome FreeType output, no antialiasing

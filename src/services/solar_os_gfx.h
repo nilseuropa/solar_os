@@ -9,6 +9,7 @@
 #include "solar_os_gfx_icons.h"
 
 #include "solar_os_gfx_types_v1.h"
+#include "solar_os_native_gfx_abi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,6 +40,10 @@ size_t solar_os_gfx_text_tail(solar_os_gfx_t *gfx, const char *text, size_t leng
                               size_t max_pixels, size_t *advance);
 void solar_os_gfx_text_span(solar_os_gfx_t *gfx, int x, int baseline_y,
                             const char *text, size_t length);
+esp_err_t solar_os_gfx_text_metrics(solar_os_gfx_t *gfx, const char *text, size_t length,
+                                    solar_os_native_gfx_text_metrics_v1_t *metrics);
+esp_err_t solar_os_gfx_text_scaled(solar_os_gfx_t *gfx, int x, int baseline_y,
+                                   const char *text, size_t length, uint32_t scale_q16);
 void solar_os_gfx_set_line_style(solar_os_gfx_t *gfx, solar_os_gfx_line_style_t style);
 solar_os_gfx_line_style_t solar_os_gfx_line_style(const solar_os_gfx_t *gfx);
 void solar_os_gfx_clear(solar_os_gfx_t *gfx, solar_os_gfx_color_t color);

@@ -20,6 +20,7 @@ static const font_face_t font_faces[] = {
     {u8g2_font_5x8_tf, 0, 0},
     FACES_FOR_SIZE(10, 1), FACES_FOR_SIZE(12, 2), FACES_FOR_SIZE(14, 3),
     FACES_FOR_SIZE(16, 4), FACES_FOR_SIZE(18, 5), FACES_FOR_SIZE(20, 6),
+    FACES_FOR_SIZE(22, 7), FACES_FOR_SIZE(24, 8),
 };
 
 bool solar_os_font_fallback(const uint8_t *font, uint32_t codepoint, solar_os_font_face_ref_t *ref)
@@ -29,9 +30,14 @@ bool solar_os_font_fallback(const uint8_t *font, uint32_t codepoint, solar_os_fo
     }
     for (size_t i = 0; i < sizeof(font_faces) / sizeof(font_faces[0]); i++) {
         if (font_faces[i].base == font) {
-            return solar_os_font_pack_face(font_faces[i].style,
-                                           font_faces[i].size_index,
-                                           codepoint, ref);
+            unsigned size = font_faces[i].size_index;
+            if (solar_os_font_pack_face(font_faces[i].style, size, codepoint, ref)) return true;
+            /* Older installed packs stop at 20 pixels. Keep their glyphs
+             * usable at the new sizes until a matching pack is installed. */
+            while (size > 6U) {
+                if (solar_os_font_pack_face(font_faces[i].style, --size, codepoint, ref)) return true;
+            }
+            return false;
         }
     }
     return false;

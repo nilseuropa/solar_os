@@ -93,4 +93,10 @@ typedef struct {
         const solar_os_native_document_assets_v1_t *assets);
     int (*load_with_assets)(solar_os_native_handle_t document, uint32_t format,
         const char *path, const solar_os_native_document_assets_v1_t *assets);
+    /* Open an EPUB and load its first spine document. The document owns the
+     * book until a successful non-EPUB load/parse or close. Chapter indices
+     * are zero-based; failed opens and chapter changes preserve prior state. */
+    int (*open_epub)(solar_os_native_handle_t document, const char *path,
+        size_t *chapter_count);
+    int (*load_epub_chapter)(solar_os_native_handle_t document, size_t chapter);
 } solar_os_native_document_api_v1_t;

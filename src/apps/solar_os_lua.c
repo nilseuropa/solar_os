@@ -770,7 +770,8 @@ static solar_os_gfx_color_t solua_gfx_color_from_arg(lua_State *L, int index)
 static solar_os_gfx_font_t solua_gfx_font_from_arg(lua_State *L, int index)
 {
     const lua_Integer value = luaL_checkinteger(L, index);
-    if (value < SOLAR_OS_GFX_FONT_SMALL || value >= SOLAR_OS_GFX_FONT_COUNT) {
+    if (value < SOLAR_OS_GFX_FONT_SMALL || value == SOLAR_OS_GFX_FONT_COUNT ||
+        value > SOLAR_OS_GFX_FONT_BOLD_ITALIC_24) {
         luaL_error(L, "expected gfx font");
     }
     return (solar_os_gfx_font_t)value;

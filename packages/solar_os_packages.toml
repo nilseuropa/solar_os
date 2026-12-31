@@ -1850,10 +1850,11 @@ sources = ["services/solar_os_xml.c"]
 
 [packages.service_document]
 label = "media.document"
-depends = ["service_image", "service_xml"]
+depends = ["service_image", "service_xml", "service_zip"]
 sources = [
   "services/solar_os_doc.c",
   "services/solar_os_html.c",
+  "services/solar_os_epub.c",
 ]
 
 [packages.service_text_search]
@@ -3963,7 +3964,6 @@ label = "app.reader"
 depends = ["service_document", "service_text_search"]
 sources = [
   "apps/solar_os_reader.c",
-  "services/solar_os_epub.c",
 ]
 capabilities = ["psram", "gfx"]
 

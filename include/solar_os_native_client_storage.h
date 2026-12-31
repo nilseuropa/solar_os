@@ -273,7 +273,9 @@ SOLAR_OS_NATIVE_DECLARE_GET(document, "document", solar_os_native_document_api_v
     M(write_markdown) \
     M(html_to_markdown) \
     M(parse_with_assets) \
-    M(load_with_assets)
+    M(load_with_assets) \
+    M(open_epub) \
+    M(load_epub_chapter)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
