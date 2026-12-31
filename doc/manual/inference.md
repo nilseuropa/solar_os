@@ -166,9 +166,16 @@ checks every reference first, so a retained model prevents any partial unload.
 ## Local speech recognition
 
 Enable the `stt` group (`service.stt`) and install the `cactus` resident library
-on ESP32-P4. The provider supports the full and four-decoder-layer Whistle
+on ESP32-P4 or ESP32-S3. The provider supports the full and four-decoder-layer Whistle
 exports described in the [Cactus provider repository](https://github.com/vulcanlogic/solaros-cactus).
 Put the model on a mounted storage volume and load it using the model manager.
+If the model does not fit in PSRAM, a compatible Cactus library reads weights
+from the open model file and keeps a bounded tensor cache in PSRAM. Use SD
+storage on the ESP32-S3 and keep the volume mounted while the model is loaded.
+The four-layer model and shorter clips reduce inference memory requirements.
+SD-backed inference may take considerably longer than RAM-backed inference.
+Speech recognition allows up to four minutes per transcription and can be
+cancelled through the shell.
 
 The Zoo offers `whistle-d4-p4` and `whistle-full-p4` provider bundles. Use
 `zoo install whistle-d4-p4 1.0.0` and `model bundle` with the installed manifest

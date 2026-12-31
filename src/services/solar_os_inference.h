@@ -12,6 +12,8 @@ extern "C" {
 #include "solar_os_inference_types_v1.h"
 #include "solar_os_native_model_provider_abi.h"
 
+#define SOLAR_OS_INFERENCE_TRANSCRIPTION_TIMEOUT_MAX_MS 240000U
+
 const char *solar_os_tensor_dtype_name(solar_os_tensor_dtype_t dtype);
 esp_err_t solar_os_tensor_dtype_parse(const char *name, solar_os_tensor_dtype_t *dtype);
 size_t solar_os_tensor_dtype_bytes(solar_os_tensor_dtype_t dtype);

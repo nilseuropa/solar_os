@@ -63,6 +63,26 @@ typedef struct {
 
 #define SOLAR_OS_MODEL_PROVIDER_API_V1_SIZE sizeof(solar_os_model_provider_api_v1_t)
 
+/* A host-owned, seekable model source. Reads must complete exactly or fail.
+ * The host keeps the source open until the provider's close returns. The
+ * provider may copy this descriptor but must not close or retain it afterward. */
+typedef struct {
+    void *context;
+    size_t bytes;
+    int (*read_at)(void *context, size_t offset, void *data, size_t bytes);
+} solar_os_model_source_v1_t;
+
+/* Optional extension of the v1 table for providers that can access weights
+ * incrementally. The original table size and ABI remain valid. Transcription
+ * using an SD source may run on a PSRAM stack; providers must use the source's
+ * read callback and avoid internal flash I/O during that operation. */
+typedef struct {
+    solar_os_model_provider_api_v1_t base;
+    int (*load_source)(const solar_os_model_source_v1_t *source,
+        solar_os_inference_cancel_fn cancel, void *user, void **model,
+        solar_os_model_provider_info_v1_t *info);
+} solar_os_model_provider_source_api_v1_t;
+
 #ifdef __cplusplus
 }
 #endif

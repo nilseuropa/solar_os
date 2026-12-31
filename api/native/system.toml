@@ -4083,35 +4083,35 @@ review = "58580d96cbf5681c3d452c0b8623aae42194b016d6ef5eab4c70539eef98544a"
 
 [internal.solar_os_inference_backend_load]
 reason = "The inference worker opens the selected model engine and binds its capabilities to a private resident model. Public loads return Core model IDs."
-review = "d455b94c9b287da21c6e3286976ee6c3f1b2e45a428ca046ca561a7ba9621316"
+review = "2b3903952ebbb02b71d2c67f1752acfd5bd591164b1934bdd091469c82de80d8"
 
 [internal.solar_os_inference_backend_close]
 reason = "The resident model releases its private engine after registry admission and reference checks."
-review = "88057a8bddb553cdbf7c37aa7a4df4743f030ddd7eb493b0ab5806ede222d718"
+review = "32dbe6b65c49c6771846a9e87cb134cf254c581ddc33dd5be2f0706ea3a926a9"
 
 [internal.solar_os_inference_backend_run]
 reason = "The inference worker invokes the selected engine after checking model identity, input layout, timeout and retention."
-review = "0fa1fb2ae7578dd0fc73ab9b6c23e1582c4308ff4789ad70b7a7832a966dd971"
+review = "e37ad8eee8eed128648756f51c4fb0fc31929f97b3cce6835fcbf4b4b95c129e"
 
 [internal.solar_os_inference_backend_reset]
 reason = "The inference service invokes this engine reset through the public model lifecycle and its admission rules."
-review = "9832a057be2c0efb1c20bc703a5fa65385a212c8a88aaecadcbc7b2838028ebd"
+review = "780b8fc0b2dd85d70b9e3454631aa49ca6d19556dfbfadb0d250610f159f0d4a"
 
 [internal.solar_os_inference_backend_set_mode]
 reason = "The inference service applies an accepted execution mode to the private model engine."
-review = "6b343a5f123a3cb5be1542b2c6aa041374851d86d46586cd36bb295afe43dcca"
+review = "26a366ff680180cc11b33165a8fd42dec29fdf370262b559004d0f57a60c37a5"
 
 [internal.solar_os_model_bundle_load]
 reason = "The bundle worker validates the manifest and opens its private model engine before publishing a shared inference model ID."
-review = "dcef353d002559a6f9186cd8a0faedfb6fc961d12e13525c4c28a28632ebb194"
+review = "dfcaf5ed9c5696beee28a947e50d4ca4816bd11771062737c3117286b1075faf"
 
 [internal.solar_os_model_bundle_run]
 reason = "The inference worker invokes this backend adapter to prepare tensor inputs and transform model results according to the manifest."
-review = "909102b949baa96fdc657c1ec4d9a2c3751ea7f2dc5ef914277c257b084e529b"
+review = "e168250cde194a527f5ff5ce50fcf26fc2c9c1074012e99c81beedfacfdc230d"
 
 [internal.solar_os_model_bundle_free]
 reason = "The resident model releases its private adaptation records and parsed manifest when staging fails or the model is retired."
-review = "5d5ee75d5d7e47a6cdd8a37813ec12844d69533dcc0464985fa7fd4c0c7cdfc6"
+review = "73da1610ed71d860f9110488e68b18e2e4e860fb193560fb316ee04a00eeab7a"
 
 [internal.solar_os_audio_register_streams]
 reason = "The built-in codec and DAC adapters publish their PCM endpoints together as part of hardware attachment. Consumers discover routes and open endpoints through the audio routes and stream tables."
@@ -5191,8 +5191,12 @@ review = "fa5af5949abdd582e475cf6b88848722f97a51c4de392650c30dbb650a45bfae"
 
 [internal.solar_os_inference_backend_info]
 reason = "Private provider capability snapshot, surfaced by the model manager through stt.provider_info."
-review = "cb378dbb5715d0bbd92971083f1da2355329f70cb0a02dd0e5a939cc3fb03cae"
+review = "4ca3e8e72ae18787f6b6e098cc697c2b08fc990676280d769440388590d9f099"
 
 [internal.solar_os_inference_backend_transcribe]
 reason = "Private provider task dispatch after model admission, capability and input checks by stt.transcribe."
-review = "dbac998403f284afe2a6a40b0ee5eff6ee3b92caf3591b6fc9ff614b4489bded"
+review = "4e2dfda0f98d0a2be0ad1dae9aadaf2f417dba3bc1a9791ebb338ca0b9a39746"
+
+[internal.solar_os_inference_backend_external_stack]
+reason = "Private inference worker stack policy for models using an open SD-backed source."
+review = "64a7cbc26dae82e78df2d428d4f539df79ec5f3ededf2401f357e3f59ac4b180"

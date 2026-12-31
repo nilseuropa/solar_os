@@ -133,6 +133,11 @@ Built-in components are independently selected by the firmware package resolver.
 The ESP-DL provider is maintained in [solaros-espdl](https://github.com/vulcanlogic/solaros-espdl).
 The generic inference service and public provider ABI remain in the firmware;
 native module linker scripts and validation are shared through `scripts/native_module`.
+Task providers can extend the existing v1 table with `load_source`. If the full
+model allocation cannot be made, the inference manager supplies a bounded,
+seekable reader and keeps the model file open for the provider's lifetime.
+The provider controls its weight cache and continues to use the same model
+handle and lifecycle operations.
 
 ## Compiled native components
 

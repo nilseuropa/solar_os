@@ -252,15 +252,21 @@ static void worker(void *user)
 }
 static esp_err_t execute(solar_os_inference_t *s, inference_work_t *w, uint32_t timeout)
 {
-    if (!timeout || timeout > SOLAR_OS_INFERENCE_TIMEOUT_MAX_MS) return ESP_ERR_INVALID_ARG;
+    uint32_t limit = w->transcription ? SOLAR_OS_INFERENCE_TRANSCRIPTION_TIMEOUT_MAX_MS :
+        SOLAR_OS_INFERENCE_TIMEOUT_MAX_MS;
+    if (!timeout || timeout > limit) return ESP_ERR_INVALID_ARG;
     if (s->cancel && s->cancel(s->user)) return ESP_ERR_TIMEOUT;
     w->deadline = esp_timer_get_time() + timeout * 1000LL;
     TaskHandle_t task = NULL;
-    /* Loading can read flash-backed storage; the worker's stack must be internal. */
+    /* Loading may read flash-backed storage. SD-backed transcription only
+       reads the open SD file and can use a PSRAM stack on smaller targets. */
     size_t stack_bytes = w->transcription ? TRANSCRIPTION_STACK_BYTES : INFERENCE_STACK_BYTES;
-    if (solar_os_task_create_pinned_internal(worker, "inference", stack_bytes,
-        w, tskIDLE_PRIORITY + 1, &task, tskNO_AFFINITY,
-        SOLAR_OS_TASK_ROLE_FOREGROUND) != pdPASS) return ESP_ERR_NO_MEM;
+    bool external_stack = w->transcription && solar_os_inference_backend_external_stack(w->model->backend);
+    BaseType_t created = external_stack ? solar_os_task_create_pinned_external(worker, "inference", stack_bytes,
+        w, tskIDLE_PRIORITY + 1, &task, tskNO_AFFINITY, SOLAR_OS_TASK_ROLE_FOREGROUND) :
+        solar_os_task_create_pinned_internal(worker, "inference", stack_bytes,
+        w, tskIDLE_PRIORITY + 1, &task, tskNO_AFFINITY, SOLAR_OS_TASK_ROLE_FOREGROUND);
+    if (created != pdPASS) return ESP_ERR_NO_MEM;
     bool cancelled = false;
     /* This worker suspends for owner deletion. The generic wait helper's reap
      * delay is for self-deleting tasks and adds latency to every operation. */
@@ -271,7 +277,8 @@ static esp_err_t execute(solar_os_inference_t *s, inference_work_t *w, uint32_t 
         }
         vTaskDelay(1);
     }
-    solar_os_task_delete_internal(task);
+    if (external_stack) solar_os_task_delete_external(task);
+    else solar_os_task_delete_internal(task);
     if ((s->cancel && s->cancel(s->user)) || progress(w)) cancelled = true;
     return cancelled ? ESP_ERR_TIMEOUT : w->error;
 }

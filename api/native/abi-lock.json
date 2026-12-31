@@ -4269,6 +4269,12 @@
     "solar_os_model_provider_info_v1_t": {
       "declaration": "struct { char provider [ 32 ] , version [ 32 ] , family [ 32 ] ; uint32_t capabilities ; uint32_t audio_sample_rate , max_audio_samples ; size_t internal_bytes , external_bytes ; } solar_os_model_provider_info_v1_t"
     },
+    "solar_os_model_provider_source_api_v1_t": {
+      "declaration": "struct { solar_os_model_provider_api_v1_t base ; int ( * load_source ) ( const solar_os_model_source_v1_t * , solar_os_inference_cancel_fn , void * , void * * , solar_os_model_provider_info_v1_t * ) ; } solar_os_model_provider_source_api_v1_t"
+    },
+    "solar_os_model_source_v1_t": {
+      "declaration": "struct { void * context ; size_t bytes ; int ( * read_at ) ( void * , size_t , void * , size_t ) ; } solar_os_model_source_v1_t"
+    },
     "solar_os_model_transcript_v1_t": {
       "declaration": "struct { char text [ SOLAR_OS_MODEL_TRANSCRIPT_MAX ] ; char language [ 16 ] ; uint32_t token_count ; uint64_t inference_us ; } solar_os_model_transcript_v1_t"
     },

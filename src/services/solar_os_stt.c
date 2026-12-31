@@ -75,7 +75,7 @@ static esp_err_t transcribe(stt_pcm_t *pcm, uint32_t model,
     solar_os_model_transcription_v1_t request = {.samples = pcm->samples,
         .count = pcm->count, .sample_rate = pcm->format.sample_rate, .language = options->language};
     if (!error) error = solar_os_inference_transcribe(client, model, &request,
-        SOLAR_OS_INFERENCE_TIMEOUT_MAX_MS, result);
+        SOLAR_OS_INFERENCE_TRANSCRIPTION_TIMEOUT_MAX_MS, result);
     solar_os_inference_destroy(client);
     return error;
 }
