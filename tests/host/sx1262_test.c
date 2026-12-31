@@ -673,14 +673,25 @@ int main(void)
     assert(sx1262_receive(&dev, &packet, 0) == ESP_ERR_TIMEOUT);
     assert(lora_length == config.payload_length);
 
-    /* TX setup can fail after programming the length while RX is still active. */
-    fail_opcode = SX1262_OP_WRITE_BUFFER;
+    /* Before a FIFO write, a completed RX packet is still safe to drain. */
+    fail_opcode = SX1262_OP_SET_PACKET_PARAMS;
     assert(sx1262_send(&dev, &tx_packet, 100) == ESP_FAIL && lora_length == 1);
     fail_opcode = 0;
     irq_flags = SX1262_IRQ_RX_DONE;
     assert(sx1262_receive(&dev, &packet, 0) == ESP_OK && packet.data[0] == 0x42);
     assert(sx1262_receive(&dev, &packet, 0) == ESP_ERR_TIMEOUT);
     assert(lora_length == config.payload_length);
+
+    /* After attempting WriteBuffer, RX_DONE may refer to overwritten data. */
+    fail_opcode = SX1262_OP_WRITE_BUFFER;
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_FAIL);
+    irq_flags = SX1262_IRQ_RX_DONE;
+    fail_opcode = SX1262_OP_CLEAR_IRQ_STATUS;
+    assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_FAIL);
+    fail_opcode = 0;
+    assert(sx1262_receive_activity(&dev, 1, &packet, &activity) == ESP_ERR_TIMEOUT);
+    assert(!packet.len && !packet.crc_ok && lora_length == config.payload_length);
+    assert(sx1262_receive(&dev, &packet, 0) == ESP_ERR_TIMEOUT);
 
     test_activity(&dev);
     test_guarded_send(&dev);

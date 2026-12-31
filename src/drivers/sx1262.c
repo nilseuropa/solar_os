@@ -262,8 +262,20 @@ static esp_err_t sx1262_lora_packet_params(sx1262_t *dev, const solar_os_radio_c
     return sx1262_transact(dev, SX1262_OP_SET_PACKET_PARAMS, params, sizeof(params), NULL, 0);
 }
 
+static esp_err_t sx1262_clear_irq_status(sx1262_t *dev, uint16_t mask)
+{
+    const uint8_t params[2] = {(uint8_t)(mask >> 8), (uint8_t)(mask & 0xFFU)};
+    return sx1262_transact(dev, SX1262_OP_CLEAR_IRQ_STATUS, params, 2, NULL, 0);
+}
+
 static esp_err_t sx1262_enter_rx(sx1262_t *dev)
 {
+    /* After an uncertain FIFO write, discard stale RX flags in standby. */
+    if (dev->discard_rx) {
+        esp_err_t error = sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
+        if (error != ESP_OK) return error;
+        dev->discard_rx = false;
+    }
     /* LoRa TX and RX share the payload length in SetPacketParams. */
     if (dev->restore_rx_length) {
         const solar_os_radio_config_t *config = &dev->config;
@@ -342,12 +354,6 @@ static esp_err_t sx1262_get_irq_status(sx1262_t *dev, uint16_t *irq)
         *irq = (uint16_t)((resp[1] << 8) | resp[2]);
     }
     return err;
-}
-
-static esp_err_t sx1262_clear_irq_status(sx1262_t *dev, uint16_t mask)
-{
-    const uint8_t params[2] = {(uint8_t)(mask >> 8), (uint8_t)(mask & 0xFFU)};
-    return sx1262_transact(dev, SX1262_OP_CLEAR_IRQ_STATUS, params, 2, NULL, 0);
 }
 
 static esp_err_t sx1262_set_dio_irq_params(sx1262_t *dev, bool activity)
@@ -745,6 +751,7 @@ clear_irq:
     if (err == ESP_OK) {
         dev->config = *config;
         dev->restore_rx_length = false;
+        dev->discard_rx = false;
         dev->config_valid = true;
         if (!lora) dev->config.rx_bandwidth_hz = gfsk_bandwidth_hz;
         if (dev->config.rx_gain == SOLAR_OS_RADIO_RX_GAIN_DEFAULT) {
@@ -981,7 +988,8 @@ static esp_err_t sx1262_send_packet(sx1262_t *dev, const solar_os_radio_packet_t
     if (err == ESP_OK) {
         err = sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
     }
-    if (err == ESP_OK) {
+    const bool fifo_attempted = err == ESP_OK;
+    if (fifo_attempted) {
         err = sx1262_write_buffer(dev, 0x00U, packet->data, packet->len);
     }
     if (err == ESP_OK) err = sx1262_enter_tx(dev, guard, outcome);
@@ -1018,10 +1026,11 @@ static esp_err_t sx1262_send_packet(sx1262_t *dev, const solar_os_radio_packet_t
         const esp_err_t standby = sx1262_set_standby(dev, SX1262_STANDBY_RC);
         if (standby != ESP_OK) dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
         if (outcome && err == ESP_OK) err = standby;
-    } else if (dev->restore_rx_length && dev->state == SOLAR_OS_RADIO_STATE_RX) {
-        /* TX setup failed while listening. Drain any pending packet before rearming RX. */
+    } else if (lora && (dev->state == SOLAR_OS_RADIO_STATE_RX || dev->state == SOLAR_OS_RADIO_STATE_UNKNOWN)) {
+        /* TX and RX share the FIFO. Even a failed write may have overwritten RX data. */
+        if (fifo_attempted) dev->discard_rx = true;
+        dev->check_pending_rx = !dev->discard_rx && dev->state == SOLAR_OS_RADIO_STATE_RX;
         dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
-        dev->check_pending_rx = true;
     }
 
     sx1262_unlock(dev);
@@ -1138,7 +1147,7 @@ static esp_err_t sx1262_receive_packet(sx1262_t *dev, solar_os_radio_packet_t *p
      * mirrors rfm95_receive_lora_locked's "only enter RX if not already
      * there, never fall back to standby" contract. */
     if (!drain && dev->state != SOLAR_OS_RADIO_STATE_RX) {
-        err = sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
+        if (!dev->discard_rx) err = sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
         if (err == ESP_OK && dev->set_antenna_tx != NULL) {
             err = dev->set_antenna_tx(dev->antenna_ctx, false);
         }

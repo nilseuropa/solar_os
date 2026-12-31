@@ -41,6 +41,7 @@ typedef struct {
     bool irq_mask_unknown;
     bool activity_enabled;
     bool check_pending_rx;
+    bool discard_rx;
     bool restore_rx_length;
     bool config_valid;
 } sx1262_t;
