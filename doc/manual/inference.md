@@ -18,7 +18,7 @@ agent_reference_sections = true
 - When the engine is absent, use `pkg install espdl`, then load a model normally.
 - `solaros.inference.load(path)` loads a compatible `.espdl` file and returns
   a resident integer handle; `close(handle)` releases it.
-- On ESP32-P4, load a supported Whistle `.cact` file with the `cactus` library and use `stt` for local speech recognition.
+- On ESP32-P4, ESP32-S3 or ESP32-S31, load a supported Whistle `.cact` file with the `cactus` library and use `stt` for local speech recognition.
 - `inputs(handle)` and `outputs(handle)` describe named tensors.
 - `run(handle, inputs)` accepts every named input and returns owned output
   buffers, tensor descriptors, and native timing statistics.
@@ -166,7 +166,7 @@ checks every reference first, so a retained model prevents any partial unload.
 ## Local speech recognition
 
 Enable the `stt` group (`service.stt`) and install the `cactus` resident library
-on ESP32-P4 or ESP32-S3. The provider supports the full and four-decoder-layer Whistle
+on ESP32-P4, ESP32-S3 or ESP32-S31. The provider supports the full and four-decoder-layer Whistle
 exports described in the [Cactus provider repository](https://github.com/vulcanlogic/solaros-cactus).
 Put the model on a mounted storage volume and load it using the model manager.
 If the model does not fit in PSRAM, a compatible Cactus library reads weights
@@ -177,9 +177,10 @@ SD-backed inference may take considerably longer than RAM-backed inference.
 Speech recognition allows up to four minutes per transcription and can be
 cancelled through the shell.
 
-The Zoo offers `whistle-d4-p4` and `whistle-full-p4` provider bundles. Use
-`zoo install whistle-d4-p4 1.0.0` and `model bundle` with the installed manifest
-path. Install the Cactus library with `pkg install cactus`. The Zoo's staged ZIP
+The Zoo offers target-specific D4 bundles `whistle-d4-p4`, `whistle-d4-s3` and
+`whistle-d4-s31`, plus `whistle-full-p4` and `whistle-full-s31` for larger-memory
+targets. Use `zoo install whistle-d4-s31 1.0.0` on ESP32-S31 and `model bundle`
+with the installed manifest path. Install the Cactus library with `pkg install cactus`. The Zoo's staged ZIP
 installation needs enough free storage for both the downloaded and unpacked
 bundle. Use SD storage for these releases.
 
