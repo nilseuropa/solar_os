@@ -665,6 +665,23 @@ int main(void)
     assert(!rx_enabled);
     assert(sx1262_set_state(&dev, SOLAR_OS_RADIO_STATE_RX) == ESP_OK && rx_enabled);
 
+    /* A short ordinary TX must not limit the next RX window on either API. */
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_OK && lora_length == 1);
+    assert(sx1262_receive_activity(&dev, 1, &packet, &activity) == ESP_ERR_TIMEOUT);
+    assert(lora_length == config.payload_length);
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_OK && lora_length == 1);
+    assert(sx1262_receive(&dev, &packet, 0) == ESP_ERR_TIMEOUT);
+    assert(lora_length == config.payload_length);
+
+    /* TX setup can fail after programming the length while RX is still active. */
+    fail_opcode = SX1262_OP_WRITE_BUFFER;
+    assert(sx1262_send(&dev, &tx_packet, 100) == ESP_FAIL && lora_length == 1);
+    fail_opcode = 0;
+    irq_flags = SX1262_IRQ_RX_DONE;
+    assert(sx1262_receive(&dev, &packet, 0) == ESP_OK && packet.data[0] == 0x42);
+    assert(sx1262_receive(&dev, &packet, 0) == ESP_ERR_TIMEOUT);
+    assert(lora_length == config.payload_length);
+
     test_activity(&dev);
     test_guarded_send(&dev);
 

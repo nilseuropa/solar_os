@@ -264,8 +264,7 @@ static esp_err_t sx1262_lora_packet_params(sx1262_t *dev, const solar_os_radio_c
 
 static esp_err_t sx1262_enter_rx(sx1262_t *dev)
 {
-    /* A short guarded send may have changed the maximum receive length,
-     * even if its deadline expired before SetTx. */
+    /* LoRa TX and RX share the payload length in SetPacketParams. */
     if (dev->restore_rx_length) {
         const solar_os_radio_config_t *config = &dev->config;
         esp_err_t error = sx1262_lora_packet_params(dev, config, sx1262_preamble_len(config),
@@ -955,7 +954,6 @@ static esp_err_t sx1262_send_packet(sx1262_t *dev, const solar_os_radio_packet_t
             sx1262_unlock(dev);
             return err;
         }
-        dev->restore_rx_length = true;
     }
     dev->check_pending_rx = false;
     sx1262_invalidate_activity(dev);
@@ -964,6 +962,7 @@ static esp_err_t sx1262_send_packet(sx1262_t *dev, const solar_os_radio_packet_t
     if (err == ESP_OK) {
         if (lora) {
             const uint16_t preamble = guard ? sx1262_preamble_len(&dev->config) : dev->config.preamble_len;
+            if (payload_len != dev->config.payload_length) dev->restore_rx_length = true;
             err = sx1262_lora_packet_params(dev, &dev->config, preamble, payload_len);
         } else {
             const uint16_t preamble_bits = (uint16_t)(dev->config.preamble_len * 8U);
@@ -1019,6 +1018,10 @@ static esp_err_t sx1262_send_packet(sx1262_t *dev, const solar_os_radio_packet_t
         const esp_err_t standby = sx1262_set_standby(dev, SX1262_STANDBY_RC);
         if (standby != ESP_OK) dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
         if (outcome && err == ESP_OK) err = standby;
+    } else if (dev->restore_rx_length && dev->state == SOLAR_OS_RADIO_STATE_RX) {
+        /* TX setup failed while listening. Drain any pending packet before rearming RX. */
+        dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
+        dev->check_pending_rx = true;
     }
 
     sx1262_unlock(dev);
@@ -1110,8 +1113,7 @@ static esp_err_t sx1262_receive_packet(sx1262_t *dev, solar_os_radio_packet_t *p
         }
     }
 
-    /* A packet may have completed as a guarded send stopped RX. Drain
-     * that packet once in standby before rearming on the following poll. */
+    /* A packet may have completed during TX setup. Drain it once before rearming RX. */
     const bool interrupted = dev->check_pending_rx;
     uint16_t irq = 0;
     if (interrupted) {
