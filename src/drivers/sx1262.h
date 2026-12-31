@@ -42,6 +42,7 @@ typedef struct {
     bool activity_enabled;
     bool check_pending_rx;
     bool restore_rx_length;
+    bool config_valid;
 } sx1262_t;
 
 esp_err_t sx1262_init(sx1262_t *dev,
