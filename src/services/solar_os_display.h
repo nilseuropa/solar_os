@@ -185,7 +185,14 @@ esp_err_t solar_os_display_set_claim_policy(const char *name, const char *owner,
                                            uint32_t mask, uint32_t values);
 esp_err_t solar_os_display_set_terminal_blocked(const char *name, const char *owner, bool blocked);
 esp_err_t solar_os_display_set_orientation_locked(const char *name, const char *owner, bool locked);
+/* Wait for an in-progress terminal render and pause terminal painting while
+ * another renderer draws. Holds retain the target until release. */
+bool solar_os_display_hold_terminal(const u8g2_t *u8g2, bool hold);
 bool solar_os_display_terminal_draw_state(const u8g2_t *u8g2, uint32_t *epoch);
+/* Serialize framebuffer painting and presentation with terminal holds.
+ * Every successful begin must be paired with end, including unregistered canvases. */
+bool solar_os_display_terminal_begin_draw(const u8g2_t *u8g2, uint32_t *epoch, int *slot_index);
+void solar_os_display_terminal_end_draw(int slot_index);
 bool solar_os_display_brightness_supported(void);
 esp_err_t solar_os_display_get_brightness(uint8_t *percent);
 esp_err_t solar_os_display_set_brightness(uint8_t percent);

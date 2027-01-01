@@ -45,8 +45,10 @@ typedef struct {
     size_t refs;
     size_t claim_refs;
     bool terminal_blocked;
+    uint8_t terminal_holds;
     bool orientation_locked;
     uint32_t terminal_epoch;
+    SemaphoreHandle_t terminal_render_mutex;
     SemaphoreHandle_t present_mutex;
     solar_os_display_target_t target;
     solar_os_gfx_t gfx;
@@ -943,8 +945,14 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
     if (present_mutex == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    SemaphoreHandle_t terminal_render_mutex = xSemaphoreCreateMutex();
+    if (terminal_render_mutex == NULL) {
+        vSemaphoreDelete(present_mutex);
+        return ESP_ERR_NO_MEM;
+    }
     const SemaphoreHandle_t colors = display_colors_begin();
     if (!colors) {
+        vSemaphoreDelete(terminal_render_mutex);
         vSemaphoreDelete(present_mutex);
         return ESP_ERR_INVALID_STATE;
     }
@@ -956,6 +964,7 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
             theme.foreground_rgb888, theme.background_rgb888);
         if (err != ESP_OK) {
             xSemaphoreGive(colors);
+            vSemaphoreDelete(terminal_render_mutex);
             vSemaphoreDelete(present_mutex);
             return err;
         }
@@ -971,6 +980,7 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
         display_find_slot_by_buffer_locked(u8g2_GetBufferPtr(target->u8g2)) >= 0) {
         portEXIT_CRITICAL(&display_targets_lock);
         xSemaphoreGive(colors);
+        vSemaphoreDelete(terminal_render_mutex);
         vSemaphoreDelete(present_mutex);
         return ESP_ERR_INVALID_STATE;
     }
@@ -979,6 +989,7 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
     if (slot_index < 0) {
         portEXIT_CRITICAL(&display_targets_lock);
         xSemaphoreGive(colors);
+        vSemaphoreDelete(terminal_render_mutex);
         vSemaphoreDelete(present_mutex);
         return ESP_ERR_NO_MEM;
     }
@@ -988,6 +999,7 @@ esp_err_t solar_os_display_register_target(const solar_os_display_target_t *targ
     memset(slot, 0, sizeof(*slot));
     slot->generation = generation != 0 ? generation : 1U;
     slot->active = true;
+    slot->terminal_render_mutex = terminal_render_mutex;
     slot->present_mutex = present_mutex;
     slot->target = *target;
     slot->target.name[sizeof(slot->target.name) - 1] = '\0';
@@ -1041,6 +1053,7 @@ static esp_err_t display_unregister_targets(const char *const *names,
     }
 
     size_t slot_indices[SOLAR_OS_DISPLAY_TARGET_MAX];
+    SemaphoreHandle_t terminal_render_mutexes[SOLAR_OS_DISPLAY_TARGET_MAX] = {0};
     SemaphoreHandle_t present_mutexes[SOLAR_OS_DISPLAY_TARGET_MAX] = {0};
     uint8_t *overlay_buffers[SOLAR_OS_DISPLAY_TARGET_MAX] = {0};
 
@@ -1077,6 +1090,7 @@ static esp_err_t display_unregister_targets(const char *const *names,
 
     for (size_t i = 0U; i < count; i++) {
         display_target_slot_t *slot = &display_targets[slot_indices[i]];
+        terminal_render_mutexes[i] = slot->terminal_render_mutex;
         present_mutexes[i] = slot->present_mutex;
         overlay_buffers[i] = slot->overlay_buffer;
         slot->active = false;
@@ -1095,6 +1109,9 @@ static esp_err_t display_unregister_targets(const char *const *names,
         portEXIT_CRITICAL(&display_targets_lock);
         if (present_mutexes[i] != NULL) {
             vSemaphoreDelete(present_mutexes[i]);
+        }
+        if (terminal_render_mutexes[i] != NULL) {
+            vSemaphoreDelete(terminal_render_mutexes[i]);
         }
         solar_os_memory_free(overlay_buffers[i]);
     }
@@ -1496,6 +1513,65 @@ esp_err_t solar_os_display_set_orientation_locked(const char *name, const char *
     return solar_os_display_set_claim_policy(name, owner, flag, locked ? flag : 0);
 }
 
+/* Retain the target across the wait and framebuffer access. The render mutex
+ * is separate from present_mutex because a terminal render also presents. */
+static bool display_terminal_lock(const u8g2_t *u8g2, int *index)
+{
+    portENTER_CRITICAL(&display_targets_lock);
+    *index = display_find_slot_by_u8g2_locked(u8g2);
+    if (*index < 0) {
+        portEXIT_CRITICAL(&display_targets_lock);
+        return true;
+    }
+    display_target_slot_t *slot = &display_targets[*index];
+    slot->refs++;
+    const uint32_t generation = slot->generation;
+    portEXIT_CRITICAL(&display_targets_lock);
+    if (xSemaphoreTake(slot->terminal_render_mutex, portMAX_DELAY) != pdTRUE) {
+        display_release_slot_ref(*index, generation);
+        *index = -1;
+        return false;
+    }
+    return true;
+}
+
+static void display_terminal_unlock(int index)
+{
+    if (index < 0) {
+        return;
+    }
+    display_target_slot_t *slot = &display_targets[index];
+    const uint32_t generation = slot->generation;
+    xSemaphoreGive(slot->terminal_render_mutex);
+    display_release_slot_ref(index, generation);
+}
+
+bool solar_os_display_hold_terminal(const u8g2_t *u8g2, bool hold)
+{
+    int index;
+    if (!display_terminal_lock(u8g2, &index) || index < 0) {
+        return false;
+    }
+    bool changed = false;
+    portENTER_CRITICAL(&display_targets_lock);
+    display_target_slot_t *slot = &display_targets[index];
+    if (hold && slot->terminal_holds < UINT8_MAX) {
+        slot->terminal_holds++;
+        slot->refs++;
+        changed = true;
+    } else if (!hold && slot->terminal_holds > 0) {
+        /* A new epoch makes every terminal here repaint in full. */
+        if (--slot->terminal_holds == 0) {
+            ++slot->terminal_epoch;
+        }
+        slot->refs--;
+        changed = true;
+    }
+    portEXIT_CRITICAL(&display_targets_lock);
+    display_terminal_unlock(index);
+    return changed;
+}
+
 bool solar_os_display_terminal_draw_state(const u8g2_t *u8g2, uint32_t *epoch)
 {
     bool allowed = true;
@@ -1503,11 +1579,34 @@ bool solar_os_display_terminal_draw_state(const u8g2_t *u8g2, uint32_t *epoch)
     portENTER_CRITICAL(&display_targets_lock);
     const int index = u8g2 ? display_find_slot_by_u8g2_locked(u8g2) : -1;
     if (index >= 0) {
-        allowed = !display_targets[index].terminal_blocked;
+        allowed = !display_targets[index].terminal_blocked &&
+            display_targets[index].terminal_holds == 0;
         if (epoch) *epoch = display_targets[index].terminal_epoch;
     }
     portEXIT_CRITICAL(&display_targets_lock);
     return allowed;
+}
+
+bool solar_os_display_terminal_begin_draw(const u8g2_t *u8g2, uint32_t *epoch, int *slot_index)
+{
+    if (!display_terminal_lock(u8g2, slot_index)) {
+        return false;
+    }
+    if (*slot_index < 0) {
+        if (epoch) *epoch = 0;
+        return true;
+    }
+    if (!solar_os_display_terminal_draw_state(u8g2, epoch)) {
+        display_terminal_unlock(*slot_index);
+        *slot_index = -1;
+        return false;
+    }
+    return true;
+}
+
+void solar_os_display_terminal_end_draw(int slot_index)
+{
+    display_terminal_unlock(slot_index);
 }
 
 static bool display_relax_cancelled(size_t index, uint32_t generation,

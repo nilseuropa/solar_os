@@ -192,6 +192,31 @@ dependent library leases while workers or callbacks can still use them. Stop
 and join that work before releasing handles, leases or the module itself.
 Keep resources alive if shutdown must be retried.
 
+### Cryptography
+
+Use the `crypto` service instead of adding a cryptography library to a module.
+The code is already in the firmware, so the module stays smaller and receives
+fixes with SolarOS updates.
+
+| Need | Methods |
+| --- | --- |
+| Hashes and message authentication | `hash_once`, `sha512`, `hmac_open`, `poly1305` |
+| Authenticated encryption: AES-GCM, ChaCha20-Poly1305 | `aead_seal`, `aead_open` |
+| Ciphers for existing protocols: AES-CBC, AES-CTR, ChaCha20 | `aes_cbc`, `aes_ctr_open`, `chacha20` |
+| Key agreement: X25519, P-256 | `key_public`, `key_agree` |
+| Signatures: Ed25519, ECDSA P-256 | `sign`, `verify` |
+| RSA signature verification | `verify_rsa` |
+| Keys and nonces | `secure_random` |
+
+Prefer `aead_seal` for new formats. The plain ciphers do not detect changes to
+the data. Never use the same key and nonce for two messages. Erase secrets with
+`wipe` when they are no longer needed.
+
+For TLS, use the `net` service. `tls_connect` trusts the certificate bundle in
+the firmware. `tls_connect_ca` is for servers with their own certificate
+authority: the module supplies the CA as PEM text and the server name to verify,
+which may differ from the address it connects to.
+
 Use `cc sdk list`, `cc sdk show HEADER`, and `cc sdk export NEW_DIRECTORY` to
 browse or export the headers installed on the device. See [C compiler](c.md).
 

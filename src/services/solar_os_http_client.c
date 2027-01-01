@@ -457,11 +457,104 @@ done:
     return err;
 }
 
+static bool solar_os_http_uses_tls(const solar_os_http_request_t *request)
+{
+    solar_os_http_origin_t origin;
+    const char *url = request->effective_url != NULL ?
+        request->effective_url : request->options.url;
+    return solar_os_http_origin_parse(url, &origin) && origin.tls;
+}
+
+static esp_http_client_handle_t solar_os_http_client_new(
+    solar_os_http_request_t *request,
+    const char *url,
+    uint32_t timeout_ms,
+    int transmit_buffer_size)
+{
+    esp_http_client_config_t config = {
+        .url = url,
+        .method = solar_os_http_esp_method(request->options.method),
+        .user_agent = request->options.user_agent,
+        .timeout_ms = (int)timeout_ms,
+        .disable_auto_redirect = true,
+        .event_handler = solar_os_http_event_bridge,
+        .buffer_size = request->options.receive_buffer_size != 0 ?
+            (int)request->options.receive_buffer_size : (int)SOLAR_OS_HTTP_DEFAULT_RX_BUFFER,
+        .buffer_size_tx = transmit_buffer_size,
+        .user_data = request,
+    };
+#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+    config.crt_bundle_attach = esp_crt_bundle_attach;
+#endif
+    return esp_http_client_init(&config);
+}
+
+/* esp_http_client chooses plain TCP or TLS on its first connection and keeps
+ * it, so a redirect between http and https needs a new client. Only headers
+ * that solar_os_http_follow_redirect left in place are carried over. */
+static esp_err_t solar_os_http_replace_client(solar_os_http_request_t *request,
+                                              esp_http_client_handle_t *client)
+{
+    solar_os_http_request_options_t options = request->options;
+    options.url = request->effective_url;
+    int transmit_buffer_size = 0;
+    esp_err_t err = solar_os_http_transmit_buffer_size(&options, &transmit_buffer_size);
+    if (err != ESP_OK) {
+        return err;
+    }
+    /* Preserve the redirect's Host header, including the target port. */
+    char *host = NULL;
+    err = esp_http_client_get_header(*client, "Host", &host);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (host == NULL) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
+    esp_http_client_handle_t next = solar_os_http_client_new(
+        request, request->effective_url,
+        request->options.timeout_ms != 0 ?
+            request->options.timeout_ms : SOLAR_OS_HTTP_DEFAULT_TIMEOUT_MS,
+        transmit_buffer_size);
+    if (next == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    err = esp_http_client_set_header(next, "Host", host);
+    if (err != ESP_OK) {
+        esp_http_client_cleanup(next);
+        return err;
+    }
+    for (size_t i = 0; i < request->options.header_count; i++) {
+        const char *name = request->options.headers[i].name;
+        if (!strcasecmp(name, "Host")) {
+            continue;
+        }
+        char *value = NULL;
+        if (esp_http_client_get_header(*client, name, &value) != ESP_OK || value == NULL) {
+            continue;
+        }
+        err = esp_http_client_set_header(next, name, value);
+        if (err != ESP_OK) {
+            esp_http_client_cleanup(next);
+            return err;
+        }
+    }
+
+    esp_http_client_handle_t previous = *client;
+    xSemaphoreTake(request->lock, portMAX_DELAY);
+    request->client = next;
+    xSemaphoreGive(request->lock);
+    *client = next;
+    esp_http_client_cleanup(previous);
+    return ESP_OK;
+}
+
 static esp_err_t solar_os_http_perform_stream(solar_os_http_request_t *request,
-                                              esp_http_client_handle_t client,
+                                              esp_http_client_handle_t *client_ref,
                                               int *status_code,
                                               int64_t *content_length)
 {
+    esp_http_client_handle_t client = *client_ref;
     uint8_t buffer[SOLAR_OS_HTTP_STREAM_CHUNK];
     const uint8_t redirect_limit = request->options.max_redirects != 0 ?
         request->options.max_redirects : SOLAR_OS_HTTP_DEFAULT_MAX_REDIRECTS;
@@ -509,11 +602,20 @@ static esp_err_t solar_os_http_perform_stream(solar_os_http_request_t *request,
             if (redirects >= redirect_limit) {
                 return ESP_ERR_HTTP_MAX_REDIRECT;
             }
+            const bool was_tls = solar_os_http_uses_tls(request);
             err = solar_os_http_follow_redirect(request, client, *status_code);
             if (err != ESP_OK) {
                 return err;
             }
             redirects++;
+            if (solar_os_http_uses_tls(request) != was_tls) {
+                err = solar_os_http_replace_client(request, client_ref);
+                if (err != ESP_OK) {
+                    return err;
+                }
+                client = *client_ref;
+                continue;
+            }
             (void)esp_http_client_clear_response_buffer(client);
             (void)esp_http_client_close(client);
             continue;
@@ -662,23 +764,8 @@ esp_err_t solar_os_http_request_perform(solar_os_http_request_t *request,
         return transmit_buffer_err;
     }
 
-    esp_http_client_config_t config = {
-        .url = request->options.url,
-        .method = solar_os_http_esp_method(request->options.method),
-        .user_agent = request->options.user_agent,
-        .timeout_ms = (int)initial_timeout,
-        .disable_auto_redirect = true,
-        .event_handler = solar_os_http_event_bridge,
-        .buffer_size = request->options.receive_buffer_size != 0 ?
-            (int)request->options.receive_buffer_size : (int)SOLAR_OS_HTTP_DEFAULT_RX_BUFFER,
-        .buffer_size_tx = transmit_buffer_size,
-        .user_data = request,
-    };
-#if CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
-    config.crt_bundle_attach = esp_crt_bundle_attach;
-#endif
-
-    esp_http_client_handle_t client = esp_http_client_init(&config);
+    esp_http_client_handle_t client = solar_os_http_client_new(
+        request, request->options.url, initial_timeout, transmit_buffer_size);
     if (client == NULL) {
         solar_os_http_finish_request(request, NULL);
         return ESP_ERR_NO_MEM;
@@ -712,7 +799,7 @@ esp_err_t solar_os_http_request_perform(solar_os_http_request_t *request,
     int64_t content_length = -1;
     if (err == ESP_OK) {
         err = solar_os_http_perform_stream(request,
-                                           client,
+                                           &client,
                                            &status_code,
                                            &content_length);
     }

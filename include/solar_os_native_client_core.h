@@ -188,7 +188,18 @@ SOLAR_OS_NATIVE_DECLARE_GET(crypto, "crypto", solar_os_native_crypto_api_v1_t, 1
     M(hmac_finish) \
     M(aes_cbc) \
     M(secure_random) \
-    M(secure_random_reseed)
+    M(secure_random_reseed) \
+    M(aes_ctr_open) \
+    M(aes_ctr_update) \
+    M(chacha20) \
+    M(poly1305) \
+    M(aead_seal) \
+    M(aead_open) \
+    M(key_public) \
+    M(key_agree) \
+    M(sign) \
+    M(verify) \
+    M(verify_rsa)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD

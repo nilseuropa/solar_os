@@ -583,6 +583,11 @@
     "SOLAR_OS_NATIVE_CREDENTIALS_ABI": "1U",
     "SOLAR_OS_NATIVE_CREDENTIALS_SERVICE": "\"credentials\"",
     "SOLAR_OS_NATIVE_CRYPTO_ABI": "1U",
+    "SOLAR_OS_NATIVE_CRYPTO_AEAD_AES_GCM": "1U",
+    "SOLAR_OS_NATIVE_CRYPTO_AEAD_CHACHA20_POLY1305": "2U",
+    "SOLAR_OS_NATIVE_CRYPTO_KEY_ED25519": "2U",
+    "SOLAR_OS_NATIVE_CRYPTO_KEY_P256": "3U",
+    "SOLAR_OS_NATIVE_CRYPTO_KEY_X25519": "1U",
     "SOLAR_OS_NATIVE_CRYPTO_SERVICE": "\"crypto\"",
     "SOLAR_OS_NATIVE_CRYPTO_SHA256": "1U",
     "SOLAR_OS_NATIVE_CRYPTO_SHA512": "2U",
@@ -5127,7 +5132,18 @@
         "int ( * hmac_finish ) ( solar_os_native_handle_t , uint8_t * , size_t )",
         "int ( * aes_cbc ) ( bool , const uint8_t * , size_t , const uint8_t * , const uint8_t * , size_t , uint8_t * )",
         "int ( * secure_random ) ( uint8_t * , size_t )",
-        "int ( * secure_random_reseed ) ( void )"
+        "int ( * secure_random_reseed ) ( void )",
+        "int ( * aes_ctr_open ) ( const uint8_t * , size_t , const uint8_t * , solar_os_native_handle_t * )",
+        "int ( * aes_ctr_update ) ( solar_os_native_handle_t , const uint8_t * , size_t , uint8_t * )",
+        "int ( * chacha20 ) ( const uint8_t * , uint32_t , const uint8_t * , const uint8_t * , size_t , uint8_t * )",
+        "int ( * poly1305 ) ( const uint8_t * , const void * , size_t , uint8_t * )",
+        "int ( * aead_seal ) ( uint32_t , const uint8_t * , size_t , const uint8_t * , const uint8_t * , size_t , const uint8_t * , size_t , uint8_t * , uint8_t * )",
+        "int ( * aead_open ) ( uint32_t , const uint8_t * , size_t , const uint8_t * , const uint8_t * , size_t , const uint8_t * , size_t , uint8_t * , const uint8_t * )",
+        "int ( * key_public ) ( uint32_t , const uint8_t * , uint8_t * , size_t )",
+        "int ( * key_agree ) ( uint32_t , const uint8_t * , const uint8_t * , size_t , uint8_t * )",
+        "int ( * sign ) ( uint32_t , const uint8_t * , const void * , size_t , uint8_t * )",
+        "int ( * verify ) ( uint32_t , const uint8_t * , size_t , const void * , size_t , const uint8_t * )",
+        "int ( * verify_rsa ) ( uint32_t , const uint8_t * , size_t , const uint8_t * , size_t , const void * , size_t , const uint8_t * , size_t )"
       ]
     },
     "solar_os_native_datetime_v1_t": {
@@ -6923,7 +6939,8 @@
         "const char * ( * websocket_opcode_name ) ( uint32_t )",
         "int ( * tls_connect ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )",
         "int ( * tcp_begin ) ( solar_os_native_handle_t , const char * , uint16_t , uint32_t , uint32_t * )",
-        "int ( * tcp_poll ) ( solar_os_native_handle_t , uint32_t , bool * )"
+        "int ( * tcp_poll ) ( solar_os_native_handle_t , uint32_t , bool * )",
+        "int ( * tls_connect_ca ) ( solar_os_native_handle_t , const char * , uint16_t , const char * , const char * , uint32_t , uint32_t * )"
       ]
     },
     "solar_os_native_net_receive_v1_t": {
