@@ -1316,6 +1316,20 @@ charger_input_query_test: $(CHARGER_INPUT_QUERY_SOURCES) \
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
 		$(CHARGER_INPUT_QUERY_SOURCES) -o $@
 
+TARGETS += charger_attach_race_test
+CHARGER_ATTACH_RACE_SOURCES := charger_attach_race_test.c \
+	$(ROOT)/src/drivers/bq25896.c $(ROOT)/src/services/solar_os_bq25896.c \
+	$(ROOT)/src/drivers/sy6970.c $(ROOT)/src/services/solar_os_sy6970.c \
+	$(ROOT)/src/services/solar_os_charger.c
+
+charger_attach_race_test: $(CHARGER_ATTACH_RACE_SOURCES) \
+		$(ROOT)/src/drivers/bq25896.h $(ROOT)/src/drivers/sy6970.h \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(CHARGER_ATTACH_RACE_SOURCES) -pthread -o $@
+all: charger_attach_race_test
+
 TARGETS += charger_command_test
 charger_command_test: charger_command_test.c $(ROOT)/src/shell/solar_os_shell_charger.c \
 		$(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
@@ -1936,6 +1950,7 @@ test: $(TARGETS)
 	./charger_command_test
 	./charger_sole_input_test
 	./charger_input_query_test
+	./charger_attach_race_test
 	./bq27220_test
 	./bq25616_service_test
 	./bq25616_attach_race_test
