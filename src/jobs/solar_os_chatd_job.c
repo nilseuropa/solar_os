@@ -1589,8 +1589,15 @@ static esp_err_t chatd_sc2_start(chatd_job_state_t *state, const chatd_opts_t *o
     } else {
         uint8_t pub[SC2_KEY_LEN];
         char hex[SC2_DEVICE_ID_HEX_LEN + 1];
-        (void)sc2_ed25519_public(pub, seed);
-        (void)sc2_device_id_hex(hex, pub);
+        int rc = sc2_ed25519_public(pub, seed);
+        if (rc == SC2_OK) {
+            rc = sc2_device_id_hex(hex, pub);
+        }
+        if (rc != SC2_OK) {
+            sc2_memzero(seed, sizeof(seed));
+            SOLAR_OS_LOGW(TAG, "SC2 relay off: cannot derive relay ID (%s)", sc2_strerror(rc));
+            return ESP_FAIL;
+        }
         snprintf(state->sc2_id, sizeof(state->sc2_id), "chatd-%.8s", hex);
     }
     const sc2_mr_config_t cfg = {
