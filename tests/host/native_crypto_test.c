@@ -301,6 +301,9 @@ static void test_arguments(void)
     fail_allocation = false;
     assert(api.chacha20(bytes, 0, NULL, bytes, 1, out) == BAD && api.poly1305(bytes, NULL, 1, tag) == BAD);
     assert(!api.chacha20(bytes, 0, bytes, NULL, 0, NULL) && !api.poly1305(bytes, NULL, 0, tag));
+    assert(!api.chacha20(bytes, UINT32_MAX, bytes, bytes, 64, out));
+    assert(api.chacha20(bytes, UINT32_MAX, bytes, bytes, sizeof(bytes), out) ==
+           SOLAR_OS_NATIVE_ERROR_INVALID_SIZE);
     assert(api.aead_seal(9, bytes, 32, bytes, NULL, 0, bytes, 1, out, tag) == UNKNOWN);
     for (uint32_t algorithm = 1; algorithm <= 2; algorithm++) {
         assert(api.aead_seal(algorithm, bytes, 24, bytes, NULL, 0, bytes, 1, out, tag) == BAD);

@@ -95,10 +95,20 @@ static void chacha_start(struct chacha20_ctx *ctx, const uint8_t key[32], uint32
     }
 }
 
+static bool chacha_size_valid(uint32_t counter, size_t size)
+{
+#if SIZE_MAX > UINT32_MAX
+    /* The WireGuard backend accepts a uint32_t length. */
+    if (size > UINT32_MAX) return false;
+#endif
+    return size == 0 || (size - 1U) / CHACHA20_BLOCK_SIZE <= UINT32_MAX - counter;
+}
+
 int solar_os_native_crypto_chacha20(const uint8_t key[32], uint32_t counter, const uint8_t nonce[12],
     const uint8_t *input, size_t size, uint8_t *output)
 {
     if (!key || !nonce || (size && (!input || !output))) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    if (!chacha_size_valid(counter, size)) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
     struct chacha20_ctx ctx;
     chacha_start(&ctx, key, counter, nonce);
     chacha20(&ctx, output, input, size);
@@ -205,6 +215,7 @@ static int aead(bool seal, uint32_t algorithm, const uint8_t *key, size_t key_si
         break;
     case SOLAR_OS_NATIVE_CRYPTO_AEAD_CHACHA20_POLY1305:
         if (key_size != 32) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+        if (!chacha_size_valid(1, size)) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
         result = SOLAR_OS_NATIVE_OK;
         chachapoly_start(&mac, key, nonce, ad, ad_size);
         if (seal) {

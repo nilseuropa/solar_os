@@ -67,7 +67,8 @@ typedef struct {
         uint8_t *output);
     /* ChaCha20 with the RFC 8439 block layout, and Poly1305 with a one-time
      * key. Neither authenticates on its own: use aead_seal unless an existing
-     * protocol needs another construction. */
+     * protocol needs another construction. ChaCha20 rejects lengths that
+     * exceed the remaining block-counter range. */
     int (*chacha20)(const uint8_t key[32], uint32_t counter, const uint8_t nonce[12],
         const uint8_t *input, size_t size, uint8_t *output);
     int (*poly1305)(const uint8_t key[32], const void *data, size_t size, uint8_t tag[16]);
