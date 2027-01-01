@@ -232,7 +232,7 @@ static int aead(bool seal, uint32_t algorithm, const uint8_t *key, size_t key_si
     default:
         return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED;
     }
-    if (result != SOLAR_OS_NATIVE_OK && size) solar_os_secure_wipe(output, size);
+    if (seal && result != SOLAR_OS_NATIVE_OK && size) solar_os_secure_wipe(output, size);
     return result;
 }
 
@@ -248,9 +248,13 @@ int solar_os_native_crypto_aead_open(uint32_t algorithm, const uint8_t *key, siz
     uint8_t *output, const uint8_t tag[16])
 {
     uint8_t copy[TAG_SIZE];
-    if (!tag) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
-    memcpy(copy, tag, sizeof(copy));
-    return aead(false, algorithm, key, key_size, nonce, ad, ad_size, input, size, output, copy);
+    int result = SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    if (tag) {
+        memcpy(copy, tag, sizeof(copy));
+        result = aead(false, algorithm, key, key_size, nonce, ad, ad_size, input, size, output, copy);
+    }
+    if (result != SOLAR_OS_NATIVE_OK && output && size) solar_os_secure_wipe(output, size);
+    return result;
 }
 
 /* ---- Key agreement and signatures ---- */

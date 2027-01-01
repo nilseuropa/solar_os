@@ -290,6 +290,7 @@ static const solar_os_native_crypto_api_v1_t api = {
 static void test_arguments(void)
 {
     const uint8_t bytes[65] = {4};
+    const uint8_t zero[65] = {0};
     uint8_t out[65], tag[16];
     uint32_t handle = 7;
     enum { BAD = SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT, UNKNOWN = SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED };
@@ -305,10 +306,22 @@ static void test_arguments(void)
     assert(api.chacha20(bytes, UINT32_MAX, bytes, bytes, sizeof(bytes), out) ==
            SOLAR_OS_NATIVE_ERROR_INVALID_SIZE);
     assert(api.aead_seal(9, bytes, 32, bytes, NULL, 0, bytes, 1, out, tag) == UNKNOWN);
+    memset(out, 0x5a, sizeof(out));
+    assert(api.aead_open(9, bytes, 32, bytes, NULL, 0, bytes, sizeof(out), out, tag) == UNKNOWN);
+    assert(!memcmp(out, zero, sizeof(out)));
     for (uint32_t algorithm = 1; algorithm <= 2; algorithm++) {
         assert(api.aead_seal(algorithm, bytes, 24, bytes, NULL, 0, bytes, 1, out, tag) == BAD);
         assert(api.aead_seal(algorithm, bytes, 32, bytes, NULL, 1, bytes, 1, out, tag) == BAD);
-        assert(api.aead_open(algorithm, bytes, 32, bytes, NULL, 0, bytes, 1, out, NULL) == BAD);
+        memset(out, 0x5a, sizeof(out));
+        assert(api.aead_open(algorithm, bytes, 32, bytes, NULL, 0, bytes, sizeof(out), out, NULL) == BAD);
+        assert(!memcmp(out, zero, sizeof(out)));
+        memset(out, 0x5a, sizeof(out));
+        assert(api.aead_open(algorithm, bytes, 24, bytes, NULL, 0, out, sizeof(out), out, tag) == BAD);
+        assert(!memcmp(out, zero, sizeof(out)));
+        memset(out, 0x5a, sizeof(out));
+        assert(api.aead_open(algorithm, bytes, 32, bytes, NULL, 1, bytes, sizeof(out), out, tag) == BAD);
+        assert(!memcmp(out, zero, sizeof(out)));
+        assert(api.aead_open(algorithm, bytes, 32, bytes, NULL, 0, bytes, 1, NULL, tag) == BAD);
     }
     assert(api.key_public(9, bytes, out, sizeof(out)) == UNKNOWN);
     assert(api.key_agree(SOLAR_OS_NATIVE_CRYPTO_KEY_ED25519, bytes, bytes, 32, out) == UNKNOWN);
@@ -324,6 +337,9 @@ static void test_arguments(void)
     assert(api.sign(SOLAR_OS_NATIVE_CRYPTO_KEY_P256, bytes, bytes, 1, out) == SOLAR_OS_NATIVE_ERROR_FAILED);
     assert(api.sign(SOLAR_OS_NATIVE_CRYPTO_KEY_ED25519, bytes, bytes, 1, out) == SOLAR_OS_NATIVE_ERROR_FAILED);
     assert(api.aead_seal(1, bytes, 32, bytes, NULL, 0, bytes, 1, out, tag) == SOLAR_OS_NATIVE_ERROR_FAILED);
+    memset(out, 0x5a, sizeof(out));
+    assert(api.aead_open(1, bytes, 32, bytes, NULL, 0, bytes, sizeof(out), out, tag) == SOLAR_OS_NATIVE_ERROR_FAILED);
+    assert(!memcmp(out, zero, sizeof(out)));
     fail_psa = false;
 }
 
