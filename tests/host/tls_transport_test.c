@@ -18,6 +18,7 @@ struct esp_tls {
 static unsigned tls_instances, allocations;
 static unsigned handshake_attempts = 2;
 static int64_t now_us, cancel_at_us;
+static const char *expected_ca;
 static bool reject_peer, wait_reads, wait_writes, eof;
 static unsigned closed_socket, bundle_attachments;
 static bool cancelled(void *user)
@@ -136,7 +137,15 @@ int mbedtls_ssl_get_max_out_record_payload(const mbedtls_ssl_context *state)
 int esp_tls_conn_new_async(const char *host, int length, int port, const esp_tls_cfg_t *cfg, esp_tls_t *state)
 {
     assert(!strcmp(host, "trusted.test") && length == 12 && port == 443);
-    assert(cfg->crt_bundle_attach == esp_crt_bundle_attach && cfg->non_block && cfg->timeout_ms > 0);
+    assert(cfg->non_block && cfg->timeout_ms > 0);
+    if (expected_ca) {
+        /* The given CA replaces the bundle, and the size includes the NUL. */
+        assert(!cfg->crt_bundle_attach && cfg->cacert_buf == (const unsigned char *)expected_ca);
+        assert(cfg->cacert_bytes == strlen(expected_ca) + 1U && !strcmp(cfg->common_name, "service.test"));
+    } else {
+        assert(cfg->crt_bundle_attach == esp_crt_bundle_attach && !cfg->cacert_buf && !cfg->cacert_bytes &&
+               !cfg->common_name);
+    }
     if (reject_peer) return -1;
     return ++state->attempts >= handshake_attempts;
 }
@@ -178,6 +187,20 @@ int main(void)
     handshake_attempts = 2;
     cancel_at_us = 0;
     assert(!solar_os_tls_connect("trusted.test", 443, 60, cancelled, &cancel_at_us, &connection));
+
+    solar_os_tls_connection_t *own_ca;
+    assert(solar_os_tls_connect_ca("trusted.test", 443, NULL, "pem", 60, NULL, NULL, &own_ca) == ESP_ERR_INVALID_ARG);
+    assert(solar_os_tls_connect_ca("trusted.test", 443, "", "pem", 60, NULL, NULL, &own_ca) == ESP_ERR_INVALID_ARG);
+    assert(solar_os_tls_connect_ca("trusted.test", 443, "service.test", NULL, 60, NULL, NULL, &own_ca) ==
+        ESP_ERR_INVALID_ARG);
+    assert(solar_os_tls_connect_ca("trusted.test", 443, "service.test", "", 60, NULL, NULL, &own_ca) ==
+        ESP_ERR_INVALID_ARG);
+    assert(!own_ca && tls_instances == 1);
+    expected_ca = "pem";
+    assert(!solar_os_tls_connect_ca("trusted.test", 443, "service.test", expected_ca, 60, NULL, NULL, &own_ca));
+    assert(own_ca && tls_instances == 2);
+    solar_os_tls_close(own_ca);
+    expected_ca = NULL;
 
     size_t transferred;
     char data[8];

@@ -3074,7 +3074,8 @@ void solar_os_terminal_draw(solar_os_terminal_t *terminal)
     }
 
     uint32_t epoch;
-    if (!solar_os_display_terminal_draw_state(terminal->u8g2, &epoch)) return;
+    int display_slot;
+    if (!solar_os_display_terminal_begin_draw(terminal->u8g2, &epoch, &display_slot)) return;
     const uint32_t font_pack_generation = solar_os_font_pack_generation();
     if (terminal->rendered_display_epoch != epoch ||
         terminal->rendered_font_pack_generation != font_pack_generation) {
@@ -3206,4 +3207,5 @@ void solar_os_terminal_draw(solar_os_terminal_t *terminal)
     terminal->rendered_cursor_blink = cursor_blink;
     terminal->render_valid = true;
     terminal->dirty = false;
+    solar_os_display_terminal_end_draw(display_slot);
 }

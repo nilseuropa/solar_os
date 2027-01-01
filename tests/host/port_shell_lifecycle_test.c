@@ -27,6 +27,7 @@
 
 typedef void *TaskHandle_t;
 typedef void *QueueHandle_t;
+typedef struct u8g2_struct u8g2_t;
 typedef int solar_os_context_t;
 typedef int solar_os_app_t;
 typedef int solar_os_app_class_t;
@@ -120,6 +121,7 @@ static int solar_os_task_create_pinned_internal(void (*entry)(void *), const cha
 
 #define solar_os_app_stop_checked(app, context) ((void)(context), (app) != NULL)
 #define port_app_release(app) assert((app)->used)
+#define port_app_end_graphics(state) assert((state)->used)
 #define solar_os_shell_session_io(created) (&(created)->io)
 #define solar_os_shell_io_kind(io) ((void)(io), 1)
 #define solar_os_shell_io_set_cursor_visible(io, visible) assert((io) && (visible))

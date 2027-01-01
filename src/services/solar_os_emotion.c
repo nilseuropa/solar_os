@@ -32,7 +32,7 @@ struct solar_os_emotion {
     solar_os_frame_presenter_t *presenter;
     char target[SOLAR_OS_DISPLAY_TARGET_NAME_MAX], owner[24];
     char display_owner[SOLAR_OS_DISPLAY_TARGET_OWNER_MAX];
-    bool claimed, registered, sound, motion, foreground, software;
+    bool claimed, registered, sound, motion, foreground, software, terminal_held;
     atomic_bool paused;
     uint16_t width, height, stride, fps, palette[4];
     int16_t x, y;
@@ -227,6 +227,18 @@ static esp_err_t stop_worker(solar_os_emotion_t *s)
     s->worker = NULL;
     return ESP_OK;
 }
+
+/* A remote session's graphics flag does not stop the physical terminal.
+ * Own the hold here so both presentation paths and every caller use it. */
+static esp_err_t set_terminal_hold(solar_os_emotion_t *s, bool hold)
+{
+    if (s->terminal_held == hold) return ESP_OK;
+    if (!s->gfx || !solar_os_display_hold_terminal(s->gfx->u8g2, hold))
+        return ESP_ERR_INVALID_STATE;
+    s->terminal_held = hold;
+    return ESP_OK;
+}
+
 esp_err_t solar_os_emotion_close(solar_os_emotion_t **instance)
 {
     if (!instance) return ESP_ERR_INVALID_ARG;
@@ -240,6 +252,8 @@ esp_err_t solar_os_emotion_close(solar_os_emotion_t **instance)
     err = solar_os_frame_presenter_deinit(s->presenter);
     if (err != ESP_OK) return err;
     s->presenter = NULL;
+    err = set_terminal_hold(s, false);
+    if (err != ESP_OK) return err;
     if (s->claimed) {
         err = solar_os_display_release(s->target, s->display_owner);
         if (err != ESP_OK) return err;
@@ -293,6 +307,11 @@ esp_err_t solar_os_emotion_open(const solar_os_emotion_options_t *o,
         err = solar_os_display_open_gfx(name, s->owner, &s->gfx, detail, detail_size);
         if (err != ESP_OK) goto fail;
         s->claimed = true;
+    }
+    err = set_terminal_hold(s, true);
+    if (err != ESP_OK) {
+        if (detail && detail_size) snprintf(detail, detail_size, "could not pause display terminal");
+        goto fail;
     }
     const void *api = NULL;
     err = result(solar_os_native_library_acquire(SOLAR_OS_EMOTION_LIBRARY,
@@ -369,6 +388,7 @@ esp_err_t solar_os_emotion_suspend(solar_os_emotion_t *s)
     if (!s->paused) { s->pause_started = now_ms(); s->paused = true; }
     esp_err_t err = stop_worker(s);
     if (err == ESP_OK) err = solar_os_frame_presenter_suspend_checked(s->presenter);
+    if (err == ESP_OK) err = set_terminal_hold(s, false);
     if (err == ESP_OK && s->foreground && s->claimed) {
         err = solar_os_display_release(s->target, s->display_owner);
         if (err == ESP_OK) s->claimed = false;
@@ -389,15 +409,24 @@ esp_err_t solar_os_emotion_resume(solar_os_emotion_t *s)
         if (err != ESP_OK) { atomic_store(&s->error, err); return err; }
         s->claimed = true;
     }
-    if (s->software) solar_os_gfx_prepare_surface(s->gfx);
-    esp_err_t err = s->software ? ESP_OK : solar_os_frame_presenter_resume(s->presenter);
+    esp_err_t err = set_terminal_hold(s, true);
     if (err != ESP_OK) { atomic_store(&s->error, err); return err; }
+    if (s->software) solar_os_gfx_prepare_surface(s->gfx);
+    err = s->software ? ESP_OK : solar_os_frame_presenter_resume(s->presenter);
+    if (err != ESP_OK) goto fail;
     uint64_t elapsed = now_ms() - s->pause_started;
     s->clock_offset += elapsed;
     s->have_frame = false;
     err = start_worker(s);
-    if (err != ESP_OK) { s->clock_offset -= elapsed; atomic_store(&s->error, err); return err; }
+    if (err != ESP_OK) { s->clock_offset -= elapsed; goto fail; }
     s->paused = false; return ESP_OK;
+fail:
+    /* A presenter can start before worker creation fails. Release the hold
+     * only once all presentation has stopped, keeping it on a stop timeout. */
+    if (solar_os_frame_presenter_suspend_checked(s->presenter) == ESP_OK)
+        (void)set_terminal_hold(s, false);
+    atomic_store(&s->error, err);
+    return err;
 }
 static esp_err_t send(solar_os_emotion_t *s, const emotion_command_t *command)
 {

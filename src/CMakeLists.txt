@@ -607,11 +607,7 @@ if(SOLAR_OS_PACKAGE_SERVICE_DISPLAY_LINK)
     list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "../protocol/display_link/include")
 endif()
 if(SOLAR_OS_PACKAGE_SERVICE_SC2)
-    # SC2 core headers; Ed25519 field/group code is shared with MeshCore.
-    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS
-        "../protocol/sc2/include"
-        "../src/vendor/ed25519"
-    )
+    list(APPEND SOLAR_OS_EXTRA_INCLUDE_DIRS "../protocol/sc2/include")
 endif()
 
 if(SOLAR_OS_PACKAGE_EXPANSION_E0470A10)

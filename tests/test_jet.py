@@ -45,21 +45,23 @@ class JetFramebufferTest(unittest.TestCase):
             tmp = Path(temporary)
             source = (ROOT / "src/services/solar_os_display.c").read_text()
             (tmp / "display_terminal_policy.inc").write_text(production_functions(source, (
-                "display_find_slot_locked", "display_find_slot_by_u8g2_locked",
+                "display_find_slot_locked", "display_find_slot_by_u8g2_locked", "display_release_slot_ref",
                 "solar_os_display_is_epaper", "solar_os_display_claim",
                 "solar_os_display_set_claim_policy", "solar_os_display_set_orientation_locked",
                 "display_profile_orientation_allowed",
-                "solar_os_display_set_terminal_blocked", "solar_os_display_terminal_draw_state",
+                "solar_os_display_set_terminal_blocked", "display_terminal_lock", "display_terminal_unlock",
+                "solar_os_display_hold_terminal", "solar_os_display_terminal_draw_state",
+                "solar_os_display_terminal_begin_draw", "solar_os_display_terminal_end_draw",
                 "solar_os_display_release")))
             source = (ROOT / "src/services/solar_os_terminal.c").read_text()
             (tmp / "terminal_draw_policy.inc").write_text(production_functions(source, (
                 "solar_os_terminal_needs_draw", "solar_os_terminal_draw")))
             binary = tmp / "display"
             subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
-                "-fsanitize=address,undefined", f"-I{tmp}", f"-I{ROOT / 'tests/host/jet_stubs'}",
+                "-fsanitize=address,undefined", "-pthread", f"-I{tmp}", f"-I{ROOT / 'tests/host/jet_stubs'}",
                 "-idirafter", str(ROOT / "include"),
                 str(ROOT / "tests/host/display_terminal_claim_test.c"), "-o", str(binary)], check=True)
-            subprocess.run([str(binary)], check=True)
+            subprocess.run([str(binary)], check=True, timeout=20)
 
     def test_provider_abi_and_allocation_failures(self):
         compiler = shutil.which("g++")

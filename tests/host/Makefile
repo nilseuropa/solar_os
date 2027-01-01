@@ -1316,6 +1316,20 @@ charger_input_query_test: $(CHARGER_INPUT_QUERY_SOURCES) \
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
 		$(CHARGER_INPUT_QUERY_SOURCES) -o $@
 
+TARGETS += charger_attach_race_test
+CHARGER_ATTACH_RACE_SOURCES := charger_attach_race_test.c \
+	$(ROOT)/src/drivers/bq25896.c $(ROOT)/src/services/solar_os_bq25896.c \
+	$(ROOT)/src/drivers/sy6970.c $(ROOT)/src/services/solar_os_sy6970.c \
+	$(ROOT)/src/services/solar_os_charger.c
+
+charger_attach_race_test: $(CHARGER_ATTACH_RACE_SOURCES) \
+		$(ROOT)/src/drivers/bq25896.h $(ROOT)/src/drivers/sy6970.h \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(CHARGER_ATTACH_RACE_SOURCES) -pthread -o $@
+all: charger_attach_race_test
+
 TARGETS += charger_command_test
 charger_command_test: charger_command_test.c $(ROOT)/src/shell/solar_os_shell_charger.c \
 		$(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
@@ -1936,6 +1950,7 @@ test: $(TARGETS)
 	./charger_command_test
 	./charger_sole_input_test
 	./charger_input_query_test
+	./charger_attach_race_test
 	./bq27220_test
 	./bq25616_service_test
 	./bq25616_attach_race_test
@@ -1994,15 +2009,16 @@ clean:
 
 # ---------------------------------------------------------------------------
 # SC2 portable crypto/session core (protocol/sc2), see protocol/sc2/README.md.
-# Appended block. Vendor crypto (orlp Ed25519, WireGuard refc) is compiled as
+# Appended block. Vendor crypto (Ed25519, orlp SHA-512, WireGuard refc) is compiled as
 # separate objects without -Werror; the SC2 sources and tests use $(CFLAGS).
 SC2_DIR := $(ROOT)/protocol/sc2
-SC2_ED_DIR := $(ROOT)/src/vendor/ed25519
+SC2_ED_DIR := $(ROOT)/src/services
+SC2_SHA_DIR := $(ROOT)/src/vendor/ed25519
 SC2_WG_DIR := $(ROOT)/components/wireguard_lwip/src
-SC2_INC := -I$(SC2_DIR)/include -I$(SC2_DIR)/vectors -I$(SC2_ED_DIR) -I$(SC2_WG_DIR)/crypto/refc -I$(SC2_WG_DIR)
+SC2_INC := -I$(SC2_DIR)/include -I$(SC2_DIR)/vectors -I$(SC2_ED_DIR) -I$(SC2_SHA_DIR) -I$(SC2_WG_DIR)/crypto/refc -I$(SC2_WG_DIR)
 SC2_SRCS := $(sort $(wildcard $(SC2_DIR)/src/*.c))
 SC2_HDRS := $(wildcard $(SC2_DIR)/include/*.h) $(SC2_DIR)/vectors/sc2_vectors.inc sc2_test_util.h
-SC2_VENDOR_SRCS := $(addprefix $(SC2_ED_DIR)/,fe.c ge.c sc.c sha512.c) \
+SC2_VENDOR_SRCS := $(SC2_ED_DIR)/solar_os_ed25519.c $(SC2_SHA_DIR)/sha512.c \
 	$(addprefix $(SC2_WG_DIR)/crypto/refc/,x25519.c chacha20.c chacha20poly1305.c poly1305-donna.c) \
 	$(SC2_WG_DIR)/crypto.c
 SC2_VENDOR_OBJS := $(addprefix sc2_vendor_,$(notdir $(SC2_VENDOR_SRCS:.c=.o)))

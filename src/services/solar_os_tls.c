@@ -65,8 +65,11 @@ void solar_os_tls_close(solar_os_tls_connection_t *connection)
     solar_os_memory_free(connection);
 }
 
-esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout_ms,
-    solar_os_tls_cancel_fn cancel, void *user, solar_os_tls_connection_t **out)
+/* Without ca_pem, the firmware bundle is the trust anchor and the certificate
+ * must match host. */
+static esp_err_t tls_connect(const char *host, uint16_t port, const char *server_name,
+    const char *ca_pem, uint32_t timeout_ms, solar_os_tls_cancel_fn cancel, void *user,
+    solar_os_tls_connection_t **out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     *out = NULL;
@@ -86,7 +89,10 @@ esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout
         return ESP_ERR_NO_MEM;
     }
 
-    const esp_tls_cfg_t options = {.crt_bundle_attach = esp_crt_bundle_attach,
+    const esp_tls_cfg_t options = {.crt_bundle_attach = ca_pem ? NULL : esp_crt_bundle_attach,
+                                   .cacert_buf = (const unsigned char *)ca_pem,
+                                   .cacert_bytes = ca_pem ? (unsigned)strlen(ca_pem) + 1U : 0U,
+                                   .common_name = server_name,
                                    .non_block = true,
                                    .timeout_ms = (int)(timeout_ms < TLS_CONNECT_POLL_MAX_MS ?
                                                        timeout_ms : TLS_CONNECT_POLL_MAX_MS)};
@@ -123,6 +129,23 @@ esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout
 
     solar_os_tls_close(connection);
     return error;
+}
+
+esp_err_t solar_os_tls_connect(const char *host, uint16_t port, uint32_t timeout_ms,
+    solar_os_tls_cancel_fn cancel, void *user, solar_os_tls_connection_t **out)
+{
+    return tls_connect(host, port, NULL, NULL, timeout_ms, cancel, user, out);
+}
+
+esp_err_t solar_os_tls_connect_ca(const char *address, uint16_t port, const char *server_name,
+    const char *ca_pem, uint32_t timeout_ms, solar_os_tls_cancel_fn cancel, void *user,
+    solar_os_tls_connection_t **out)
+{
+    if (!out) return ESP_ERR_INVALID_ARG;
+    *out = NULL;
+    if (!server_name || !*server_name || strnlen(server_name, TLS_HOST_MAX + 1U) > TLS_HOST_MAX ||
+        !ca_pem || !*ca_pem) return ESP_ERR_INVALID_ARG;
+    return tls_connect(address, port, server_name, ca_pem, timeout_ms, cancel, user, out);
 }
 
 #if !defined(SOLAR_OS_SDK_PSA_CRYPTO)
