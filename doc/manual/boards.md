@@ -1455,6 +1455,11 @@ frontlight to 20% and `setterm backlight 0` to turn off the keyboard light.
 Each accepts 0 to 100 and saves its own level. Use `setterm backlight follow`
 to make the keyboard track the frontlight.
 
+After an upgrade, the saved backlight setting applies to the keyboard.
+If no display brightness is saved, the frontlight starts at 100% even if
+the old backlight setting was zero. Use `setterm brightness 0` to keep
+the frontlight off.
+
 Use Alt+H/J/K/L for arrows, Alt+C for escape, Alt+Q to close an app, Alt+S
 to save in editors, and Alt+Mic to cycle sessions. See
 [Navigation](navigation.md#lilygo-t-deck-max) for the full keyboard map.
