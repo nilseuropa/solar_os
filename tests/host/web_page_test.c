@@ -102,10 +102,33 @@ static void test_empty_image(void)
     }
 }
 
+static void test_addresses(void)
+{
+    parse("<a href='/x?a=1&amp;b=2&#38;c=3&copy=4&x;'>go</a><img src='/p?w=1&amp;h=2' alt='A &amp; B'>");
+    assert(!strcmp(web.links[0].href, "/x?a=1&b=2&c=3&copy=4&x;"));
+    assert(!strcmp(web.images[0].src, "/p?w=1&h=2") && !strcmp(web.images[0].alt, "A & B"));
+
+    /* An address that fits is kept even in a long tag; one that does not leaves its text. */
+    char page[2000], address[1000];
+    memset(address, 'x', sizeof(address) - 1U);
+    address[sizeof(address) - 1U] = '\0';
+    snprintf(page, sizeof(page), "<a class=\"%.300s\" href=\"/%.254s\">fits</a>", address, address);
+    parse(page);
+    assert(web.link_count == 1 && strlen(web.links[0].href) == 255);
+    snprintf(page, sizeof(page), "<a href=\"/%.255s\">long</a><a href=/b>b</a>", address);
+    parse(page);
+    assert(web.link_count == 1 && !strcmp(web.links[0].href, "/b"));
+    assert(!strcmp(web.lines[0].text, "long[1] b"));
+    snprintf(page, sizeof(page), "<a class=\"%.700s\" href=\"/%.200s\">cut tag</a>", address, address);
+    parse(page);
+    assert(web.link_count == 0 && !strcmp(web.lines[0].text, "cut tag"));
+}
+
 /* TESTS */
 int main(void)
 {
     test_empty_image();
+    test_addresses();
     /* CALLS */
     parse("");
     return 0;

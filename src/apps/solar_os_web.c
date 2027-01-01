@@ -54,7 +54,7 @@
 #define WEB_IMAGE_MAX_HEIGHT 112
 #define WEB_ITEM_COUNT (WEB_LINK_COUNT + WEB_CONTROL_COUNT)
 #define WEB_HISTORY_COUNT 8
-#define WEB_TAG_MAX 256
+#define WEB_TAG_MAX 768
 #define WEB_TASK_STACK 24576
 #define WEB_FILE_TASK_STACK 8192
 #define WEB_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
@@ -1022,8 +1022,10 @@ static const char *web_find_attr(const char *tag, const char *attr)
     return NULL;
 }
 
-static bool web_tag_attr(const char *tag, const char *attr, char *out, size_t out_len)
+/* Copies an attribute, with its entities decoded. Sets cut when it did not fit. */
+static bool web_tag_attr_copy(const char *tag, const char *attr, char *out, size_t out_len, bool *cut)
 {
+    *cut = false;
     if (out == NULL || out_len == 0) {
         return false;
     }
@@ -1043,7 +1045,7 @@ static bool web_tag_attr(const char *tag, const char *attr, char *out, size_t ou
     }
 
     size_t used = 0;
-    while (*p != '\0' && used + 1U < out_len) {
+    while (*p != '\0') {
         if (quote != '\0') {
             if (*p == quote) {
                 break;
@@ -1051,10 +1053,38 @@ static bool web_tag_attr(const char *tag, const char *attr, char *out, size_t ou
         } else if (isspace((unsigned char)*p) || *p == '>') {
             break;
         }
-        out[used++] = *p++;
+        if (used + 1U >= out_len) {
+            *cut = true;
+            break;
+        }
+        char ch = *p++;
+        if (ch == '&') {
+            const size_t len = strcspn(p, ";&\"' >");
+            const char decoded = p[len] == ';' ? web_entity_char(p, len) : '?';
+            if (decoded != '?') {
+                ch = decoded;
+                p += len + 1U;
+            }
+        }
+        out[used++] = ch;
     }
+    /* The tag itself may have been cut inside a quoted value. */
+    *cut = *cut || (quote != '\0' && *p == '\0');
     out[used] = '\0';
     return used > 0;
+}
+
+static bool web_tag_attr(const char *tag, const char *attr, char *out, size_t out_len)
+{
+    bool cut;
+    return web_tag_attr_copy(tag, attr, out, out_len, &cut);
+}
+
+/* A cut address leads to another place, so it counts as missing. */
+static bool web_tag_url(const char *tag, const char *attr, char *out, size_t out_len)
+{
+    bool cut;
+    return web_tag_attr_copy(tag, attr, out, out_len, &cut) && !cut;
 }
 
 static bool web_tag_has_attr(const char *tag, const char *attr)
@@ -1114,7 +1144,7 @@ static bool web_tag_image_src(const char *tag, char *out, size_t out_len)
         "data-lazy-src",
     };
     for (size_t i = 0; i < sizeof(attrs) / sizeof(attrs[0]); i++) {
-        if (web_tag_attr(tag, attrs[i], out, out_len)) {
+        if (web_tag_url(tag, attrs[i], out, out_len)) {
             return true;
         }
     }
@@ -1556,7 +1586,7 @@ static void web_parse_html(void)
                 last_was_space = true;
             } else if (strcmp(name, "a") == 0) {
                 char href[WEB_URL_MAX];
-                if (web_tag_attr(tag, "href", href, sizeof(href))) {
+                if (web_tag_url(tag, "href", href, sizeof(href))) {
                     current_link = web_add_link(href);
                     if (current_link >= 0) {
                         char prefix[16];
