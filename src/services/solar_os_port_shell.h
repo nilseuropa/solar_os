@@ -40,6 +40,9 @@ esp_err_t solar_os_port_shell_set_dimensions(uint8_t session_id,
 bool solar_os_port_shell_is_session_id(uint8_t session_id);
 bool solar_os_port_shell_context_owns_session(const solar_os_context_t *ctx,
                                               uint8_t session_id);
+/* Keep the display shell from painting over graphics drawn by a script in a
+ * port shell. Does nothing for a context that is not a port shell. */
+void solar_os_port_shell_hold_display(const solar_os_context_t *ctx, bool hold);
 bool solar_os_port_shell_is_app_session_id(uint8_t session_id);
 bool solar_os_port_shell_context_owns_app_session(
     const solar_os_context_t *ctx,

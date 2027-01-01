@@ -32,6 +32,7 @@ typedef struct {int id;} u8g2_t;
 typedef void *SemaphoreHandle_t;
 typedef struct {
     bool active, overlay_active, overlay_pending, terminal_blocked;
+    uint8_t terminal_holds;
     uint32_t generation, terminal_epoch;
     unsigned refs, overlay_tile_x, overlay_tile_y, overlay_tile_width, overlay_tile_height;
     uint8_t *overlay_buffer;

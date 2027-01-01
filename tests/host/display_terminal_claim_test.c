@@ -21,6 +21,7 @@ typedef struct {
     bool active,terminal_blocked,orientation_locked;
     struct {unsigned orientation_degrees;} terminal_profile;
     uint32_t terminal_epoch, generation;
+    uint8_t terminal_holds;
     unsigned claim_refs;
     solar_os_display_target_t target;
     int gfx;
@@ -166,6 +167,22 @@ int main(void) {
     assert(!terminal.dirty&&solar_os_terminal_needs_draw(&terminal));
     solar_os_terminal_draw(&terminal);assert(clears==3&&presents==3);
     assert(solar_os_display_release("display0", "jet") == ESP_OK);
+    /* Holds pause painting without a claim, and the last release repaints. */
+    assert(solar_os_display_hold_terminal(&screens[0], true));
+    assert(solar_os_display_hold_terminal(&screens[0], true));
+    terminal.dirty = true;
+    solar_os_terminal_draw(&terminal);
+    assert(!solar_os_terminal_needs_draw(&terminal) && presents == 3);
+    assert(solar_os_display_terminal_draw_state(&screens[1], NULL));
+    assert(solar_os_display_hold_terminal(&screens[0], false));
+    assert(!solar_os_terminal_needs_draw(&terminal));
+    terminal.dirty = false;
+    assert(solar_os_display_hold_terminal(&screens[0], false));
+    assert(solar_os_terminal_needs_draw(&terminal));
+    solar_os_terminal_draw(&terminal);
+    assert(clears == 4 && presents == 4 && !solar_os_terminal_needs_draw(&terminal));
+    assert(!solar_os_display_hold_terminal(&screens[0], false));
+    assert(!solar_os_display_hold_terminal(NULL, true));
     display_targets[0].target.ready = true;
     recycle_target = true;
     assert(solar_os_display_claim("display0", "fresh", NULL, 0) == ESP_ERR_NOT_FOUND);

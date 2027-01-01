@@ -45,6 +45,7 @@ typedef struct {
     size_t refs;
     size_t claim_refs;
     bool terminal_blocked;
+    uint8_t terminal_holds;
     bool orientation_locked;
     uint32_t terminal_epoch;
     SemaphoreHandle_t present_mutex;
@@ -1496,6 +1497,28 @@ esp_err_t solar_os_display_set_orientation_locked(const char *name, const char *
     return solar_os_display_set_claim_policy(name, owner, flag, locked ? flag : 0);
 }
 
+bool solar_os_display_hold_terminal(const u8g2_t *u8g2, bool hold)
+{
+    bool changed = false;
+    portENTER_CRITICAL(&display_targets_lock);
+    const int index = u8g2 ? display_find_slot_by_u8g2_locked(u8g2) : -1;
+    if (index >= 0) {
+        display_target_slot_t *slot = &display_targets[index];
+        if (hold && slot->terminal_holds < UINT8_MAX) {
+            slot->terminal_holds++;
+            changed = true;
+        } else if (!hold && slot->terminal_holds > 0) {
+            /* A new epoch makes every terminal here repaint in full. */
+            if (--slot->terminal_holds == 0) {
+                ++slot->terminal_epoch;
+            }
+            changed = true;
+        }
+    }
+    portEXIT_CRITICAL(&display_targets_lock);
+    return changed;
+}
+
 bool solar_os_display_terminal_draw_state(const u8g2_t *u8g2, uint32_t *epoch)
 {
     bool allowed = true;
@@ -1503,7 +1526,8 @@ bool solar_os_display_terminal_draw_state(const u8g2_t *u8g2, uint32_t *epoch)
     portENTER_CRITICAL(&display_targets_lock);
     const int index = u8g2 ? display_find_slot_by_u8g2_locked(u8g2) : -1;
     if (index >= 0) {
-        allowed = !display_targets[index].terminal_blocked;
+        allowed = !display_targets[index].terminal_blocked &&
+            display_targets[index].terminal_holds == 0;
         if (epoch) *epoch = display_targets[index].terminal_epoch;
     }
     portEXIT_CRITICAL(&display_targets_lock);

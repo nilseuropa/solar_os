@@ -2915,7 +2915,7 @@ review = "6b1d2db1b925118649003c5d777ed45e3703f6f6bc3a964f3346226244874a6f"
 
 [internal.solar_os_display_restore_canvas]
 reason = "The session owner restores a previously captured native rectangle after a failed terminal reflow. Applications set a canvas through display.set_canvas."
-review = "8e6aca359b2446dcc04b0a91f42152e0502f89bd4b68be22945a63965b3d5a0a"
+review = "de45405931de572f78704b6a537f73dcc6b2a1a33a991c6c41ce067626a36d89"
 
 [internal.solar_os_native_handle_create]
 reason = "Core ABI providers publish typed state and a host destructor in the token registry. Applications obtain tokens from the owning service."
@@ -3075,11 +3075,15 @@ review = "4169861aba990c0182aeb14799999cc95bc4fd1698aa00f05416dc587eaeb967"
 
 [internal.solar_os_display_init]
 reason = "Boot registers the board display Driver and its Core presenter. Applications discover logical targets through display."
-review = "fa9a64b49abab82d39d1f9f955e00b73b82256819f4561d7623a32df88110037"
+review = "6a7761cf6719e3ef6bcb6ac58fed0a4bbf51cc76edf61bdf9cf551600343fe12"
+
+[internal.solar_os_display_hold_terminal]
+reason = "Port shells pause terminal painting while a script draws on the borrowed board display. Applications block the terminal through a claimed display target."
+review = "ccdb06bcace80aba6edecdf24ef4d6f9307416dfc73b2dcb371acc2136158430"
 
 [internal.solar_os_display_shutdown]
 reason = "System shutdown stops the backlight and invokes the board display shutdown during final power-off."
-review = "f1b74550209e8cedd0c60d4758e3c81990076b62253e3cf0eba0cd9033610380"
+review = "ac6e6fd65a849234c9715d69fd7d590f3a3c3d219524fef04cb9e8fdf1e61fcd"
 
 [internal.solar_os_display_geometry_init]
 reason = "The display registry initializes native panel geometry when attaching a target."
@@ -3135,11 +3139,15 @@ review = "a2746c90b8f291e9780b20bd195c1b3e33afccdd7ec541cd2ca50af0faa59531"
 
 [internal.solar_os_port_shell_init]
 reason = "Core creates the port-shell host and reserves its optional startup worker before accepting connections."
-review = "051ddadbd581db19d01f24c8c5620777651a15d561b1f4aebfa21eaa72941525"
+review = "cc5a7d8952c9ebc86414be16d0099ed1c322dee1d67ea4a527b7643932ebfcf8"
+
+[internal.solar_os_port_shell_hold_display]
+reason = "Script runtimes tell the port-shell host when graphics start and end on the borrowed display. The host releases the display when the script closes."
+review = "6102ece251c796cc13d19b17da5b28095a546e94b157a3af307675c4a682e511"
 
 [internal.solar_os_port_shell_prepare_shutdown]
 reason = "System shutdown requests cancellation of port-owned shell and application contexts."
-review = "c9ada75efef8da24e260676606e4ae3c5d8ec5b512fe2776421516833d9597ba"
+review = "02c015b18978c661e5c2daa725fecf5ff29c504888e1031291572971992c7b4b"
 
 [internal.solar_os_power_init]
 reason = "Startup configures the board power policy and initializes runtime power state."
@@ -3383,43 +3391,43 @@ review = "08ee83d5b0b9ba4fd3eb16094c3a5e362546b524ff5e176138159cc95c2becd6"
 
 [internal.solar_os_display_terminal_draw_state]
 reason = "The terminal renderer tests private presentation exclusion and an epoch that invalidates its retained cache."
-review = "b551fd7f5e8fbcbb2f157d683a887abeb69d861d654089451a1b5ce0678c49bd"
+review = "98baddc8e8018b7655dde79b1bea8cc7a988051693ba01646c0a4dc9cc13c65a"
 
 [internal.solar_os_display_power_splash_enabled]
 reason = "The power transitions and terminal settings read the saved preference for power-state splashes."
-review = "9a5a80a7082e92082f411743d1728a0f3838af54941610fdc84a15e84878019e"
+review = "9500b3f06ee00ca1cf88809a5f03517a13c71d63536760aef127fa7c7f2e7783"
 
 [internal.solar_os_display_set_power_splash]
 reason = "The terminal settings save or reset the global preference for power-state splashes."
-review = "9174b35582f87df00f52447c38b2c34745a2aa0451dc9476c19f5376288bedd2"
+review = "d95a7ffcd5dd929e7eac9946ffa9266485f08792848c81b93b030cf2f28f31cc"
 
 [internal.solar_os_display_show_power_state]
 reason = "The system power transition presents a protected splash and excludes ordinary presenters until resume."
-review = "443ef37b0632015dc4a96cf6b6300f8dbc37104f53a2478e11b8d44eb4e76e0d"
+review = "049925a4420dce677e2a51f07fd66d7a6ad38806412f244df496a601e5276e19"
 
 [internal.solar_os_display_clear_power_state]
 reason = "The system power transition restores normal presenters after clearing the protected splash."
-review = "b570abe34ff9378eeae19e114d8582fe7975f8ace9b36e4a88252713ee0fb784"
+review = "f6da91204a3554517fffd82f488cc8ddfcce88e4ca83f1c4ea7ad8ec7c27dbc2"
 
 [internal.solar_os_display_suspend_primary]
 reason = "The system power transition places the physical primary display driver in power-save."
-review = "c9d3037e60ef1c6272cfc7943bdaf60d49b4c9eed0750692661f94ba0cdc6f54"
+review = "e522a38f7806b9c5147f6d3d3211d7ca22d1437df4ac7aea29c915e7e56df5ec"
 
 [internal.solar_os_display_resume_primary]
 reason = "The system power transition wakes the physical primary display driver before resuming rendering."
-review = "aa4bd6222e466d97408d13ad5cfceb8f01376be48ed0eb6048704c23e561d68b"
+review = "b04e9bfefdb78f50659024506e4a2996ec7b27563fa93c27482fa3463794b8c4"
 
 [internal.solar_os_display_primary_suspended]
 reason = "The shutdown coordinator inspects the physical display state while sequencing the system power transition."
-review = "9248f9681325021fbcc73b59591cd76ea26fcfd01d54e31301dcb52d50638f2a"
+review = "3a65f7ec8e709ab424ffde221b198e00ae34ffe152da2b4020912afea7564b5a"
 
 [internal.solar_os_display_present_overlay]
 reason = "The Core session switcher schedules its temporary focus overlay against the private framebuffer."
-review = "8486fa6917f7051e3b955ef33b86f3ece96f0f65fa32c675e8fe3ae8f9cdf69c"
+review = "120b4018a68bb5e294b885e1a1232c7abbae6ee255307845f183bc8b09d36ebd"
 
 [internal.solar_os_display_set_overlay_active]
 reason = "The Core session switcher releases its temporary overlay and invalidates the underlying terminal frame."
-review = "79695b72671dd929aa7a93d11c3d31fe0f620ab94aab0e790e666b858f57727d"
+review = "a958de40ec3456cfd80cdb122190ff91c07047a0e2be7217e029724892b8c06a"
 
 [internal.solar_os_buses_init]
 reason = "The bus registry installs board wiring and rolls back reserved resources on initialization failure. Bus discovery and transfers ensure initialization."
@@ -3787,7 +3795,7 @@ review = "b99707c660cf1ed1ced032701501eb4cb20969da7de568f7d8fb890d3154c06e"
 
 [internal.solar_os_port_shell_print_list]
 reason = "The session list formatter appends port shell rows to the current shell IO. Portable callers can query the same sessions as records."
-review = "a721e5e7154b437720b69e002fc17ff0e390a1b328395312dc3d2ae8ce99a094"
+review = "0a0d449a81914f61eb156efccbb2353d3b737576452f4c03728f3c20d8e70d82"
 
 [internal.solar_os_gpio_isr_service_ensure]
 reason = "Drivers share the installation of the ESP-IDF GPIO interrupt dispatcher before registering their handlers."
@@ -4451,7 +4459,7 @@ review = "5a82ed36a3ac57114f196d93baf37e68f0f7e0b18c1282d0397c39e2f4dcf289"
 
 [internal.solar_os_port_shell_is_app_session_id]
 reason = "Tests the reserved numeric range used by the private port-shell dispatcher, including unallocated slots. The sessions table exposes live session records and kind instead."
-review = "8fa6d9fd655abdf5220f6b2fe74d968799bcb046e64d69f7d099247451a04daf"
+review = "ba7de908ee93c1882ea6c4ca81df5097fadc60ede922bcbf4e4eab27cc760c83"
 
 [internal.solar_os_matrix_keyboard_default_map]
 reason = "Loads the built-in TCA8418 reference wiring table. Portable clients inspect each attached producer default through keymap.get, or initialize and provide their own matrix with keymap.init_matrix and keymap.provider_open."
