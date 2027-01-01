@@ -27,6 +27,7 @@
 
 typedef void *TaskHandle_t;
 typedef void *QueueHandle_t;
+typedef struct u8g2_struct u8g2_t;
 typedef int solar_os_context_t;
 typedef int solar_os_app_t;
 typedef int solar_os_app_class_t;

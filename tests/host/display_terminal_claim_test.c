@@ -22,7 +22,7 @@ typedef struct {
     struct {unsigned orientation_degrees;} terminal_profile;
     uint32_t terminal_epoch, generation;
     uint8_t terminal_holds;
-    unsigned claim_refs;
+    unsigned claim_refs, refs;
     solar_os_display_target_t target;
     int gfx;
 } display_target_slot_t;
@@ -170,14 +170,17 @@ int main(void) {
     /* Holds pause painting without a claim, and the last release repaints. */
     assert(solar_os_display_hold_terminal(&screens[0], true));
     assert(solar_os_display_hold_terminal(&screens[0], true));
+    assert(display_targets[0].refs == 2);
     terminal.dirty = true;
     solar_os_terminal_draw(&terminal);
     assert(!solar_os_terminal_needs_draw(&terminal) && presents == 3);
     assert(solar_os_display_terminal_draw_state(&screens[1], NULL));
     assert(solar_os_display_hold_terminal(&screens[0], false));
+    assert(display_targets[0].refs == 1);
     assert(!solar_os_terminal_needs_draw(&terminal));
     terminal.dirty = false;
     assert(solar_os_display_hold_terminal(&screens[0], false));
+    assert(display_targets[0].refs == 0);
     assert(solar_os_terminal_needs_draw(&terminal));
     solar_os_terminal_draw(&terminal);
     assert(clears == 4 && presents == 4 && !solar_os_terminal_needs_draw(&terminal));

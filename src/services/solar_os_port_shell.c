@@ -102,7 +102,7 @@ typedef struct {
     bool configured_size;
     uint16_t configured_cols;
     uint16_t configured_rows;
-    bool display_held;
+    const u8g2_t *held_display;
     bool dimensions_pending;
     uint16_t pending_cols;
     uint16_t pending_rows;
@@ -576,14 +576,19 @@ static void port_app_release(port_app_session_t *session)
     solar_os_app_registry_release(session->app, owner);
 }
 
-static void port_shell_hold_display(port_shell_state_t *state, bool hold)
+static void port_shell_hold_display(port_shell_state_t *state, const solar_os_gfx_t *gfx)
 {
-    const solar_os_gfx_t *gfx = solar_os_context_gfx(&state->ctx);
-    if (gfx == NULL || state->display_held == hold) {
+    const u8g2_t *display = gfx ? gfx->u8g2 : NULL;
+    if (state->held_display == display) {
         return;
     }
-    const bool changed = solar_os_display_hold_terminal(gfx->u8g2, hold);
-    state->display_held = hold && changed;
+    if (state->held_display != NULL) {
+        (void)solar_os_display_hold_terminal(state->held_display, false);
+        state->held_display = NULL;
+    }
+    if (display != NULL && solar_os_display_hold_terminal(display, true)) {
+        state->held_display = display;
+    }
 }
 
 /* An app closed while it was drawing has not handed the display back. */
@@ -592,7 +597,7 @@ static void port_app_end_graphics(port_shell_state_t *state)
     if (solar_os_context_graphics_active(&state->ctx)) {
         solar_os_context_set_graphics_active(&state->ctx, false);
     }
-    port_shell_hold_display(state, false);
+    port_shell_hold_display(state, NULL);
 }
 
 static void port_shell_reset_terminal_state(port_shell_state_t *state)
@@ -1617,13 +1622,13 @@ bool solar_os_port_shell_context_owns_session(const solar_os_context_t *ctx,
     return matches;
 }
 
-void solar_os_port_shell_hold_display(const solar_os_context_t *ctx, bool hold)
+void solar_os_port_shell_hold_display(const solar_os_context_t *ctx, const solar_os_gfx_t *gfx)
 {
     portENTER_CRITICAL(&port_shells_lock);
     port_shell_state_t *state = port_shell_for_context_locked(ctx);
     portEXIT_CRITICAL(&port_shells_lock);
     if (state != NULL) {
-        port_shell_hold_display(state, hold);
+        port_shell_hold_display(state, gfx);
     }
 }
 

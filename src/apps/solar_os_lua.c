@@ -8737,13 +8737,13 @@ static void solua_apply_gfx_event(solar_os_context_t *ctx, const solua_event_t *
     if (solua_emotion_drawing() || solua_jet_drawing()) return;
     switch (event->type) {
     case SOLUA_EVENT_GFX_BEGIN:
-        solar_os_port_shell_hold_display(ctx, solua.claimed_gfx == NULL);
+        solar_os_port_shell_hold_display(ctx, solua_current_gfx());
         solar_os_context_set_graphics_active(ctx, true);
         return;
     case SOLUA_EVENT_GFX_END:
         solar_os_context_set_graphics_active(ctx, false);
         solua_gfx_release_target_name(event->data_len > 0 ? event->data : NULL);
-        solar_os_port_shell_hold_display(ctx, false);
+        solar_os_port_shell_hold_display(ctx, NULL);
         /* A port context borrows this terminal; only its display task may paint. */
         if (solua.session_terminal != NULL) {
             solar_os_terminal_invalidate_render(solua.session_terminal);
@@ -8929,7 +8929,7 @@ static void solua_drain_events(solar_os_context_t *ctx)
             }
             solua_gfx_release_target();
             solar_os_context_set_graphics_active(ctx, false);
-            solar_os_port_shell_hold_display(ctx, false);
+            solar_os_port_shell_hold_display(ctx, NULL);
             if (ctx->requested_app != NULL) {
                 break;
             }

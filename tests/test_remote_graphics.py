@@ -4,6 +4,7 @@ import tempfile
 import unittest
 
 from test_foreground_presenter import production_functions
+from host_cc import host_sanitizer_flags
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -24,7 +25,7 @@ class RemoteGraphicsTest(unittest.TestCase):
             (tmp / "close.inc").write_text(close[start:end])
             binary = tmp / "graphics"
             subprocess.run([
-                "cc", "-std=c11", "-Wall", "-Wextra", "-Werror",
+                "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
                 "-I", str(tmp),
                 str(ROOT / "tests/host/remote_graphics_test.c"),
@@ -37,7 +38,8 @@ class RemoteGraphicsTest(unittest.TestCase):
             source = (ROOT / f"src/apps/solar_os_{runtime}.c").read_text()
             handler = production_functions(source, (f"{prefix}_apply_gfx_event",))
             self.assertNotIn("solar_os_terminal_draw(", handler)
-            self.assertIn("solar_os_port_shell_hold_display(ctx, false);", handler)
+            self.assertIn(f"solar_os_port_shell_hold_display(ctx, {prefix}_current_gfx());", handler)
+            self.assertIn("solar_os_port_shell_hold_display(ctx, NULL);", handler)
 
 
 if __name__ == "__main__":

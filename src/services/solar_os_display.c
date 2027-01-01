@@ -1506,12 +1506,14 @@ bool solar_os_display_hold_terminal(const u8g2_t *u8g2, bool hold)
         display_target_slot_t *slot = &display_targets[index];
         if (hold && slot->terminal_holds < UINT8_MAX) {
             slot->terminal_holds++;
+            slot->refs++;
             changed = true;
         } else if (!hold && slot->terminal_holds > 0) {
             /* A new epoch makes every terminal here repaint in full. */
             if (--slot->terminal_holds == 0) {
                 ++slot->terminal_epoch;
             }
+            slot->refs--;
             changed = true;
         }
     }
