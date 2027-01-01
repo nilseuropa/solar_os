@@ -758,13 +758,23 @@ static esp_err_t web_prepare_mjpeg_worker(web_http_worker_t *worker)
     return ESP_OK;
 }
 
-/* Follows the page to its new address, where its relative links belong. */
-static void web_note_redirect(const char *location)
+/* Moves the page to the address that answered, where its relative links belong. */
+static void web_set_effective_url(const char *url)
 {
     char resolved[WEB_URL_MAX];
-    if (web_resolve_url(web.base_url, location, resolved, sizeof(resolved))) {
+    if (web_resolve_url(url, url, resolved, sizeof(resolved))) {
         strlcpy(web.base_url, resolved, sizeof(web.base_url));
         strlcpy(web.final_url, resolved, sizeof(web.final_url));
+        return;
+    }
+    /* Too long to show, but relative links only need it up to the query.
+     * Without even that they must fail instead of leading elsewhere. */
+    const size_t len = strcspn(url, "?#");
+    if (len < sizeof(web.base_url)) {
+        memcpy(web.base_url, url, len);
+        web.base_url[len] = '\0';
+    } else {
+        strlcpy(web.base_url, "about:invalid", sizeof(web.base_url));
     }
 }
 
@@ -775,13 +785,6 @@ static esp_err_t web_http_event(const solar_os_http_event_t *event, void *user_d
     }
     if (web.stop_requested) {
         return ESP_FAIL;
-    }
-
-    if (event->type == SOLAR_OS_HTTP_EVENT_HEADER &&
-        event->header_name != NULL && event->header_value != NULL &&
-        strcasecmp(event->header_name, "Location") == 0) {
-        web_note_redirect(event->header_value);
-        return ESP_OK;
     }
 
     web_http_worker_t *worker = user_data;
@@ -2795,6 +2798,9 @@ static void web_task(void *arg)
         };
         err = solar_os_http_request_perform(request, &response);
         web.status_code = response.status_code;
+        if (err == ESP_OK) {
+            web_set_effective_url(solar_os_http_request_effective_url(request));
+        }
         web_release_request(request);
     }
 

@@ -2532,6 +2532,9 @@ solar_os_http_same_origin = ["http.same_origin"]
 solar_os_http_redirect_status = ["http.redirect_status"]
 solar_os_http_redirect_url = ["http.redirect_url"]
 
+[internal.solar_os_http_request_effective_url]
+reason = "The built-in Web app resolves relative links from the address that answered its streamed request."
+review = "06393de329e886a25931b5eb7bb4e92dad299317289bcfe2e39df73c1ee82f9d"
 [internal.solar_os_epub_title]
 reason = "The built-in Reader uses the borrowed book title for its window caption."
 review = "cc490259b4ca120f085e8cf8f64cf1f41d49d844b2b981e0257166a867f619ce"
@@ -4669,7 +4672,7 @@ review = "59e1d740c9d5dbdb2b30afbcd8fe2e7f5167fbdde55ba019397dad2c31f29d69"
 
 [internal.solar_os_agent_conversation_free_history]
 reason = "Releases the shared resume snapshot. The system ABI owns this allocation and releases it after the history visitor returns."
-review = "b607dcc2b5c2c9815f4a4c41e492f003f877fa6eb4954aab71a6b3a6877766f1"
+review = "6888e088c445433f527dfb93fb4c531ee0fe5ef5b5b441da040b78fe95382d3b"
 
 [internal.solar_os_agent_image_options]
 reason = "Parses the built-in Agent shell and chat command switches. The public run request takes the selected attachments directly."
@@ -4689,7 +4692,7 @@ review = "fd7c267e5fadaf56cced9a68f8cca78108f3f864af803b6869687dfb31e25b69"
 
 [internal.solar_os_agent_tools_collect]
 reason = "Selects the tool descriptors for the provider transport from the current request and tool policy."
-review = "aa516e1b53f4f4168f3f8e1a159524e4b2214a0a4c88cdbd732560e9f5fb84e0"
+review = "9c34d65ce1c883873aaf9fbeb3a2f1a57159e2f47605e91e5123e3ed4584f907"
 
 [internal.solar_os_buttons_set_long_press_handler]
 reason = "Boot binds the board-defined long-press actions for pairing, Escape, or application exit. Apps consume ordinary input events."

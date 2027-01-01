@@ -828,6 +828,14 @@ esp_err_t solar_os_http_request_perform(solar_os_http_request_t *request,
     return err;
 }
 
+const char *solar_os_http_request_effective_url(const solar_os_http_request_t *request)
+{
+    if (request == NULL) {
+        return NULL;
+    }
+    return request->effective_url != NULL ? request->effective_url : request->options.url;
+}
+
 esp_err_t solar_os_http_request_cancel(solar_os_http_request_t *request)
 {
     if (request == NULL) {

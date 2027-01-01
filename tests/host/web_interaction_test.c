@@ -364,6 +364,34 @@ static void test_redirected_address(void)
     assert(strcmp(web.address, "next") == 0);
 }
 
+static void expect_effective(const char *effective, const char *relative, const char *expected)
+{
+    char out[WEB_URL_MAX];
+    strlcpy(web.base_url, "http://old.example/", sizeof(web.base_url));
+    web.final_url[0] = '\0';
+    web_set_effective_url(effective);
+    const bool resolved = web_resolve_url(web_current_base_url(), relative, out, sizeof(out));
+    assert(resolved == (expected != NULL) && (!resolved || !strcmp(out, expected)));
+}
+
+static void test_effective_address(void)
+{
+    char longer[400];
+    reset();
+    expect_effective("https://a.example/x/page?next=/y/#top", "next", "https://a.example/x/next");
+    assert(!strcmp(web.final_url, "https://a.example/x/page?next=/y/"));
+    /* An address too long to show still says where relative links belong. */
+    memset(longer, 'q', sizeof(longer) - 1U);
+    longer[sizeof(longer) - 1U] = '\0';
+    memcpy(longer, "https://a.example/x/page?", 25);
+    expect_effective(longer, "next", "https://a.example/x/next");
+    assert(web.final_url[0] == '\0');
+    longer[24] = 'q';
+    expect_effective(longer, "next", NULL);
+    expect_effective(longer, "https://b.example/", "https://b.example/");
+    assert(web.final_url[0] == '\0');
+}
+
 static void text(const char *value)
 {
     solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
@@ -571,6 +599,7 @@ int main(void)
     test_local_files();
     test_address();
     test_redirected_address();
+    test_effective_address();
     test_utf8_editing();
     test_toolbar_and_links();
     test_stop_and_history();
