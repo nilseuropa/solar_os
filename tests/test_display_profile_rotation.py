@@ -36,11 +36,9 @@ typedef struct {solar_os_shell_session_t *session;solar_os_shell_io_t *io;} sola
 static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx) {return ctx->io;}
 static solar_os_shell_io_kind_t solar_os_shell_io_kind(const solar_os_shell_io_t *io) {return io->kind;}
 static esp_err_t solar_os_shell_io_flush(solar_os_shell_io_t *io) {io->flushes++;return 0;}
-static size_t solar_os_shell_io_cursor_row(solar_os_shell_io_t *io) {return io->row;}
-static void solar_os_shell_io_clear_line_from(solar_os_shell_io_t *io,size_t row,size_t col) {
-    assert(row==io->row && col==0);io->clears++;io->screen[0]=0;
+static int solar_os_shell_io_clear_input_line(solar_os_shell_io_t *io) {
+    io->clears++;io->screen[0]=0;io->col=0;return 0;
 }
-static void solar_os_shell_io_set_cursor(solar_os_shell_io_t *io,size_t row,size_t col) {io->row=row;io->col=col;}
 static void shell_write_prompt(solar_os_context_t *ctx) {
     assert(ctx->io->col==0);strcpy(ctx->io->screen,"user:/ ");ctx->io->writes++;
     ctx->session->input_row=ctx->io->row;ctx->session->input_col=7;

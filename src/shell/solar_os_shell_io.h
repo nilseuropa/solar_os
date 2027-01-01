@@ -106,6 +106,17 @@ esp_err_t solar_os_shell_io_redraw_line(solar_os_shell_io_t *io,
                                         const char *text,
                                         size_t text_len,
                                         size_t cursor_offset);
+/* The shell's own input line. On a port the cursor is already on that line,
+ * so it is drawn with column moves and no row: the row this side remembers
+ * stops matching the terminal once its window is resized and it reflows or
+ * pulls lines back from its scrollback. */
+esp_err_t solar_os_shell_io_redraw_input_line(solar_os_shell_io_t *io,
+                                              size_t row,
+                                              size_t col,
+                                              const char *text,
+                                              size_t text_len,
+                                              size_t cursor_offset);
+esp_err_t solar_os_shell_io_clear_input_line(solar_os_shell_io_t *io);
 esp_err_t solar_os_shell_io_set_footer(solar_os_shell_io_t *io,
                                        const char *text);
 esp_err_t solar_os_shell_io_clear_footer(solar_os_shell_io_t *io);

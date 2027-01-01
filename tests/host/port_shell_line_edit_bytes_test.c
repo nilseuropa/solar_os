@@ -74,7 +74,7 @@ esp_err_t solar_os_shell_io_write_len(solar_os_shell_io_t *io,
     return ESP_OK;
 }
 
-esp_err_t solar_os_shell_io_redraw_line(solar_os_shell_io_t *io,
+esp_err_t solar_os_shell_io_redraw_input_line(solar_os_shell_io_t *io,
                                         size_t row,
                                         size_t col,
                                         const char *text,
