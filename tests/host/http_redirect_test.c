@@ -155,10 +155,11 @@ static void test_redirect_uses_the_right_transport(void)
     request.client = client;
     int status = 0;
     int64_t length = 0;
+    assert(!strcmp(solar_os_http_request_effective_url(&request), "http://a.example"));
     assert(solar_os_http_perform_stream(&request, &client, &status, &length) == ESP_OK);
     assert(status == 200 && client == request.client && live_clients == 1 && created_clients == 2);
     assert(client->transport == TRANSPORT_TLS && !client->authorization);
-    assert(!strcmp(request.effective_url, "https://b.example/page"));
+    assert(!strcmp(solar_os_http_request_effective_url(&request), "https://b.example/page"));
     request.client = NULL;
     esp_http_client_cleanup(client);
     free(request.redirect_location);

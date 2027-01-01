@@ -121,6 +121,13 @@ esp_err_t solar_os_http_request_create(const solar_os_http_request_options_t *op
 esp_err_t solar_os_http_request_perform(solar_os_http_request_t *request,
                                         solar_os_http_response_t *response);
 
+/*
+ * Address of the last request sent, after any redirects that were followed.
+ * Call from the performing task, once perform returns or in event_handler.
+ * The text stays valid until the next redirect or until destroy.
+ */
+const char *solar_os_http_request_effective_url(const solar_os_http_request_t *request);
+
 /* Safe to call from another task while perform is blocked. */
 esp_err_t solar_os_http_request_cancel(solar_os_http_request_t *request);
 
