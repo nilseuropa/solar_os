@@ -1,0 +1,112 @@
+#define _POSIX_C_SOURCE 200809L
+#include <assert.h>
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+
+#include "solar_os_gfx.h"
+#include "solar_os_http_client.h"
+#include "solar_os_memory.h"
+#include "solar_os_mjpeg.h"
+#include "solar_os_text_search.h"
+#include "solar_os_tui_widgets.h"
+
+typedef void *TaskHandle_t;
+typedef void *QueueHandle_t;
+#define tskIDLE_PRIORITY 0
+#define SOLAR_OS_LOGD(...) ((void)0)
+
+#include "web_types.inc"
+
+static web_state_t state;
+#define web state
+
+/* Host C libraries differ in whether they have this one. */
+#define strlcpy test_strlcpy
+static size_t test_strlcpy(char *out, const char *in, size_t capacity)
+{
+    const size_t len = strlen(in);
+    if (capacity > 0) {
+        const size_t copied = len < capacity - 1 ? len : capacity - 1;
+        memcpy(out, in, copied);
+        out[copied] = '\0';
+    }
+    return len;
+}
+
+typedef struct { int line_height; } web_text_metrics_t;
+static web_text_metrics_t web_text_metrics(void) { return (web_text_metrics_t){14}; }
+static void web_free_image_data(web_image_t *image) { (void)image; }
+static const char *web_current_base_url(void) { return web.base_url; }
+static bool web_resolve_url(const char *base, const char *href, char *out, size_t out_len)
+{ (void)base; return strlcpy(out, href, out_len) < out_len; }
+
+static unsigned fetched_blocks, decoded_images;
+static size_t fetched_len;
+void solar_os_memory_free(void *data) { fetched_blocks -= data != NULL; free(data); }
+static const char *web_file_url_path(const char *url) { (void)url; return NULL; }
+static bool test_network(const void *unused) { (void)unused; return true; }
+#define solar_os_network_path_get_preferred test_network
+static bool web_url_is_unsupported_image(const char *url) { (void)url; return false; }
+static void web_send_message(web_event_type_t type, const char *message) { (void)type; (void)message; }
+static void web_update_image_line_heights(void) {}
+static esp_err_t web_fetch_bytes(const char *url, size_t max_len, uint8_t **data, size_t *len,
+                                 bool *truncated, int *status)
+{
+    (void)url; (void)max_len;
+    *data = malloc(64); *len = fetched_len; *truncated = false; *status = 200;
+    fetched_blocks++;
+    return ESP_OK;
+}
+static esp_err_t web_decode_image_bytes(web_image_t *image, const uint8_t *data, size_t len,
+                                        const char *src)
+{ (void)image; (void)data; (void)len; (void)src; decoded_images++; return ESP_OK; }
+#define SOLAR_OS_LOGW(...) ((void)0)
+
+#include "web_page.inc"
+
+static void parse(const char *page)
+{
+    free(web.html);
+    free(web.lines);
+    free(web.links);
+    free(web.controls);
+    free(web.forms);
+    free(web.images);
+    free(web.items);
+    memset(&web, 0, sizeof(web));
+    web.html = malloc(WEB_HTML_MAX + 1U);
+    web.html_len = strlen(page);
+    assert(web.html_len <= WEB_HTML_MAX);
+    memcpy(web.html, page, web.html_len + 1U);
+    web.lines = calloc(WEB_LINE_COUNT, sizeof(*web.lines));
+    web.links = calloc(WEB_LINK_COUNT, sizeof(*web.links));
+    web.controls = calloc(WEB_CONTROL_COUNT, sizeof(*web.controls));
+    web.forms = calloc(WEB_FORM_COUNT, sizeof(*web.forms));
+    web.images = calloc(WEB_IMAGE_COUNT, sizeof(*web.images));
+    web.items = calloc(WEB_ITEM_COUNT, sizeof(*web.items));
+    web.wrap_cols = 50;
+    web_parse_html();
+}
+
+/* An answer without a body must give its download buffer back. */
+static void test_empty_image(void)
+{
+    for (fetched_len = 0; fetched_len <= 8; fetched_len += 8) {
+        parse("<img src=/a.gif><img src=/b.gif>");
+        decoded_images = 0;
+        web_load_images();
+        assert(fetched_blocks == 0 && decoded_images == (fetched_len ? 2U : 0U));
+    }
+}
+
+/* TESTS */
+int main(void)
+{
+    test_empty_image();
+    /* CALLS */
+    parse("");
+    return 0;
+}
