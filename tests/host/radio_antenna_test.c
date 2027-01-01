@@ -91,8 +91,17 @@ int main(void)
     fail_read = false;
     assert(solar_os_sx1262_attach(name, bindings, 4) == ESP_OK && internal);
     assert(solar_os_radio_get_antenna(name, &external) == ESP_OK && !external);
-    chip_status = 0x64; /* Actual TX despite a cached standby state. */
-    assert(solar_os_radio_set_antenna(name, true) == ESP_ERR_INVALID_STATE && internal);
+    /* Refuse every chip mode except the two standby modes, even when
+     * the cached state says standby. A missing status is unsafe too. */
+    const unsigned at_boot = writes;
+    for (unsigned mode = 0; mode < 8; mode++) {
+        if (mode == 2 || mode == 3) continue;
+        chip_status = (uint8_t)((mode << 4) | 4);
+        assert(solar_os_radio_set_antenna(name, true) == ESP_ERR_INVALID_STATE);
+    }
+    chip_status = 0xff;
+    assert(solar_os_radio_set_antenna(name, true) == ESP_ERR_NOT_FOUND);
+    assert(internal && writes == at_boot);
     chip_status = 0x34;
     assert(solar_os_radio_set_antenna(name, true) == ESP_OK && !internal);
     const unsigned before = writes;
@@ -113,6 +122,10 @@ int main(void)
     assert(solar_os_radio_prepare_sleep() == ESP_OK && internal);
     assert(solar_os_radio_set_antenna(name, true) == ESP_ERR_INVALID_STATE);
     sleeping = false;
+    chip_status = 0x24;
+    assert(solar_os_radio_claim(name, "test", &owner) == ESP_OK);
+    assert(solar_os_radio_prepare_sleep() == ESP_OK && internal);
+    assert(solar_os_radio_release(&owner) == ESP_OK);
 
     fail_write = true;
     assert(solar_os_radio_set_antenna(name, true) == ESP_FAIL && !internal);
@@ -136,6 +149,9 @@ int main(void)
     assert(transmissions == 1);
     assert(solar_os_radio_set_antenna(name, false) == ESP_OK);
     assert(solar_os_radio_send(name, &packet, 100) == ESP_OK && transmissions == 2);
+    assert(solar_os_radio_set_state(name, SOLAR_OS_RADIO_STATE_TX) == ESP_OK);
+    assert(solar_os_radio_set_antenna(name, true) == ESP_ERR_INVALID_STATE && internal);
+    assert(solar_os_radio_set_state(name, SOLAR_OS_RADIO_STATE_STANDBY) == ESP_OK);
     assert(solar_os_radio_set_antenna(name, true) == ESP_OK && !internal);
     assert(solar_os_radio_set_state(name, SOLAR_OS_RADIO_STATE_SLEEP) == ESP_OK);
     assert(solar_os_radio_prepare_sleep() == ESP_OK && internal);

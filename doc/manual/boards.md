@@ -1464,14 +1464,19 @@ without a suitable antenna can damage the radio.**
 
 To use the external port, connect a LoRa antenna for your frequency band first.
 Stop any job using the radio and run `radio state radio0 standby`. At the Max
-keyboard, run `radio antenna radio0 external` and follow the confirmation
-prompt within 30 seconds. Before disconnecting, stop the job, return to standby
-and run `radio antenna radio0 internal`. Verify the internal route first.
-If the route is unknown, TX stays blocked until internal selection succeeds.
+keyboard, run `radio antenna radio0 external`. Enter the displayed command
+with its four-digit code as the next line in the same shell within 30 seconds.
+Scripts, port shells and `session send` cannot confirm the switch.
 
-Profiles never save this choice. System sleep restores internal routing.
-If the external route is busy or cannot be reset, sleep is cancelled.
-Display suspend and automatic CPU idle do not change the route.
+Keep the antenna attached until you stop the job, return to standby, run
+`radio antenna radio0 internal` and verify `internal` with `radio antenna radio0`.
+If the switch read fails or disagrees with the selected route, TX stays
+blocked until internal selection succeeds. Restart with the antenna attached
+if you cannot restore the internal route.
+
+Radio profiles never save this choice. System sleep restores internal routing
+or cancels sleep if the switch is busy or cannot be reset. Display suspend,
+automatic CPU idle and `radio state radio0 sleep` leave the route unchanged.
 
 The A7682E LTE modem starts powered off. To connect, enable it, enter the
 APN from your SIM provider, and start PPP. See [Cellular modem setup](sim7670.md).

@@ -3,6 +3,18 @@
 #include "solar_os.h"
 #include "solar_os_config.h"
 
+#if SOLAR_OS_PACKAGE_SERVICE_RADIO
+#include "solar_os_native_radio_abi.h"
+
+typedef struct {
+    int64_t deadline_us;
+    uint32_t sleeps;
+    char name[SOLAR_OS_RADIO_NAME_MAX];
+    char code[5];
+    bool next_command;
+} solar_os_shell_antenna_prompt_t;
+#endif
+
 #if SOLAR_OS_PACKAGE_APP_CC
 void solar_os_shell_cmd_cc(solar_os_context_t *ctx, int argc, char **argv);
 #endif
@@ -174,6 +186,7 @@ void solar_os_shell_cmd_power(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_pwm(solar_os_context_t *ctx, int argc, char **argv);
 void solar_os_shell_cmd_servo(solar_os_context_t *ctx, int argc, char **argv);
 #if SOLAR_OS_PACKAGE_SERVICE_RADIO
+solar_os_shell_antenna_prompt_t *solar_os_shell_antenna_prompt(solar_os_context_t *ctx);
 void solar_os_shell_cmd_radio(solar_os_context_t *ctx, int argc, char **argv);
 #endif
 #if SOLAR_OS_PACKAGE_JOB_SPEECHD

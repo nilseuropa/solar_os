@@ -126,7 +126,9 @@ command reference](commands.md) for shell conventions and other commands.
 | `radio` | `radio scan [name]` | Open the graphical `rfscan` app when included in the firmware. |
 | `radio` | `radio status\|list` | List packet radios registered by expansion drivers. |
 | `radio` | `radio status <name>` | Show one packet radio, its capabilities, state, and current config. |
-| `radio` | `radio antenna <name> [internal\|external]` | Show or select the antenna route on a supported radio. [Check the antenna first](boards.md#lilygo-t-deck-max). |
+| `radio` | `radio antenna <name>` | Show the selected route on supported radios. The switch cannot detect an attached antenna. |
+| `radio` | `radio antenna <name> internal` | Stop the radio owner and use standby. Verify the internal route before disconnecting. Boot and system sleep restore internal routing. |
+| `radio` | `radio antenna <name> external [code]` | Connect a suitable LoRa antenna first. TX without one can damage the radio. With the radio unclaimed in standby, request a code at the [Max keyboard](boards.md#lilygo-t-deck-max). Enter the displayed command next in the same shell within 30 seconds. |
 | `radio` | `radio config <name> [field value]` | Show or update common packet-radio configuration. |
 | `radio` | `radio profile list` | List immutable built-in and persistent user radio profiles. |
 | `radio` | `radio profile show <profile>` | Show every setting captured by one profile. |

@@ -157,9 +157,9 @@ job stop radio-link
 
 The job claims the radio as `job:radio-link`, applies the named radio profile,
 creates the Link instance, and continuously alternates queued transmission and
-packet reception. While it runs, mutating `radio config`, `radio state`,
-`radio send`, `radio recv`, and profile-apply operations are rejected; read-only
-radio status remains available and shows the owner.
+packet reception. While it runs, the radio rejects antenna changes, mutating
+`radio config` and `radio state` commands, `radio send`, `radio recv` and profile
+application. Read-only radio status remains available and shows the owner.
 
 Stopping the job destroys its Link queues, restores the radio configuration and
 state that existed at startup, and releases the radio. Only one instance of the
