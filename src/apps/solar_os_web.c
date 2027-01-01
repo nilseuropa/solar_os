@@ -1454,6 +1454,15 @@ static void web_parse_html(void)
 
     for (size_t i = 0; i < len && !web.stop_requested; i++) {
         const char ch = html[i];
+        if (ch == '<' && len - i >= 4U && memcmp(html + i, "<!--", 4) == 0) {
+            /* A comment may contain tags, so only its own end closes it. */
+            i += 2U;
+            while (i < len && (len - i < 3U || memcmp(html + i, "-->", 3) != 0)) {
+                i++;
+            }
+            i += 2U;
+            continue;
+        }
         if (ch == '<') {
             size_t end = i + 1U;
             bool quoted = false;

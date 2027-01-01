@@ -132,12 +132,21 @@ static void test_input_without_type(void)
     assert(!web.controls[1].visible && web.item_count == 1);
 }
 
+static void test_comments(void)
+{
+    parse("a<!-- <link href='x'> it's \"hidden\" --->b<!-->c<!---->d<!DOCTYPE html>e");
+    assert(web.line_count == 1 && !strcmp(web.lines[0].text, "abcde"));
+    parse("a<!-- never closed <b>x</b>");
+    assert(web.line_count == 1 && !strcmp(web.lines[0].text, "a"));
+}
+
 /* TESTS */
 int main(void)
 {
     test_empty_image();
     test_addresses();
     test_input_without_type();
+    test_comments();
     /* CALLS */
     parse("");
     return 0;
