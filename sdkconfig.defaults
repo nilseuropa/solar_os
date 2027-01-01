@@ -66,6 +66,10 @@ CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
 # boards without PSRAM continue to use internal RAM.
 CONFIG_MBEDTLS_DEFAULT_MEM_ALLOC=y
 CONFIG_MBEDTLS_SSL_PROTO_TLS1_3=y
+# SolarOS opens TLS connections and never accepts them.
+CONFIG_MBEDTLS_TLS_CLIENT_ONLY=y
+# Software AES only serves the random generator; AES itself uses the hardware.
+CONFIG_MBEDTLS_AES_FEWER_TABLES=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288
 CONFIG_FREERTOS_HZ=1000
 CONFIG_PM_ENABLE=y

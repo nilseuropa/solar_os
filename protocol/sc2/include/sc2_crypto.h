@@ -1,9 +1,9 @@
 /*
  * SC2 portable core: public-key and AEAD primitives.
  *
- * Ed25519 reuses the orlp sources in src/vendor/ed25519 and adds
- * the strict checks libsodium applies (canonical S, canonical and
- * non-small-order public key and R). X25519 and XChaCha20-Poly1305 reuse
+ * Ed25519 uses src/services/solar_os_ed25519.c, which makes the strict
+ * checks libsodium applies (canonical S, canonical and non-small-order
+ * public key and R). X25519 and XChaCha20-Poly1305 reuse
  * the WireGuard reference code in components/wireguard_lwip/src/crypto/refc.
  * SPDX-License-Identifier: MIT
  */

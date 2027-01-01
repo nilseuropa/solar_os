@@ -15,7 +15,7 @@ covers the C API and the byte layouts that the code fixes.
 | --- | --- |
 | `sc2_common.h` | error codes, `sc2_rng_t`, `sc2_part_t`, big-endian helpers, constant-time compare, CRC-32 |
 | `sc2_hash.h` | SHA-256, HMAC-SHA-256 and HKDF (RFC 5869). Portable by default. `SC2_USE_PSA=1` uses PSA Crypto, and `SC2_USE_MBEDTLS=1` uses the legacy Mbed TLS backend. HKDF uses the selected HMAC backend. |
-| `sc2_crypto.h` | strict Ed25519 over the orlp sources (`src/vendor/ed25519`), X25519 with all-zero rejection and XChaCha20-Poly1305 over the WireGuard refc code (`components/wireguard_lwip`) |
+| `sc2_crypto.h` | strict Ed25519 over `src/services/solar_os_ed25519.c` (SHA-512 from PSA Crypto in the firmware, from `src/vendor/ed25519` elsewhere), X25519 with all-zero rejection and XChaCha20-Poly1305 over the WireGuard refc code (`components/wireguard_lwip`) |
 | `sc2_codec.h` | strict base64 (standard alphabet, padding, zero trailing bits), hex, padding buckets 256/512/1024/2048/4096/8192 (`0x80` then zeros, minimal bucket enforced) |
 | `sc2_identity.h` | IK (Ed25519), DK (X25519, signed by IK), SPK, OPK, device ID, relay `auth` signature |
 | `sc2_x3dh.h` | prekey bundles, X3DH initiate/respond |
@@ -36,9 +36,8 @@ stack are wiped with `sc2_memzero`.
 
 - **Ed25519 verify** matches libsodium's `crypto_sign_verify_detached`: S < L,
   canonical A and R that decode and are not of small order, then the usual
-  check (`[S]B = R + [k]A`, compared bytewise). orlp's own `ed25519_verify`
-  only checks the top bits of S, so SC2 does not call it. The vectors include
-  the malleable, non-canonical and small-order cases, each checked against
+  check (`[S]B = R + [k]A`, compared bytewise). The vectors include the
+  malleable, non-canonical and small-order cases, each checked against
   libsodium.
 - **X25519** rejects an all-zero shared secret (constant time) and returns
   `SC2_ERR_KEY`. The output is zeroed.
@@ -205,5 +204,5 @@ regenerating the vectors here, copy them into the relay repository's
 ## Licence
 
 MIT (see `LICENSE`). The BIP-39 word list is from trezor/python-mnemonic
-(MIT). The vendor crypto keeps its own licence: orlp ed25519 (zlib) and the
+(MIT). The vendor crypto keeps its own licence: orlp SHA-512 (zlib) and the
 WireGuard component (see `components/wireguard_lwip`).
