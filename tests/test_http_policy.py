@@ -16,7 +16,9 @@ class HttpPolicyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             Path(directory, "http_follow_redirect.inc").write_text(production_functions(
                 (ROOT / "src/services/solar_os_http_client.c").read_text(),
-                ("solar_os_http_follow_redirect",)))
+                ("solar_os_http_transmit_buffer_size", "solar_os_http_follow_redirect",
+                 "solar_os_http_uses_tls", "solar_os_http_replace_client",
+                 "solar_os_http_perform_stream")))
             binary = Path(directory, "redirect")
             subprocess.run([
                 "cc", *host_sanitizer_flags(), "-std=c11", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror",
