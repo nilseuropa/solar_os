@@ -1541,7 +1541,9 @@ static void web_parse_html(void)
                 char name_attr[WEB_CONTROL_NAME_MAX] = "";
                 char value[WEB_CONTROL_VALUE_MAX] = "";
                 char label[WEB_CONTROL_VALUE_MAX] = "";
-                (void)web_tag_attr(tag, "type", type, sizeof(type));
+                if (!web_tag_attr(tag, "type", type, sizeof(type))) {
+                    strlcpy(type, "text", sizeof(type));
+                }
                 (void)web_tag_attr(tag, "name", name_attr, sizeof(name_attr));
                 (void)web_tag_attr(tag, "value", value, sizeof(value));
                 (void)web_tag_attr(tag, "placeholder", label, sizeof(label));

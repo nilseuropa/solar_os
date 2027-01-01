@@ -124,11 +124,20 @@ static void test_addresses(void)
     assert(web.link_count == 0 && !strcmp(web.lines[0].text, "cut tag"));
 }
 
+static void test_input_without_type(void)
+{
+    parse("<form action=/s><input name=q><input type=hidden name=h value=1></form>");
+    assert(web.form_count == 1 && web.control_count == 2);
+    assert(web.controls[0].type == WEB_CONTROL_TEXT && web.controls[0].visible);
+    assert(!web.controls[1].visible && web.item_count == 1);
+}
+
 /* TESTS */
 int main(void)
 {
     test_empty_image();
     test_addresses();
+    test_input_without_type();
     /* CALLS */
     parse("");
     return 0;
