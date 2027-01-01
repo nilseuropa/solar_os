@@ -22,7 +22,7 @@ class WebPageTest(unittest.TestCase):
             "web_append_text", "web_entity_char", "web_append_entity",
             "web_copy_lower_name", "web_find_attr", "web_tag_attr_copy", "web_tag_attr", "web_tag_url", "web_tag_has_attr",
             "web_srcset_first_url", "web_tag_image_src", "web_lower_ascii",
-            "web_add_link", "web_add_form", "web_add_control", "web_add_control_line",
+            "web_add_link", "web_append_link_number", "web_finish_link", "web_add_form", "web_add_control", "web_add_control_line",
             "web_add_image", "web_add_image_line", "web_item_seen", "web_rebuild_items",
             "web_tag_is_block", "web_tag_is_heading", "web_skip_element", "web_parse_html",
             "web_load_images",

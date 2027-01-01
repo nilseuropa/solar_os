@@ -140,6 +140,37 @@ static void test_comments(void)
     assert(web.line_count == 1 && !strcmp(web.lines[0].text, "a"));
 }
 
+static void expect_lines(const char *page, const char *const *lines)
+{
+    parse(page);
+    for (size_t i = 0; i < web.line_count; i++) {
+        if (lines[i] == NULL || strcmp(web.lines[i].text, lines[i]) != 0) {
+            fprintf(stderr, "line %zu is '%s'\n", i, web.lines[i].text);
+            abort();
+        }
+    }
+    assert(lines[web.line_count] == NULL);
+}
+
+/* A link's number always stands next to a label. */
+static void test_link_labels(void)
+{
+    expect_lines("<a href=/><div><img src=/l.png alt=Logo></div> Home page </a>",
+                 (const char *const[]){"[image: Logo]", "[1] Home page ", NULL});
+    expect_lines("<a href=/><div><p>Home</div></a><a href=/b>&lt;b</a>",
+                 (const char *const[]){"[1] Home", "[2] <b", NULL});
+    expect_lines("<a href=/><img src=/l.png alt=Logo></a> after",
+                 (const char *const[]){"[image: Logo]", "[1] Logo after", NULL});
+    expect_lines("<a href=/><img src=/l.png alt=Logo>",
+                 (const char *const[]){"[image: Logo]", "[1] Logo", NULL});
+    expect_lines("<a href=/><img alt=Logo></a>",
+                 (const char *const[]){"[1] [image: Logo]", NULL});
+    /* Without any label the link can still be selected. */
+    expect_lines("<a href=/a></a><a href=/b>b</a>",
+                 (const char *const[]){"[1] [2] b", NULL});
+    assert(web.link_count == 2);
+}
+
 /* TESTS */
 int main(void)
 {
@@ -147,6 +178,7 @@ int main(void)
     test_addresses();
     test_input_without_type();
     test_comments();
+    test_link_labels();
     /* CALLS */
     parse("");
     return 0;

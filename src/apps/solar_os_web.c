@@ -1202,6 +1202,31 @@ static int web_add_link(const char *href)
     return index;
 }
 
+/* A link's number waits for its first text, so a picture or a block inside the
+ * link does not leave the number alone on a line. */
+static void web_append_link_number(int *pending_link, web_line_style_t style)
+{
+    if (*pending_link >= 0) {
+        char prefix[16];
+        snprintf(prefix, sizeof(prefix), "[%d] ", *pending_link + 1);
+        web_append_text(prefix, *pending_link, style);
+        *pending_link = -1;
+    }
+}
+
+/* Labels a link that ended without text with the description of its picture. */
+static void web_finish_link(int *pending_link, int image_index)
+{
+    const int link = *pending_link;
+    if (link < 0) {
+        return;
+    }
+    web_append_link_number(pending_link, WEB_LINE_LINK);
+    if (image_index >= 0) {
+        web_append_text(web.images[image_index].alt, link, WEB_LINE_LINK);
+    }
+}
+
 static int web_add_form(const char *action, const char *method)
 {
     if (web.forms == NULL || web.form_count >= WEB_FORM_COUNT) {
@@ -1445,6 +1470,8 @@ static void web_parse_html(void)
     web.item_count = 0;
     web.direct_image_document = false;
     int current_link = -1;
+    int pending_link = -1;  /* link whose number was not written yet */
+    int link_image = -1;
     int current_form = -1;
     web_line_style_t current_style = WEB_LINE_NORMAL;
 
@@ -1507,6 +1534,10 @@ static void web_parse_html(void)
 
             if (closing) {
                 if (strcmp(name, "a") == 0) {
+                    if (pending_link >= 0) {
+                        web_finish_link(&pending_link, link_image);
+                        last_was_space = false;
+                    }
                     current_link = -1;
                     current_style = WEB_LINE_NORMAL;
                 } else if (strcmp(name, "form") == 0) {
@@ -1618,11 +1649,11 @@ static void web_parse_html(void)
             } else if (strcmp(name, "a") == 0) {
                 char href[WEB_URL_MAX];
                 if (web_tag_url(tag, "href", href, sizeof(href))) {
+                    web_finish_link(&pending_link, link_image);
                     current_link = web_add_link(href);
+                    pending_link = current_link;
+                    link_image = -1;
                     if (current_link >= 0) {
-                        char prefix[16];
-                        snprintf(prefix, sizeof(prefix), "[%d] ", current_link + 1);
-                        web_append_text(prefix, current_link, WEB_LINE_LINK);
                         current_style = WEB_LINE_LINK;
                         last_was_space = false;
                     }
@@ -1637,13 +1668,18 @@ static void web_parse_html(void)
                 const int image = web_add_image(src, alt);
                 if (image >= 0) {
                     web_add_image_line(image, current_link);
+                    if (link_image < 0) {
+                        link_image = image;
+                    }
                     last_was_space = true;
                 } else if (alt[0] != '\0') {
+                    web_append_link_number(&pending_link, WEB_LINE_LINK);
                     web_append_text("[image: ", current_link, WEB_LINE_NORMAL);
                     web_append_text(alt, current_link, WEB_LINE_NORMAL);
                     web_append_text("]", current_link, WEB_LINE_NORMAL);
                     last_was_space = false;
                 } else {
+                    web_append_link_number(&pending_link, WEB_LINE_LINK);
                     web_append_text("[image]", current_link, WEB_LINE_NORMAL);
                     last_was_space = false;
                 }
@@ -1653,6 +1689,7 @@ static void web_parse_html(void)
         }
 
         if (ch == '&') {
+            web_append_link_number(&pending_link, current_style);
             web_append_entity(html, len, &i, current_link, current_style);
             last_was_space = false;
             continue;
@@ -1665,11 +1702,13 @@ static void web_parse_html(void)
             continue;
         }
         if ((unsigned char)ch >= 0x20U) {
+            web_append_link_number(&pending_link, current_style);
             web_append_char(ch, current_link, current_style);
             last_was_space = false;
         }
     }
 
+    web_finish_link(&pending_link, link_image);
     if (web.line_count == 0) {
         web_append_text("(empty page)", -1, WEB_LINE_STATUS);
     }
