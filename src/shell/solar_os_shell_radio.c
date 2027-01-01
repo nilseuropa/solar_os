@@ -9,7 +9,7 @@
 #include "solar_os_config.h"
 
 static const char * const radio_commands[] = {
-    "status", "list", "config", "profile", "state", "send", "recv",
+    "status", "list", "antenna", "config", "profile", "state", "send", "recv",
 #if SOLAR_OS_PACKAGE_APP_RFSCAN
     "scan",
 #endif
@@ -24,10 +24,14 @@ static const char * const radio_config_fields[] = {
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "esp_err.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "solar_os_power.h"
 #include "solar_os_radio.h"
 #include "solar_os_shell.h"
 #if SOLAR_OS_PACKAGE_APP_RFSCAN
@@ -45,6 +49,7 @@ static void radio_print_usage(solar_os_shell_io_t *term)
     solar_os_shell_io_writeln(term, "  radio");
     solar_os_shell_io_writeln(term, "  radio status|list");
     solar_os_shell_io_writeln(term, "  radio status <name>");
+    solar_os_shell_io_writeln(term, "  radio antenna <name> [internal|external]");
     solar_os_shell_io_writeln(term, "  radio config <name> [field value]");
     solar_os_shell_io_writeln(term, "  radio profile list");
     solar_os_shell_io_writeln(term, "  radio profile show <profile>");
@@ -377,6 +382,12 @@ static void radio_print_device(solar_os_shell_io_t *term, const solar_os_radio_i
 
     if (!verbose) {
         return;
+    }
+    bool external;
+    const esp_err_t antenna = solar_os_radio_get_antenna(info->name, &external);
+    if (antenna != ESP_ERR_NOT_SUPPORTED) {
+        solar_os_shell_io_printf(term, "  antenna route: %s\n",
+            antenna != ESP_OK ? "unknown" : external ? "external" : "internal");
     }
     solar_os_shell_io_printf(term, "  features: %s\n", features);
     if (info->rx_gain_modes != 0) {
@@ -777,6 +788,70 @@ static void radio_cmd_profile(solar_os_shell_io_t *term, int argc, char **argv)
                                 "radio profile list|show|apply|save|remove ...");
 }
 
+/* Only the display shell can issue or consume this one-shot prompt. A
+ * command saved in history must not enable an unattended external port. */
+static bool confirm_external(solar_os_context_t *ctx, const char *name, const char *answer)
+{
+    solar_os_shell_io_t *term = terminal(ctx);
+    if (!solar_os_shell_is_local_command(ctx)) {
+        solar_os_shell_io_writeln(term, "Confirm the external antenna at the device keyboard.");
+        return false;
+    }
+    static char pending[SOLAR_OS_RADIO_NAME_MAX];
+    static char code[5];
+    static int64_t deadline;
+    static uint32_t sleeps;
+    solar_os_power_status_t power;
+    solar_os_power_get_status(&power);
+    const int64_t now = esp_timer_get_time();
+    if (answer) {
+        const bool ok = code[0] && now < deadline && sleeps == power.light_sleep_count &&
+            strcmp(pending, name) == 0 && strcmp(code, answer) == 0;
+        code[0] = '\0';
+        if (!ok) solar_os_shell_io_writeln(term, "Antenna confirmation invalid or expired.");
+        return ok;
+    }
+    snprintf(code, sizeof(code), "%u", 1000U + (unsigned)esp_random() % 9000U);
+    deadline = now + 30 * 1000000LL;
+    sleeps = power.light_sleep_count;
+    strlcpy(pending, name, sizeof(pending));
+    solar_os_shell_io_printf(term,
+        "TX without a suitable LoRa antenna can damage the radio. Check the connection yourself.\n"
+        "If connected, confirm within 30 seconds with\nradio antenna %s external %s\n", name, code);
+    return false;
+}
+
+static void radio_cmd_antenna(solar_os_context_t *ctx, int argc, char **argv)
+{
+    solar_os_shell_io_t *term = terminal(ctx);
+    const bool external = argc >= 4 && strcmp(argv[3], "external") == 0;
+    if (argc < 3 || argc > 5 || (argc == 5 && !external) ||
+        (argc == 4 && !external && strcmp(argv[3], "internal") != 0)) {
+        solar_os_shell_diag_problem(term, "radio antenna", "invalid antenna arguments",
+                                    "radio antenna <name> [internal|external]", NULL);
+        return;
+    }
+    bool selected = false;
+    esp_err_t err = ESP_OK;
+    if (argc == 3 || (external && argc == 4)) {
+        err = solar_os_radio_get_antenna(argv[2], &selected);
+    }
+    if (err == ESP_OK && argc > 3) {
+        if (external && !confirm_external(ctx, argv[2], argc == 5 ? argv[4] : NULL)) return;
+        err = solar_os_radio_set_antenna(argv[2], external);
+        selected = external;
+    }
+    if (err == ESP_OK) {
+        solar_os_shell_io_printf(term, "antenna route: %s\n",
+            selected ? "external (keep antenna connected)" : "internal");
+    } else if (err == ESP_ERR_INVALID_STATE) {
+        solar_os_shell_diag_problem(term, "radio antenna", "radio busy or route unknown", NULL,
+            "Stop the owner, use standby and select internal before disconnecting.");
+    } else {
+        radio_print_error(term, "radio antenna", err);
+    }
+}
+
 static void radio_cmd_state(solar_os_shell_io_t *term, int argc, char **argv)
 {
     if (argc < 3 || argc > 4) {
@@ -981,6 +1056,10 @@ void solar_os_shell_cmd_radio(solar_os_context_t *ctx, int argc, char **argv)
         radio_cmd_profile(term, argc, argv);
         return;
     }
+    if (strcmp(argv[1], "antenna") == 0) {
+        radio_cmd_antenna(ctx, argc, argv);
+        return;
+    }
     if (strcmp(argv[1], "state") == 0) {
         radio_cmd_state(term, argc, argv);
         return;
@@ -998,7 +1077,7 @@ void solar_os_shell_cmd_radio(solar_os_context_t *ctx, int argc, char **argv)
                                    "radio",
                                    argc,
                                    argv,
-                                   "radio status|list|config|profile|state|send|recv",
+                                   "radio status|list|antenna|config|profile|state|send|recv",
                                    radio_commands,
                                    sizeof(radio_commands) / sizeof(radio_commands[0]));
 }

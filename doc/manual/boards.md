@@ -1458,6 +1458,21 @@ to save in editors, and Alt+Mic to cycle sessions. See
 [Navigation](navigation.md#lilygo-t-deck-max) for the full keyboard map.
 The BOOT button wakes the device from sleep.
 
+The LoRa radio starts on the internal antenna. `radio status radio0` shows
+the switch position. The Max cannot detect an attached antenna. **Transmitting
+without a suitable antenna can damage the radio.**
+
+To use the external port, connect a LoRa antenna for your frequency band first.
+Stop any job using the radio and run `radio state radio0 standby`. At the Max
+keyboard, run `radio antenna radio0 external` and follow the confirmation
+prompt within 30 seconds. Before disconnecting, stop the job, return to standby
+and run `radio antenna radio0 internal`. Verify the internal route first.
+If the route is unknown, TX stays blocked until internal selection succeeds.
+
+Profiles never save this choice. System sleep restores internal routing.
+If the external route is busy or cannot be reset, sleep is cancelled.
+Display suspend and automatic CPU idle do not change the route.
+
 The A7682E LTE modem starts powered off. To connect, enable it, enter the
 APN from your SIM provider, and start PPP. See [Cellular modem setup](sim7670.md).
 The separate GNSS receiver uses `gnss power on`. The SX1262 LoRa radio,

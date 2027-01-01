@@ -123,7 +123,8 @@ class TdeckMaxBoardTest(unittest.TestCase):
     def test_lora_pins_follow_the_vendor_pinmap(self):
         devices = {device["name"]: device for device in self.board["devices"]}
         self.assertEqual(devices["radio0"]["bindings"],
-                         {"spi": "spi0", "cs": 3, "busy": 6, "reset": 4, "irq": 5})
+                         {"spi": "spi0", "cs": 3, "busy": 6, "reset": 4, "irq": 5,
+                          "ant_sel": "gpiox0:4"})
 
     def test_keymap_profile_matches_the_vendor_matrix(self):
         profile = load_profile("t-deck-max-keyboard")

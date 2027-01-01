@@ -8,6 +8,7 @@ static const solar_os_expansion_binding_spec_t binding_specs[] = {
     {.key = "irq", .value_hint = "gpio", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO, .role = "irq"},
     {.key = "power", .value_hint = "gpio|controller:line", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO_LINE, .role = "power"},
     {.key = "ant", .value_hint = "gpio|controller:line", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO_LINE, .role = "ant"},
+    {.key = "ant_sel", .value_hint = "controller:line", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO_LINE, .role = "ant_sel"},
     {.key = "rxen", .value_hint = "gpio|controller:line", .kind = SOLAR_OS_EXPANSION_BINDING_GPIO_LINE, .role = "rxen"},
     {.key = "frequency", .value_hint = "150000000..960000000", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "frequency", .has_value_range = true, .min_value = 150000000, .max_value = 960000000},
     {.key = "regulator", .value_hint = "0=dcdc,1=ldo", .kind = SOLAR_OS_EXPANSION_BINDING_PARAMETER, .role = "regulator", .has_value_range = true, .min_value = 0, .max_value = 1},

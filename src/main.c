@@ -1287,6 +1287,16 @@ static void enter_sleep(const char *reason, bool deep_sleep)
         return;
     }
 
+#if SOLAR_OS_PACKAGE_SERVICE_RADIO
+    err = solar_os_radio_prepare_sleep();
+    if (err != ESP_OK) {
+        SOLAR_OS_LOGW(TAG, "sleep cancelled, radio antenna: %s", esp_err_to_name(err));
+        (void)solar_os_power_end_explicit_sleep();
+        solar_os_power_note_activity(millis_u32());
+        return;
+    }
+#endif
+
     (void)esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_ALL);
 
     err = prepare_rtc_wake_gpio(SOLAR_OS_BOARD_PIN_SLEEP_WAKE,

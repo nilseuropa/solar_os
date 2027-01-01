@@ -1300,6 +1300,7 @@ static const char * const radio_subcommands[] = {
 #endif
     "status",
     "list",
+    "antenna",
     "config",
     "profile",
     "state",
@@ -2931,6 +2932,7 @@ static const char * const path_encoder_configure[] = {"encoder","configure"};
 static const char * const path_encoder_configure_key[] = {"encoder","configure",SHELL_COMPLETION_ANY};
 #endif
 static const char * const path_radio[] = {"radio"};
+static const char * const path_radio_antenna[] = {"radio", "antenna"};
 static const char * const path_radio_status[] = {"radio", "status"};
 #if SOLAR_OS_PACKAGE_APP_RFSCAN
 static const char * const path_radio_scan[] = {"radio", "scan"};
@@ -4266,6 +4268,7 @@ static const shell_completion_rule_t shell_completion_rules[] = {
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_RADIO
     SHELL_COMPLETION_STATIC(path_radio, radio_subcommands),
+    SHELL_COMPLETION_RADIOS(path_radio_antenna),
     SHELL_COMPLETION_RADIOS(path_radio_status),
 #if SOLAR_OS_PACKAGE_APP_RFSCAN
     SHELL_COMPLETION_RADIOS(path_radio_scan),
@@ -4505,6 +4508,13 @@ static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx)
 {
     solar_os_shell_session_t *session = shell_session(ctx);
     return solar_os_shell_io_with_fallback(ctx, &session->io, true);
+}
+
+bool solar_os_shell_is_local_command(solar_os_context_t *ctx)
+{
+    const solar_os_shell_session_t *session = shell_session(ctx);
+    return session->interactive_command && !session->script_depth && !session->alias_depth &&
+        !session->watch_executing && solar_os_shell_io_terminal(shell_io(ctx)) != NULL;
 }
 
 esp_err_t solar_os_shell_start_work(solar_os_context_t *ctx,

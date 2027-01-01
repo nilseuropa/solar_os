@@ -46,6 +46,8 @@ typedef struct {
      * Leave it in RX and return the minimum RSSI settling interval in ms.
      * Calibration boundaries and timing belong to the driver. */
     esp_err_t (*tune_rx)(void *ctx, uint32_t frequency_hz, uint32_t *settle_ms);
+    /* Optional RF port selection, independent of packet profiles and TX/RX direction. */
+    esp_err_t (*antenna)(void *ctx, bool set, bool *external);
 } solar_os_radio_ops_t;
 
 typedef struct {
@@ -78,6 +80,9 @@ size_t solar_os_radio_count(void);
 bool solar_os_radio_get(size_t index, solar_os_radio_info_t *info);
 esp_err_t solar_os_radio_get_info(const char *name, solar_os_radio_info_t *info);
 esp_err_t solar_os_radio_get_status(const char *name, solar_os_radio_status_t *status);
+esp_err_t solar_os_radio_get_antenna(const char *name, bool *external);
+esp_err_t solar_os_radio_set_antenna(const char *name, bool external);
+esp_err_t solar_os_radio_prepare_sleep(void);
 /* Read-only observation is allowed while another service owns the radio. */
 esp_err_t solar_os_radio_read_rssi(const char *name, int16_t *dbm);
 esp_err_t solar_os_radio_handle_tune_rx(const solar_os_radio_handle_t *handle,
