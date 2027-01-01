@@ -48,6 +48,9 @@ uint32_t solar_os_font_pack_generation(void) { return 0; }
 bool solar_os_display_is_epaper(const u8g2_t *u) { (void)u; return true; }
 bool solar_os_display_terminal_draw_state(const u8g2_t *u, uint32_t *epoch)
 { assert(u); *epoch=1; return true; }
+bool solar_os_display_terminal_begin_draw(const u8g2_t *u, uint32_t *epoch, int *slot)
+{ *slot = -1; return solar_os_display_terminal_draw_state(u, epoch); }
+void solar_os_display_terminal_end_draw(int slot) { assert(slot == -1); }
 void solar_os_display_present(u8g2_t *u, solar_os_display_present_mode_t mode)
 { assert(u && mode == SOLAR_OS_DISPLAY_PRESENT_TEXT); ++frames; }
 void solar_os_display_present_regions(u8g2_t *u, solar_os_display_present_mode_t mode,

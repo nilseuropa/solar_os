@@ -36,6 +36,9 @@ void solar_os_terminal_get_cursor_preference_for_display(const u8g2_t *u8g2,
 }
 static bool solar_os_display_terminal_draw_state(u8g2_t *u, uint32_t *epoch)
 { (void)u; *epoch = display_epoch; return display_available; }
+static bool solar_os_display_terminal_begin_draw(u8g2_t *u, uint32_t *epoch, int *slot)
+{ *slot = -1; return solar_os_display_terminal_draw_state(u, epoch); }
+static void solar_os_display_terminal_end_draw(int slot) { assert(slot == -1); }
 static void solar_os_display_present(u8g2_t *u, int mode)
 {
     (void)u; (void)mode; presents++;

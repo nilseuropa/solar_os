@@ -1,4 +1,8 @@
 #include <assert.h>
+#include <errno.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
@@ -11,8 +15,27 @@
 #define SOLAR_OS_DISPLAY_PRIMARY_TARGET "display0"
 #define SOLAR_OS_DISPLAY_PRESENT_TEXT 0
 #define TERM_STATUS_BAR_HEIGHT 16
-#define portENTER_CRITICAL(lock) ((void)(lock))
-#define portEXIT_CRITICAL(lock) ((void)(lock))
+#define portENTER_CRITICAL(lock) assert(pthread_mutex_lock(lock) == 0)
+#define portEXIT_CRITICAL(lock) assert(pthread_mutex_unlock(lock) == 0)
+#define portMAX_DELAY UINT32_MAX
+#define pdTRUE 1
+typedef pthread_mutex_t *SemaphoreHandle_t;
+static atomic_bool hold_waiting, hold_returned;
+static int xSemaphoreTake(SemaphoreHandle_t mutex, uint32_t wait)
+{
+    assert(wait == portMAX_DELAY);
+    int result = pthread_mutex_trylock(mutex);
+    if (result == EBUSY) {
+        atomic_store(&hold_waiting, true);
+        result = pthread_mutex_lock(mutex);
+    }
+    assert(result == 0);
+    return pdTRUE;
+}
+static void xSemaphoreGive(SemaphoreHandle_t mutex)
+{
+    assert(pthread_mutex_unlock(mutex) == 0);
+}
 typedef struct { int id; } u8g2_t;
 typedef unsigned u8g2_uint_t;
 typedef uint16_t solar_os_terminal_cell_t;
@@ -23,12 +46,14 @@ typedef struct {
     uint32_t terminal_epoch, generation;
     uint8_t terminal_holds;
     unsigned claim_refs, refs;
+    SemaphoreHandle_t terminal_render_mutex;
     solar_os_display_target_t target;
     int gfx;
 } display_target_slot_t;
 typedef struct {unsigned orientation_degrees;} solar_os_terminal_profile_t;
 static display_target_slot_t display_targets[2];
-static int display_targets_lock;
+static pthread_mutex_t display_targets_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t render_mutexes[2] = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER};
 static bool display_target_name_valid(const char *name,size_t max) {return name&&*name&&strlen(name)<max;}
 static bool display_owner_valid(const char *owner) {return owner&&*owner&&strlen(owner)<32;}
 static void *solar_os_gfx_detach_surface_storage(int *gfx) {(void)gfx;return NULL;}
@@ -72,6 +97,15 @@ typedef struct {
     unsigned baseline_offset,line_height,char_width,cursor_row,cursor_col,status_bar_height;
 } solar_os_terminal_t;
 static unsigned clears,status_paints,presents,fake_status_hash=1;
+static bool check_handoff;
+static pthread_t hold_thread;
+
+static void *hold_display(void *canvas)
+{
+    assert(solar_os_display_hold_terminal(canvas, true));
+    atomic_store(&hold_returned, true);
+    return NULL;
+}
 static void ignore(const void *first,...) {(void)first;}
 #define terminal_apply_settings ignore
 #define u8g2_SetFontMode ignore
@@ -102,9 +136,27 @@ static void ignore(const void *first,...) {(void)first;}
 #define terminal_inverse_get(t,c) ((void)(t),(void)(c),false)
 #define u8g2_GetDisplayWidth(u) ((void)(u),400)
 #define u8g2_GetDisplayHeight(u) ((void)(u),300)
-static void u8g2_ClearBuffer(u8g2_t *u) {(void)u;++clears;}
+static void u8g2_ClearBuffer(u8g2_t *u)
+{
+    ++clears;
+    if (check_handoff) {
+        assert(pthread_create(&hold_thread, NULL, hold_display, u) == 0);
+        while (!atomic_load(&hold_waiting) && !atomic_load(&hold_returned)) sched_yield();
+        assert(atomic_load(&hold_waiting) && !atomic_load(&hold_returned));
+        /* A different display can still render while the first is locked. */
+        int slot;
+        assert(solar_os_display_terminal_begin_draw(display_targets[1].target.u8g2, NULL, &slot));
+        solar_os_display_terminal_end_draw(slot);
+    }
+}
 static void terminal_draw_status_bar(solar_os_terminal_t *t,u8g2_t *u) {(void)t;(void)u;++status_paints;}
-static void solar_os_display_present(u8g2_t *u,int mode) {(void)u;(void)mode;++presents;}
+static void solar_os_display_present(u8g2_t *u,int mode)
+{
+    (void)u;
+    (void)mode;
+    if (check_handoff) assert(!atomic_load(&hold_returned));
+    ++presents;
+}
 static solar_os_display_rect_t solar_os_display_canvas_rect(u8g2_t *u)
 { (void)u;return (solar_os_display_rect_t){0,0,400,300}; }
 static void solar_os_display_present_regions(u8g2_t *u,int mode,
@@ -117,7 +169,10 @@ static uint32_t solar_os_font_pack_generation(void) { return 0; }
 #include "terminal_draw_policy.inc"
 int main(void) {
     u8g2_t screens[3]={{0},{1},{2}};
-    for(unsigned i=0;i<2;++i)display_targets[i].target.u8g2=&screens[i];
+    for(unsigned i=0;i<2;++i) {
+        display_targets[i].target.u8g2=&screens[i];
+        display_targets[i].terminal_render_mutex=&render_mutexes[i];
+    }
     strcpy(display_targets[0].target.name,"display0");
     strcpy(display_targets[1].target.name,"display1");
     display_targets[0].target.epaper=true;
@@ -186,6 +241,28 @@ int main(void) {
     assert(clears == 4 && presents == 4 && !solar_os_terminal_needs_draw(&terminal));
     assert(!solar_os_display_hold_terminal(&screens[0], false));
     assert(!solar_os_display_hold_terminal(NULL, true));
+    int slot;
+    uint32_t epoch;
+    assert(solar_os_display_terminal_begin_draw(&screens[2], &epoch, &slot) && slot == -1 && epoch == 0);
+    solar_os_display_terminal_end_draw(slot);
+
+    /* A remote graphics begin during a terminal render must wait until the
+     * framebuffer has been painted and presented before taking the hold. */
+    terminal.render_valid = false;
+    terminal.dirty = true;
+    check_handoff = true;
+    solar_os_terminal_draw(&terminal);
+    check_handoff = false;
+    assert(pthread_join(hold_thread, NULL) == 0);
+    assert(atomic_load(&hold_returned) && presents == 5 && display_targets[0].refs == 1);
+    assert(!solar_os_terminal_needs_draw(&terminal));
+    solar_os_terminal_draw(&terminal);
+    assert(presents == 5);
+    assert(solar_os_display_hold_terminal(&screens[0], false));
+    assert(display_targets[0].refs == 0 && solar_os_terminal_needs_draw(&terminal));
+    solar_os_terminal_draw(&terminal);
+    assert(presents == 6 && clears == 6 && !solar_os_terminal_needs_draw(&terminal));
+
     display_targets[0].target.ready = true;
     recycle_target = true;
     assert(solar_os_display_claim("display0", "fresh", NULL, 0) == ESP_ERR_NOT_FOUND);
