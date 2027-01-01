@@ -73,6 +73,10 @@ esp_err_t solar_os_backlight_set_suspended(bool suspended)
     (void)suspended;
     return ESP_OK;
 }
+void solar_os_cdc_get_status(solar_os_cdc_status_t *status)
+{
+    memset(status, 0, sizeof(*status));
+}
 
 static solar_os_power_status_t boot(void)
 {

@@ -15,6 +15,7 @@
 #include "esp_pm.h"
 #include "nvs.h"
 #include "solar_os_board.h"
+#include "solar_os_cdc.h"
 #include "solar_os_keys.h"
 #include "solar_os_log.h"
 
@@ -131,6 +132,7 @@ static uint32_t profile_default_idle_ms(solar_os_power_profile_t profile)
     case SOLAR_OS_POWER_PROFILE_PERFORMANCE:
     case SOLAR_OS_POWER_PROFILE_BALANCED:
     case SOLAR_OS_POWER_PROFILE_BATTERY:
+    case SOLAR_OS_POWER_PROFILE_AUTO:
         return 0;
     case SOLAR_OS_POWER_PROFILE_LOWPOWER:
         return 60000;
@@ -193,7 +195,14 @@ static void profile_pm_config(solar_os_power_profile_t profile,
 static bool profile_valid(solar_os_power_profile_t profile)
 {
     return profile >= SOLAR_OS_POWER_PROFILE_PERFORMANCE &&
-        profile <= SOLAR_OS_POWER_PROFILE_LOWPOWER;
+        profile <= SOLAR_OS_POWER_PROFILE_AUTO;
+}
+
+static bool power_usb_host_connected(void)
+{
+    solar_os_cdc_status_t status = {0};
+    solar_os_cdc_get_status(&status);
+    return status.connected;
 }
 
 static bool key_action_valid(solar_os_power_key_action_t action)
@@ -260,8 +269,15 @@ esp_err_t solar_os_power_apply_runtime_policy(void)
     uint32_t min_mhz = 0;
     uint32_t max_mhz = 0;
     bool profile_automatic_light_sleep = false;
-    power_status.effective_profile = power_status.suspend_active ?
-        SOLAR_OS_POWER_PROFILE_LOWPOWER : power_status.profile;
+    const bool usb_host_connected = power_usb_host_connected();
+    if (power_status.suspend_active) {
+        power_status.effective_profile = SOLAR_OS_POWER_PROFILE_LOWPOWER;
+    } else if (power_status.profile == SOLAR_OS_POWER_PROFILE_AUTO) {
+        power_status.effective_profile = usb_host_connected ?
+            SOLAR_OS_POWER_PROFILE_PERFORMANCE : SOLAR_OS_POWER_PROFILE_BATTERY;
+    } else {
+        power_status.effective_profile = power_status.profile;
+    }
     profile_pm_config(power_status.effective_profile,
                       &min_mhz,
                       &max_mhz,
@@ -275,6 +291,7 @@ esp_err_t solar_os_power_apply_runtime_policy(void)
 #if CONFIG_FREERTOS_USE_TICKLESS_IDLE
     const bool effective_light_sleep =
         profile_automatic_light_sleep &&
+        !usb_host_connected &&
         !power_status.explicit_sleep_active &&
         power_status.automatic_light_sleep_holdoff_ms == 0;
 #else
@@ -597,6 +614,8 @@ const char *solar_os_power_profile_name(solar_os_power_profile_t profile)
         return "battery";
     case SOLAR_OS_POWER_PROFILE_LOWPOWER:
         return "lowpower";
+    case SOLAR_OS_POWER_PROFILE_AUTO:
+        return "auto";
     default:
         return "unknown";
     }
@@ -609,6 +628,7 @@ bool solar_os_power_parse_profile(const char *name, solar_os_power_profile_t *pr
         SOLAR_OS_POWER_PROFILE_BALANCED,
         SOLAR_OS_POWER_PROFILE_BATTERY,
         SOLAR_OS_POWER_PROFILE_LOWPOWER,
+        SOLAR_OS_POWER_PROFILE_AUTO,
     };
 
     if (name == NULL) {

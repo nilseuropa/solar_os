@@ -1244,8 +1244,19 @@ static esp_err_t shutdown_step(solar_os_shutdown_stage_t stage, void *user)
     }
 }
 
+static bool usb_host_connected(void)
+{
+    solar_os_cdc_status_t status = {0};
+    solar_os_cdc_get_status(&status);
+    return status.connected;
+}
+
 static void enter_sleep(const char *reason, bool deep_sleep)
 {
+    if (!deep_sleep && usb_host_connected()) {
+        SOLAR_OS_LOGI(TAG, "%s: light sleep refused: USB host connected", reason);
+        return;
+    }
     if (!SLEEP_WAKE_AVAILABLE) {
         SOLAR_OS_LOGW(TAG,
                       "%s: %s needs a configured wake source",
@@ -1553,6 +1564,10 @@ static void enter_sleep(const char *reason, bool deep_sleep)
 
 static void enter_light_sleep(const char *reason)
 {
+    if (usb_host_connected()) {
+        SOLAR_OS_LOGI(TAG, "%s: light sleep refused: USB host connected", reason);
+        return;
+    }
 #if SOLAR_OS_PACKAGE_JOB_SCREEN_KEYBOARD
     solar_os_screen_keyboard_hide();
 #endif
@@ -2540,11 +2555,50 @@ static void process_app_requests(void)
     solar_os_sessions_process_requests();
 }
 
+#define USB_POWER_POLL_INTERVAL_MS 1000U
+static bool usb_power_poll_started;
+static bool usb_power_poll_evaluated;
+static uint32_t usb_power_poll_last_ms;
+static bool usb_power_poll_connected;
+
+static void poll_usb_power_profile(void)
+{
+    const uint32_t now_ms = millis_u32();
+    if (!usb_power_poll_started) {
+        usb_power_poll_started = true;
+        usb_power_poll_last_ms = now_ms;
+        return;
+    }
+    if (now_ms - usb_power_poll_last_ms < USB_POWER_POLL_INTERVAL_MS) {
+        return;
+    }
+    usb_power_poll_last_ms = now_ms;
+
+    const bool connected = usb_host_connected();
+    if (usb_power_poll_evaluated && connected == usb_power_poll_connected) {
+        return;
+    }
+    if (connected != usb_power_poll_connected) {
+        SOLAR_OS_LOGI(TAG,
+                      "USB host %s; re-evaluating power profile",
+                      connected ? "connected" : "disconnected");
+    }
+    usb_power_poll_evaluated = true;
+    usb_power_poll_connected = connected;
+    const esp_err_t err = solar_os_power_apply_runtime_policy();
+    if (err != ESP_OK) {
+        SOLAR_OS_LOGW(TAG,
+                      "USB power policy apply failed: %s",
+                      esp_err_to_name(err));
+    }
+}
+
 static void maybe_enter_idle_sleep(void)
 {
     if (!SLEEP_WAKE_AVAILABLE ||
         deferred_sleep_pending ||
         !solar_os_sessions_foreground_is_shell() ||
+        usb_host_connected() ||
         key_pressed ||
         key_ignore_until_released) {
         return;
@@ -2807,6 +2861,7 @@ void app_main(void)
         }
         solar_os_schedule_poll();
         solar_os_power_poll();
+        poll_usb_power_profile();
 #if SOLAR_OS_PACKAGE_SERVICE_EXPANSION
         solar_os_expansion_poll(millis_u32());
 #endif

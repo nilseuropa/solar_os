@@ -340,7 +340,7 @@ job for periodic polling.
 | `shutdown` | `shutdown` | Stop apps and jobs, flush storage, and power down. Only the physical power/KEY button, RESET, or a power cycle starts a fresh boot. |
 | `suspend` | `suspend` | Turn off the primary display and temporarily use the `lowpower` profile while services and jobs continue. Press KEY or a keyboard key to resume. |
 | `power` | `power [status]` | Show the selected and effective profiles, suspend state, sleep policy, and wake statistics. |
-| `power` | `power profile [performance\|balanced\|battery\|lowpower]` | Show or save the power profile. |
+| `power` | `power profile [performance\|balanced\|battery\|lowpower\|auto]` | Show or save the power profile. |
 | `power` | `power idle [off\|seconds]` | Show or configure the display-shell idle light-sleep timeout. |
 | `power` | `power key [short\|long] [action]` | Show or configure the dedicated KEY short- and long-press actions. |
 | `power` | `power sleep` | Enter explicit light sleep from the display shell. Press KEY to wake. |
@@ -400,7 +400,7 @@ updating, and removing native apps, jobs, drivers, and libraries.
 
 ```text
 power status
-power profile [performance|balanced|battery|lowpower]
+power profile [performance|balanced|battery|lowpower|auto]
 power idle [off|seconds]
 power key [short|long] [action]
 power sleep
@@ -415,6 +415,7 @@ Profiles:
 | `balanced` | CPU fixed at 160 MHz, no automatic light sleep. |
 | `battery` | CPU fixed at 160 MHz with ESP-IDF automatic light sleep. |
 | `lowpower` | CPU fixed at 80 MHz with automatic light sleep and display-shell idle sleep after 60 seconds. |
+| `auto` | `performance` while a USB host is connected, `battery` otherwise. Automatic light sleep stays off while a USB host is attached. |
 
 Suspend is different from explicit light sleep. It keeps the runtime, radios,
 background jobs, Inbox notifications, and audio active while the primary
@@ -423,7 +424,9 @@ idle policy from entering explicit light sleep. Another press of KEY,
 a new keypress from a built-in or attached keyboard, or a BLE keyboard reconnect
 resumes the display and restores the selected profile. Releasing a held key or
 automatic key repeat does not resume the display. `power status` shows
-the selected profile, effective profile, and suspend state.
+the selected profile, effective profile, suspend state, and whether a USB host
+is connected. While a USB host is attached, light sleep is refused even when
+the selected profile enables automatic light sleep.
 
 `power key` is an alias for the KEY settings exposed by `setterm powerkey`.
 Without `short` or `long`, an action changes the short press for compatibility.

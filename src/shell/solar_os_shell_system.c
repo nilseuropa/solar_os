@@ -22,6 +22,7 @@
 #include "solar_os_battery.h"
 #include "solar_os_ble_keyboard.h"
 #include "solar_os_board_caps.h"
+#include "solar_os_cdc.h"
 #include "solar_os_config.h"
 #include "solar_os_engines.h"
 #include "solar_os_i2c.h"
@@ -1073,7 +1074,7 @@ static void power_print_usage(solar_os_shell_io_t *term)
 {
     solar_os_shell_io_writeln(term, "usage:");
     solar_os_shell_io_writeln(term, "  power status");
-    solar_os_shell_io_writeln(term, "  power profile [performance|balanced|battery|lowpower]");
+    solar_os_shell_io_writeln(term, "  power profile [performance|balanced|battery|lowpower|auto]");
     solar_os_shell_io_writeln(term, "  power idle [off|seconds]");
     solar_os_shell_io_writeln(term, "  power key [short|long] [default|off|enter|app-exit|sleep|suspend|deepsleep|shutdown|ble-pair]");
     solar_os_shell_io_writeln(term, "  power sleep");
@@ -1083,10 +1084,12 @@ static void power_print_usage(solar_os_shell_io_t *term)
 static void power_print_status(solar_os_shell_io_t *term)
 {
     solar_os_power_status_t status;
+    solar_os_cdc_status_t cdc_status = {0};
     char last_sleep[32];
     char idle_text[32];
 
     solar_os_power_get_status(&status);
+    solar_os_cdc_get_status(&cdc_status);
     solar_os_time_format_uptime(status.last_sleep_duration_ms, last_sleep, sizeof(last_sleep));
     if (status.idle_sleep_ms == 0) {
         strlcpy(idle_text, "off", sizeof(idle_text));
@@ -1110,6 +1113,9 @@ static void power_print_status(solar_os_shell_io_t *term)
     solar_os_shell_io_printf(term,
                              "Automatic light sleep: %s\n",
                              status.automatic_light_sleep ? "on" : "off");
+    solar_os_shell_io_printf(term,
+                             "USB host: %s\n",
+                             cdc_status.connected ? "connected" : "no");
     solar_os_shell_io_printf(term,
                              "Explicit sleep transition: %s\n",
                              status.explicit_sleep_active ? "active" : "idle");
@@ -1168,20 +1174,20 @@ void solar_os_shell_cmd_power(solar_os_context_t *ctx, int argc, char **argv)
             solar_os_shell_io_printf(term,
                                      "profile: %s\n",
                                      solar_os_power_profile_name(status.profile));
-            solar_os_shell_io_writeln(term, "values: performance balanced battery lowpower");
+            solar_os_shell_io_writeln(term, "values: performance balanced battery lowpower auto");
             return;
         }
         if (argc != 3) {
             solar_os_shell_diag_unexpected(term, "power profile", argv[3],
-                                           "power profile [performance|balanced|battery|lowpower]");
+                                           "power profile [performance|balanced|battery|lowpower|auto]");
             return;
         }
 
         solar_os_power_profile_t profile;
         if (!solar_os_power_parse_profile(argv[2], &profile)) {
             solar_os_shell_diag_invalid(term, "power profile", "profile", argv[2],
-                                        "performance, balanced, battery, or lowpower",
-                                        "power profile [performance|balanced|battery|lowpower]", false);
+                                        "performance, balanced, battery, lowpower, or auto",
+                                        "power profile [performance|balanced|battery|lowpower|auto]", false);
             return;
         }
 

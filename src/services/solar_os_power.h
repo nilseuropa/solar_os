@@ -22,6 +22,7 @@ typedef enum {
     SOLAR_OS_POWER_PROFILE_BALANCED = 1,
     SOLAR_OS_POWER_PROFILE_BATTERY = 2,
     SOLAR_OS_POWER_PROFILE_LOWPOWER = 3,
+    SOLAR_OS_POWER_PROFILE_AUTO = 4,
 } solar_os_power_profile_t;
 
 typedef enum {
