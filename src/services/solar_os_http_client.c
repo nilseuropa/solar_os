@@ -502,6 +502,15 @@ static esp_err_t solar_os_http_replace_client(solar_os_http_request_t *request,
     if (err != ESP_OK) {
         return err;
     }
+    /* Preserve the redirect's Host header, including the target port. */
+    char *host = NULL;
+    err = esp_http_client_get_header(*client, "Host", &host);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (host == NULL) {
+        return ESP_ERR_INVALID_RESPONSE;
+    }
     esp_http_client_handle_t next = solar_os_http_client_new(
         request, request->effective_url,
         request->options.timeout_ms != 0 ?
@@ -510,8 +519,16 @@ static esp_err_t solar_os_http_replace_client(solar_os_http_request_t *request,
     if (next == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    err = esp_http_client_set_header(next, "Host", host);
+    if (err != ESP_OK) {
+        esp_http_client_cleanup(next);
+        return err;
+    }
     for (size_t i = 0; i < request->options.header_count; i++) {
         const char *name = request->options.headers[i].name;
+        if (!strcasecmp(name, "Host")) {
+            continue;
+        }
         char *value = NULL;
         if (esp_http_client_get_header(*client, name, &value) != ESP_OK || value == NULL) {
             continue;

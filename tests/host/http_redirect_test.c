@@ -62,9 +62,11 @@ static esp_err_t esp_http_client_set_header(client_t *c, const char *name, const
 static esp_err_t esp_http_client_get_header(client_t *c, const char *name, char **value)
 {
     static char secret[] = "secret";
-    *value = !strcasecmp(name, "Authorization") ? (c->authorization ? secret : NULL) :
-        c->trace[0] ? c->trace : NULL;
-    return ESP_OK;
+    *value = NULL;
+    if (!strcasecmp(name, "Authorization") && c->authorization) *value = secret;
+    else if (!strcasecmp(name, "X-Trace") && c->trace[0]) *value = c->trace;
+    else if (!strcasecmp(name, "Host") && c->host[0]) *value = c->host;
+    return *value ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 static esp_err_t esp_http_client_set_method(client_t *c, int method)
 { c->method = method; return ESP_OK; }
@@ -81,6 +83,14 @@ static client_t *solar_os_http_client_new(struct solar_os_http_request *request,
     assert(timeout_ms == 10000U && tx_size >= (int)strlen(url) + 32);
     client_t *c = calloc(1, sizeof(*c));
     strcpy(c->url, url);
+    solar_os_http_origin_t origin;
+    assert(solar_os_http_origin_parse(url, &origin));
+    /* ESP-IDF omits ports 80 and 443 from its default Host header. */
+    if (origin.port == 80 || origin.port == 443) {
+        snprintf(c->host, sizeof(c->host), "%s", origin.host);
+    } else {
+        snprintf(c->host, sizeof(c->host), "%s:%u", origin.host, (unsigned)origin.port);
+    }
     ++live_clients;
     ++created_clients;
     return c;
@@ -94,6 +104,9 @@ static esp_err_t esp_http_client_open(client_t *c, int length)
     if (c->transport == TRANSPORT_NONE) c->transport = tls ? TRANSPORT_TLS : TRANSPORT_TCP;
     assert(c->transport == (tls ? TRANSPORT_TLS : TRANSPORT_TCP));
     assert(!strcmp(c->trace, "on"));
+    if (!strcmp(c->url, "https://www.a.example:80/")) {
+        assert(!strcmp(c->host, "www.a.example:80"));
+    }
     return ESP_OK;
 }
 static int64_t esp_http_client_fetch_headers(client_t *c)
@@ -128,7 +141,7 @@ static esp_err_t solar_os_http_deliver_data(struct solar_os_http_request *r, int
 static void test_redirect_uses_the_right_transport(void)
 {
     static const char *const path[] = {
-        "http://www.a.example/", "https://www.a.example/", "https://b.example/page", NULL};
+        "http://www.a.example/", "https://www.a.example:80/", "https://b.example/page", NULL};
     static const solar_os_http_header_t headers[] = {{"Authorization", "secret"}, {"X-Trace", "on"}};
     hops = path;
     solar_os_http_request_t request = {
