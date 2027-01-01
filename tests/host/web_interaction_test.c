@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#define _DARWIN_C_SOURCE
 #include <assert.h>
 #include <ctype.h>
 #include <stdio.h>
@@ -52,8 +53,9 @@ static solar_os_gfx_icon_t drawn_icons[3];
 static size_t icon_count;
 static solar_os_gfx_font_t current_font;
 
-#if !defined(__APPLE__)
-static size_t strlcpy(char *out, const char *in, size_t capacity)
+/* Host C libraries differ in whether they have this one. */
+#define strlcpy test_strlcpy
+static size_t test_strlcpy(char *out, const char *in, size_t capacity)
 {
     const size_t len = strlen(in);
     if (capacity > 0) {
@@ -63,7 +65,6 @@ static size_t strlcpy(char *out, const char *in, size_t capacity)
     }
     return len;
 }
-#endif
 
 esp_err_t solar_os_storage_resolve_path(const char *arg, char *path, size_t path_len)
 {
@@ -339,6 +340,30 @@ static void test_address(void)
     assert(context.exit_requested);
 }
 
+static void test_redirected_address(void)
+{
+    reset();
+    key(0x0c);
+    type("http://example.org");
+    key('\r');
+    strlcpy(web.final_url, "https://www.example.org/", sizeof(web.final_url));
+    done();
+    assert(strcmp(web.url, "https://www.example.org/") == 0);
+    assert(strcmp(web.address, web.url) == 0);
+    assert(web.address_input.cursor == strlen(web.address));
+
+    /* An address being typed is left alone. */
+    key(0x0c);
+    type("http://other.example/");
+    key('\r');
+    strlcpy(web.final_url, "https://other.example/", sizeof(web.final_url));
+    key(0x0c);
+    type("next");
+    done();
+    assert(strcmp(web.url, "https://other.example/") == 0);
+    assert(strcmp(web.address, "next") == 0);
+}
+
 static void text(const char *value)
 {
     solar_os_event_t event = {.type = SOLAR_OS_EVENT_TEXT};
@@ -545,6 +570,7 @@ int main(void)
 {
     test_local_files();
     test_address();
+    test_redirected_address();
     test_utf8_editing();
     test_toolbar_and_links();
     test_stop_and_history();

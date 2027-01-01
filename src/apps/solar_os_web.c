@@ -256,6 +256,8 @@ typedef struct {
     char address[WEB_URL_MAX];
     char url[WEB_URL_MAX];
     char base_url[WEB_URL_MAX];
+    /* Address after redirects; the worker sets it before WEB_EVENT_DONE. */
+    char final_url[WEB_URL_MAX];
     char status[WEB_STATUS_MAX];
     solar_os_text_search_state_t search;
 } web_state_t;
@@ -590,6 +592,7 @@ static void web_reset_document(void)
     web.preserved_control_count = 0;
     web.preserved_image_count = 0;
     web.base_url[0] = '\0';
+    web.final_url[0] = '\0';
     web.search.input_active = false;
     web.search.match_valid = false;
 
@@ -754,6 +757,16 @@ static esp_err_t web_prepare_mjpeg_worker(web_http_worker_t *worker)
     return ESP_OK;
 }
 
+/* Follows the page to its new address, where its relative links belong. */
+static void web_note_redirect(const char *location)
+{
+    char resolved[WEB_URL_MAX];
+    if (web_resolve_url(web.base_url, location, resolved, sizeof(resolved))) {
+        strlcpy(web.base_url, resolved, sizeof(web.base_url));
+        strlcpy(web.final_url, resolved, sizeof(web.final_url));
+    }
+}
+
 static esp_err_t web_http_event(const solar_os_http_event_t *event, void *user_data)
 {
     if (event == NULL) {
@@ -761,6 +774,13 @@ static esp_err_t web_http_event(const solar_os_http_event_t *event, void *user_d
     }
     if (web.stop_requested) {
         return ESP_FAIL;
+    }
+
+    if (event->type == SOLAR_OS_HTTP_EVENT_HEADER &&
+        event->header_name != NULL && event->header_value != NULL &&
+        strcasecmp(event->header_name, "Location") == 0) {
+        web_note_redirect(event->header_value);
+        return ESP_OK;
     }
 
     web_http_worker_t *worker = user_data;
@@ -3800,6 +3820,13 @@ static void web_drain_events(solar_os_context_t *ctx)
             web.loaded = true;
             web.status_code = event.status_code;
             web.bytes_read = event.bytes_read;
+            if (web.final_url[0] != '\0' && strcmp(web.url, web.final_url) != 0) {
+                strlcpy(web.url, web.final_url, sizeof(web.url));
+                if (!web.address_editing) {
+                    strlcpy(web.address, web.url, sizeof(web.address));
+                    web.address_input.cursor = strlen(web.address);
+                }
+            }
             if (web.restore_pending) {
                 web.scroll = web.restore_scroll;
                 web.selected_item = web.restore_selected_item >= 0 &&
