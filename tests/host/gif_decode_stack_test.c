@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "solar_os_stb_image.h"
 #ifdef SOLAR_OS_TEST_VECTOR_ABI
@@ -114,13 +115,17 @@ int main(void)
     gif_fixture_t fixture = load_fixture("deep_animation.gif.b64");
     pthread_attr_t attributes;
     assert(pthread_attr_init(&attributes) == 0);
-    assert(pthread_attr_setstacksize(&attributes, 16384) == 0);
+    /* ARM64 Linux refuses stacks under 128 KiB; use its minimum there. */
+    size_t stack = 16384;
+    const long minimum = sysconf(_SC_THREAD_STACK_MIN);
+    if (minimum > (long)stack) stack = (size_t)minimum;
+    assert(pthread_attr_setstacksize(&attributes, stack) == 0);
     pthread_t thread;
     assert(pthread_create(
                &thread, &attributes, decode_on_small_stack, &fixture) == 0);
     assert(pthread_join(thread, NULL) == 0);
     pthread_attr_destroy(&attributes);
     free(fixture.data);
-    puts("GIF small-stack decode tests: ok");
+    printf("GIF small-stack decode tests: ok (%zu-byte stack)\n", stack);
     return 0;
 }

@@ -32,7 +32,7 @@ int ff_mutex_create(int vol) { return !pthread_mutex_init(&fat_locks[vol], NULL)
 void ff_mutex_delete(int vol) { pthread_mutex_destroy(&fat_locks[vol]); }
 int ff_mutex_take(int vol) { return !pthread_mutex_lock(&fat_locks[vol]); }
 void ff_mutex_give(int vol) { pthread_mutex_unlock(&fat_locks[vol]); }
-void *ff_memalloc(unsigned size) { return malloc(size); }
+void *ff_memalloc(UINT size) { return malloc(size); }
 void ff_memfree(void *p) { free(p); }
 DWORD get_fattime(void) { return (46U << 25) | (11U << 21) | (10U << 16); }
 void vTaskDelay(unsigned ticks) { (void)ticks; }

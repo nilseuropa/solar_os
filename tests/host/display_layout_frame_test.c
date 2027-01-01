@@ -16,6 +16,8 @@ static int xSemaphoreTake(void *mutex, unsigned wait)
 { assert(mutex && wait == portMAX_DELAY); return !refuse_lock; }
 static void xSemaphoreGive(void *mutex) { assert(mutex); requests++; }
 #if !defined(__APPLE__)
+/* glibc 2.38 and later declare strlcpy themselves. */
+#define strlcpy test_strlcpy
 static size_t strlcpy(char *out, const char *in, size_t size)
 { size_t length = strlen(in); if (size) snprintf(out, size, "%s", in); return length; }
 #endif
