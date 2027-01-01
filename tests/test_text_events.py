@@ -332,6 +332,7 @@ typedef struct {
     size_t input_len, input_cursor, input_view_offset, input_row, input_col;
     bool history_browsing, previous_key_was_tab;
     int history_index;
+    struct { bool active, invalid; } identity_password;
 } solar_os_shell_session_t;
 
 typedef struct {
@@ -346,6 +347,8 @@ typedef struct {
 } solar_os_context_t;
 
 static solar_os_shell_session_t *shell_session(solar_os_context_t *ctx) { return &ctx->session; }
+static void shell_handle_identity_password_char(solar_os_context_t *ctx, uint8_t ch)
+{ (void)ctx; (void)ch; assert(false); }
 static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx) { return &ctx->io; }
 static size_t solar_os_shell_io_cols(solar_os_shell_io_t *io) { return io->cols; }
 static bool solar_os_shell_io_is_cursor_addressable(solar_os_shell_io_t *io)

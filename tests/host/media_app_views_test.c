@@ -157,6 +157,13 @@ solar_os_storage_browser_entry(void *p, size_t i,
              i);
     return i < 10;
 }
+typedef struct { const char *name; uint64_t size; bool is_directory, is_parent; } solar_os_storage_browser_item_t;
+static bool solar_os_storage_browser_item(void *p, size_t i, solar_os_storage_browser_item_t *e) {
+    static solar_os_storage_browser_entry_t entry;
+    if (!solar_os_storage_browser_entry(p, i, &entry)) return false;
+    *e = (solar_os_storage_browser_item_t){.name = entry.name, .is_directory = entry.is_directory};
+    return true;
+}
 static bool solar_os_player_playlist_get(size_t i, solar_os_m3u_entry_t *t) {
     memset(t, 0, sizeof(*t));
     snprintf(t->path, sizeof(t->path), "track-%zu.wav", i);

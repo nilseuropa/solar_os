@@ -699,7 +699,7 @@ playground_install_test: playground_install_test.c zoo_test.c $(ROOT)/src/servic
         $(ROOT)/src/services/solar_os_native_components.c $(ROOT)/src/services/generated/native_components_dispatch.inc \
         $(ROOT)/include/solar_os_native_playground_abi.h $(ROOT)/src/services/solar_os_zip.c \
         $(ROOT)/src/services/solar_os_native_zip.c $(ROOT)/src/services/generated/native_zip_dispatch.inc \
-        $(ROOT)/src/services/solar_os_download.c $(ROOT)/src/services/solar_os_json.c
+        $(ROOT)/src/services/solar_os_download.c $(ROOT)/src/services/solar_os_json.c $(ROOT)/src/services/solar_os_storage_dir.c
 	$(CC) $(CFLAGS) -O1 -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_APP_PYTHON=1 \
 		-DSOLAR_OS_PACKAGE_CORE_RUNTIME=1 -DSOLAR_OS_PACKAGE_SERVICE_PLAYGROUND=1 \
 		-DSOLAR_OS_PACKAGE_SERVICE_ZIP=1 \

@@ -105,7 +105,7 @@ int __wrap_rename(const char *a, const char *b)
     const char *source = strrchr(a, '/');
     if ((!strcmp(mode, "swap-failure") && source && strstr(source + 1, ".stage")) ||
         (!strcmp(mode, "zip-publish-failure") && strstr(a, "/.solarzip-") &&
-         !strstr(b, "/.solarzip-") && source && !strcmp(source, "/bundle.zip")) ||
+         !strstr(b, "/.solarzip-") && source && !strcmp(source, "/new") && strstr(b, "/bundle.zip")) ||
         (!strcmp(mode, "remove-failure") && strstr(b, "/.trash/"))) {
         errno = EIO;
         return -1;

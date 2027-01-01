@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 class SleepWakeTest(unittest.TestCase):
     def test_keyboard_interrupt_and_dedicated_key_sleep_paths(self):
         source = (ROOT / "src/main.c").read_text()
-        macros = source[source.index("#ifdef SOLAR_OS_BOARD_PIN_KEY_WAKE"):
+        macros = source[source.index("#if defined(SOLAR_OS_BOARD_KEY_WAKE_DISABLED)"):
                         source.index("#define BLE_SLEEP_DISCONNECT_TIMEOUT_MS")]
         functions = production_functions(source, (
             "key_level_is_pressed", "key_rtc_is_pressed", "key_wake_released",

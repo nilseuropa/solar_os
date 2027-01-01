@@ -31,6 +31,7 @@ typedef struct {
     size_t input_len, input_cursor, input_view_offset;
     char input[8];
     char exit_message[64];
+    struct { char entered[64]; } identity_password;
 } solar_os_shell_session_t;
 typedef struct {
     solar_os_shell_io_kind_t kind;
@@ -61,7 +62,7 @@ static void shell_write_prompt(solar_os_context_t *ctx)
 { ++ctx->io->writes; ctx->io->events = ctx->io->events * 10U + 1U; }
 '''
         source += production_functions((ROOT / "src/apps/solar_os_shell.c").read_text(),
-                                        ("shell_flush_port_prompt", "shell_prompt"))
+                                        ("shell_flush_port_prompt", "shell_clear_identity_password", "shell_prompt"))
         source += r'''
 int main(void)
 {
@@ -69,7 +70,10 @@ int main(void)
     solar_os_shell_io_t io = {.kind = SOLAR_OS_SHELL_IO_KIND_PORT};
     solar_os_context_t ctx = {.session = &session, .io = &io};
 
+    strcpy(session.identity_password.entered, "secret");
     shell_prompt(&ctx);
+    for (size_t i = 0; i < sizeof(session.identity_password.entered); ++i)
+        assert(!session.identity_password.entered[i]);
     assert(io.writes == 1 && io.flushes == 1 && io.events == 12);
 
     /* A prompt after a command has the same flush boundary. */

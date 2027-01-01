@@ -312,7 +312,7 @@ class NativeKeymapParityTest(unittest.TestCase):
         sources = [host / "keymap_profiles_dump.c", host / "keymap_memory_stub.c"]
         sources += [ROOT / "src/services" / (name + ".c") for name in (
             "solar_os_input_keymap_mapper", "solar_os_input_keymap_json", "solar_os_matrix_keyboard",
-            "solar_os_inputronic_keyboard_profile", "solar_os_lilygo_pager_keyboard")]
+            "solar_os_inputronic_keyboard_profile", "solar_os_lilygo_pager_keyboard", "solar_os_tdeck_max_keyboard")]
         command = [os.environ.get("CC", "cc"), "-std=c11", "-Wall", "-Wextra", "-Werror",
                    "-ffunction-sections", "-fdata-sections", "-include", str(host / "compat.h")]
         for include in (directory, host / "inputronic_stubs", host / "expansion_stubs", host,

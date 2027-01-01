@@ -49,7 +49,7 @@ class LinkStreamTest(unittest.TestCase):
                 'static inline esp_err_t esp_efuse_mac_get_default(uint8_t *mac) '
                 '{ (void)mac; return ESP_FAIL; }\n')
             flags = ['cc', *host_sanitizer_flags(), '-std=c11', '-D_POSIX_C_SOURCE=200809L',
-                     '-DESP_ERR_INVALID_VERSION=0x10a', '-DSOLAR_OS_PACKAGE_SERVICE_LINK=1', '-DSOLAR_OS_PACKAGE_SERVICE_MESHCORE=1', '-Wall', '-Wextra', '-Werror',
+                     '-DESP_ERR_INVALID_VERSION=0x10a', '-DSOLAR_OS_PACKAGE_SERVICE_LINK=1', '-Wall', '-Wextra', '-Werror',
                      '-fsanitize=address,undefined', '-fno-omit-frame-pointer', *host_sanitizer_flags(),
                      '-include', str(ROOT / 'tests/host/compat.h'),
                      '-I' + directory, '-I' + str(ROOT / 'tests/host'), '-I' + str(ROOT / 'include'),
