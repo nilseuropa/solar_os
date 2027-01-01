@@ -59,6 +59,7 @@ connections. `messages add gateway NAME URL [TOKEN]` creates a Gateway connectio
 `messages add link NAME TRANSPORT` creates a Link projection. Enable it with
 `messages connect NAME`, and run the corresponding transport job. Chat accepts
 the same arguments after `/add`, and changes settings with `/configure NAME ...`.
+The optional [Meshtastic](meshtastic.md) provider uses a locally attached LoRa radio.
 MeshCore settings are `messages add meshcore NAME radio RADIO PROFILE` or
 `messages add meshcore NAME ble ADDRESS TYPE [PIN]`; see [MeshCore](meshcore.md).
 
@@ -67,6 +68,7 @@ MeshCore settings are `messages add meshcore NAME radio RADIO PROFILE` or
 | `gateway` | `URL [TOKEN]` | `gateway-sync` |
 | `irc` | `HOST PORT NICK` | `irc-sync` |
 | `meshcore` | `radio RADIO PROFILE` or `ble ADDRESS TYPE [PIN]` | `meshcore` or `meshcore-ble` |
+| `meshtastic` | `RADIO PROFILE [CHANNEL] [PSK]` | `meshtastic` |
 | `link` | `TRANSPORT` | Its `radio-link` or `espnow-link` transport with `chat=on` |
 | `lxmf` | `[DISPLAY_NAME]` | `reticulum` |
 | `sc2` | `DOMAIN [ADMIT] [key=B64]`, or `chats://HOST:PORT[#pin=sha256/B64] [ADMIT] [key=B64]` or `chat://HOST:PORT [ADMIT] [key=B64]` | `sc2-sync` |

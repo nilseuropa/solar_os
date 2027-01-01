@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "solar_os_module_packages.h"
+#include "solar_os_components.h"
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
 #include "solar_os_storage.h"
@@ -337,6 +338,13 @@ bool solar_os_shell_try_native_module(solar_os_context_t *ctx,
         *matched = false;
     }
     if (ctx == NULL || argc < 1 || argv == NULL || argv[0] == NULL) {
+        return true;
+    }
+    const solar_os_component_t *component = solar_os_component_find(SOLAR_OS_MODULE_TYPE_APP, argv[0]);
+    if (component && component->lifecycle_abi == 1) {
+        if (matched != NULL) *matched = true;
+        (void)native_shell_run(solar_os_shell_command_io(ctx), argv[0], NULL,
+            argc, argv, NULL, ctx, component->entry);
         return true;
     }
     const bool found = solar_os_module_package_path(SOLAR_OS_MODULE_TYPE_APP,

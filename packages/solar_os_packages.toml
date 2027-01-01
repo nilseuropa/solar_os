@@ -500,6 +500,11 @@ label = "MeshCore radio module support"
 category = "Radio"
 members = ["service_meshcore"]
 
+[groups.meshtastic]
+label = "Meshtastic messaging (compiled provider)"
+category = "Messaging"
+members = ["chat_transport_meshtastic"]
+
 [groups.meshcore_ble]
 label = "MeshCore BLE module support"
 category = "Radio"
@@ -1692,6 +1697,12 @@ sources = [
 ]
 requires = ["heap"]
 capabilities = ["psram"]
+
+[packages.chat_transport_meshtastic]
+label = "chat.transport.meshtastic"
+depends = ["service_system_api", "service_messaging", "service_credentials", "service_radio", "service_crypto"]
+capabilities = ["psram"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.chat_transport_gateway]
 label = "chat.transport.gateway"

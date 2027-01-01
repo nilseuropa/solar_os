@@ -345,7 +345,7 @@ static size_t native_reclaim_unused_libraries(void)
     portENTER_CRITICAL(&native_resident_lock);
     for (native_resident_slot_t *slot = native_resident_slots; slot; slot = slot->next) {
         if (slot->type == SOLAR_OS_MODULE_TYPE_LIBRARY && slot->active &&
-            !slot->deactivating && slot->callback_refs == 0U &&
+            !slot->deactivating && slot->callback_refs == 0U && slot->registration_refs == 0U &&
             count < SOLAR_OS_NATIVE_RESIDENT_MAX) {
             memcpy(ids[count++], slot->id, sizeof(ids[0]));
         }

@@ -6,6 +6,7 @@ optional builtin table only maps that component to a firmware package/entry.
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import os
 import tomllib
 
 from solaros_tinycc import tinycc_manifests
@@ -31,6 +32,9 @@ def load_builtin_components(root: Path, packages) -> tuple[BuiltinComponent, ...
     paths = sorted((root / "modules").rglob("module.toml"))
     if "app_cc" in packages and (root / "scripts/platformio_cc.py").is_file():
         paths.extend(tinycc_manifests(root))
+    if "chat_transport_meshtastic" in packages:
+        external = Path(os.environ.get("SOLAROS_MESHTASTIC_DIR", root.parent / "solaros-meshtastic"))
+        paths.extend(sorted((external / "packages").glob("*/module.toml")))
     for path in paths:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         if "builtin" not in data:

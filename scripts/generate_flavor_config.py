@@ -711,6 +711,8 @@ def main() -> int:
             )
         if packages_enabled.get("app_cc") and not {"cc", "tinycc"} <= {component.id for component in catalog.components}:
             raise ValueError("the cc group requires the solaros-tinycc checkout; set SOLAROS_TINYCC_DIR")
+        if packages_enabled.get("chat_transport_meshtastic") and not {"meshtastic", "meshtastic-worker", "messaging-meshtastic"} <= {component.id for component in catalog.components}:
+            raise ValueError("the meshtastic group requires the solaros-meshtastic checkout; set SOLAROS_MESHTASTIC_DIR")
         write_if_changed(args.header,
                          generate_header(name,
                                          description,
