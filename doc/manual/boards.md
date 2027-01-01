@@ -1450,8 +1450,10 @@ the SD card. If the factory RTC date is invalid, set `date YYYY-MM-DD` before
 ## LilyGO T-Deck Max
 
 Build with `pio run -e t_deck_max`. The 240×320 portrait e-paper display
-supports touch and a PWM frontlight. Use `setterm brightness` for the
-frontlight and `setterm backlight` for the keyboard lighting.
+supports touch and a PWM frontlight. Use `setterm brightness 20` to set the
+frontlight to 20% and `setterm backlight 0` to turn off the keyboard light.
+Each accepts 0 to 100 and saves its own level. Use `setterm backlight follow`
+to make the keyboard track the frontlight.
 
 Use Alt+H/J/K/L for arrows, Alt+C for escape, Alt+Q to close an app, Alt+S
 to save in editors, and Alt+Mic to cycle sessions. See

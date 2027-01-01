@@ -23,7 +23,7 @@
 
 typedef struct {
     const char *spi_bus;
-    int cs_pin, dc_pin, reset_pin, busy_pin, power_pin;
+    int cs_pin, dc_pin, reset_pin, busy_pin, power_pin, frontlight_pin;
     int spi_clock_hz;
     const u8g2_cb_t *rotation;
     unsigned panel;
@@ -47,7 +47,8 @@ struct epd_uc8253 {
     unsigned partial_count;
     solar_os_epd_t epd;
     epd_relax_t relax;
-    int dc_pin, reset_pin, busy_pin, power_pin;
+    int dc_pin, reset_pin, busy_pin, power_pin, frontlight_pin;
+    uint8_t brightness;
     bool controller_ready, shadow_valid, powered, pins_configured;
     bool suspended, power_state_present;
     char mode_description[512];
@@ -57,7 +58,8 @@ esp_err_t epd_uc8253_init(epd_uc8253_t *display, const epd_uc8253_config_t *conf
 esp_err_t epd_uc8253_refresh(epd_uc8253_t *display);
 /* Complete a native full refresh of the live buffer before returning. */
 esp_err_t epd_uc8253_present_power_state(epd_uc8253_t *display);
-esp_err_t epd_uc8253_resume(epd_uc8253_t *display);
+esp_err_t epd_uc8253_set_power_save(epd_uc8253_t *display, bool enabled);
+esp_err_t epd_uc8253_set_brightness(epd_uc8253_t *display, uint8_t percent);
 void epd_uc8253_deinit(epd_uc8253_t *display);
 esp_err_t epd_uc8253_relax(epd_uc8253_t *display, solar_os_display_relax_phase_t phase);
 /* Compose a full frame. MONO1 rows are byte-padded, LSB-first, with set bits

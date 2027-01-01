@@ -22,6 +22,7 @@ typedef struct {
     int reset_pin;
     int busy_pin;
     int power_pin;
+    int frontlight_pin;
     int spi_clock_khz;
     int rotation;
     unsigned panel_variant;
@@ -104,6 +105,7 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
         .reset_pin = -1,
         .busy_pin = -1,
         .power_pin = -1,
+        .frontlight_pin = -1,
         .spi_clock_khz = SOLAR_OS_UC8253_DEFAULT_SPI_CLOCK_KHZ,
         .rotation = -1,
         .panel_variant = 0,
@@ -125,6 +127,11 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             if (err != ESP_OK) return err;
             break;
         }
+        case SOLAR_OS_EXPANSION_BINDING_PWM:
+            if (!role_is(binding, "frontlight") || config->frontlight_pin >= 0 ||
+                binding->value < 0) return ESP_ERR_INVALID_ARG;
+            config->frontlight_pin = binding->value;
+            break;
         case SOLAR_OS_EXPANSION_BINDING_PARAMETER:
             if (role_is(binding, "clock")) {
                 config->spi_clock_khz = binding->value;
@@ -161,14 +168,40 @@ static esp_err_t display_runtime_ready(solar_os_board_display_t *display)
     return display != NULL && display->driver != NULL ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
 
+static esp_err_t display_set_power_save(solar_os_board_display_t *display, bool enabled)
+{
+    return display ? epd_uc8253_set_power_save(display->driver, enabled) : ESP_ERR_INVALID_STATE;
+}
+
 static esp_err_t display_resume(solar_os_board_display_t *display)
 {
-    const esp_err_t ret = display != NULL && display->driver != NULL ?
-        epd_uc8253_resume(display->driver) : ESP_ERR_INVALID_STATE;
+    const esp_err_t ret = display_set_power_save(display, false);
     if (display != NULL) {
         display->ready = ret == ESP_OK;
     }
     return ret;
+}
+
+static bool brightness_supported(const solar_os_board_display_t *display)
+{
+    const epd_uc8253_t *d = display ? display->driver : NULL;
+    return d && d->lock && d->frontlight_pin >= 0;
+}
+
+static esp_err_t get_brightness(const solar_os_board_display_t *display, uint8_t *percent)
+{
+    if (!percent) return ESP_ERR_INVALID_ARG;
+    if (!brightness_supported(display)) return ESP_ERR_NOT_SUPPORTED;
+    const epd_uc8253_t *d = display->driver;
+    xSemaphoreTake(d->lock, portMAX_DELAY);
+    *percent = d->brightness;
+    xSemaphoreGive(d->lock);
+    return ESP_OK;
+}
+
+static esp_err_t set_brightness(solar_os_board_display_t *display, uint8_t percent)
+{
+    return display ? epd_uc8253_set_brightness(display->driver, percent) : ESP_ERR_INVALID_STATE;
 }
 
 static void display_deinit(solar_os_board_display_t *display)
@@ -244,6 +277,10 @@ static const solar_os_board_display_ops_t display_ops = {
     .runtime_ready = display_runtime_ready,
     .resume = display_resume,
     .deinit = display_deinit,
+    .set_power_save = display_set_power_save,
+    .brightness_supported = brightness_supported,
+    .get_brightness = get_brightness,
+    .set_brightness = set_brightness,
     .controller_mode = display_controller_mode,
     .controller_mode_values = display_controller_mode_values,
     .set_controller_mode = display_set_controller_mode,
@@ -310,6 +347,8 @@ static esp_err_t attach_locked(const char *name,
     ESP_RETURN_ON_ERROR(parse_bindings(bindings, binding_count, &binding_config),
                         TAG,
                         "invalid bindings");
+    const bool primary = solar_os_display_target_is_board_primary(name);
+    if (!primary && binding_config.frontlight_pin >= 0) return ESP_ERR_NOT_SUPPORTED;
 
     const int slot = alloc_device_slot();
     if (slot < 0) {
@@ -326,6 +365,7 @@ static esp_err_t attach_locked(const char *name,
         .reset_pin = binding_config.reset_pin,
         .busy_pin = binding_config.busy_pin,
         .power_pin = binding_config.power_pin,
+        .frontlight_pin = binding_config.frontlight_pin,
         .spi_clock_hz = binding_config.spi_clock_khz * 1000,
         .rotation = rotation_callback(binding_config.rotation),
         .panel = binding_config.panel_variant,
@@ -337,7 +377,7 @@ static esp_err_t attach_locked(const char *name,
     }
 
     device->active = true;
-    device->primary = solar_os_display_target_is_board_primary(name);
+    device->primary = primary;
     u8g2_t *const u8g2 = epd_uc8253_get_u8g2(&device->driver);
     device->display = (solar_os_board_display_t) {
         .ops = &display_ops,
