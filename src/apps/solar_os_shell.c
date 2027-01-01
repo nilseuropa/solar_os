@@ -298,6 +298,10 @@ struct solar_os_shell_session {
     bool previous_key_was_tab;
     bool builtin_suppressed_prompt;
     bool interactive_command;
+    bool submitted_command;
+#if SOLAR_OS_PACKAGE_SERVICE_RADIO
+    solar_os_shell_antenna_prompt_t antenna_prompt;
+#endif
     shell_identity_password_t identity_password;
     bool prompt_on_resume;
     bool clear_on_resume;
@@ -1300,6 +1304,7 @@ static const char * const radio_subcommands[] = {
 #endif
     "status",
     "list",
+    "antenna",
     "config",
     "profile",
     "state",
@@ -1410,6 +1415,7 @@ static const char * const radio_coding_rate_values[] = {
 static const char * const radio_rx_gain_values[] = {
     "default", "power-saving", "boosted", "auto", "g1", "g2", "g3", "g4", "g5", "g6",
 };
+static const char * const radio_antenna_values[] = {"internal", "external"};
 static const char * const radio_state_values[] = {
     "sleep",
     "standby",
@@ -2931,6 +2937,8 @@ static const char * const path_encoder_configure[] = {"encoder","configure"};
 static const char * const path_encoder_configure_key[] = {"encoder","configure",SHELL_COMPLETION_ANY};
 #endif
 static const char * const path_radio[] = {"radio"};
+static const char * const path_radio_antenna[] = {"radio", "antenna"};
+static const char * const path_radio_antenna_name[] = {"radio", "antenna", SHELL_COMPLETION_ANY};
 static const char * const path_radio_status[] = {"radio", "status"};
 #if SOLAR_OS_PACKAGE_APP_RFSCAN
 static const char * const path_radio_scan[] = {"radio", "scan"};
@@ -4266,6 +4274,8 @@ static const shell_completion_rule_t shell_completion_rules[] = {
 #endif
 #if SOLAR_OS_PACKAGE_SERVICE_RADIO
     SHELL_COMPLETION_STATIC(path_radio, radio_subcommands),
+    SHELL_COMPLETION_RADIOS(path_radio_antenna),
+    SHELL_COMPLETION_STATIC(path_radio_antenna_name, radio_antenna_values),
     SHELL_COMPLETION_RADIOS(path_radio_status),
 #if SOLAR_OS_PACKAGE_APP_RFSCAN
     SHELL_COMPLETION_RADIOS(path_radio_scan),
@@ -4506,6 +4516,18 @@ static solar_os_shell_io_t *shell_io(solar_os_context_t *ctx)
     solar_os_shell_session_t *session = shell_session(ctx);
     return solar_os_shell_io_with_fallback(ctx, &session->io, true);
 }
+
+#if SOLAR_OS_PACKAGE_SERVICE_RADIO
+solar_os_shell_antenna_prompt_t *solar_os_shell_antenna_prompt(solar_os_context_t *ctx)
+{
+    solar_os_shell_session_t *session = shell_session(ctx);
+    if (!session->interactive_command || session->submitted_command || session->script_depth ||
+        session->alias_depth || session->watch_executing || !solar_os_shell_io_terminal(shell_io(ctx))) {
+        return NULL;
+    }
+    return &session->antenna_prompt;
+}
+#endif
 
 esp_err_t solar_os_shell_start_work(solar_os_context_t *ctx,
                                     const solar_os_shell_work_ops_t *ops,
@@ -11722,6 +11744,12 @@ static bool shell_execute_line(solar_os_context_t *ctx, const char *line, bool a
 static bool shell_execute(solar_os_context_t *ctx, const char *line)
 {
     solar_os_shell_session_t *session = shell_session(ctx);
+#if SOLAR_OS_PACKAGE_SERVICE_RADIO
+    /* Only the very next line can answer this session's prompt. Expire it
+     * even when parsing fails or the user chooses another command. */
+    if (!session->antenna_prompt.next_command) session->antenna_prompt.code[0] = '\0';
+    session->antenna_prompt.next_command = false;
+#endif
     session->interactive_command = true;
     const bool should_prompt = shell_execute_line(ctx, line, true);
     session->interactive_command = false;
@@ -12036,6 +12064,10 @@ esp_err_t solar_os_shell_session_start(solar_os_context_t *ctx,
     session->work = NULL;
     shell_script_close_to(session, 0);
     session->interactive_command = false;
+    session->submitted_command = false;
+#if SOLAR_OS_PACKAGE_SERVICE_RADIO
+    session->antenna_prompt = (solar_os_shell_antenna_prompt_t){0};
+#endif
     shell_clear_identity_password(session);
     memset(session->input, 0, sizeof(session->input));
     shell_history_clear(session);
@@ -12176,6 +12208,8 @@ esp_err_t solar_os_shell_session_submit_command(solar_os_context_t *ctx,
 
     solar_os_context_set_shell_session(ctx, session);
     solar_os_context_set_shell_io(ctx, &session->io);
+    /* Forwarded commands use the same editor as keyboard events. */
+    session->submitted_command = true;
     for (const char *p = command; *p != '\0';) {
         uint32_t codepoint;
         const size_t bytes = solar_os_ui_utf8_decode(p, &codepoint);
@@ -12187,6 +12221,7 @@ esp_err_t solar_os_shell_session_submit_command(solar_os_context_t *ctx,
         p += bytes;
     }
     shell_handle_char(ctx, '\r');
+    session->submitted_command = false;
     return ESP_OK;
 }
 

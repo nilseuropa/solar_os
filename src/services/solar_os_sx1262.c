@@ -8,6 +8,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "solar_os_gpio_controller.h"
+#include "solar_os_power.h"
 #include "solar_os_radio.h"
 
 #define SOLAR_OS_SX1262_MAX 1
@@ -25,13 +26,17 @@ typedef struct {
     bool has_reset_line;
     bool has_power_line;
     bool has_ant_line;
+    bool has_ant_sel;
     bool has_rx_enable_line;
     solar_os_gpio_line_ref_t reset_line;
     solar_os_gpio_line_ref_t power_line;
     solar_os_gpio_line_ref_t ant_line;
+    solar_os_gpio_line_ref_t ant_sel;
     solar_os_gpio_line_ref_t rx_enable_line;
     uint32_t frequency_hz;
     bool regulator_ldo;
+    bool external;
+    bool antenna_valid;
     sx1262_t radio;
 } solar_os_sx1262_device_t;
 
@@ -48,10 +53,12 @@ typedef struct {
     bool has_reset_line;
     bool has_power_line;
     bool has_ant_line;
+    bool has_ant_sel;
     bool has_rx_enable_line;
     solar_os_gpio_line_ref_t reset_line;
     solar_os_gpio_line_ref_t power_line;
     solar_os_gpio_line_ref_t ant_line;
+    solar_os_gpio_line_ref_t ant_sel;
     solar_os_gpio_line_ref_t rx_enable_line;
     uint32_t frequency_hz;
     bool regulator_ldo;
@@ -64,10 +71,74 @@ static void copy_line(solar_os_gpio_line_ref_t *line, const solar_os_expansion_b
     line->line = (uint8_t)binding->value;
 }
 
+/* LORA_SEL high routes to the internal antenna. Read the pin directly
+ * because the expander caches writes. This cannot detect attachment. */
+static esp_err_t check_antenna(solar_os_sx1262_device_t *device)
+{
+    if (!device->antenna_valid) return ESP_ERR_INVALID_STATE;
+    bool high;
+    esp_err_t err = solar_os_gpio_line_read(&device->ant_sel, &high);
+    const bool expected_high = !device->external;
+    if (err == ESP_OK && high != expected_high) err = ESP_ERR_INVALID_STATE;
+    if (err != ESP_OK) device->antenna_valid = false;
+    return err;
+}
+
+static esp_err_t select_antenna(solar_os_sx1262_device_t *device, bool external)
+{
+    /* A failed write may still have changed the pin. Require a verified
+     * internal selection before enabling TX or accepting external again. */
+    if (external && !device->antenna_valid) return ESP_ERR_INVALID_STATE;
+    esp_err_t err = solar_os_gpio_line_write(&device->ant_sel, !external);
+    device->antenna_valid = err == ESP_OK;
+    if (err != ESP_OK) return err;
+    device->external = external;
+    return check_antenna(device);
+}
+
+static esp_err_t op_antenna(void *ctx, bool set, bool *external)
+{
+    sx1262_t *radio = ctx;
+    solar_os_sx1262_device_t *device = radio->antenna_ctx;
+    if (!device || !device->has_ant_sel) return ESP_ERR_NOT_SUPPORTED;
+
+    /* A long receive must not stall system sleep or the display shell. */
+    if (xSemaphoreTake(radio->mutex, 0) != pdTRUE) return ESP_ERR_TIMEOUT;
+    esp_err_t err;
+    if (!set) {
+        err = check_antenna(device);
+        if (err == ESP_OK) *external = device->external;
+    } else if (radio->state == SOLAR_OS_RADIO_STATE_SLEEP && !*external) {
+        err = select_antenna(device, false);
+    } else {
+        solar_os_power_status_t power;
+        solar_os_power_get_status(&power);
+        err = ESP_ERR_INVALID_STATE;
+        if (radio->state == SOLAR_OS_RADIO_STATE_STANDBY &&
+            (!*external || (!power.explicit_sleep_active && !power.suspend_active))) {
+            /* Confirm STBY_RC or STBY_XOSC even after a failed TX abort. */
+            uint8_t status;
+            err = sx1262_probe(radio, &status);
+            if (err == ESP_OK) {
+                const uint8_t mode = (status >> 4) & 7U;
+                err = mode == 2 || mode == 3 ?
+                    select_antenna(device, *external) : ESP_ERR_INVALID_STATE;
+            }
+        }
+    }
+    xSemaphoreGive(radio->mutex);
+    return err;
+}
+
 static esp_err_t set_antenna_tx(void *ctx, bool tx)
 {
     solar_os_sx1262_device_t *device = ctx;
-    return solar_os_gpio_line_write(&device->ant_line, tx);
+    /* Packet sends and explicit TX both pass here under the radio mutex. */
+    if (tx && device->has_ant_sel) {
+        esp_err_t err = check_antenna(device);
+        if (err != ESP_OK) return err;
+    }
+    return device->has_ant_line ? solar_os_gpio_line_write(&device->ant_line, tx) : ESP_OK;
 }
 
 static esp_err_t set_rx_enable(void *ctx, bool enabled)
@@ -195,6 +266,10 @@ static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
             } else if (binding_role_is(binding, "ant") && !config->has_ant_line) {
                 copy_line(&config->ant_line, binding);
                 config->has_ant_line = true;
+            } else if (binding_role_is(binding, "ant_sel") && !config->has_ant_sel) {
+                copy_line(&config->ant_sel, binding);
+                if (solar_os_gpio_line_is_native(&config->ant_sel)) return ESP_ERR_INVALID_ARG;
+                config->has_ant_sel = true;
             } else if (binding_role_is(binding, "rxen") && !config->has_rx_enable_line) {
                 copy_line(&config->rx_enable_line, binding);
                 config->has_rx_enable_line = true;
@@ -285,6 +360,7 @@ static esp_err_t op_tune_rx(void *ctx, uint32_t hz, uint32_t *settle_ms)
 }
 
 static const solar_os_radio_ops_t radio_ops = {
+    .antenna = op_antenna,
     .tune_rx = op_tune_rx,
     .read_rssi = op_read_rssi,
     .configure = op_configure,
@@ -329,6 +405,15 @@ esp_err_t solar_os_sx1262_attach(const char *name,
     strlcpy(device->name, name, sizeof(device->name));
     strlcpy(device->spi_bus, binding.spi_bus, sizeof(device->spi_bus));
 
+    if (binding.has_ant_sel) {
+        device->has_ant_sel = true;
+        device->ant_sel = binding.ant_sel;
+        esp_err_t line_ret = select_antenna(device, false);
+        if (line_ret != ESP_OK) {
+            clear_device(device);
+            return line_ret;
+        }
+    }
     if (binding.has_rx_enable_line) {
         esp_err_t line_ret = set_rx_enable(device, false);
         if (line_ret == ESP_OK && !solar_os_gpio_line_is_native(&device->rx_enable_line)) {
@@ -379,15 +464,12 @@ esp_err_t solar_os_sx1262_attach(const char *name,
             clear_device(device);
             return line_ret;
         }
-        device->radio.set_antenna_tx = set_antenna_tx;
-        device->radio.antenna_ctx = device;
     }
 
     esp_err_t ret = sx1262_init(&device->radio, binding.spi_bus, binding.cs_pin,
                                 binding.busy_pin, device->reset_pin, binding.irq_pin,
                                 SX1262_DEFAULT_SPEED_HZ);
-    if (ret == ESP_OK && device->has_ant_line) {
-        /* sx1262_init may memset the radio; restore the antenna hook. */
+    if (ret == ESP_OK && (device->has_ant_line || device->has_ant_sel)) {
         device->radio.set_antenna_tx = set_antenna_tx;
         device->radio.antenna_ctx = device;
     }
@@ -463,7 +545,10 @@ esp_err_t solar_os_sx1262_detach(const char *name)
     }
 
     ESP_RETURN_ON_ERROR(solar_os_radio_unregister(name), TAG, "radio is in use");
-    (void)sx1262_set_state(&device->radio, SOLAR_OS_RADIO_STATE_SLEEP);
+    if (sx1262_set_state(&device->radio, SOLAR_OS_RADIO_STATE_SLEEP) == ESP_OK &&
+        device->has_ant_sel) {
+        (void)select_antenna(device, false);
+    }
     if (device->has_rx_enable_line) (void)set_rx_enable(device, false);
     clear_device(device);
     return ESP_OK;

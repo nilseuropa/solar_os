@@ -25,6 +25,16 @@ class ManualReleaseLimitTest(unittest.TestCase):
                     with self.subTest(path=path.name, line=number):
                         self.assertNotRegex(code, r"(?<!\\)\|")
 
+    def test_radio_command_includes_antenna_safety_in_device_help(self):
+        pages = generate_manual.load_pages(
+            REPOSITORY / "doc/manual", REPOSITORY / "packages/solar_os_packages.toml")
+        radio = next(page for page in pages if page["id"] == "command.radio")
+        self.assertEqual(radio["packages_any"], ["service_radio"])
+        for field in ("body", "contract"):
+            for text in ("radio antenna <name> internal", "radio antenna <name> external [code]",
+                         "cannot detect", "before disconnecting", "same shell", "30 seconds"):
+                self.assertIn(text, radio[field])
+
     def test_agent_command_keeps_alternatives_and_description(self):
         pages = generate_manual.load_pages(
             REPOSITORY / "doc/manual",

@@ -3465,7 +3465,19 @@ review = "9f087942d1f049bf55fa5aa7e3e93b68a475f5c225d06843067bf6ee2febb801"
 
 [internal.solar_os_radio_init]
 reason = "Boot initializes the registry shared by the Core radio service and its hardware providers."
-review = "2885ad175f9cb8697719ade1211957d2d30694c32f465cd74f105bdf50faf86e"
+review = "56921a4223361519b640e130b70dcffa406dc76427f389c69660599c7cc331b0"
+
+[internal.solar_os_radio_get_antenna]
+reason = "The shell reports the board RF switch position. It cannot verify antenna attachment."
+review = "cfacc45eddc0368f13d04fc1a9fe5d6de04d574054d586f1f5c91c6f9058c83c"
+
+[internal.solar_os_radio_set_antenna]
+reason = "Core reserves external routing for a locally confirmed operator request on an idle, unclaimed radio."
+review = "d39e66f7b9ce9e2cd9889edec19c6dd28e4d5e6925e58fd27827c77f261cc2ee"
+
+[internal.solar_os_radio_prepare_sleep]
+reason = "The power coordinator restores internal routing before system sleep without overriding a radio owner."
+review = "2a4d0c2fe77fa518ed35df569c76ee46a40636a346748223a82a60fc13ee7e46"
 
 [internal.solar_os_resources_init]
 reason = "Boot and expansion make the shared hardware claim registry ready. Public claim operations ensure the registry on demand."
@@ -4449,7 +4461,7 @@ review = "6940e0bb5767517f8f20cb836a2e7161219e130250f9d3f9886d81b392a1cb02"
 
 [internal.solar_os_radio_scan_poll]
 reason = "The Core sampling worker performs each tune, settling wait, and sample using the receiver clock. The public scanner schedules the same work and copies readings independently of UI cadence."
-review = "45c58101f58818133bdd720c4298275bc387536ff007dfa80763db4a5de12576"
+review = "976dbfc9a758e8e866538944b7dc8d69eb4b12df555c3de8edff763cf2bb7b95"
 
 [internal.solar_os_wifi_repeater_on_ap_started]
 reason = "The Wi-Fi driver binds the repeater when the SDK reports AP startup. Users start the shared repeater through wifi.repeater_start."

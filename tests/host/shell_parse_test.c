@@ -143,6 +143,8 @@ static void test_job_secret_history(void)
     check_history("job start meshcore-ble 01:02:03:04:05:06 public 123456", NULL);
     check_history("session send 2 job start meshcore-ble 01:02:03:04:05:06 public 123456", NULL);
     check_history("email configure smtp smtps://smtp.test user app-pass", NULL);
+    check_history("radio antenna radio0 external", "radio antenna radio0 external");
+    check_history("radio antenna radio0 external 1234", NULL);
 
     /* A redacted line that does not fit, or cannot be written back, is dropped. */
     assert(!history("job start telnetd 2323 --password x", 38));

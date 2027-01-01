@@ -224,7 +224,7 @@ bindings = { uart = "gnss-uart", power = "gpiox0:2" }
 [[devices]]
 driver = "sx1262"
 name = "radio0"
-bindings = { spi = "spi0", cs = 3, busy = 6, reset = 4, irq = 5 }
+bindings = { spi = "spi0", cs = 3, busy = 6, reset = 4, irq = 5, ant_sel = "gpiox0:4" }
 
 [[devices]]
 driver = "a7682e"

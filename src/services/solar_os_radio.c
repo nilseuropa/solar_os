@@ -595,6 +595,45 @@ esp_err_t solar_os_radio_handle_get_status(const solar_os_radio_handle_t *handle
     return radio_get_status(NULL, handle, status);
 }
 
+static esp_err_t radio_antenna(const char *name, bool set, bool *external)
+{
+    if (!external) return ESP_ERR_INVALID_ARG;
+    radio_operation_t operation;
+    const esp_err_t error = radio_operation_begin(name, NULL, set, &operation);
+    if (error != ESP_OK) return error;
+
+    const radio_device_t *device = operation.device;
+    const esp_err_t result = device->ops && device->ops->antenna ?
+        device->ops->antenna(device->ctx, set, external) : ESP_ERR_NOT_SUPPORTED;
+    radio_operation_end(&operation);
+    return result;
+}
+
+esp_err_t solar_os_radio_get_antenna(const char *name, bool *external)
+{
+    return radio_antenna(name, false, external);
+}
+
+esp_err_t solar_os_radio_set_antenna(const char *name, bool external)
+{
+    return radio_antenna(name, true, &external);
+}
+
+esp_err_t solar_os_radio_prepare_sleep(void)
+{
+    for (size_t i = 0; i < solar_os_radio_count(); i++) {
+        solar_os_radio_info_t info;
+        if (!solar_os_radio_get(i, &info)) continue;
+        bool external;
+        esp_err_t err = solar_os_radio_get_antenna(info.name, &external);
+        if (err == ESP_ERR_NOT_SUPPORTED || (err == ESP_OK && !external)) continue;
+        /* Never reroute a live owner's radio, even on the way to sleep. */
+        err = solar_os_radio_set_antenna(info.name, false);
+        if (err != ESP_OK) return err;
+    }
+    return ESP_OK;
+}
+
 esp_err_t solar_os_radio_read_rssi(const char *name, int16_t *dbm)
 {
     if (!dbm) return ESP_ERR_INVALID_ARG;
