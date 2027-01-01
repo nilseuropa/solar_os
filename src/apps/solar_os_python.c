@@ -9492,13 +9492,16 @@ static void python_apply_gfx_event(solar_os_context_t *ctx, const python_event_t
     if (python_emotion_drawing() || python_jet_drawing()) return;
     switch (event->type) {
     case PYTHON_EVENT_GFX_BEGIN:
+        solar_os_port_shell_hold_display(ctx, python_app.claimed_gfx == NULL);
         solar_os_context_set_graphics_active(ctx, true);
         return;
     case PYTHON_EVENT_GFX_END:
         solar_os_context_set_graphics_active(ctx, false);
         python_gfx_release_target_name(event->data_len > 0 ? event->data : NULL);
+        solar_os_port_shell_hold_display(ctx, false);
+        /* A port context borrows this terminal; only its display task may paint. */
         if (python_current_terminal() != NULL) {
-            solar_os_terminal_draw(python_current_terminal());
+            solar_os_terminal_invalidate_render(python_current_terminal());
         }
         return;
     default:
@@ -9685,6 +9688,7 @@ static void python_drain_events(solar_os_context_t *ctx)
             }
             python_gfx_release_target();
             solar_os_context_set_graphics_active(ctx, false);
+            solar_os_port_shell_hold_display(ctx, false);
             if (ctx->requested_app != NULL) {
                 break;
             }

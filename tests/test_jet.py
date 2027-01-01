@@ -49,7 +49,8 @@ class JetFramebufferTest(unittest.TestCase):
                 "solar_os_display_is_epaper", "solar_os_display_claim",
                 "solar_os_display_set_claim_policy", "solar_os_display_set_orientation_locked",
                 "display_profile_orientation_allowed",
-                "solar_os_display_set_terminal_blocked", "solar_os_display_terminal_draw_state",
+                "solar_os_display_set_terminal_blocked", "solar_os_display_hold_terminal",
+                "solar_os_display_terminal_draw_state",
                 "solar_os_display_release")))
             source = (ROOT / "src/services/solar_os_terminal.c").read_text()
             (tmp / "terminal_draw_policy.inc").write_text(production_functions(source, (

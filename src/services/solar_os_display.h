@@ -185,6 +185,9 @@ esp_err_t solar_os_display_set_claim_policy(const char *name, const char *owner,
                                            uint32_t mask, uint32_t values);
 esp_err_t solar_os_display_set_terminal_blocked(const char *name, const char *owner, bool blocked);
 esp_err_t solar_os_display_set_orientation_locked(const char *name, const char *owner, bool locked);
+/* Pause terminal painting on a display while something that did not claim it
+ * draws there. Holds are counted; releasing the last one repaints terminals. */
+bool solar_os_display_hold_terminal(const u8g2_t *u8g2, bool hold);
 bool solar_os_display_terminal_draw_state(const u8g2_t *u8g2, uint32_t *epoch);
 bool solar_os_display_brightness_supported(void);
 esp_err_t solar_os_display_get_brightness(uint8_t *percent);

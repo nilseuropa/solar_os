@@ -13,6 +13,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "solar_os_app_registry.h"
+#include "solar_os_display.h"
+#include "solar_os_gfx_internal.h"
 #include "solar_os_log.h"
 #include "solar_os_native_client_ui_utf8.h"
 #include "solar_os_port.h"
@@ -100,6 +102,7 @@ typedef struct {
     bool configured_size;
     uint16_t configured_cols;
     uint16_t configured_rows;
+    bool display_held;
     bool dimensions_pending;
     uint16_t pending_cols;
     uint16_t pending_rows;
@@ -573,6 +576,25 @@ static void port_app_release(port_app_session_t *session)
     solar_os_app_registry_release(session->app, owner);
 }
 
+static void port_shell_hold_display(port_shell_state_t *state, bool hold)
+{
+    const solar_os_gfx_t *gfx = solar_os_context_gfx(&state->ctx);
+    if (gfx == NULL || state->display_held == hold) {
+        return;
+    }
+    const bool changed = solar_os_display_hold_terminal(gfx->u8g2, hold);
+    state->display_held = hold && changed;
+}
+
+/* An app closed while it was drawing has not handed the display back. */
+static void port_app_end_graphics(port_shell_state_t *state)
+{
+    if (solar_os_context_graphics_active(&state->ctx)) {
+        solar_os_context_set_graphics_active(&state->ctx, false);
+    }
+    port_shell_hold_display(state, false);
+}
+
 static void port_shell_reset_terminal_state(port_shell_state_t *state)
 {
     solar_os_shell_io_t *io =
@@ -818,6 +840,9 @@ static esp_err_t port_app_close(port_shell_state_t *state,
             port_app_by_id(state, session->return_session_id) : NULL;
     const solar_os_app_t *app = session->app;
     solar_os_app_stop(app, &state->ctx);
+    if (was_active) {
+        port_app_end_graphics(state);
+    }
     int exit_code = 0;
     const bool has_exit_result =
         solar_os_context_take_exit_result(&state->ctx, &exit_code);
@@ -1186,6 +1211,7 @@ static void port_shell_cleanup(port_shell_state_t *state)
             memset(app_session, 0, sizeof(*app_session));
             portEXIT_CRITICAL(&port_shells_lock);
         }
+        port_app_end_graphics(state);
 
         solar_os_shell_io_t *io = solar_os_shell_session_io(state->session);
         if (io != NULL && solar_os_shell_io_kind(io) != SOLAR_OS_SHELL_IO_KIND_NONE) {
@@ -1589,6 +1615,16 @@ bool solar_os_port_shell_context_owns_session(const solar_os_context_t *ctx,
     const bool matches = owner != NULL && owner == caller;
     portEXIT_CRITICAL(&port_shells_lock);
     return matches;
+}
+
+void solar_os_port_shell_hold_display(const solar_os_context_t *ctx, bool hold)
+{
+    portENTER_CRITICAL(&port_shells_lock);
+    port_shell_state_t *state = port_shell_for_context_locked(ctx);
+    portEXIT_CRITICAL(&port_shells_lock);
+    if (state != NULL) {
+        port_shell_hold_display(state, hold);
+    }
 }
 
 bool solar_os_port_shell_is_app_session_id(uint8_t session_id)
