@@ -99,7 +99,7 @@ int main(void) {
             subprocess.run([
                 "cc", *host_sanitizer_flags(), "-x", "c", "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(ROOT / "tests/host"), "-I", str(ROOT / "src/services"),
-                "-I", str(ROOT / "src/shell"), "-",
+                "-I", str(ROOT / "include"), "-I", str(ROOT / "src/shell"), "-",
                 str(ROOT / "src/shell/solar_os_shell_completion.c"), "-o", str(binary),
             ], input=harness, text=True, check=True)
             subprocess.run([str(binary)], check=True)

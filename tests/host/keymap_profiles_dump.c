@@ -6,12 +6,16 @@
 #include "solar_os_inputronic_keyboard_profile.h"
 #include "solar_os_lilygo_pager_keyboard.h"
 
+/* The firmware driver header does not export this factory. */
+void solar_os_tdeck_max_keyboard_map(solar_os_matrix_keyboard_map_t *map);
+
 int main(int argc, char **argv)
 {
     if (argc < 2) return 2;
     solar_os_matrix_keyboard_map_t map;
     if (strcmp(argv[1], "inputronic-keyboard") == 0) solar_os_inputronic_keyboard_map(&map);
     else if (strcmp(argv[1], "lilygo-pager-keyboard") == 0) solar_os_lilygo_pager_keyboard_map(&map);
+    else if (strcmp(argv[1], "t-deck-max-keyboard") == 0) solar_os_tdeck_max_keyboard_map(&map);
     else if (strcmp(argv[1], "tca8418") == 0) {
         if (solar_os_matrix_keyboard_default_map(&map, 8, 10) != ESP_OK) return 2;
     } else return 2;

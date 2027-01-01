@@ -19,7 +19,6 @@
 #define tskNO_AFFINITY 0
 #define SOLAR_OS_TASK_ROLE_BACKGROUND 1
 #define SOLAR_OS_TASK_STOP_WAIT_MS 1000
-#define SOLAR_OS_MEMORY_TRANSIENT 1
 typedef void *TaskHandle_t;
 static unsigned allocations, spi_devices, sources, task_count, writes, reads, removed;
 static bool present = true, miso = true, irq_high, fail_task, fail_source, fail_default, fail_spi, fail_irq, fail_idle, fail_join, fail_write, fail_remove;
@@ -29,9 +28,9 @@ static solar_os_input_pointer_event_t event;
 static solar_os_input_pointer_calibration_t defaults;
 static spi_device_interface_config_t spi_config;
 static solar_os_xpt2046_sample_t raw = {.valid = true, .touched = true, .x = 1000, .y = 2000};
-static void *solar_os_memory_calloc(size_t count, size_t size, int cls, const char *tag)
+void *solar_os_memory_calloc(size_t count, size_t size, solar_os_memory_class_t cls, const char *tag)
 { (void)cls; (void)tag; void *p = calloc(count,size); if(p) ++allocations; return p; }
-static void solar_os_memory_free(void *p) { assert(p && allocations); --allocations; free(p); }
+void solar_os_memory_free(void *p) { assert(p && allocations); --allocations; free(p); }
 bool solar_os_bus_find(const char *name, solar_os_bus_protocol_t protocol, solar_os_bus_info_t *info)
 { assert(protocol == SOLAR_OS_BUS_PROTOCOL_SPI); if(strcmp(name,"spi0"))return false; memset(info,0,sizeof(*info));info->config.spi.miso_pin=miso?13:-1;return true; }
 bool solar_os_display_find_target(const char *name, solar_os_display_target_t *target)

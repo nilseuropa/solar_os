@@ -123,7 +123,7 @@ int main(void) {
                 result = subprocess.run([
                     "cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-misleading-indentation",
                     f"-DSOLAR_OS_PACKAGE_JOB_SC2_SYNC={job}", f"-DSOLAR_OS_PACKAGE_SERVICE_SC2_PROVIDER={provider}",
-                    "-I" + str(ROOT / "src/shell"), str(path / "test.c"),
+                    "-I" + str(ROOT / "include"), "-I" + str(ROOT / "src/shell"), str(path / "test.c"),
                     str(ROOT / "src/shell/solar_os_shell_completion.c"), "-o", str(path / "test"),
                 ], capture_output=True, text=True)
                 self.assertEqual(result.returncode, 0, result.stderr)

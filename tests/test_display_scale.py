@@ -15,6 +15,7 @@ class DisplayScaleTest(unittest.TestCase):
 #include <stdlib.h>
 #include <string.h>
 #include "solar_os_terminal_internal.h"
+void solar_os_terminal_mark_dirty(solar_os_terminal_t *t) { t->dirty = true; }
 static size_t requested_rows, requested_cols, pushed;
 static unsigned saved;
 static bool terminal_orientation_is_valid(uint16_t value) {return value%90==0 && value<=270;}
@@ -35,7 +36,7 @@ void solar_os_terminal_clear_line_from(solar_os_terminal_t *t, size_t row, size_
 }
 '''
         source += production_functions((ROOT / "src/services/solar_os_terminal.c").read_text(),
-                                       ("scroll_up", "terminal_apply_geometry",
+                                       ("terminal_shift_rows", "scroll_up", "terminal_apply_geometry",
                                         "solar_os_terminal_set_orientation",
                                         "solar_os_terminal_set_orientation_transient"))
         source += r'''

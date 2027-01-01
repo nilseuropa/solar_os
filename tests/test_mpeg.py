@@ -27,8 +27,11 @@ class MpegTest(unittest.TestCase):
                     cmd += ["-f", "lavfi", "-i",
                             "sine=frequency=440:sample_rate=48000" if name in ("stereo.mpg", "no-bframes.mpg") else
                             "sine=frequency=440:sample_rate=44100"]
+                # The encoder splits frames by thread, and the seek cost bound in
+                # mpeg_test.c depends on that layout, so do not follow the CPU count.
+                # Four stays under the bound with FFmpeg 6.1, 7.1 and 9.1.
                 cmd += ["-t", "40" if name in ("stereo.mpg", "no-bframes.mpg") else "4",
-                        "-c:v", codec, "-bf", "0" if name == "no-bframes.mpg" else "2", "-g", "12", "-q:v", "5"]
+                        "-c:v", codec, "-threads", "4", "-bf", "0" if name == "no-bframes.mpg" else "2", "-g", "12", "-q:v", "5"]
                 if audio:
                     cmd += ["-c:a", "mp2", "-b:a", "96k", "-ac", "2" if name in ("stereo.mpg", "no-bframes.mpg") else "1"]
                 cmd += ["-f", "mpeg", "-packetsize", "2048" if audio else "32768", str(path)]
