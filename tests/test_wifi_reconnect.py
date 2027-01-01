@@ -51,6 +51,7 @@ static bool wifi_saved_scan_running, wifi_saved_scan_cancelled;
 static bool wifi_async_scan_running, wifi_sync_scan_running;
 static bool wifi_connectionless_active, wifi_connectionless_channel_auto;
 static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
+static bool wifi_reconnect_from_resume;
 static bool wifi_reconnect_loaded, wifi_reconnect_enabled = true;
 static uint8_t wifi_reconnect_max_attempts = WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS;
 static uint8_t wifi_reconnect_attempts;
@@ -60,9 +61,10 @@ static void *wifi_repeater_reconnect_timer = (void *)1;
 static void *wifi_sta_netif;
 static int wifi_state;
 static char wifi_ssid[33];
-static wifi_profile_t wifi_profiles[2];
+static wifi_profile_t wifi_profiles[3];
 static size_t wifi_profile_count;
 static unsigned connects, disconnects;
+static char programmed[33], target[33]; /* Driver configuration and last connect. */
 static uint64_t delay_us;
 
 typedef struct { bool enabled; uint8_t max_attempts, attempts; } solar_os_wifi_reconnect_t;
@@ -105,7 +107,7 @@ static esp_err_t wifi_validate_station_settings(const char *ssid, const char *pa
 static esp_err_t solar_os_wifi_init(void) { return ESP_OK; }
 static esp_err_t solar_os_wifi_start(void) { return ESP_OK; }
 static esp_err_t wifi_program_station_config(const wifi_profile_t *profile)
-{ (void)profile; return ESP_OK; }
+{ strcpy(programmed, profile != NULL ? profile->ssid : ""); return ESP_OK; }
 static esp_err_t wifi_upsert_profile(const char *ssid, const char *password) {
     (void)password; strcpy(wifi_profiles[0].ssid, ssid); wifi_profile_count = 1; return ESP_OK;
 }
@@ -114,7 +116,7 @@ static void wifi_clear_profiles_locked(void) { wifi_profile_count = 0; }
 static esp_err_t wifi_save_profiles(void) { return ESP_OK; }
 static void vTaskDelay(unsigned ticks) { assert(!locked && ticks == 100); }
 static esp_err_t esp_wifi_disconnect(void) { disconnects++; return ESP_OK; }
-static esp_err_t esp_wifi_connect(void) { connects++; return connect_fails ? ESP_FAIL : ESP_OK; }
+static esp_err_t esp_wifi_connect(void) { connects++; strcpy(target, programmed); return connect_fails ? ESP_FAIL : ESP_OK; }
 static bool esp_timer_is_active(void *timer) { assert(timer); return timer_active; }
 static esp_err_t esp_timer_stop(void *timer) { assert(timer); timer_active = false; return ESP_OK; }
 static esp_err_t esp_timer_start_once(void *timer, uint64_t delay)
@@ -206,6 +208,25 @@ int main(void)
     assert(solar_os_wifi_forget_all() == ESP_OK && !timer_active);
     drop(); assert(!timer_active);
 
+    /* Forgetting another saved network keeps retrying the current one, even
+     * when a different network is first in the saved order. */
+    join(); online(); drop();
+    strcpy(wifi_profiles[0].ssid, "preferred"); strcpy(wifi_profiles[1].ssid, "home");
+    strcpy(wifi_profiles[2].ssid, "other"); wifi_profile_count = 3;
+    assert(solar_os_wifi_forget_ssid("other") == ESP_OK && wifi_profile_count == 2);
+    assert(timer_active && strcmp(wifi_ssid, "home") == 0);
+    fire(); assert(strcmp(target, "home") == 0);
+    online(); drop();
+    assert(solar_os_wifi_forget_ssid("preferred") == ESP_OK && timer_active);
+    fire(); assert(strcmp(target, "home") == 0); online();
+    /* Forgetting the current one leaves no trace of it in the driver. */
+    strcpy(wifi_profiles[1].ssid, "other"); wifi_profile_count = 2;
+    assert(solar_os_wifi_forget_ssid("home") == ESP_OK);
+    drop(); assert(!timer_active && strcmp(programmed, "other") == 0);
+    /* With none in use, the driver must not keep a forgotten one either. */
+    strcpy(wifi_ssid, ""); strcpy(wifi_profiles[1].ssid, "next"); wifi_profile_count = 2;
+    assert(solar_os_wifi_forget_ssid("other") == ESP_OK && strcmp(programmed, "next") == 0);
+
     /* A scan delays the retry without losing it, whatever state it leaves. */
     join(); online(); drop();
     before = connects;
@@ -270,6 +291,11 @@ int main(void)
     assert(solar_os_wifi_set_reconnect(false, 2U) == ESP_OK && timer_active);
     repeater = false; assert(give_up() == 0U);
     wifi_resume_reconnect_attempts = 3U; drop(); assert(give_up() == 3U);
+    /* A scan during the last wake retry does not use it up. */
+    wifi_resume_reconnect_attempts = 1U; drop(); fire();
+    assert(wifi_resume_reconnect_attempts == 0U && wifi_reconnect_in_flight);
+    wifi_yield_reconnect_to_scan(); assert(timer_active);
+    drop(); assert(give_up() == 1U);
     /* A setting that cannot be saved is not applied. */
     commit_fails = true;
     assert(solar_os_wifi_set_reconnect(true, 9U) == ESP_FAIL && !timer_active);

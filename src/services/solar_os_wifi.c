@@ -126,6 +126,7 @@ static uint8_t wifi_resume_reconnect_attempts;
 static bool wifi_station_wanted;
 static bool wifi_station_established;
 static bool wifi_reconnect_in_flight;
+static bool wifi_reconnect_from_resume; /* The attempt in flight used a wake retry. */
 static bool wifi_reconnect_loaded;
 static bool wifi_reconnect_enabled = true;
 static uint8_t wifi_reconnect_max_attempts = WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS;
@@ -329,13 +330,17 @@ static void wifi_station_leave(void)
 }
 
 /* The driver refuses to scan while it connects. Give up the automatic attempt
- * in progress and schedule the next one. */
+ * in progress, return it to the budget it came from and schedule the next one. */
 static void wifi_yield_reconnect_to_scan(void)
 {
     wifi_lock();
     const bool yield = wifi_reconnect_in_flight;
     wifi_reconnect_in_flight = false;
-    if (yield && wifi_reconnect_attempts != 0U) wifi_reconnect_attempts--;
+    if (yield && wifi_reconnect_from_resume) {
+        wifi_resume_reconnect_attempts++;
+    } else if (yield && wifi_reconnect_attempts != 0U) {
+        wifi_reconnect_attempts--;
+    }
     wifi_unlock();
     if (!yield) {
         return;
@@ -360,7 +365,8 @@ static void wifi_repeater_reconnect_callback(void *argument)
     const bool busy = wifi_scan_running_locked() ||
         (!restore && wifi_connectionless_active && !wifi_connectionless_channel_auto);
     if (retry && !busy) {
-        if (wifi_resume_reconnect_attempts != 0U) {
+        wifi_reconnect_from_resume = wifi_resume_reconnect_attempts != 0U;
+        if (wifi_reconnect_from_resume) {
             wifi_resume_reconnect_attempts--;
         } else if (!restore && wifi_reconnect_max_attempts != 0U) {
             wifi_reconnect_attempts++;
@@ -2242,6 +2248,7 @@ esp_err_t solar_os_wifi_forget_ssid(const char *ssid)
     }
 
     bool removed_current = false;
+    bool keep_driver_config = false;
     wifi_profile_t next_profile = {0};
     bool has_next_profile = false;
 
@@ -2265,12 +2272,19 @@ esp_err_t solar_os_wifi_forget_ssid(const char *ssid)
         next_profile = wifi_profiles[0];
         has_next_profile = true;
     }
+    keep_driver_config = has_next_profile && !removed_current && wifi_ssid[0] != '\0';
     wifi_refresh_saved_config_locked();
     wifi_unlock();
 
     ret = wifi_save_profiles();
     if (ret != ESP_OK) {
         return ret;
+    }
+
+    /* An automatic retry connects to whatever the driver holds, so forgetting
+     * another network must leave the current one there. */
+    if (keep_driver_config) {
+        return ESP_OK;
     }
 
     if (removed_current || !has_next_profile) {

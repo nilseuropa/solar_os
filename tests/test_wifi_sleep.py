@@ -29,6 +29,7 @@ static bool wifi_saved_scan_running, wifi_saved_scan_cancelled;
 static bool wifi_async_scan_running, wifi_sync_scan_running;
 static bool wifi_connectionless_active, wifi_connectionless_channel_auto;
 static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
+static bool wifi_reconnect_from_resume;
 static bool wifi_reconnect_enabled = true;
 static uint8_t wifi_reconnect_max_attempts = 15U, wifi_reconnect_attempts;
 static uint8_t wifi_resume_reconnect_attempts = 3;
