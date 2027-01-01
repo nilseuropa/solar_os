@@ -55,7 +55,6 @@
 #define WEB_IMAGE_MAX_HEIGHT 112
 #define WEB_ITEM_COUNT (WEB_LINK_COUNT + WEB_CONTROL_COUNT)
 #define WEB_HISTORY_COUNT 8
-#define WEB_TAG_MAX 768
 #define WEB_TASK_STACK 24576
 #define WEB_FILE_TASK_STACK 8192
 #define WEB_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
@@ -933,7 +932,8 @@ static void web_append_text(const char *text, int current_link, web_line_style_t
     }
 }
 
-static char web_entity_char(const char *entity, size_t len)
+/* Returns the character an entity stands for, or 0 when it is not a known one. */
+static uint32_t web_entity_codepoint(const char *entity, size_t len)
 {
     if (len == 2 && strncasecmp(entity, "lt", len) == 0) {
         return '<';
@@ -950,32 +950,51 @@ static char web_entity_char(const char *entity, size_t len)
     if (len == 4 && strncasecmp(entity, "nbsp", len) == 0) {
         return ' ';
     }
-    if (len > 1 && entity[0] == '#') {
-        int value = 0;
-        if (entity[1] == 'x' || entity[1] == 'X') {
-            for (size_t i = 2; i < len; i++) {
-                const char ch = entity[i];
-                if (ch >= '0' && ch <= '9') {
-                    value = value * 16 + ch - '0';
-                } else if (ch >= 'a' && ch <= 'f') {
-                    value = value * 16 + ch - 'a' + 10;
-                } else if (ch >= 'A' && ch <= 'F') {
-                    value = value * 16 + ch - 'A' + 10;
-                } else {
-                    return '?';
-                }
-            }
-        } else {
-            for (size_t i = 1; i < len; i++) {
-                if (!isdigit((unsigned char)entity[i])) {
-                    return '?';
-                }
-                value = value * 10 + entity[i] - '0';
-            }
-        }
-        return value >= 32 && value < 127 ? (char)value : '?';
+    if (len < 2 || entity[0] != '#') {
+        return 0;
     }
-    return '?';
+
+    const bool hex = entity[1] == 'x' || entity[1] == 'X';
+    uint32_t value = 0;
+    for (size_t i = hex ? 2U : 1U; i < len; i++) {
+        const unsigned char ch = (unsigned char)entity[i];
+        if (hex ? !isxdigit(ch) : !isdigit(ch)) {
+            return 0;
+        }
+        const uint32_t digit = (uint32_t)(isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10);
+        value = value * (hex ? 16U : 10U) + digit;
+        if (value > 0x10ffffU) {
+            return 0;
+        }
+    }
+    /* Control characters and surrogates are not text. */
+    if (value < 0x20U || (value >= 0x7fU && value < 0xa0U) ||
+        (value >= 0xd800U && value < 0xe000U)) {
+        return 0;
+    }
+    return value;
+}
+
+static char web_entity_char(const char *entity, size_t len)
+{
+    const uint32_t value = web_entity_codepoint(entity, len);
+    return value != 0U && value < 0x7fU ? (char)value : '?';
+}
+
+static size_t web_utf8_encode(uint32_t value, char out[4])
+{
+    if (value < 0x80U) {
+        out[0] = (char)value;
+        return 1;
+    }
+    const size_t len = value < 0x800U ? 2U : value < 0x10000U ? 3U : 4U;
+    for (size_t i = len - 1U; i > 0; i--) {
+        out[i] = (char)(0x80U | (value & 0x3fU));
+        value >>= 6;
+    }
+    static const uint8_t lead[] = {0xc0U, 0xe0U, 0xf0U};
+    out[0] = (char)(lead[len - 2U] | value);
+    return len;
 }
 
 static void web_append_entity(const char *html,
@@ -1032,7 +1051,16 @@ static const char *web_find_attr(const char *tag, const char *attr)
 {
     const size_t attr_len = strlen(attr);
     for (const char *p = tag; *p != '\0'; p++) {
-        if ((p == tag || isspace((unsigned char)p[-1]) || p[-1] == '/') &&
+        if (*p == '"' || *p == '\'') {
+            /* The value of another attribute may look like this one. */
+            p = strchr(p + 1, *p);
+            if (p == NULL) {
+                return NULL;
+            }
+            continue;
+        }
+        if ((p == tag || isspace((unsigned char)p[-1]) ||
+             p[-1] == '/' || p[-1] == '"' || p[-1] == '\'') &&
             strncasecmp(p, attr, attr_len) == 0) {
             const char *q = p + attr_len;
             while (*q != '\0' && isspace((unsigned char)*q)) {
@@ -1077,23 +1105,25 @@ static bool web_tag_attr_copy(const char *tag, const char *attr, char *out, size
         } else if (isspace((unsigned char)*p) || *p == '>') {
             break;
         }
-        if (used + 1U >= out_len) {
+        char text[4] = {*p};
+        size_t text_len = 1;
+        size_t source_len = 1;
+        if (*p == '&') {
+            const size_t len = strcspn(p + 1, ";&\"' >");
+            const uint32_t value = p[1 + len] == ';' ? web_entity_codepoint(p + 1, len) : 0U;
+            if (value != 0U) {
+                text_len = web_utf8_encode(value, text);
+                source_len = len + 2U;
+            }
+        }
+        if (used + text_len >= out_len) {
             *cut = true;
             break;
         }
-        char ch = *p++;
-        if (ch == '&') {
-            const size_t len = strcspn(p, ";&\"' >");
-            const char decoded = p[len] == ';' ? web_entity_char(p, len) : '?';
-            if (decoded != '?') {
-                ch = decoded;
-                p += len + 1U;
-            }
-        }
-        out[used++] = ch;
+        memcpy(out + used, text, text_len);
+        used += text_len;
+        p += source_len;
     }
-    /* The tag itself may have been cut inside a quoted value. */
-    *cut = *cut || (quote != '\0' && *p == '\0');
     out[used] = '\0';
     return used > 0;
 }
@@ -1108,7 +1138,13 @@ static bool web_tag_attr(const char *tag, const char *attr, char *out, size_t ou
 static bool web_tag_url(const char *tag, const char *attr, char *out, size_t out_len)
 {
     bool cut;
-    return web_tag_attr_copy(tag, attr, out, out_len, &cut) && !cut;
+    if (web_tag_attr_copy(tag, attr, out, out_len, &cut) && !cut) {
+        return true;
+    }
+    if (out != NULL && out_len > 0) {
+        out[0] = '\0';
+    }
+    return false;
 }
 
 static bool web_tag_has_attr(const char *tag, const char *attr)
@@ -1141,8 +1177,12 @@ static bool web_srcset_first_url(const char *srcset, char *out, size_t out_len)
         srcset++;
     }
     const char *end = srcset;
-    while (*end != '\0' && *end != ',' && !isspace((unsigned char)*end)) {
+    while (*end != '\0' && !isspace((unsigned char)*end)) {
         end++;
+    }
+    /* A comma inside an address belongs to it; one at its end separates. */
+    while (end > srcset && end[-1] == ',') {
+        end--;
     }
     const size_t len = (size_t)(end - srcset);
     if (len == 0 || len + 1U > out_len) {
@@ -1173,11 +1213,14 @@ static bool web_tag_image_src(const char *tag, char *out, size_t out_len)
         }
     }
 
-    char srcset[WEB_URL_MAX];
-    if (web_tag_attr(tag, "srcset", srcset, sizeof(srcset))) {
-        return web_srcset_first_url(srcset, out, out_len);
+    /* One more byte than an address shows whether the first one ended. */
+    char srcset[WEB_URL_MAX + 1U];
+    bool cut;
+    if (!web_tag_attr_copy(tag, "srcset", srcset, sizeof(srcset), &cut) ||
+        (cut && strpbrk(srcset + strspn(srcset, " \t\r\n"), " \t\r\n") == NULL)) {
+        return false;
     }
-    return false;
+    return web_srcset_first_url(srcset, out, out_len);
 }
 
 static void web_lower_ascii(char *text)
@@ -1218,17 +1261,20 @@ static void web_append_link_number(int *pending_link, web_line_style_t style)
     }
 }
 
-/* Labels a link that ended without text with the description of its picture. */
-static void web_finish_link(int *pending_link, int image_index)
+/* Labels a link that ended without text with the description of its picture.
+ * The label gets its own line, because a line can only select one link. */
+static bool web_finish_link(int *pending_link, int image_index)
 {
     const int link = *pending_link;
     if (link < 0) {
-        return;
+        return false;
     }
     web_append_link_number(pending_link, WEB_LINE_LINK);
     if (image_index >= 0) {
         web_append_text(web.images[image_index].alt, link, WEB_LINE_LINK);
+        web_newline(WEB_LINE_NORMAL);
     }
+    return true;
 }
 
 static int web_add_form(const char *action, const char *method)
@@ -1479,7 +1525,7 @@ static void web_parse_html(void)
     int current_form = -1;
     web_line_style_t current_style = WEB_LINE_NORMAL;
 
-    const char *html = (const char *)web.html;
+    char *html = (char *)web.html;
     const size_t len = web.html_len;
     bool last_was_space = true;
 
@@ -1516,21 +1562,22 @@ static void web_parse_html(void)
                 break;
             }
 
-            char tag[WEB_TAG_MAX];
-            const size_t tag_len = end - i - 1U;
-            const size_t copy_len = tag_len < sizeof(tag) - 1U ? tag_len : sizeof(tag) - 1U;
-            memcpy(tag, html + i + 1U, copy_len);
-            tag[copy_len] = '\0';
+            /* Read the whole tag in place. Its '>' comes back before moving on,
+             * because the page is parsed again when its layout changes. */
+            html[end] = '\0';
+            const char *tag = html + i + 1U;
 
             char name[24];
             web_copy_lower_name(tag, name, sizeof(name));
             const bool closing = tag[0] == '/';
 
             if (name[0] == '\0' || name[0] == '!' || name[0] == '?') {
+                html[end] = '>';
                 i = end;
                 continue;
             }
             if (!closing && (strcmp(name, "script") == 0 || strcmp(name, "style") == 0)) {
+                html[end] = '>';
                 i = end;
                 web_skip_element(html, len, &i, name);
                 continue;
@@ -1538,9 +1585,8 @@ static void web_parse_html(void)
 
             if (closing) {
                 if (strcmp(name, "a") == 0) {
-                    if (pending_link >= 0) {
-                        web_finish_link(&pending_link, link_image);
-                        last_was_space = false;
+                    if (web_finish_link(&pending_link, link_image)) {
+                        last_was_space = link_image >= 0;
                     }
                     current_link = -1;
                     current_style = WEB_LINE_NORMAL;
@@ -1556,6 +1602,7 @@ static void web_parse_html(void)
                     web_newline(WEB_LINE_NORMAL);
                     last_was_space = true;
                 }
+                html[end] = '>';
                 i = end;
                 continue;
             }
@@ -1565,7 +1612,7 @@ static void web_parse_html(void)
                 last_was_space = true;
             } else if (strcmp(name, "base") == 0) {
                 char href[WEB_URL_MAX];
-                if (web_tag_attr(tag, "href", href, sizeof(href))) {
+                if (web_tag_url(tag, "href", href, sizeof(href))) {
                     char resolved[WEB_URL_MAX];
                     if (web_resolve_url(web_current_base_url(), href, resolved, sizeof(resolved))) {
                         strlcpy(web.base_url, resolved, sizeof(web.base_url));
@@ -1575,7 +1622,12 @@ static void web_parse_html(void)
             } else if (strcmp(name, "form") == 0) {
                 char action[WEB_URL_MAX] = "";
                 char method[8] = "get";
-                (void)web_tag_attr(tag, "action", action, sizeof(action));
+                bool action_cut;
+                (void)web_tag_attr_copy(tag, "action", action, sizeof(action), &action_cut);
+                if (action_cut) {
+                    /* Sending the form then reports a bad action. */
+                    strlcpy(action, "about:invalid", sizeof(action));
+                }
                 (void)web_tag_attr(tag, "method", method, sizeof(method));
                 current_form = web_add_form(action, method);
                 web_newline(WEB_LINE_NORMAL);
@@ -1653,7 +1705,7 @@ static void web_parse_html(void)
             } else if (strcmp(name, "a") == 0) {
                 char href[WEB_URL_MAX];
                 if (web_tag_url(tag, "href", href, sizeof(href))) {
-                    web_finish_link(&pending_link, link_image);
+                    (void)web_finish_link(&pending_link, link_image);
                     current_link = web_add_link(href);
                     pending_link = current_link;
                     link_image = -1;
@@ -1688,6 +1740,7 @@ static void web_parse_html(void)
                     last_was_space = false;
                 }
             }
+            html[end] = '>';
             i = end;
             continue;
         }
@@ -1712,7 +1765,7 @@ static void web_parse_html(void)
         }
     }
 
-    web_finish_link(&pending_link, link_image);
+    (void)web_finish_link(&pending_link, link_image);
     if (web.line_count == 0) {
         web_append_text("(empty page)", -1, WEB_LINE_STATUS);
     }

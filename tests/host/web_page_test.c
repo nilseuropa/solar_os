@@ -123,9 +123,85 @@ static void test_addresses(void)
     parse(page);
     assert(web.link_count == 1 && !strcmp(web.links[0].href, "/b"));
     assert(!strcmp(web.lines[0].text, "long[1] b"));
-    snprintf(page, sizeof(page), "<a class=\"%.700s\" href=\"/%.200s\">cut tag</a>", address, address);
+
+    /* The length of the tag around it does not matter, with or without quotes. */
+    snprintf(page, sizeof(page), "<a class=\"%.900s\" href=/%.120s>long tag</a>", address, address);
     parse(page);
-    assert(web.link_count == 0 && !strcmp(web.lines[0].text, "cut tag"));
+    assert(web.link_count == 1 && strlen(web.links[0].href) == 121);
+    snprintf(page, sizeof(page), "<a href=/%.255s>long</a>", address);
+    parse(page);
+    assert(web.link_count == 0 && !strcmp(web.lines[0].text, "long"));
+    /* The page is left as it was, because it is parsed again after a resize. */
+    assert(!strcmp((char *)web.html, page));
+}
+
+static void expect_image(const char *page, const char *src)
+{
+    parse(page);
+    assert(web.image_count == (src != NULL ? 1U : 0U));
+    assert(src == NULL || !strcmp(web.images[0].src, src));
+}
+
+static void test_image_addresses(void)
+{
+    static const char *const attrs[] = {"src", "data-src", "data-original", "data-lazy-src", "srcset"};
+    char page[1000], address[400];
+    memset(address, 'x', sizeof(address) - 1U);
+    address[sizeof(address) - 1U] = '\0';
+    for (size_t i = 0; i < sizeof(attrs) / sizeof(attrs[0]); i++) {
+        snprintf(page, sizeof(page), "<img %s='/%.255s'>", attrs[i], address);
+        expect_image(page, NULL);
+        snprintf(page, sizeof(page), "<img %s=/%.254s>", attrs[i], address);
+        parse(page);
+        assert(web.image_count == 1 && strlen(web.images[0].src) == 255);
+    }
+    snprintf(page, sizeof(page), "<img srcset='/%.254s 1x, /big.png 2x'>", address);
+    parse(page);
+    assert(web.image_count == 1 && strlen(web.images[0].src) == 255);
+    snprintf(page, sizeof(page), "<img srcset='/%.255s 1x, /big.png 2x'>", address);
+    expect_image(page, NULL);
+    /* The first address that fits is used. */
+    snprintf(page, sizeof(page), "<img src='/%.255s' data-src=/b.png>", address);
+    expect_image(page, "/b.png");
+    expect_image("<img srcset=' /w_30,h_20/a.png 1x, /b.png 2x'>", "/w_30,h_20/a.png");
+    expect_image("<img srcset='/a.png, /b.png 2x'>", "/a.png");
+    expect_image("<img alt='use src=/wrong.png' src=/a.png>", "/a.png");
+    expect_image("<img alt=\"A\"src=/a.png>", "/a.png");
+}
+
+static void expect_href(const char *href, const char *decoded)
+{
+    char page[300];
+    snprintf(page, sizeof(page), "<a href='%s'>x</a>", href);
+    parse(page);
+    assert(web.link_count == 1 && !strcmp(web.links[0].href, decoded));
+}
+
+static void test_numeric_entities(void)
+{
+    expect_href("/s&#63;q=1&#x26;p=2&#X3D;", "/s?q=1&p=2=");
+    expect_href("/caf&#233;/&#x20AC;/&#128512;/&#x10FFFF;",
+                "/caf\xc3\xa9/\xe2\x82\xac/\xf0\x9f\x98\x80/\xf4\x8f\xbf\xbf");
+    /* Anything that is not a character stays as written. */
+    static const char *const invalid[] = {
+        "/&#0;", "/&#10;", "/&#x7f;", "/&#xD800;", "/&#x110000;", "/&#4294967359;",
+        "/&#x10000003f;", "/&#;", "/&#x;", "/&#6a;", "/&#63", "/&#-1;",
+    };
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
+        expect_href(invalid[i], invalid[i]);
+    }
+    parse("a&#63;b&#4294967361;c&#65;");
+    assert(!strcmp(web.lines[0].text, "a?b?cA"));
+}
+
+static void test_long_form_action(void)
+{
+    char page[400], address[300];
+    memset(address, 'x', sizeof(address) - 1U);
+    address[sizeof(address) - 1U] = '\0';
+    snprintf(page, sizeof(page), "<form action='/%.255s'><input name=q></form>", address);
+    parse(page);
+    assert(web.form_count == 1 && !strcmp(web.forms[0].action, "about:invalid"));
 }
 
 static void test_input_without_type(void)
@@ -147,6 +223,9 @@ static void test_comments(void)
 static void expect_lines(const char *page, const char *const *lines)
 {
     parse(page);
+    if (web_line_empty()) {
+        web.line_count--;  /* a picture or its label leaves the next line started */
+    }
     for (size_t i = 0; i < web.line_count; i++) {
         if (lines[i] == NULL || strcmp(web.lines[i].text, lines[i]) != 0) {
             fprintf(stderr, "line %zu is '%s'\n", i, web.lines[i].text);
@@ -164,11 +243,18 @@ static void test_link_labels(void)
     expect_lines("<a href=/><div><p>Home</div></a><a href=/b>&lt;b</a>",
                  (const char *const[]){"[1] Home", "[2] <b", NULL});
     expect_lines("<a href=/><img src=/l.png alt=Logo></a> after",
-                 (const char *const[]){"[image: Logo]", "[1] Logo after", NULL});
+                 (const char *const[]){"[image: Logo]", "[1] Logo", "after", NULL});
     expect_lines("<a href=/><img src=/l.png alt=Logo>",
                  (const char *const[]){"[image: Logo]", "[1] Logo", NULL});
     expect_lines("<a href=/><img alt=Logo></a>",
                  (const char *const[]){"[1] [image: Logo]", NULL});
+    /* A line can only select one link, so a picture's label does not share it. */
+    expect_lines("<a href=/a><img src=/l.png alt=Logo></a><a href=/b>b</a>",
+                 (const char *const[]){"[image: Logo]", "[1] Logo", "[2] b", NULL});
+    assert(web.item_count == 2);
+    expect_lines("<a href=/a><img src=/1.png></a> <a href=/b><img src=/2.png></a>",
+                 (const char *const[]){"[image]", "[1] ", "[image]", "[2] ", NULL});
+    assert(web.item_count == 2);
     /* Without any label the link can still be selected. */
     expect_lines("<a href=/a></a><a href=/b>b</a>",
                  (const char *const[]){"[1] [2] b", NULL});
@@ -197,6 +283,9 @@ int main(void)
 {
     test_empty_image();
     test_addresses();
+    test_image_addresses();
+    test_numeric_entities();
+    test_long_form_action();
     test_input_without_type();
     test_comments();
     test_link_labels();

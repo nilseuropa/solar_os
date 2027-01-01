@@ -19,7 +19,7 @@ class WebPageTest(unittest.TestCase):
                        source.index('static const char *TAG')]
         functions = production_functions(source, (
             "web_init_line", "web_line_empty", "web_current_line", "web_newline", "web_append_char",
-            "web_append_text", "web_entity_char", "web_append_entity",
+            "web_append_text", "web_entity_codepoint", "web_entity_char", "web_utf8_encode", "web_append_entity",
             "web_copy_lower_name", "web_find_attr", "web_tag_attr_copy", "web_tag_attr", "web_tag_url", "web_tag_has_attr",
             "web_srcset_first_url", "web_tag_image_src", "web_lower_ascii",
             "web_add_link", "web_append_link_number", "web_finish_link", "web_add_form", "web_add_control", "web_add_control_line",
