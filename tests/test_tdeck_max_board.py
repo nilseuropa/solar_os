@@ -33,7 +33,6 @@ class TdeckMaxBoardTest(unittest.TestCase):
         self.assertEqual(devices["radio0"]["driver"], "sx1262")
         self.assertEqual(devices["gnss0"]["driver"], "ublox-mia-m10q")
         self.assertEqual(devices["storage0"]["driver"], "sdspi")
-        self.assertEqual(devices["backlight0"]["driver"], "pwm-backlight")
         self.assertEqual(devices["charger0"]["driver"], "sy6970")
         self.assertEqual(devices["modem0"]["driver"], "a7682e")
         self.assertEqual(devices["modem0"]["bindings"],
@@ -50,9 +49,87 @@ class TdeckMaxBoardTest(unittest.TestCase):
         packages = required_packages(self.board, self.drivers)
         for package in ("expansion_uc8253", "expansion_tdeck_max_keyboard", "xl9555",
                         "bq27220", "sx1262", "ublox_mia_m10q",
-                        "expansion_sdspi", "expansion_pwm_backlight",
+                        "expansion_sdspi",
                         "driver_cst328", "bhi260ap", "sy6970", "sim7670"):
             self.assertIn(package, packages)
+
+    def test_frontlight_and_keyboard_use_separate_controls(self):
+        devices = {device["name"]: device for device in self.board["devices"]}
+        self.assertEqual(devices["display0"]["bindings"]["frontlight"], 41)
+        self.assertEqual(devices["keyboard0"]["bindings"]["backlight"], 42)
+        self.assertNotIn("backlight0", devices)
+        self.assertIn("display_brightness", self.board["build"]["capabilities"])
+        header = generate_header(self.board, self.drivers)
+        self.assertIn('.kind = SOLAR_OS_EXPANSION_BINDING_PWM, .role = "frontlight", .value = 41', header)
+
+    def test_frontlight_preserves_brightness_across_suspend(self):
+        from tests.test_shutdown_policy import function, run_c
+        driver = "src/drivers/epd_uc8253.c"
+        service = "src/services/solar_os_uc8253.c"
+        source = r'''
+#include <assert.h>
+#include "esp_log.h"
+#include "epd_stubs/freertos/task.h"
+#include "drivers/epd_uc8253.h"
+#include "board/solar_os_board_display.h"
+#define UC8253_FRONTLIGHT_OWNER "uc8253"
+static int level, fail_at = -1;
+static esp_err_t sleep_error;
+static esp_err_t pwm_port_write_percent(int pin, const char *owner, uint8_t percent)
+{
+    assert(pin == 41 && !strcmp(owner, "uc8253"));
+    if (percent == fail_at) return ESP_FAIL;
+    level = percent;
+    return ESP_OK;
+}
+static esp_err_t sleep_panel(epd_uc8253_t *d)
+{
+    assert(level == 0);
+    d->suspended = true;
+    return sleep_error;
+}
+'''
+        for name in ("epd_uc8253_set_brightness", "epd_uc8253_set_power_save"):
+            source += function(driver, name) + "\n"
+        for name in ("brightness_supported", "get_brightness", "set_brightness", "display_set_power_save"):
+            source += function(service, name) + "\n"
+        source += r'''
+int main(void)
+{
+    uint8_t percent = 0;
+    epd_uc8253_t d = {.spi = (void *)1, .buffer = &percent, .frontlight_pin = -1};
+    d.lock = xSemaphoreCreateMutexStatic(&d.lock_storage);
+    solar_os_board_display_t display = {.driver = &d};
+    assert(!brightness_supported(&display));
+    assert(set_brightness(&display, 20) == ESP_ERR_NOT_SUPPORTED);
+    d.frontlight_pin = 41;
+    assert(brightness_supported(&display));
+    assert(set_brightness(&display, 20) == ESP_OK && level == 20);
+    fail_at = 30;
+    assert(set_brightness(&display, 30) == ESP_FAIL && level == 20);
+    assert(get_brightness(&display, &percent) == ESP_OK && percent == 20);
+    fail_at = 0;
+    assert(display_set_power_save(&display, true) == ESP_FAIL && level == 20 && !d.suspended);
+    fail_at = -1;
+    sleep_error = ESP_FAIL;
+    assert(display_set_power_save(&display, true) == ESP_FAIL && level == 20 && !d.suspended);
+    sleep_error = ESP_OK;
+    assert(display_set_power_save(&display, true) == ESP_OK && level == 0);
+    assert(set_brightness(&display, 101) == ESP_ERR_INVALID_ARG);
+    assert(set_brightness(&display, 30) == ESP_OK && level == 0);
+    assert(display_set_power_save(&display, false) == ESP_OK && level == 30);
+    assert(display_set_power_save(&display, true) == ESP_OK && level == 0);
+    fail_at = 30;
+    assert(display_set_power_save(&display, false) == ESP_OK && !d.suspended && level == 0);
+    assert(get_brightness(&display, &percent) == ESP_OK && percent == 30);
+    fail_at = -1;
+    assert(set_brightness(&display, 30) == ESP_OK && level == 30);
+    assert(set_brightness(&display, 0) == ESP_OK && level == 0);
+    return 0;
+}
+'''
+        run_c(source, "-I", str(ROOT / "tests/host/epd_stubs"), "-I", str(ROOT / "src"),
+              "-I", str(ROOT / "src/services"), "-I", str(ROOT / "components/u8g2/src/clib"))
 
     def test_display_geometry_is_portrait_native(self):
         defines = self.board["defines"]

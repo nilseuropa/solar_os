@@ -6,10 +6,14 @@
 #include <string.h>
 #include "driver/gpio.h"
 #include "esp_heap_caps.h"
+#include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
+#include "pwm_port.h"
 #include "solar_os_buses.h"
 
+#define UC8253_FRONTLIGHT_HZ 5000U
+#define UC8253_FRONTLIGHT_OWNER "uc8253"
 #define BUSY_TIMEOUT_US 30000000LL
 #define TRY(call) do { esp_err_t result_ = (call); if (result_ != ESP_OK) return result_; } while (0)
 
@@ -309,15 +313,7 @@ static uint8_t display_cb(u8x8_t *u8x8, uint8_t message, uint8_t arg, void *ptr)
         if (d->lock) xSemaphoreGive(d->lock);
         break;
     case U8X8_MSG_DISPLAY_SET_POWER_SAVE:
-        if (d->lock) xSemaphoreTake(d->lock, portMAX_DELAY);
-        if (arg) err = sleep_panel(d);
-        else {
-            d->suspended = false;
-            d->power_state_present = false;
-            err = ESP_OK;
-        }
-        if (d->lock) xSemaphoreGive(d->lock);
-        break;
+        return epd_uc8253_set_power_save(d, arg != 0) == ESP_OK;
     case U8X8_MSG_DISPLAY_REFRESH: err = epd_uc8253_refresh(d); break;
     case U8X8_MSG_DISPLAY_DRAW_TILE: return 1;
     default: return 0;
@@ -332,11 +328,12 @@ static bool config_valid(const epd_uc8253_config_t *c)
         c->spi_clock_hz < 100000 || c->spi_clock_hz > 10000000 || c->power_pin < -1 ||
         c->panel != EPD_UC8253_PANEL_GDEQ031T10)
         return false;
-    const int pins[] = {c->cs_pin, c->dc_pin, c->reset_pin, c->busy_pin, c->power_pin};
-    for (unsigned i = 0; i < 5; ++i) {
-        if (i == 4 && pins[i] == -1) continue;
+    const int pins[] = {c->cs_pin, c->dc_pin, c->reset_pin, c->busy_pin, c->power_pin, c->frontlight_pin};
+    const size_t count = sizeof(pins) / sizeof(pins[0]);
+    for (size_t i = 0; i < count; ++i) {
+        if (i >= 4 && pins[i] == -1) continue;
         if (pins[i] < 0 || pins[i] >= GPIO_NUM_MAX || pins[i] >= 64) return false;
-        for (unsigned j = i + 1; j < 5; ++j) if (pins[i] == pins[j]) return false;
+        for (size_t j = i + 1; j < count; ++j) if (pins[i] == pins[j]) return false;
     }
     return true;
 }
@@ -365,7 +362,7 @@ esp_err_t epd_uc8253_init(epd_uc8253_t *d, const epd_uc8253_config_t *c)
 {
     if (!d || !config_valid(c))
         return ESP_ERR_INVALID_ARG;
-    *d = (epd_uc8253_t){.dc_pin = c->dc_pin,
+    *d = (epd_uc8253_t){.dc_pin = c->dc_pin, .frontlight_pin = -1,
         .reset_pin = c->reset_pin, .busy_pin = c->busy_pin, .power_pin = c->power_pin,
         .epd.tuning = {.drive_cycles = 3, .pulse_frames = 10, .waveform_fr = 5,
                          .cleanup_every = 64, .cleanup_adaptive = true}};
@@ -395,25 +392,62 @@ esp_err_t epd_uc8253_init(epd_uc8253_t *d, const epd_uc8253_config_t *c)
         u8g2_InitDisplay(&d->u8g2);
         err = d->last_error;
     }
-    if (err != ESP_OK) epd_uc8253_deinit(d);
+    if (err != ESP_OK) {
+        epd_uc8253_deinit(d);
+    } else if (c->frontlight_pin >= 0) {
+        /* Keep the display shell usable if the optional light is unavailable. */
+        const esp_err_t light = pwm_port_open(c->frontlight_pin, UC8253_FRONTLIGHT_HZ,
+                                              UC8253_FRONTLIGHT_OWNER);
+        if (light == ESP_OK) d->frontlight_pin = c->frontlight_pin;
+        else ESP_LOGW("uc8253", "frontlight unavailable: %s", esp_err_to_name(light));
+    }
     return err;
 }
 
-esp_err_t epd_uc8253_resume(epd_uc8253_t *d)
+esp_err_t epd_uc8253_set_brightness(epd_uc8253_t *d, uint8_t percent)
 {
-    if (!d || !d->spi || !d->buffer) return ESP_ERR_INVALID_STATE;
-    if (d->lock) xSemaphoreTake(d->lock, portMAX_DELAY);
-    d->suspended = false;
-    d->power_state_present = false;
-    d->last_error = ESP_OK;
-    if (d->lock) xSemaphoreGive(d->lock);
-    return ESP_OK;
+    if (!d || !d->lock) return ESP_ERR_INVALID_STATE;
+    if (d->frontlight_pin < 0) return ESP_ERR_NOT_SUPPORTED;
+    if (percent > 100) return ESP_ERR_INVALID_ARG;
+    xSemaphoreTake(d->lock, portMAX_DELAY);
+    const esp_err_t err = d->suspended ? ESP_OK :
+        pwm_port_write_percent(d->frontlight_pin, UC8253_FRONTLIGHT_OWNER, percent);
+    if (err == ESP_OK) d->brightness = percent;
+    xSemaphoreGive(d->lock);
+    return err;
+}
+
+esp_err_t epd_uc8253_set_power_save(epd_uc8253_t *d, bool enabled)
+{
+    if (!d || !d->spi || !d->buffer || !d->lock) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(d->lock, portMAX_DELAY);
+    esp_err_t err = ESP_OK;
+    if (enabled && !d->suspended) {
+        if (d->frontlight_pin >= 0)
+            err = pwm_port_write_percent(d->frontlight_pin, UC8253_FRONTLIGHT_OWNER, 0);
+        if (err == ESP_OK) err = sleep_panel(d);
+    }
+    if (!enabled || err != ESP_OK) {
+        /* A failed light restore must not leave the display service suspended. */
+        if (d->suspended && d->frontlight_pin >= 0) {
+            const esp_err_t light = pwm_port_write_percent(d->frontlight_pin,
+                                                           UC8253_FRONTLIGHT_OWNER, d->brightness);
+            if (light != ESP_OK) ESP_LOGW("uc8253", "frontlight restore failed: %s", esp_err_to_name(light));
+        }
+        d->suspended = false;
+        d->power_state_present = false;
+    }
+    d->last_error = err;
+    xSemaphoreGive(d->lock);
+    return err;
 }
 
 void epd_uc8253_deinit(epd_uc8253_t *d)
 {
     if (!d) return;
     if (d->lock) xSemaphoreTake(d->lock, portMAX_DELAY);
+    if (d->lock && d->frontlight_pin >= 0)
+        (void)pwm_port_close(d->frontlight_pin, UC8253_FRONTLIGHT_OWNER);
     if (d->spi && d->powered) (void)sleep_panel(d);
     if (d->spi) (void)spi_bus_remove_device(d->spi);
     heap_caps_free(d->line_buffer); heap_caps_free(d->buffer); heap_caps_free(d->shadow);

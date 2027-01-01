@@ -5234,6 +5234,12 @@ hint = "gpio"
 role = "power"
 
 [[drivers.uc8253.bindings]]
+key = "frontlight"
+kind = "pwm"
+hint = "gpio"
+role = "frontlight"
+
+[[drivers.uc8253.bindings]]
 key = "panel"
 kind = "parameter"
 hint = "1"

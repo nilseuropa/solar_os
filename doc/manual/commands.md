@@ -372,7 +372,7 @@ job for periodic polling.
 | `setterm` | `setterm foreground [#RRGGBB]`; `setterm background [#RRGGBB]` | Show or set the persistent terminal and shared-graphics theme colors, including black or white on 1-bit displays. |
 | `setterm` | `setterm statusbar [show\|hide]` | Show or hide the graphical shell status bar. |
 | `setterm` | `setterm show_splash [default\|on\|off]` | Show or hide suspend, sleep, deep sleep, and power-off splashes. |
-| `setterm` | `setterm brightness [0..100]` | Show or set display brightness. |
+| `setterm` | `setterm brightness [0..100]` | Show or set display brightness, including the frontlight on supported e-paper displays. |
 | `setterm` | `setterm backlight [0..100\|follow]` | Show or set auxiliary lighting, such as the keyboard backlight, independently or following display brightness. |
 | `setterm` | `setterm profile [vt100\|ansi\|dumb]`; `setterm charset [utf8\|ascii]` | Configure escape sequences and TUI glyph output for the current port shell. |
 | `setterm` | `setterm keyboard [<layout>[,<layout>...]]`; `setterm powerkey [short\|long] [action]` | Save keyboard layouts (`us`, `de`, `ua`, `fr`, `ro`, `pl`) and the dedicated KEY action. Ctrl+Space cycles layouts. |

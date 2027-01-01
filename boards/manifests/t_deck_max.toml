@@ -158,12 +158,7 @@ bindings = { i2c = "i2c0", addr = 0x20, output = 0x029A, direction = 0xE000 }
 # the canvas straight onto controller RAM.
 driver = "uc8253"
 name = "display0"
-bindings = { spi = "spi0", cs = 34, dc = 35, reset = 9, busy = 37, clock = 10000, rotation = 0, panel = 1 }
-
-[[devices]]
-driver = "pwm-backlight"
-name = "backlight0"
-bindings = { pwm = 41, frequency = 5000 }
+bindings = { spi = "spi0", cs = 34, dc = 35, reset = 9, busy = 37, frontlight = 41, clock = 10000, rotation = 0, panel = 1 }
 
 [[devices]]
 # The touch controller reset is XL9555 line 7, preloaded high by gpiox0.
