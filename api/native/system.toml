@@ -3080,7 +3080,7 @@ reason = "Boot registers the board display Driver and its Core presenter. Applic
 review = "a0e1cb07db43c66bcfc8a238173357cd930b54b7af4a52899af2b40a969711bd"
 
 [internal.solar_os_display_hold_terminal]
-reason = "Port shells pause terminal painting while a script draws on its selected display and retain the target until release."
+reason = "Port shells and streaming renderers pause terminal painting on the selected display and retain the target until release."
 review = "f7001f05a8e0998c8263684cee79bd4812da9dd16fa012ba4cd4fa372dfc765d"
 
 [internal.solar_os_display_shutdown]
