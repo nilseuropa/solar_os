@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "esp_err.h"
 #include "solar_os_config.h"
@@ -178,6 +179,8 @@ esp_err_t solar_os_audio_measure_channel_level(uint8_t channel,
                                                solar_os_audio_level_t *level);
 esp_err_t solar_os_audio_loopback(uint32_t duration_ms, uint8_t volume);
 esp_err_t solar_os_audio_get_wav_info(const char *path, solar_os_audio_wav_info_t *info);
+/* Open a PCM WAV at its data chunk. Caller owns the file. */
+esp_err_t solar_os_audio_wav_open_read(const char *path, FILE **file, solar_os_audio_wav_info_t *info);
 esp_err_t solar_os_audio_file_probe(const char *path, uint32_t format, uint32_t *detected,
                                     solar_os_audio_file_info_v1_t *info);
 esp_err_t solar_os_audio_file_play(const char *path, uint32_t format, uint8_t volume,

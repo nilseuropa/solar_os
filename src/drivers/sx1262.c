@@ -157,6 +157,10 @@ static esp_err_t sx1262_transact(sx1262_t *dev,
     }
     err = solar_os_bus_spi_transfer(dev->spi_bus, dev->cs_pin, 0, dev->speed_hz, tx, rx, total);
     if (err != ESP_OK) {
+        /* The radio may have changed mode despite the transfer error. */
+        if (opcode == SX1262_OP_SET_TX || opcode == SX1262_OP_SET_RX) {
+            dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
+        }
         return err;
     }
     if (resp_len > 0) {
@@ -254,7 +258,7 @@ static esp_err_t sx1262_enter_tx(sx1262_t *dev)
         err = sx1262_transact(dev, SX1262_OP_SET_TX, params, sizeof(params), NULL, 0);
     }
     if (err != ESP_OK && dev->set_rx_enable != NULL && dev->state == SOLAR_OS_RADIO_STATE_RX) {
-        /* RXEN is off and the failed command may have reached the radio. */
+        /* RXEN may already be off even if SetTx was never issued. */
         dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
     }
     return err;
@@ -262,9 +266,11 @@ static esp_err_t sx1262_enter_tx(sx1262_t *dev)
 
 static esp_err_t sx1262_start_rx(sx1262_t *dev)
 {
-    /* RxGain is outside the default warm-sleep retention list. Restore it once
+    /* Don't switch back to RC standby after a fast SF change.
+     * RxGain is outside the default warm-sleep retention list. Restore it once
      * when arming RX, without interrupting subsequent nonblocking RX polls. */
-    esp_err_t err = sx1262_set_standby(dev, SX1262_STANDBY_RC);
+    esp_err_t err = dev->state == SOLAR_OS_RADIO_STATE_STANDBY ? ESP_OK :
+        sx1262_set_standby(dev, SX1262_STANDBY_RC);
     if (err == ESP_OK) {
         const uint8_t gain = dev->config.rx_gain == SOLAR_OS_RADIO_RX_GAIN_BOOSTED ? 0x96U : 0x94U;
         err = sx1262_write_register(dev, SX1262_REG_RX_GAIN, &gain, 1);
@@ -472,16 +478,9 @@ static void sx1262_image_calibration_bytes(uint32_t freq_hz, uint8_t *freq1, uin
 
 static esp_err_t sx1262_set_lora_sync_word(sx1262_t *dev, uint8_t sync_word)
 {
-    /* SX126x stores the LoRa sync word split across two nibble-mapped
-     * registers rather than as a plain byte. 0x34 selects the LoRaWAN
-     * "public" mapping; anything else (0x12 by convention, used by the
-     * built-in meshcore/lora profiles here) selects the "private" mapping. */
-    uint8_t msb, lsb;
-    if (sync_word == 0x34U) {
-        msb = 0x34U; lsb = 0x44U;
-    } else {
-        msb = 0x14U; lsb = 0x24U;
-    }
+    /* Each register carries one sync nibble above the control bits (0x4). */
+    const uint8_t msb = (sync_word & 0xF0U) | 0x04U;
+    const uint8_t lsb = ((sync_word & 0x0FU) << 4) | 0x04U;
     esp_err_t err = sx1262_write_register(dev, SX1262_REG_LORA_SYNC_WORD_MSB, &msb, 1);
     if (err != ESP_OK) {
         return err;
@@ -492,6 +491,22 @@ static esp_err_t sx1262_set_lora_sync_word(sx1262_t *dev, uint8_t sync_word)
 static bool sx1262_is_lora(const solar_os_radio_config_t *config)
 {
     return config != NULL && config->modulation == SOLAR_OS_RADIO_MODULATION_LORA;
+}
+
+static bool sx1262_sf_only(const sx1262_t *dev, const solar_os_radio_config_t *config)
+{
+    if (!dev->config_valid || !sx1262_is_lora(config) ||
+        (dev->state != SOLAR_OS_RADIO_STATE_RX && dev->state != SOLAR_OS_RADIO_STATE_STANDBY) ||
+        config->spreading_factor == dev->config.spreading_factor ||
+        config->spreading_factor < 5 || config->spreading_factor > 12) {
+        return false;
+    }
+    solar_os_radio_config_t next = *config;
+    next.spreading_factor = dev->config.spreading_factor;
+    if (next.rx_gain == SOLAR_OS_RADIO_RX_GAIN_DEFAULT) {
+        next.rx_gain = SOLAR_OS_RADIO_RX_GAIN_POWER_SAVING;
+    }
+    return memcmp(&next, &dev->config, sizeof(next)) == 0;
 }
 
 esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
@@ -517,8 +532,13 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
     }
 
     const bool lora = sx1262_is_lora(config);
-
-    err = sx1262_set_standby(dev, SX1262_STANDBY_RC);
+    const bool sf_only = sx1262_sf_only(dev, config);
+    /* Keep the oscillator running between RX windows. */
+    const bool keep_xosc = sf_only && dev->state == SOLAR_OS_RADIO_STATE_RX;
+    /* A partial write forces a complete configuration on the next try. */
+    dev->config_valid = false;
+    err = sx1262_set_standby(dev, keep_xosc ? SX1262_STANDBY_XOSC : SX1262_STANDBY_RC);
+    if (sf_only) goto modulation;
     if (err == ESP_OK) {
         const uint8_t gain = config->rx_gain == SOLAR_OS_RADIO_RX_GAIN_BOOSTED ? 0x96U : 0x94U;
         err = sx1262_write_register(dev, SX1262_REG_RX_GAIN, &gain, 1);
@@ -565,6 +585,9 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
         const uint8_t packet_type = lora ? SX1262_PACKET_TYPE_LORA : SX1262_PACKET_TYPE_GFSK;
         err = sx1262_transact(dev, SX1262_OP_SET_PACKET_TYPE, &packet_type, 1, NULL, 0);
     }
+
+modulation:
+    /* Always recalculate LDRO and restore the receive length after TX. */
     if (err == ESP_OK) {
         if (lora) {
             const uint8_t sf = (config->spreading_factor >= 5 && config->spreading_factor <= 12)
@@ -625,6 +648,7 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
             err = sx1262_transact(dev, SX1262_OP_SET_PACKET_PARAMS, params, sizeof(params), NULL, 0);
         }
     }
+    if (sf_only) goto clear_irq;
     if (err == ESP_OK) {
         const uint8_t params[2] = {0x00U, 0x00U};
         err = sx1262_transact(dev, SX1262_OP_SET_BUFFER_BASE_ADDRESS, params, sizeof(params), NULL, 0);
@@ -661,11 +685,14 @@ esp_err_t sx1262_configure(sx1262_t *dev, const solar_os_radio_config_t *config)
     if (err == ESP_OK && lora) {
         err = sx1262_set_lora_sync_word(dev, config->sync_word_len != 0 ? config->sync_word[0] : 0x12U);
     }
+
+clear_irq:
     if (err == ESP_OK) {
         err = sx1262_clear_irq_status(dev, SX1262_IRQ_ALL);
     }
     if (err == ESP_OK) {
         dev->config = *config;
+        dev->config_valid = true;
         if (!lora) dev->config.rx_bandwidth_hz = gfsk_bandwidth_hz;
         if (dev->config.rx_gain == SOLAR_OS_RADIO_RX_GAIN_DEFAULT) {
             dev->config.rx_gain = SOLAR_OS_RADIO_RX_GAIN_POWER_SAVING;
@@ -698,6 +725,7 @@ esp_err_t sx1262_set_state(sx1262_t *dev, solar_os_radio_state_t state)
         const uint8_t param = 0x04U; /* warm start, retain config, no RTC wakeup */
         err = sx1262_transact(dev, SX1262_OP_SET_SLEEP, &param, 1, NULL, 0);
         if (err == ESP_OK) {
+            dev->config_valid = false; /* Warm sleep does not retain RxGain. */
             dev->state = SOLAR_OS_RADIO_STATE_SLEEP;
             err = sx1262_rx_enable(dev, false);
         }
@@ -796,6 +824,8 @@ esp_err_t sx1262_tune_rx(sx1262_t *dev, uint32_t frequency_hz, uint32_t *settle_
         uint32_t bw = dev->config.rx_bandwidth_hz ? dev->config.rx_bandwidth_hz : 125000U;
         uint32_t filter_ms = (32000U + bw - 1U) / bw;
         *settle_ms = filter_ms < 2U ? 2U : filter_ms;
+    } else {
+        dev->config_valid = false;
     }
     sx1262_unlock(dev);
     return err;
@@ -887,8 +917,9 @@ esp_err_t sx1262_send(sx1262_t *dev, const solar_os_radio_packet_t *packet, uint
             }
             vTaskDelay(pdMS_TO_TICKS(SX1262_POLL_INTERVAL_MS));
         }
-        (void)sx1262_set_standby(dev, SX1262_STANDBY_RC);
-        dev->state = SOLAR_OS_RADIO_STATE_STANDBY;
+        if (sx1262_set_standby(dev, SX1262_STANDBY_RC) != ESP_OK) {
+            dev->state = SOLAR_OS_RADIO_STATE_UNKNOWN;
+        }
     }
 
     sx1262_unlock(dev);

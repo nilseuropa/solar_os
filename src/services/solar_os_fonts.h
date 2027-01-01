@@ -33,6 +33,14 @@ extern const uint8_t u8g2_font_solar_os_default_r_20_tf[];
 extern const uint8_t u8g2_font_solar_os_default_b_20_tf[];
 extern const uint8_t u8g2_font_solar_os_default_i_20_tf[];
 extern const uint8_t u8g2_font_solar_os_default_bi_20_tf[];
+extern const uint8_t u8g2_font_solar_os_default_r_22_tf[];
+extern const uint8_t u8g2_font_solar_os_default_b_22_tf[];
+extern const uint8_t u8g2_font_solar_os_default_i_22_tf[];
+extern const uint8_t u8g2_font_solar_os_default_bi_22_tf[];
+extern const uint8_t u8g2_font_solar_os_default_r_24_tf[];
+extern const uint8_t u8g2_font_solar_os_default_b_24_tf[];
+extern const uint8_t u8g2_font_solar_os_default_i_24_tf[];
+extern const uint8_t u8g2_font_solar_os_default_bi_24_tf[];
 
 typedef struct {
     const uint8_t *face;

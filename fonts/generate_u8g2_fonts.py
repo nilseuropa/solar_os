@@ -26,7 +26,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 
 FONT_DIR = Path(__file__).resolve().parent
-DEFAULT_SIZES = [10, 12, 14, 16, 18, 20]
+DEFAULT_SIZES = [10, 12, 14, 16, 18, 20, 22, 24]
 DEFAULT_RANGES = [(0x20, 0x7E), (0xA0, 0xFF)]
 # Terminal text size 8 draws the U8g2 5x8 face, cut from the public-domain
 # misc-fixed 5x8 BDF. A pack takes that face's extra glyphs from the same BDF.
@@ -587,7 +587,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--sizes",
         type=parse_sizes,
         default=DEFAULT_SIZES,
-        help="comma-separated pixel sizes, default: 10,12,14,16,18,20",
+        help="comma-separated pixel sizes, default: 10,12,14,16,18,20,22,24",
     )
     parser.add_argument(
         "--glyph-ranges",

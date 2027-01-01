@@ -858,7 +858,8 @@ static solar_os_gfx_color_t python_gfx_color_from_obj(mp_obj_t obj)
 static solar_os_gfx_font_t python_gfx_font_from_obj(mp_obj_t obj)
 {
     const mp_int_t value = mp_obj_get_int(obj);
-    if (value < SOLAR_OS_GFX_FONT_SMALL || value >= SOLAR_OS_GFX_FONT_COUNT) {
+    if (value < SOLAR_OS_GFX_FONT_SMALL || value == SOLAR_OS_GFX_FONT_COUNT ||
+        value > SOLAR_OS_GFX_FONT_BOLD_ITALIC_24) {
         mp_raise_ValueError(MP_ERROR_TEXT("expected gfx font"));
     }
     return (solar_os_gfx_font_t)value;
@@ -4357,9 +4358,19 @@ static mp_obj_t solaros_charger_status(size_t n_args, const mp_obj_t *args)
     python_dict_store_cstr(result, "name", name);
     python_dict_store_bool(result, "enabled", status.enabled);
     python_dict_store_bool(result, "input_present", status.input_present);
-    python_dict_store_bool(result, "power_good", status.power_good);
     python_dict_store_cstr(result, "state",
                            solar_os_charger_state_name(status.state));
+    if (status.telemetry_unavailable) {
+        static const char *const names[] = {
+            "power_good", "input_current_limit_ma", "charge_current_ma",
+            "charge_voltage_mv", "fault",
+        };
+        for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+            mp_obj_dict_store(result, python_key(names[i]), mp_const_none);
+        }
+        return result;
+    }
+    python_dict_store_bool(result, "power_good", status.power_good);
     python_dict_store_uint(result, "input_current_limit_ma",
                            status.input_current_limit_ma);
     python_dict_store_uint(result, "charge_current_ma", status.charge_current_ma);
@@ -9481,13 +9492,16 @@ static void python_apply_gfx_event(solar_os_context_t *ctx, const python_event_t
     if (python_emotion_drawing() || python_jet_drawing()) return;
     switch (event->type) {
     case PYTHON_EVENT_GFX_BEGIN:
+        solar_os_port_shell_hold_display(ctx, python_current_gfx());
         solar_os_context_set_graphics_active(ctx, true);
         return;
     case PYTHON_EVENT_GFX_END:
         solar_os_context_set_graphics_active(ctx, false);
         python_gfx_release_target_name(event->data_len > 0 ? event->data : NULL);
+        solar_os_port_shell_hold_display(ctx, NULL);
+        /* A port context borrows this terminal; only its display task may paint. */
         if (python_current_terminal() != NULL) {
-            solar_os_terminal_draw(python_current_terminal());
+            solar_os_terminal_invalidate_render(python_current_terminal());
         }
         return;
     default:
@@ -9674,6 +9688,7 @@ static void python_drain_events(solar_os_context_t *ctx)
             }
             python_gfx_release_target();
             solar_os_context_set_graphics_active(ctx, false);
+            solar_os_port_shell_hold_display(ctx, NULL);
             if (ctx->requested_app != NULL) {
                 break;
             }

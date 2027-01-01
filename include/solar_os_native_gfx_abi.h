@@ -6,6 +6,14 @@
 #define SOLAR_OS_NATIVE_GFX_SERVICE "gfx"
 #define SOLAR_OS_NATIVE_GFX_ABI 1U
 
+/* Unscaled pixel metrics relative to the text origin and baseline. The
+ * horizontal interval includes the advance and any overhanging glyphs. */
+typedef struct {
+    int32_t advance, left, right, ascent, descent;
+} solar_os_native_gfx_text_metrics_v1_t;
+
+#define SOLAR_OS_GFX_TEXT_SCALE_ONE 65536U
+
 /* Borrow a rendering reference from application.gfx or display.lease.
  * Serialize drawing and do not use a reference on another task, beyond its
  * scope, or while a streaming presenter owns that surface. Drawing coordinates,
@@ -83,4 +91,13 @@ typedef struct {
      * A display may update a larger area when needed for composition. */
     void (*present_regions)(solar_os_gfx_t *gfx,
                             const solar_os_display_rect_t *areas, size_t count);
+    /* Measure a bounded UTF-8 run using the selected font and its fallback
+     * faces. Ascent is nonnegative, descent nonpositive. Scaled drawing uses
+     * the same advance and baseline, with nearest-neighbour scaling of glyph
+     * pixels and transparent background. Scale is unsigned Q16.16, >= 1.0.
+     * No additional frame buffer is allocated. */
+    int (*text_metrics)(solar_os_gfx_t *gfx, const char *text, size_t length,
+                        solar_os_native_gfx_text_metrics_v1_t *metrics);
+    int (*text_scaled)(solar_os_gfx_t *gfx, int x, int baseline_y,
+                       const char *text, size_t length, uint32_t scale_q16);
 } solar_os_native_gfx_api_v1_t;

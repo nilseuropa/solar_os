@@ -382,3 +382,36 @@ int main(void) {
                     subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", *flags,
                                     "-I", str(ROOT / "tests/host"), str(path), "-o", str(binary)], check=True)
                     subprocess.run([str(binary)], check=True)
+
+    def test_charger_and_power_signals_are_wired_to_the_manifest(self):
+        board = tomllib.loads((ROOT / "boards/manifests/seeed_reterminal_sticky.toml").read_text())
+        catalog = tomllib.loads((ROOT / "boards/expansion_drivers.toml").read_text())
+        devices = {device["name"]: device for device in board["devices"]}
+        pins = {pin["gpio"]: pin for pin in board["pins"]}
+        charger = devices["charger0"]
+        battery = devices["battery0"]
+        self.assertEqual(charger["driver"], "bq25616")
+        # GPIO39 EN_BAT_CHGn (active low) and GPIO9 PWR_IN_VOLT power detect.
+        self.assertEqual(charger["bindings"], {"pin": 39, "active": 0, "power": 9})
+        self.assertEqual(battery["bindings"], {"i2c": "i2c0", "addr": 0x55})
+        self.assertEqual(board["defines"]["SOLAR_OS_BOARD_PIN_CHG_EN"], "GPIO_NUM_39")
+        # Boot drives CE low, which is the same level that active = 0 asserts.
+        self.assertIn(".pin = GPIO_NUM_39, .level = 0", board["defines"]["SOLAR_OS_BOARD_BOOT_OUTPUTS"])
+        # Fixed pins keep `gpio write` from fighting the drivers.
+        self.assertEqual(pins[39]["policy"], "fixed")
+        self.assertEqual(pins[39]["role"], "charger enable")
+        self.assertEqual(pins[40]["policy"], "fixed")
+        self.assertEqual(pins[40]["role"], "charger status (CHARGE_STATE)")
+        self.assertEqual(pins[9]["policy"], "fixed")
+        self.assertEqual(pins[9]["role"], "external power present (PWR_IN_VOLT)")
+        # The catalog must expose exactly the bindings the drivers parse.
+        charger_bindings = {binding["key"]: binding for binding in catalog["drivers"]["bq25616"]["bindings"]}
+        self.assertEqual(set(charger_bindings), {"pin", "power", "active"})
+        self.assertEqual(charger_bindings["pin"]["kind"], "gpio")
+        self.assertEqual((charger_bindings["pin"]["role"], charger_bindings["pin"]["required"]), ("pin", True))
+        self.assertEqual(charger_bindings["power"]["kind"], "gpio")
+        self.assertEqual(charger_bindings["power"]["role"], "power_detect")
+        self.assertTrue(charger_bindings["power"]["required"])
+        self.assertEqual(charger_bindings["active"]["kind"], "parameter")
+        self.assertEqual((charger_bindings["active"]["min"], charger_bindings["active"]["max"]), (0, 1))
+        self.assertTrue(charger_bindings["active"]["required"])

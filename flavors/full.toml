@@ -16,6 +16,7 @@ camera = true
 photo = true
 vision = true
 inference = true
+stt = true
 inference_backend = false
 zoo = true
 pipelines = true

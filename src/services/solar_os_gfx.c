@@ -54,7 +54,7 @@ static void gfx_mark_index8_all_dirty(solar_os_gfx_t *gfx);
 static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
 {
     if (font == SOLAR_OS_GFX_FONT_BITMAP_5) return u8g2_font_solar_os_cg_pixel_3x5_tr;
-    switch (font) {
+    switch ((unsigned)font) {
     case SOLAR_OS_GFX_FONT_BITMAP_8:
         return u8g2_font_5x8_tf;
     case SOLAR_OS_GFX_FONT_SMALL:
@@ -71,6 +71,10 @@ static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
         return u8g2_font_solar_os_default_r_18_tf;
     case SOLAR_OS_GFX_FONT_MONO_20:
         return u8g2_font_solar_os_default_r_20_tf;
+    case SOLAR_OS_GFX_FONT_MONO_22:
+        return u8g2_font_solar_os_default_r_22_tf;
+    case SOLAR_OS_GFX_FONT_MONO_24:
+        return u8g2_font_solar_os_default_r_24_tf;
     case SOLAR_OS_GFX_FONT_BOLD_12:
         return u8g2_font_solar_os_default_b_12_tf;
     case SOLAR_OS_GFX_FONT_BOLD_14:
@@ -81,6 +85,10 @@ static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
         return u8g2_font_solar_os_default_b_18_tf;
     case SOLAR_OS_GFX_FONT_BOLD_20:
         return u8g2_font_solar_os_default_b_20_tf;
+    case SOLAR_OS_GFX_FONT_BOLD_22:
+        return u8g2_font_solar_os_default_b_22_tf;
+    case SOLAR_OS_GFX_FONT_BOLD_24:
+        return u8g2_font_solar_os_default_b_24_tf;
     case SOLAR_OS_GFX_FONT_ITALIC_12:
         return u8g2_font_solar_os_default_i_12_tf;
     case SOLAR_OS_GFX_FONT_ITALIC_14:
@@ -91,6 +99,10 @@ static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
         return u8g2_font_solar_os_default_i_18_tf;
     case SOLAR_OS_GFX_FONT_ITALIC_20:
         return u8g2_font_solar_os_default_i_20_tf;
+    case SOLAR_OS_GFX_FONT_ITALIC_22:
+        return u8g2_font_solar_os_default_i_22_tf;
+    case SOLAR_OS_GFX_FONT_ITALIC_24:
+        return u8g2_font_solar_os_default_i_24_tf;
     case SOLAR_OS_GFX_FONT_BOLD_ITALIC_12:
         return u8g2_font_solar_os_default_bi_12_tf;
     case SOLAR_OS_GFX_FONT_BOLD_ITALIC_14:
@@ -101,6 +113,10 @@ static const uint8_t *gfx_font_data(solar_os_gfx_font_t font)
         return u8g2_font_solar_os_default_bi_18_tf;
     case SOLAR_OS_GFX_FONT_BOLD_ITALIC_20:
         return u8g2_font_solar_os_default_bi_20_tf;
+    case SOLAR_OS_GFX_FONT_BOLD_ITALIC_22:
+        return u8g2_font_solar_os_default_bi_22_tf;
+    case SOLAR_OS_GFX_FONT_BOLD_ITALIC_24:
+        return u8g2_font_solar_os_default_bi_24_tf;
     case SOLAR_OS_GFX_FONT_MONO:
     default:
         return u8g2_font_solar_os_default_r_14_tf;
@@ -1498,6 +1514,103 @@ void solar_os_gfx_text(solar_os_gfx_t *gfx, int x, int baseline_y, const char *t
 void solar_os_gfx_text_span(solar_os_gfx_t *gfx, int x, int baseline_y,
                             const char *text, size_t length)
 { gfx_render_text(gfx, x, baseline_y, text, length, true); }
+
+esp_err_t solar_os_gfx_text_metrics(solar_os_gfx_t *gfx, const char *text, size_t length,
+                                    solar_os_native_gfx_text_metrics_v1_t *metrics)
+{
+    if (!metrics) return ESP_ERR_INVALID_ARG;
+    *metrics = (solar_os_native_gfx_text_metrics_v1_t){0};
+    if (!gfx_ready(gfx) || !text) return ESP_ERR_INVALID_ARG;
+    gfx_apply_draw_state(gfx);
+    gfx_text_span_metrics_t run = gfx_text_span_walk(gfx, text, length, SIZE_MAX, false, 0, 0, 0);
+    if (run.advance > run.right) run.right = run.advance;
+    if (run.advance < 0 || run.left < INT32_MIN || run.right > INT32_MAX) return ESP_ERR_INVALID_SIZE;
+    *metrics = (solar_os_native_gfx_text_metrics_v1_t){
+        .advance = (int32_t)run.advance, .left = (int32_t)run.left, .right = (int32_t)run.right,
+        .ascent = run.ascent, .descent = run.descent,
+    };
+    return ESP_OK;
+}
+
+static int64_t gfx_scale_text_coordinate(int64_t value, uint32_t scale)
+{
+    int64_t scaled = value * scale;
+    return scaled >= 0 ? scaled / SOLAR_OS_GFX_TEXT_SCALE_ONE :
+        -((-scaled + SOLAR_OS_GFX_TEXT_SCALE_ONE - 1) / SOLAR_OS_GFX_TEXT_SCALE_ONE);
+}
+
+typedef struct {
+    solar_os_gfx_t *target;
+    int origin_x, origin_y;
+    int destination_x, destination_y;
+    uint32_t scale;
+} gfx_scaled_text_t;
+
+/* U8g2 supplies the glyph's monochrome runs on an unrotated virtual surface.
+ * Scale their endpoints and draw into the actual canvas with the usual color,
+ * clipping and orientation rules. No display-sized scratch buffer is used. */
+static void gfx_scaled_text_line(u8g2_t *decoder, u8g2_uint_t x, u8g2_uint_t y,
+                                  u8g2_uint_t length, uint8_t direction)
+{
+    if (decoder->draw_color != 1 || !length) return;
+    gfx_scaled_text_t *state = u8g2_GetUserPtr(decoder);
+    int64_t sx = (int)x - state->origin_x;
+    int64_t sy = (int)y - state->origin_y;
+    int dx0 = state->destination_x + (int)gfx_scale_text_coordinate(sx, state->scale);
+    int dy0 = state->destination_y + (int)gfx_scale_text_coordinate(sy, state->scale);
+    int dx1 = state->destination_x + (int)gfx_scale_text_coordinate(sx + (direction ? 1 : length), state->scale);
+    int dy1 = state->destination_y + (int)gfx_scale_text_coordinate(sy + (direction ? length : 1), state->scale);
+    for (int row = dy0; row < dy1; ++row) {
+        gfx_draw_hline_shade_clipped(state->target, dx0, row, dx1 - dx0);
+    }
+}
+
+esp_err_t solar_os_gfx_text_scaled(solar_os_gfx_t *gfx, int x, int baseline_y,
+                                   const char *text, size_t length, uint32_t scale_q16)
+{
+    if (!gfx_ready(gfx) || !text || scale_q16 < SOLAR_OS_GFX_TEXT_SCALE_ONE ||
+        x < INT16_MIN || x > INT16_MAX || baseline_y < INT16_MIN || baseline_y > INT16_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (scale_q16 == SOLAR_OS_GFX_TEXT_SCALE_ONE) {
+        solar_os_gfx_text_span(gfx, x, baseline_y, text, length);
+        return ESP_OK;
+    }
+    solar_os_native_gfx_text_metrics_v1_t run;
+    esp_err_t result = solar_os_gfx_text_metrics(gfx, text, length, &run);
+    if (result != ESP_OK) return result;
+    int64_t source_width = (int64_t)run.right - run.left + 2;
+    int64_t source_height = (int64_t)run.ascent - run.descent + 2;
+    if (source_width > INT16_MAX || source_height > INT16_MAX ||
+        gfx_scale_text_coordinate(source_width, scale_q16) > INT16_MAX ||
+        gfx_scale_text_coordinate(source_height, scale_q16) > INT16_MAX) return ESP_ERR_INVALID_SIZE;
+
+    gfx_scaled_text_t state = {
+        .target = gfx, .origin_x = 1 - run.left, .origin_y = 1 + run.ascent,
+        .destination_x = x, .destination_y = baseline_y, .scale = scale_q16,
+    };
+    u8g2_t decoder = *gfx->u8g2;
+    decoder.cb = U8G2_R0;
+    decoder.ll_hvline = gfx_scaled_text_line;
+    decoder.pixel_curr_row = 0;
+    decoder.width = decoder.user_x1 = (u8g2_uint_t)source_width;
+    decoder.height = decoder.user_y1 = (u8g2_uint_t)source_height;
+    decoder.user_x0 = decoder.user_y0 = 0;
+#ifdef U8G2_WITH_CLIP_WINDOW_SUPPORT
+    decoder.clip_x0 = decoder.clip_y0 = 0;
+    decoder.clip_x1 = decoder.user_x1;
+    decoder.clip_y1 = decoder.user_y1;
+    decoder.is_page_clip_window_intersection = 1;
+#endif
+    u8g2_SetUserPtr(&decoder, &state);
+    u8g2_SetDrawColor(&decoder, 1);
+    u8g2_SetFontMode(&decoder, 1);
+    u8g2_SetFontDirection(&decoder, 0);
+    solar_os_gfx_t source = {.u8g2 = &decoder, .font = gfx->font};
+    gfx_text_span_walk(&source, text, length, SIZE_MAX, true, state.origin_x, state.origin_y, 0);
+    gfx_mark_dirty(gfx);
+    return ESP_OK;
+}
 
 static void gfx_draw_icon(solar_os_gfx_t *gfx, int x, int y, int pixels,
                           const uint8_t *font, uint16_t encoding)

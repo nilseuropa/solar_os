@@ -22,7 +22,7 @@
 #define SOLAR_OS_FONT_PACK_REDUCED_BYTES (24U * 1024U)
 
 #define SOLAR_OS_FONT_STYLE_COUNT 4
-#define SOLAR_OS_FONT_SIZE_COUNT 7
+#define SOLAR_OS_FONT_SIZE_COUNT 9
 
 /* Load /fonts/<name>.sfp from the default storage volume. Loading a pack that
  * is already loaded reloads it. Does not change the saved selection. */

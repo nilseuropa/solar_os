@@ -95,6 +95,31 @@ static void test_assets(const solar_os_native_document_api_v1_t *api, solar_os_n
     assert(unlink(file) == 0);
 }
 
+static void test_epub(const solar_os_native_document_api_v1_t *api, solar_os_native_handle_t doc)
+{
+    size_t chapters, bytes;
+    char text[64];
+    assert(!api->open_epub(doc, "/test-book.epub", &chapters) && chapters == 2);
+    assert(!api->read_block(doc, 0, 0, text, sizeof(text), &bytes));
+    assert(bytes == strlen("First chapter.") && !memcmp(text, "First chapter.", bytes));
+    const size_t memory = doc_test_memory_used();
+    assert(api->load_epub_chapter(doc, 2) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(api->open_epub(doc, "/missing.epub", &chapters) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
+    assert(chapters == 0 && doc_test_memory_used() == memory);
+    assert(!api->read_block(doc, 0, 0, text, sizeof(text), &bytes));
+    assert(bytes == strlen("First chapter.") && !memcmp(text, "First chapter.", bytes));
+    doc_test_memory_fail_after(0);
+    assert(api->load_epub_chapter(doc, 1) == SOLAR_OS_NATIVE_ERROR_NO_MEMORY);
+    doc_test_memory_fail_after(-1);
+    assert(doc_test_memory_used() == memory);
+    assert(!api->load_epub_chapter(doc, 1));
+    assert(!api->read_block(doc, 0, 0, text, sizeof(text), &bytes));
+    assert(bytes == strlen("Second chapter.") && !memcmp(text, "Second chapter.", bytes));
+    assert(!api->parse(doc, SOLAR_OS_DOCUMENT_TEXT, "Text", 4, NULL));
+    assert(api->load_epub_chapter(doc, 0) == SOLAR_OS_NATIVE_ERROR_INVALID_STATE);
+    assert(!api->open_epub(doc, "/test-book.epub", &chapters));
+}
+
 int main(void)
 {
     const solar_os_native_document_api_v1_t *api = solar_os_native_document_get_service(
@@ -158,6 +183,7 @@ int main(void)
     assert(read == 4 && !memcmp(buffer, "HTML", 4));
 
     test_assets(api, doc);
+    test_epub(api, doc);
     assert(!solar_os_native_handle_close_owner(&owner));
     assert(api->close(doc) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND);
     assert(api->info(doc, &info) == SOLAR_OS_NATIVE_ERROR_NOT_FOUND && !info.source_bytes);

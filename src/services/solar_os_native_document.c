@@ -17,6 +17,7 @@ static int document_destroy(void *opaque)
 {
     solar_os_native_document_state_t *state = opaque;
     solar_os_doc_free(&state->document);
+    solar_os_epub_close(state->book);
     solar_os_memory_free(opaque);
     return SOLAR_OS_NATIVE_OK;
 }
@@ -30,6 +31,7 @@ static int document_create(solar_os_native_handle_t *out)
     if (!state) return SOLAR_OS_NATIVE_ERROR_NO_MEMORY;
     solar_os_doc_init(&state->document);
     state->generation = 0;
+    state->book = NULL;
     const uint32_t kind = SOLAR_OS_NATIVE_HANDLE_DOCUMENT;
     const solar_os_app_t *owner = solar_os_application_descriptor();
     const int result = owner ? solar_os_native_handle_create_owned(kind, state, document_destroy, owner, out) :
@@ -52,15 +54,18 @@ static bool document_path_valid(const char *path)
 }
 
 static int document_replace(solar_os_native_handle_t id, solar_os_native_document_state_t *state,
-                            solar_os_doc_t *next, esp_err_t error)
+                            solar_os_doc_t *next, solar_os_epub_book_t *book, esp_err_t error)
 {
     if (error == ESP_OK) {
         solar_os_doc_set_asset_provider(next, NULL);
         solar_os_doc_free(&state->document);
         state->document = *next;
         state->generation++;
+        if (state->book != book) solar_os_epub_close(state->book);
+        state->book = book;
     } else {
         solar_os_doc_free(next);
+        if (state->book != book) solar_os_epub_close(book);
     }
     solar_os_native_handle_release(id);
     return solar_os_native_result(error);
@@ -105,7 +110,7 @@ static int document_parse_with_assets(solar_os_native_handle_t id, uint32_t form
     case SOLAR_OS_DOCUMENT_MARKDOWN: error = solar_os_doc_parse_markdown(&next, source, bytes, path); break;
     default: error = solar_os_html_parse_doc(&next, source, bytes, path); break;
     }
-    return document_replace(id, state, &next, error);
+    return document_replace(id, state, &next, NULL, error);
 }
 
 static int document_parse(solar_os_native_handle_t id, uint32_t format, const char *source,
@@ -123,13 +128,45 @@ static int document_load_with_assets(solar_os_native_handle_t id, uint32_t forma
     solar_os_native_document_state_t *state = solar_os_native_document_acquire(id);
     if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
     solar_os_doc_t next = {.assets = document_assets(assets)};
-    return document_replace(id, state, &next,
+    return document_replace(id, state, &next, NULL,
         solar_os_doc_load_path_as(&next, path, format == SOLAR_OS_DOCUMENT_MARKDOWN));
 }
 
 static int document_load(solar_os_native_handle_t id, uint32_t format, const char *path)
 {
     return document_load_with_assets(id, format, path, NULL);
+}
+
+static int document_open_epub(solar_os_native_handle_t id, const char *path, size_t *chapter_count)
+{
+    if (!chapter_count) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    *chapter_count = 0;
+    if (!path || !*path) return SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT;
+    if (!document_path_valid(path)) return SOLAR_OS_NATIVE_ERROR_INVALID_SIZE;
+    solar_os_native_document_state_t *state = solar_os_native_document_acquire(id);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    solar_os_epub_book_t *book = NULL;
+    solar_os_doc_t next = {0};
+    esp_err_t error = solar_os_epub_open(path, &book);
+    size_t count = solar_os_epub_spine_count(book);
+    if (error == ESP_OK) {
+        error = count ? solar_os_epub_load_spine_doc(book, 0, &next) : ESP_ERR_NOT_FOUND;
+    }
+    if (error == ESP_OK) *chapter_count = count;
+    return document_replace(id, state, &next, book, error);
+}
+
+static int document_load_epub_chapter(solar_os_native_handle_t id, size_t chapter)
+{
+    solar_os_native_document_state_t *state = solar_os_native_document_acquire(id);
+    if (!state) return SOLAR_OS_NATIVE_ERROR_NOT_FOUND;
+    if (!state->book) {
+        solar_os_native_handle_release(id);
+        return SOLAR_OS_NATIVE_ERROR_INVALID_STATE;
+    }
+    solar_os_doc_t next = {0};
+    esp_err_t error = solar_os_epub_load_spine_doc(state->book, chapter, &next);
+    return document_replace(id, state, &next, state->book, error);
 }
 
 static int document_info(solar_os_native_handle_t id, solar_os_native_document_info_v1_t *out)
@@ -258,6 +295,8 @@ static const solar_os_native_document_api_v1_t document_api = {
     .html_to_markdown = html_to_markdown,
     .parse_with_assets = document_parse_with_assets,
     .load_with_assets = document_load_with_assets,
+    .open_epub = document_open_epub,
+    .load_epub_chapter = document_load_epub_chapter,
 };
 #endif
 

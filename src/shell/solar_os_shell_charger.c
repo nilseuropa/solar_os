@@ -29,6 +29,10 @@ static void print_range(solar_os_shell_io_t *term,
                         const solar_os_charger_range_t *range,
                         const char *unit)
 {
+    if (range->maximum == 0U) { /* nothing can be configured */
+        solar_os_shell_io_table_printf(term, "%s=n/a ", label);
+        return;
+    }
     solar_os_shell_io_table_printf(term, "%s=%u..%u/%u%s ", label,
                              range->minimum, range->maximum, range->step, unit);
 }
@@ -56,6 +60,18 @@ static void status(solar_os_shell_io_t *term, const char *name)
         solar_os_charger_read_status(name, &value) : ESP_ERR_NOT_FOUND;
     if (ret != ESP_OK) {
         solar_os_shell_io_printf(term, "charger: %s\r\n", esp_err_to_name(ret));
+        return;
+    }
+    if (value.telemetry_unavailable) {
+        solar_os_shell_io_printf(
+            term,
+            "%s enabled=%s input=%s power-good=n/a state=%s "
+            "input-limit=n/a charge-current=n/a charge-voltage=n/a "
+            "fault=n/a\r\n",
+            name,
+            value.enabled ? "yes" : "no",
+            value.input_present ? "yes" : "no",
+            solar_os_charger_state_name(value.state));
         return;
     }
     solar_os_shell_io_printf(

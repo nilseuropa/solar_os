@@ -22,7 +22,7 @@
 
 static const char *TAG = "fontpack";
 /* Size 8 is the 5x8 terminal face: regular only, cut from misc-fixed. */
-static const uint8_t pack_sizes[SOLAR_OS_FONT_SIZE_COUNT] = {8, 10, 12, 14, 16, 18, 20};
+static const uint8_t pack_sizes[SOLAR_OS_FONT_SIZE_COUNT] = {8, 10, 12, 14, 16, 18, 20, 22, 24};
 
 typedef struct solar_os_font_pack_data {
     unsigned references;
@@ -349,17 +349,22 @@ static bool pack_take_in_reduced_mode(const pack_face_entry_t *entries,
 {
     size_t used = 0;
     bool all = true;
-    for (unsigned style = 0; style < SOLAR_OS_FONT_STYLE_COUNT; style++) {
-        for (unsigned size = 0; size < SOLAR_OS_FONT_SIZE_COUNT; size++) {
-            for (size_t i = 0; i < count; i++) {
-                if (entries[i].style != style || entries[i].size != pack_sizes[size]) {
-                    continue;
-                }
-                if (used + entries[i].length <= SOLAR_OS_FONT_PACK_REDUCED_BYTES) {
-                    selected[i] = true;
-                    used += entries[i].length;
-                } else {
-                    all = false;
+    /* Preserve the original loading order for sizes up to 20. Larger
+     * faces use only the remaining space in the reduced memory budget. */
+    for (unsigned large = 0; large < 2; large++) {
+        for (unsigned style = 0; style < SOLAR_OS_FONT_STYLE_COUNT; style++) {
+            for (unsigned size = 0; size < SOLAR_OS_FONT_SIZE_COUNT; size++) {
+                if ((pack_sizes[size] > 20) != (large != 0)) continue;
+                for (size_t i = 0; i < count; i++) {
+                    if (entries[i].style != style || entries[i].size != pack_sizes[size]) {
+                        continue;
+                    }
+                    if (used + entries[i].length <= SOLAR_OS_FONT_PACK_REDUCED_BYTES) {
+                        selected[i] = true;
+                        used += entries[i].length;
+                    } else {
+                        all = false;
+                    }
                 }
             }
         }

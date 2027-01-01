@@ -143,6 +143,50 @@ int main(void)
     api->set_line_style(&gfx, SOLAR_OS_GFX_LINE_SOLID);
     api->set_font(&gfx, SOLAR_OS_GFX_FONT_MONO_14);
     assert(api->font(&gfx) == SOLAR_OS_GFX_FONT_MONO_14 && api->text_width(&gfx, "ABI") > 0);
+    const solar_os_gfx_font_t large_fonts[][3] = {
+        {SOLAR_OS_GFX_FONT_MONO_20, SOLAR_OS_GFX_FONT_MONO_22, SOLAR_OS_GFX_FONT_MONO_24},
+        {SOLAR_OS_GFX_FONT_BOLD_20, SOLAR_OS_GFX_FONT_BOLD_22, SOLAR_OS_GFX_FONT_BOLD_24},
+        {SOLAR_OS_GFX_FONT_ITALIC_20, SOLAR_OS_GFX_FONT_ITALIC_22, SOLAR_OS_GFX_FONT_ITALIC_24},
+        {SOLAR_OS_GFX_FONT_BOLD_ITALIC_20, SOLAR_OS_GFX_FONT_BOLD_ITALIC_22, SOLAR_OS_GFX_FONT_BOLD_ITALIC_24},
+    };
+    for (size_t style = 0; style < sizeof(large_fonts) / sizeof(large_fonts[0]); ++style) {
+        size_t previous = 0;
+        for (size_t size = 0; size < 3; ++size) {
+            api->set_font(&gfx, large_fonts[style][size]);
+            assert(api->font(&gfx) == large_fonts[style][size]);
+            size_t advance = api->text_advance(&gfx, "Warpread", 8);
+            assert(advance > previous);
+            previous = advance;
+        }
+    }
+    api->set_font(&gfx, SOLAR_OS_GFX_FONT_MONO_14);
+    solar_os_native_gfx_text_metrics_v1_t metrics;
+    assert(!api->text_metrics(&gfx, "ABI", 3, &metrics));
+    assert(metrics.advance == (int32_t)api->text_advance(&gfx, "ABI", 3));
+    assert(metrics.right >= metrics.advance && metrics.ascent > 0 && metrics.descent <= 0);
+    api->clear(&gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    api->text_span(&gfx, 20, 40, "ABI", 3);
+    bool mask[64][128] = {{0}};
+    assert(metrics.right - metrics.left <= 128 && metrics.ascent - metrics.descent <= 64);
+    for (int y = -metrics.ascent; y < -metrics.descent; ++y) {
+        for (int x = metrics.left; x < metrics.right; ++x) {
+            mask[y + metrics.ascent][x - metrics.left] = mono_pixel(&u, 60 + 20 + x, 60 + 40 + y);
+        }
+    }
+    api->clear(&gfx, SOLAR_OS_GFX_COLOR_WHITE);
+    assert(!api->text_scaled(&gfx, 60, 110, "ABI", 3, 2 * SOLAR_OS_GFX_TEXT_SCALE_ONE));
+    for (int y = -metrics.ascent; y < -metrics.descent; ++y) {
+        for (int x = metrics.left; x < metrics.right; ++x) {
+            bool expected = mask[y + metrics.ascent][x - metrics.left];
+            for (int dy = 0; dy < 2; ++dy) {
+                for (int dx = 0; dx < 2; ++dx) {
+                    assert(mono_pixel(&u, 60 + 60 + 2 * x + dx, 60 + 110 + 2 * y + dy) == expected);
+                }
+            }
+        }
+    }
+    assert(api->text_scaled(&gfx, 0, 0, "ABI", 3, 1) == SOLAR_OS_NATIVE_ERROR_INVALID_ARGUMENT);
+    assert(allocations == before);
     api->text(&gfx, 10, 30, "ABI");
     text_spans(api, &gfx, &u);
     ui_widgets(&gfx, &u);

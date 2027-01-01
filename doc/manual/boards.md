@@ -1622,7 +1622,8 @@ Pins follow the Seeed hardware overview:
 - E-paper: SCK GPIO13, MOSI GPIO14, CS GPIO15, DC GPIO16, RST GPIO17, BUSY GPIO18, EN GPIO47
 - Touch (GT911): SCL GPIO2, SDA GPIO3, INT GPIO21, RST GPIO41, EN GPIO42; 180-degree panel alignment before display rotation.
 - Buttons: AI/Power GPIO4 (tap: light sleep/wake, hold: shutdown), Up GPIO5 (tap: Up arrow, hold for two seconds: BLE pairing), Down GPIO6 (tap: Down arrow, hold for two seconds: app exit); all active-low.
-- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 charger enable GPIO39 is configured as an output and driven LOW at boot to enable charging.
+- Power: PWR_HOLD GPIO45, PWR_LOCK GPIO46; BQ25616 `charger0`: active-low charge
+  enable GPIO39, USB power detect GPIO9 (HIGH while present)
 - Console: UART0 GPIO43/44 (CH343 USB-C bridge), DIO flash
 - Sensor I2C: SCL GPIO0, SDA GPIO1; PCF8563 RTC at `0x51`, SHT40 at `0x44`, BQ27220 at `0x55`
 - microSD: shared display SPI bus, MISO GPIO12, CS GPIO8, power GPIO10
@@ -1717,8 +1718,15 @@ is open; capture can run alongside the PWM buzzer output. Use `audio mic 1000`
 for a level check, or select `mic0.capture` in `arecord` or Recorder.
 Native four-level grayscale and full peripheral power optimization remain
 unimplemented for this target.
-Battery percentage comes from the BQ27220 state-of-charge register; charging
-state is inferred from its discharge flag.
+Battery level comes from the BQ27220. Charging is unknown while almost no current
+flows, as with a full battery on USB. External power comes from `charger0` while
+it is the only charger.
+
+The BQ25616 has no registers: `power-good`, the limits, and `fault` show `n/a`,
+and native modules read them as zero. Board resistors fix the limits. `state` is
+`not-charging` when charging is disabled or USB is absent, and `unknown`
+otherwise. `charger enable off` survives light sleep; a reboot, deep sleep, or
+shutdown lets the board charge again.
 
 Power-key shutdown runs after release and releases the hardware power latch
 after jobs, storage, and display shut down. With USB power connected, the

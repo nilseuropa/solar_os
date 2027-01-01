@@ -16,7 +16,7 @@ HOST = ROOT / "tests/host/zoo_test"
 class ZooInstallTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        subprocess.run(["make", "-C", str(ROOT / "tests/host"), "zoo_test"], check=True,
+        subprocess.run(["make", "-C", str(ROOT / "tests/host"), "zoo_test", "zoo_test_p4", "zoo_test_s31"], check=True,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
     def setUp(self):
@@ -66,8 +66,8 @@ class ZooInstallTest(unittest.TestCase):
         (self.server / "catalog.json").write_text(json.dumps(catalog))
         return digest
 
-    def run_native(self, mode="normal"):
-        process = subprocess.run([str(HOST), str(self.storage), str(self.server), mode],
+    def run_native(self, mode="normal", host=HOST):
+        process = subprocess.run([str(host), str(self.storage), str(self.server), mode],
                                  text=True, capture_output=True)
         self.assertEqual(process.returncode, 0, process.stderr + process.stdout)
         return json.loads(process.stdout)
@@ -142,6 +142,21 @@ class ZooInstallTest(unittest.TestCase):
         self.publish(mutate_catalog=lambda c: c["models"][0].update(packages=["service_missing"]))
         self.assertNotEqual(self.run_native()["error"], 0)
         self.assertFalse(self.installation.exists())
+
+    def test_p4_and_s31_accept_only_their_own_target(self):
+        for target, suffix in (("esp32p4", "p4"), ("esp32s31", "s31")):
+            with self.subTest(target=target):
+                host = HOST.with_name("zoo_test_" + suffix)
+                self.publish()
+                self.assertFalse(self.run_native("refresh-only", host)["compatible"])
+                self.bundle["runtime"]["target"] = target
+                self.publish()
+                result = self.run_native(host=host)
+                self.assertTrue(result["compatible"])
+                self.assertTrue(result["installed"])
+                self.assertEqual(result["error"], 0)
+                self.assertEqual(self.run_native("remove", host)["error"], 0)
+                self.bundle["runtime"]["target"] = "esp32s3"
 
     def test_cancellation_low_storage_and_failed_directory_swap_preserve_old_install(self):
         self.publish()
@@ -234,6 +249,29 @@ class ZooInstallTest(unittest.TestCase):
         self.assertFalse(result["compatible"])
         self.assertEqual(result["target"], "hx6538")
 
+    def test_cactus_download_and_provider_dependency(self):
+        self.bundle.update(schema=3,
+            runtime={"backend":"cactus","version":"1.0.0","target":"esp32p4","family":"whistle",
+                     "abi":1,"capabilities":["transcription"]},
+            inputs={"audio":{"type":"pcm-s16le","sample_rate":16000,"channels":1,"max_samples":128000}},
+            outputs={"text":{"type":"utf8"},"language":{"type":"utf8"}}, result={"type":"transcription"})
+        self.bundle["model"].update(file="whistle.cact",format="cact",bytes=len(self.data))
+        self.publish(mutate_catalog=lambda c: (c.update(schema=2), c["models"][0].update(
+            packages=["service_inference", "service_stt"], model=self.bundle["model"])))
+        p4=HOST.with_name("zoo_test_p4")
+        mismatch=self.run_native(host=HOST.with_name("zoo_test_s31"))
+        self.assertFalse(mismatch["downloadable"])
+        result=self.run_native(host=p4)
+        self.assertEqual(result["error"],0)
+        self.assertTrue(result["installed"] and result["downloadable"])
+        self.assertFalse(result["compatible"])
+        installed=self.storage / "modules/libraries/cactus.elf"
+        installed.parent.mkdir(parents=True)
+        installed.write_bytes(b"library fixture")
+        result=self.run_native(host=p4)
+        self.assertTrue(result["compatible"])
+        self.assertEqual((self.installation / "whistle.cact").read_bytes(), self.data)
+
     def test_catalog_backup_is_recovered_after_interrupted_swap(self):
         self.publish()
         self.assertEqual(self.run_native("refresh-only")["error"], 0)
@@ -250,7 +288,9 @@ class ZooInstallTest(unittest.TestCase):
         self.assertEqual(self.run_native("refresh-only")["error"], 0)
         cached = (self.storage / "dl/zoo/catalog.json").read_bytes()
         self.publish(mutate_catalog=lambda c: c["models"].append(copy.deepcopy(c["models"][0])))
-        self.assertNotEqual(self.run_native("refresh-only")["error"], 0)
+        result = self.run_native("refresh-only")
+        self.assertNotEqual(result["error"], 0)
+        self.assertEqual(result["count"], 1)
         self.assertEqual((self.storage / "dl/zoo/catalog.json").read_bytes(), cached)
         (self.server / "catalog.json").write_text('{"schema":1,"schema":1,"models":[]}')
         self.assertNotEqual(self.run_native("refresh-only")["error"], 0)
@@ -266,7 +306,14 @@ class ZooInstallTest(unittest.TestCase):
         self.publish(mutate_catalog=large)
         self.assertGreater((self.server / "catalog.json").stat().st_size, 65536)
         self.assertEqual(self.run_native("refresh-only")["error"], 0)
-        self.assertEqual(self.run_native("refresh-only")["cached"], 0)
+        result = self.run_native("refresh-budget")
+        self.assertEqual(result["cached"], 0)
+        self.assertEqual(result["error"], 0)
+        self.assertEqual(result["count"], 101)
+        result = self.run_native("install-budget")
+        self.assertEqual(result["error"], 0)
+        self.assertEqual(result["count"], 101)
+        self.assertTrue(result["installed"])
 
     def test_trailing_data_and_nested_duplicate_keys_preserve_cache(self):
         self.publish()

@@ -686,9 +686,12 @@ himax_model_test: himax_model_test.c zoo_test.c $(ROOT)/modules/himax/manager.c 
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/apps -I$(ROOT)/include -I$(CJSON_DIR) \
 		-isystem $(IDF_HOST_DIR)/components/esp_rom/include -isystem $(IDF_HOST_DIR)/components/esp_rom/esp32s3 \
 		$(filter-out zoo_test.c,$^) $(CJSON_DIR)/cJSON.c $(SECTION_GC_FLAGS),--wrap=rename,--wrap=fwrite -lcrypto -lz -lm -o $@
-zoo_test: zoo_test.c $(ROOT)/src/apps/solar_os_zoo.c $(ROOT)/src/services/solar_os_zip.c $(ROOT)/src/services/solar_os_download.c $(ROOT)/src/services/solar_os_json.c
-	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_IMAGE=1 -DSOLAR_OS_PACKAGE_SERVICE_INFERENCE=1 -DSOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538=1 -DSOLAR_OS_PACKAGE_SERVICE_PIPELINE=1 -DSOLAR_OS_VERSION=\"99.0.0\" \
-		-include compat.h -ffunction-sections -fdata-sections -Imodel_bundle_stubs -I. \
+zoo_test: ZOO_TARGET = esp32s3
+zoo_test_p4: ZOO_TARGET = esp32p4
+zoo_test_s31: ZOO_TARGET = esp32s31
+zoo_test zoo_test_p4 zoo_test_s31: zoo_test.c $(ROOT)/src/apps/solar_os_zoo.c $(ROOT)/src/services/solar_os_zip.c $(ROOT)/src/services/solar_os_download.c $(ROOT)/src/services/solar_os_json.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DCONFIG_IDF_TARGET=\"$(ZOO_TARGET)\" -DSOLAR_OS_PACKAGE_SERVICE_IMAGE=1 -DSOLAR_OS_PACKAGE_SERVICE_INFERENCE=1 -DSOLAR_OS_PACKAGE_SERVICE_STT=1 -DSOLAR_OS_PACKAGE_DRIVER_HIMAX_HX6538=1 -DSOLAR_OS_PACKAGE_SERVICE_PIPELINE=1 -DSOLAR_OS_VERSION=\"99.0.0\" \
+		-include compat.h -ffunction-sections -fdata-sections -Imodel_bundle_stubs -Iinference_stubs -I. \
 		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/apps -I$(CJSON_DIR) \
 		-isystem $(IDF_HOST_DIR)/components/esp_rom/include -isystem $(IDF_HOST_DIR)/components/esp_rom/esp32s3 \
 		$^ $(CJSON_DIR)/cJSON.c $(SECTION_GC_FLAGS),--wrap=rename,--wrap=fwrite -lcrypto -lz -lm -o $@
@@ -924,6 +927,7 @@ writer_buffer_test: writer_buffer_test.c $(WRITER_DIR)/solar_os_writer_buffer.c 
 
 doc_list_test: CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_DOCUMENT=1
 doc_list_test: $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_native_document_layout.c \
+        $(ROOT)/src/services/solar_os_epub.c epub_test_support.c \
         $(ROOT)/src/services/solar_os_html.c $(ROOT)/src/services/solar_os_xml.c \
         $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/include/solar_os_native_document_layout_abi.h
 doc_layout_test doc_memory_test doc_list_test: %: %.c doc_test_support.c doc_test_support.h $(ROOT)/src/services/solar_os_doc.c $(ROOT)/src/services/solar_os_doc.h $(ROOT)/src/services/solar_os_paged_array.c
@@ -932,6 +936,7 @@ doc_layout_test doc_memory_test doc_list_test: %: %.c doc_test_support.c doc_tes
 		-I. -I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) $(SECTION_GC_FLAGS) -o $@
 
 native_document_api_test: native_document_api_test.c doc_test_support.c \
+        $(ROOT)/src/services/solar_os_epub.c epub_test_support.c \
         $(ROOT)/src/services/solar_os_native_document.c $(ROOT)/src/services/solar_os_doc.c \
         $(ROOT)/src/services/solar_os_paged_array.c $(ROOT)/src/services/solar_os_html.c \
         $(ROOT)/src/services/solar_os_xml.c $(ROOT)/src/services/solar_os_native_handles.c \
@@ -1264,6 +1269,96 @@ charger_service_test: charger_service_test.c $(ROOT)/src/services/solar_os_charg
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src/services \
 		charger_service_test.c $(ROOT)/src/services/solar_os_charger.c -o $@
 
+TARGETS += bq27220_test
+
+bq27220_test: bq27220_test.c $(ROOT)/src/services/solar_os_bq27220.c \
+		$(ROOT)/src/services/solar_os_bq27220.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services bq27220_test.c \
+		$(ROOT)/src/services/solar_os_bq27220.c -o $@
+all: bq27220_test
+
+TARGETS += bq25616_service_test
+
+bq25616_service_test: bq25616_service_test.c $(ROOT)/src/services/solar_os_bq25616.c \
+		$(ROOT)/src/services/solar_os_bq25616.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services bq25616_service_test.c \
+		$(ROOT)/src/services/solar_os_bq25616.c -o $@
+all: bq25616_service_test
+
+TARGETS += bq25616_attach_race_test
+
+bq25616_attach_race_test: bq25616_attach_race_test.c $(ROOT)/src/services/solar_os_bq25616.c \
+		$(ROOT)/src/services/solar_os_bq25616.h $(ROOT)/src/services/solar_os_charger.c \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Ie1003_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services $(filter %.c,$^) -pthread -o $@
+all: bq25616_attach_race_test
+
+# Built from the service source, to run code when it releases its lock.
+TARGETS += charger_sole_input_test
+charger_sole_input_test: charger_sole_input_test.c $(ROOT)/src/services/solar_os_charger.c \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src/services \
+		charger_sole_input_test.c -o $@
+
+TARGETS += charger_input_query_test
+CHARGER_INPUT_QUERY_SOURCES := charger_input_query_test.c \
+	$(ROOT)/src/drivers/bq25896.c $(ROOT)/src/services/solar_os_bq25896.c \
+	$(ROOT)/src/drivers/sy6970.c $(ROOT)/src/services/solar_os_sy6970.c \
+	$(ROOT)/src/services/solar_os_charger.c
+
+charger_input_query_test: $(CHARGER_INPUT_QUERY_SOURCES) \
+		$(ROOT)/src/drivers/bq25896.h $(ROOT)/src/drivers/sy6970.h \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(CHARGER_INPUT_QUERY_SOURCES) -o $@
+
+TARGETS += charger_attach_race_test
+CHARGER_ATTACH_RACE_SOURCES := charger_attach_race_test.c \
+	$(ROOT)/src/drivers/bq25896.c $(ROOT)/src/services/solar_os_bq25896.c \
+	$(ROOT)/src/drivers/sy6970.c $(ROOT)/src/services/solar_os_sy6970.c \
+	$(ROOT)/src/services/solar_os_charger.c
+
+charger_attach_race_test: $(CHARGER_ATTACH_RACE_SOURCES) \
+		$(ROOT)/src/drivers/bq25896.h $(ROOT)/src/drivers/sy6970.h \
+		$(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -Iexpansion_stubs -Ipwm_stubs -I. \
+		-I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(CHARGER_ATTACH_RACE_SOURCES) -pthread -o $@
+all: charger_attach_race_test
+
+TARGETS += charger_command_test
+charger_command_test: charger_command_test.c $(ROOT)/src/shell/solar_os_shell_charger.c \
+		$(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_CHARGER=1 \
+		-include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
+		-I$(ROOT)/src/shell -I$(ROOT)/src/apps -I$(ROOT)/components/u8g2/src/clib \
+		$(filter %.c,$^) -o $@
+all: charger_command_test
+
+# Runtime descriptor validation and attachment for the Sticky power wiring.
+TARGETS += sticky_power_wiring_test
+
+STICKY_WIRING_SOURCES := sticky_power_wiring_test.c \
+	$(ROOT)/src/services/solar_os_bq25616.c \
+	$(ROOT)/src/services/solar_os_bq25616_driver.c \
+	$(ROOT)/src/services/solar_os_bq27220.c \
+	$(ROOT)/src/services/solar_os_bq27220_driver.c \
+	$(ROOT)/src/services/solar_os_charger.c \
+	$(ROOT)/src/services/solar_os_expansion.c
+
+sticky_power_wiring_test: $(STICKY_WIRING_SOURCES) \
+		$(wildcard wiring_stubs/*.h)
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -DSOLAR_OS_PACKAGE_SERVICE_EXPANSION=1 \
+		-ffunction-sections -fdata-sections -include compat.h \
+		-Iwiring_stubs -Iexpansion_stubs -Ie1003_stubs -I. \
+		-I$(ROOT)/include -I$(ROOT)/src -I$(ROOT)/src/services -I$(ROOT)/src/drivers \
+		$(STICKY_WIRING_SOURCES) $(SECTION_GC_FLAGS) -o $@
+all: sticky_power_wiring_test
+
 CAMERA_EXPANSION_SOURCES := camera_expansion_test.c $(ROOT)/src/drivers/solar_os_camera_esp32.c \
 	$(ROOT)/src/services/solar_os_camera.c $(ROOT)/src/services/solar_os_camera_stream.c \
 	$(ROOT)/src/services/solar_os_stream.c $(ROOT)/src/services/solar_os_resources.c
@@ -1450,7 +1545,7 @@ cl32_keyboard_test: cl32_keyboard_test.c $(ROOT)/src/services/solar_os_cl32_keyb
 
 battery_service_test battery_service_default_test: override CFLAGS += -DSOLAR_OS_PACKAGE_SERVICE_BATTERY=1
 battery_service_test battery_service_default_test: battery_service_test.c $(ROOT)/src/services/solar_os_battery.c $(ROOT)/src/services/solar_os_battery.h $(ROOT)/src/services/solar_os_battery_trend.c $(ROOT)/src/services/solar_os_battery_trend.h nvs.h freertos/FreeRTOS.h
-battery_service_test battery_service_default_test: $(ROOT)/src/services/solar_os_native_device_providers.c $(ROOT)/src/services/solar_os_native_handles.c
+battery_service_test battery_service_default_test: $(ROOT)/src/services/solar_os_native_device_providers.c $(ROOT)/src/services/solar_os_native_handles.c $(ROOT)/src/services/solar_os_charger.c $(ROOT)/src/services/solar_os_charger.h
 	$(CC) $(CFLAGS) -D_GNU_SOURCE -include compat.h -I. -I$(ROOT)/src -I$(ROOT)/src/services \
 		battery_service_test.c $(filter-out battery_service_test.c,$(filter %.c,$^)) -o $@
 
@@ -1852,6 +1947,14 @@ test: $(TARGETS)
 	./modem_service_test
 	./haptic_service_test
 	./charger_service_test
+	./charger_command_test
+	./charger_sole_input_test
+	./charger_input_query_test
+	./charger_attach_race_test
+	./bq27220_test
+	./bq25616_service_test
+	./bq25616_attach_race_test
+	./sticky_power_wiring_test
 	./qmi8658_test
 	./drv2605_test
 	./bq25896_test
@@ -1901,20 +2004,21 @@ test: $(TARGETS)
 	./lr11xx_service_test
 
 clean:
-	$(RM) $(TARGETS) model_bundle_test inference_lua_json_test zoo_test himax_model_test playground_install_test
+	$(RM) $(TARGETS) model_bundle_test inference_lua_json_test zoo_test zoo_test_p4 zoo_test_s31 himax_model_test playground_install_test
 	$(RM) -r generated
 
 # ---------------------------------------------------------------------------
 # SC2 portable crypto/session core (protocol/sc2), see protocol/sc2/README.md.
-# Appended block. Vendor crypto (orlp Ed25519, WireGuard refc) is compiled as
+# Appended block. Vendor crypto (Ed25519, orlp SHA-512, WireGuard refc) is compiled as
 # separate objects without -Werror; the SC2 sources and tests use $(CFLAGS).
 SC2_DIR := $(ROOT)/protocol/sc2
-SC2_ED_DIR := $(ROOT)/src/vendor/ed25519
+SC2_ED_DIR := $(ROOT)/src/services
+SC2_SHA_DIR := $(ROOT)/src/vendor/ed25519
 SC2_WG_DIR := $(ROOT)/components/wireguard_lwip/src
-SC2_INC := -I$(SC2_DIR)/include -I$(SC2_DIR)/vectors -I$(SC2_ED_DIR) -I$(SC2_WG_DIR)/crypto/refc -I$(SC2_WG_DIR)
+SC2_INC := -I$(SC2_DIR)/include -I$(SC2_DIR)/vectors -I$(SC2_ED_DIR) -I$(SC2_SHA_DIR) -I$(SC2_WG_DIR)/crypto/refc -I$(SC2_WG_DIR)
 SC2_SRCS := $(sort $(wildcard $(SC2_DIR)/src/*.c))
 SC2_HDRS := $(wildcard $(SC2_DIR)/include/*.h) $(SC2_DIR)/vectors/sc2_vectors.inc sc2_test_util.h
-SC2_VENDOR_SRCS := $(addprefix $(SC2_ED_DIR)/,fe.c ge.c sc.c sha512.c) \
+SC2_VENDOR_SRCS := $(SC2_ED_DIR)/solar_os_ed25519.c $(SC2_SHA_DIR)/sha512.c \
 	$(addprefix $(SC2_WG_DIR)/crypto/refc/,x25519.c chacha20.c chacha20poly1305.c poly1305-donna.c) \
 	$(SC2_WG_DIR)/crypto.c
 SC2_VENDOR_OBJS := $(addprefix sc2_vendor_,$(notdir $(SC2_VENDOR_SRCS:.c=.o)))

@@ -2,8 +2,8 @@
 id = "inference"
 title = "Model inference"
 section = "api"
-summary = "Load resident ESP-DL models from storage and execute named tensor inputs and outputs"
-keywords = "inference espdl model tensor neural network quantization python lua"
+summary = "Load resident models from storage for tensor inference and speech recognition"
+keywords = "inference espdl cactus whistle stt model tensor neural network quantization python lua"
 packages_any = ["service_inference"]
 agent_reference_sections = true
 +++
@@ -18,6 +18,7 @@ agent_reference_sections = true
 - When the engine is absent, use `pkg install espdl`, then load a model normally.
 - `solaros.inference.load(path)` loads a compatible `.espdl` file and returns
   a resident integer handle; `close(handle)` releases it.
+- On ESP32-P4, ESP32-S3 or ESP32-S31, load a supported Whistle `.cact` file with the `cactus` library and use `stt` for local speech recognition.
 - `inputs(handle)` and `outputs(handle)` describe named tensors.
 - `run(handle, inputs)` accepts every named input and returns owned output
   buffers, tensor descriptors, and native timing statistics.
@@ -25,9 +26,9 @@ agent_reference_sections = true
 - `list()` discovers resident handles; `find(path)` locates a loaded model or bundle.
 - `load_bundle` and `run_bundle` provide native manifest validation and built-in adapters.
 
-The shell's `model list` shows ESP-DL residents and, when the attached camera
+The shell's `model list` shows resident models and, when the attached camera
 advertises a processor provider, a separate accelerator slot overview. This does
-not change the inference API's `list()` result: it contains ESP-DL handles only.
+not change the inference API's `list()` result, which contains resident model handles.
 
 ## Availability and ownership
 
@@ -97,7 +98,7 @@ Python and Lua expose the same module functions:
 | `unload(handle)` / `close(handle)` | Explicitly release one unreferenced model |
 | `unload_all()` / `close_all()` | Explicitly release every unreferenced resident model |
 
-`info` contains `backend="espdl"`, `backend_version`, `target` (the device processor), `model_bytes`,
+`info` contains `backend`, `backend_version`, `target` (the device processor), `model_bytes`,
 `internal_bytes`, `external_bytes`, `inputs`, and `outputs`. It also exposes
 `path`, `references`, `bundle`, `bundle_id`, `bundle_version`, and an
 `image_inputs` map. Metadata is a client-owned snapshot; later mode changes
@@ -154,13 +155,56 @@ model mode 1 auto
 model unload 1
 ```
 
-`model load` loads a raw `.espdl` file; `model unload all` explicitly releases
-all resident models. `model load` defaults to 10000 ms and `model bundle` to
+`model load` loads raw `.espdl` and supported `.cact` files; `model unload all` explicitly releases
+all resident models. `model load` defaults to 10000 ms for ESP-DL and 60000 ms for Cactus, and `model bundle` to
 60000 ms; an optional trailing `timeout_ms` overrides either. Loading creates a new instance; use `find` or a known
 handle to reuse an existing one. Mode changes and resets affect that shared
 instance. Native jobs can retain/release a model through the service API.
 A retained model cannot be unloaded; unload reports busy. Unloading all models
 checks every reference first, so a retained model prevents any partial unload.
+
+## Local speech recognition
+
+Enable the `stt` group (`service.stt`) and install the `cactus` resident library
+on ESP32-P4, ESP32-S3 or ESP32-S31. The provider supports the full and four-decoder-layer Whistle
+exports described in the [Cactus provider repository](https://github.com/vulcanlogic/solaros-cactus).
+Put the model on a mounted storage volume and load it using the model manager.
+If the model does not fit in PSRAM, a compatible Cactus library reads weights
+from the open model file and keeps a bounded tensor cache in PSRAM. Use SD
+storage on the ESP32-S3 and keep the volume mounted while the model is loaded.
+The four-layer model and shorter clips reduce inference memory requirements.
+SD-backed inference may take considerably longer than RAM-backed inference.
+Speech recognition allows up to four minutes per transcription and can be
+cancelled through the shell.
+
+The Zoo offers target-specific D4 bundles `whistle-d4-p4`, `whistle-d4-s3` and
+`whistle-d4-s31`, plus `whistle-full-p4` and `whistle-full-s31` for larger-memory
+targets. Use `zoo install whistle-d4-s31 1.0.0` on ESP32-S31 and `model bundle`
+with the installed manifest path. Install the Cactus library with `pkg install cactus`. The Zoo's staged ZIP
+installation needs enough free storage for both the downloaded and unpacked
+bundle. Use SD storage for these releases.
+
+```text
+model load /sdcard/whistle-d4.cact
+model info 1
+stt status
+stt transcribe /sdcard/speech.wav --model 1 --language en
+stt listen --model 1 --duration 5
+model unload 1
+```
+
+Whistle accepts up to eight seconds of audio at a time. The STT service converts
+8-bit or 16-bit PCM WAV files, or a microphone stream, to the loaded model's
+required mono sample rate. Omit `--model` when exactly one transcription model
+is loaded. Omit `--language` for automatic language detection. Whistle supports
+English, German, French, Spanish, Italian, Dutch and Polish.
+
+In Python and Lua the `solaros.stt` module exposes `transcribe(path[, model[, language]])`
+and `listen(seconds[, model[, stream[, language]]])`. Results include `text`,
+`language`, `token_count` and `inference_us`. Native clients can also call the
+`stt` service with mono PCM samples directly. Transcription runs locally and can
+be cancelled through the requesting client. The model stays resident until
+explicitly unloaded.
 
 ## Named inputs and owned outputs
 

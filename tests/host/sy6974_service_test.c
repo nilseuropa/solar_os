@@ -13,6 +13,9 @@ static bool charger_registered, battery_registered;
 static solar_os_charger_registration_t charger;
 static solar_os_battery_provider_t battery;
 static unsigned power;
+static unsigned register_reads;
+static uint8_t last_read_register;
+static esp_err_t read_error;
 static esp_err_t adc_error, charger_error, battery_error;
 static bool calibrated = true;
 size_t strlcpy(char *dst,const char *src,size_t n)
@@ -22,7 +25,15 @@ bool solar_os_expansion_find_i2c_bus(const char *name, solar_os_expansion_i2c_bu
 esp_err_t solar_os_bus_i2c_probe(const char *name,uint8_t addr)
 { assert(!strcmp(name,"i2c0") && addr==0x6b); return ESP_OK; }
 esp_err_t solar_os_bus_i2c_read_reg(const char *name,uint8_t addr,uint8_t reg,uint8_t *out,size_t size)
-{ assert(!strcmp(name,"i2c0") && addr==0x6b && reg<12 && size==1); *out=regs[reg]; return ESP_OK; }
+{
+    assert(!strcmp(name,"i2c0") && addr==0x6b && reg<12 && size==1);
+    register_reads++;
+    last_read_register = reg;
+    if (read_error != ESP_OK) return read_error;
+    *out = regs[reg];
+    if (reg == 0x09U) regs[reg] = 0;
+    return ESP_OK;
+}
 esp_err_t solar_os_bus_i2c_write_reg(const char *name,uint8_t addr,uint8_t reg,const uint8_t *in,size_t size)
 { assert(!strcmp(name,"i2c0") && addr==0x6b && reg<12 && size==1); regs[reg]=*in; return ESP_OK; }
 esp_err_t adc_port_configure_pin(gpio_num_t pin,adc_atten_t atten,adc_bitwidth_t bits)
@@ -88,6 +99,29 @@ int main(void)
     assert(stale.read(stale.user,&sample)==ESP_ERR_INVALID_STATE);
     assert(solar_os_sy6974_attach("charger0",bindings,8)==ESP_OK);
     assert(solar_os_sy6974_detach("charger0")==ESP_OK);
+
+    /* A separate fuel gauge (as on ePaper 101) needs the input-only query. */
+    assert(solar_os_sy6974_attach("charger0", bindings, 2) == ESP_OK);
+    assert(charger_registered && !battery_registered && !power);
+    assert(charger.ops->read_input_present != NULL);
+    regs[8] = 0x54;
+    regs[9] = 0x08;
+    register_reads = 0;
+    bool present = false;
+    assert(charger.ops->read_input_present(charger.ctx, &present) == ESP_OK && present);
+    assert(register_reads == 1 && last_read_register == 0x08U);
+    assert(charger.ops->read_status(charger.ctx, &status) == ESP_OK && status.fault == 0x08U);
+
+    regs[8] = 0;
+    assert(charger.ops->read_input_present(charger.ctx, &present) == ESP_OK && !present);
+    regs[8] = 0xe0; /* OTG drives VBUS itself. */
+    present = true;
+    assert(charger.ops->read_input_present(charger.ctx, &present) == ESP_OK && !present);
+    read_error = ESP_ERR_TIMEOUT;
+    assert(charger.ops->read_input_present(charger.ctx, &present) == ESP_ERR_TIMEOUT);
+    read_error = ESP_OK;
+    assert(solar_os_sy6974_detach("charger0") == ESP_OK);
+
     puts("SY6974B charger/battery provider, power gating and rollback tests passed");
     return 0;
 }

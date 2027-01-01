@@ -5,6 +5,7 @@
 #include "solar_os_shell_commands.h"
 #include "solar_os_shell.h"
 #include "solar_os_shell_common.h"
+#include "solar_os_shell_model.h"
 #include "solar_os_shell_io.h"
 #include "solar_os_inference.h"
 #include "solar_os_model_bundle.h"
@@ -28,10 +29,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-typedef struct { solar_os_context_t *ctx; solar_os_shell_io_t *io; bool cancelled; } model_client_t;
-static bool cancelled(void *user)
+bool solar_os_shell_model_cancelled(void *user)
 {
-    model_client_t *state = user;
+    solar_os_shell_model_client_t *state = user;
     if (state->cancelled || state->ctx->exit_requested) return true;
     uint8_t keys[8]; size_t count = 0;
 #if SOLAR_OS_PACKAGE_SERVICE_BLE
@@ -95,21 +95,24 @@ static esp_err_t print_slots(solar_os_shell_io_t *io, const char *json, bool ove
     solar_os_json_free(doc); return error;
 }
 #endif
-static esp_err_t list_resident_models(model_client_t *state)
+static esp_err_t list_resident_models(solar_os_shell_model_client_t *state)
 {
     solar_os_shell_io_t *io = state->io;
     solar_os_inference_t *client = NULL;
     uint32_t handles[SOLAR_OS_INFERENCE_MODELS_MAX]; size_t count;
-    solar_os_shell_io_table_writeln(io, "ESP-DL resident models");
+    solar_os_shell_io_table_writeln(io, "Resident models");
     esp_err_t error = solar_os_inference_list(handles, SOLAR_OS_INFERENCE_MODELS_MAX, &count);
     if (!error && !count) solar_os_shell_io_writeln(io, "No resident models");
-    if (!error && count) error = solar_os_inference_create(cancelled, state, &client);
+    if (!error && count) error = solar_os_inference_create(solar_os_shell_model_cancelled, state, &client);
     for (size_t i = 0; !error && i < count; ++i) {
         const solar_os_inference_model_info_t *info;
         error = solar_os_inference_info(client, handles[i], &info);
         if (error) break;
+        solar_os_model_provider_info_v1_t provider;
+        error = solar_os_inference_provider_info(handles[i], &provider);
+        if (error) break;
         solar_os_shell_io_table_printf(io, "%lu %s %s refs=%lu\n", (unsigned long)handles[i],
-            info->bundle ? info->bundle_id : "espdl", solar_os_inference_mode_name(info->mode),
+            info->bundle ? info->bundle_id : provider.family, solar_os_inference_mode_name(info->mode),
             (unsigned long)info->references);
         solar_os_shell_io_write(io, "  "); solar_os_shell_io_writeln(io, info->path);
     }
@@ -137,7 +140,7 @@ void solar_os_shell_cmd_model(solar_os_context_t *ctx, int argc, char **argv)
 {
     solar_os_shell_io_t *io = solar_os_shell_command_io(ctx);
     if (argc < 2) {
-        solar_os_shell_io_writeln(io, "model backend | list | load <file.espdl> | bundle <bundle.json> [timeout_ms] | info <handle> | mode <handle> <single|auto|dual> | unload <handle|all>");
+        solar_os_shell_io_writeln(io, "model backend | list | load <file.espdl|file.cact> | bundle <bundle.json> [timeout_ms] | info <handle> | mode <handle> <single|auto|dual> | unload <handle|all>");
 #if SOLAR_OS_PACKAGE_JOB_MODEL_UPLOAD
         solar_os_shell_io_writeln(io, "model slots <processor> <source> | select <processor> <source> <slot> | upload <processor> <source> <bundle.json> <slot> [--replace]");
 #endif
@@ -154,14 +157,19 @@ void solar_os_shell_cmd_model(solar_os_context_t *ctx, int argc, char **argv)
             installed ? "installed" : "missing");
         if (!installed) solar_os_shell_io_writeln(io, "Install with: pkg install espdl");
 #endif
+        char cactus_path[SOLAR_OS_STORAGE_PATH_MAX]; solar_os_storage_metadata_t cactus_metadata;
+        bool cactus_installed = solar_os_module_package_path(SOLAR_OS_MODULE_TYPE_LIBRARY, "cactus", cactus_path,
+            sizeof(cactus_path)) == ESP_OK && solar_os_storage_stat(cactus_path, &cactus_metadata) == ESP_OK &&
+            cactus_metadata.type == SOLAR_OS_STORAGE_ENTRY_FILE;
+        solar_os_shell_io_printf(io, "Cactus: library %s\n", cactus_installed ? "installed" : "missing");
         return;
     }
-    model_client_t state = {.ctx = ctx, .io = io}; solar_os_inference_t *client = NULL;
+    solar_os_shell_model_client_t state = {.ctx = ctx, .io = io}; solar_os_inference_t *client = NULL;
     if (!strcmp(argv[1], "list") && argc == 2) {
         esp_err_t error = list_resident_models(&state);
         if (error) solar_os_shell_diag_esp(io, "model list: ESP-DL", error, NULL, NULL);
 #if SOLAR_OS_PACKAGE_SERVICE_PIPELINE && SOLAR_OS_PACKAGE_SERVICE_CAMERA
-        if (!cancelled(&state)) list_camera_models(io);
+        if (!solar_os_shell_model_cancelled(&state)) list_camera_models(io);
 #endif
         return;
     }
@@ -184,7 +192,7 @@ void solar_os_shell_cmd_model(solar_os_context_t *ctx, int argc, char **argv)
         if (!slot) goto management_done;
         if (slot_arg == 4) {
             char *json = NULL;
-            error = solar_os_processor_select(argv[2], argv[3], slot, cancelled, &state, &json);
+            error = solar_os_processor_select(argv[2], argv[3], slot, solar_os_shell_model_cancelled, &state, &json);
             if (!error) solar_os_shell_io_writeln(io, json);
             solar_os_memory_free(json);
         } else {
@@ -202,12 +210,13 @@ management_done:
         return;
     }
 #endif
-    esp_err_t error = solar_os_inference_create(cancelled, &state, &client);
+    esp_err_t error = solar_os_inference_create(solar_os_shell_model_cancelled, &state, &client);
     uint32_t handle = 0;
     if (error) goto done;
     if ((!strcmp(argv[1], "load") || !strcmp(argv[1], "bundle")) && (argc == 3 || argc == 4)) {
         char path[256];
-        uint32_t timeout = !strcmp(argv[1], "bundle") ? 60000 : 10000;
+        const char *extension = strrchr(argv[2], '.');
+        uint32_t timeout = !strcmp(argv[1], "bundle") || (extension && !strcmp(extension, ".cact")) ? 60000 : 10000;
         if (argc == 4) {
             char *end = NULL; unsigned long value = strtoul(argv[3], &end, 10);
             error = ESP_ERR_INVALID_ARG;
@@ -231,10 +240,16 @@ management_done:
             if (!error) error = solar_os_inference_set_mode(client, handle, mode);
         } else if (!strcmp(argv[1], "info") && argc == 3) {
             const solar_os_inference_model_info_t *info; error = solar_os_inference_info(client, handle, &info);
+            solar_os_model_provider_info_v1_t provider;
+            if (!error) error = solar_os_inference_provider_info(handle, &provider);
             if (!error) {
-                solar_os_shell_io_printf(io, "handle=%lu backend=espdl version=%s mode=%s refs=%lu\n",
-                    (unsigned long)handle, SOLAR_OS_INFERENCE_BACKEND_VERSION,
+                solar_os_shell_io_printf(io, "handle=%lu backend=%s version=%s mode=%s refs=%lu\n",
+                    (unsigned long)handle, provider.provider, provider.version,
                     solar_os_inference_mode_name(info->mode), (unsigned long)info->references);
+                if (provider.capabilities & SOLAR_OS_MODEL_CAP_TRANSCRIPTION)
+                    solar_os_shell_io_printf(io, "family=%s transcription=%lu Hz max_samples=%lu\n",
+                        provider.family, (unsigned long)provider.audio_sample_rate,
+                        (unsigned long)provider.max_audio_samples);
                 solar_os_shell_io_write(io, "path="); solar_os_shell_io_writeln(io, info->path);
                 solar_os_shell_io_printf(io, "bundle=%s\n", info->bundle ? info->bundle_id : "-");
                 solar_os_shell_io_printf(io, "version=%s\n", info->bundle_version);

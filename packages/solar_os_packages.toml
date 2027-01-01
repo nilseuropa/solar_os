@@ -84,6 +84,11 @@ label = "Built-in inference engine"
 category = "Media"
 members = ["backend_inference_espdl"]
 
+[groups.stt]
+label = "Speech recognition"
+category = "Audio"
+members = ["service_stt"]
+
 [groups.zoo]
 label = "Model zoo"
 category = "Media"
@@ -765,6 +770,11 @@ label = "BQ25896 battery charger"
 category = "Expansion hardware"
 members = ["bq25896"]
 
+[groups.bq25616]
+label = "BQ25616 battery charger"
+category = "Expansion hardware"
+members = ["bq25616"]
+
 [groups.axp2101]
 label = "AXP2101 power manager"
 category = "Expansion hardware"
@@ -1319,6 +1329,8 @@ sources = [
   "services/solar_os_native_json.c",
   "services/solar_os_native_core.c",
   "services/solar_os_native_crypto_ops.c",
+  "services/solar_os_native_crypto_primitives.c",
+  "services/solar_os_ed25519.c",
   "services/solar_os_native_fs.c",
   "services/solar_os_native_file_io.c",
   "services/solar_os_native_saved_config.c",
@@ -1365,7 +1377,7 @@ sources = [
   "services/solar_os_native_power_provider.c",
   "services/solar_os_native_motion.c",
 ]
-requires = ["bootloader_support", "bt", "esp_timer", "nvs_flash", "pthread"]
+requires = ["bootloader_support", "bt", "esp_timer", "nvs_flash", "pthread", "wireguard_lwip"]
 
 [packages.service_native_modules]
 core = true
@@ -1803,6 +1815,13 @@ requires = ["esp-dl", "espdl_schema", "esp_timer"]
 capabilities = ["psram"]
 targets = ["esp32s3", "esp32p4", "esp32s31"]
 
+[packages.service_stt]
+label = "service.stt"
+depends = ["service_inference", "service_audio"]
+sources = ["services/solar_os_stt.c", "shell/solar_os_shell_stt.c"]
+capabilities = ["psram"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
+
 [packages.backend_processor_himax]
 label = "backend.processor-himax"
 depends = ["service_pipeline", "service_native_modules", "driver_himax_hx6538", "job_model_upload"]
@@ -1833,10 +1852,11 @@ sources = ["services/solar_os_xml.c"]
 
 [packages.service_document]
 label = "media.document"
-depends = ["service_image", "service_xml"]
+depends = ["service_image", "service_xml", "service_zip"]
 sources = [
   "services/solar_os_doc.c",
   "services/solar_os_html.c",
+  "services/solar_os_epub.c",
 ]
 
 [packages.service_text_search]
@@ -2671,6 +2691,18 @@ depends = ["service_charger", "service_expansion", "service_i2c", "service_adc",
 sources = ["drivers/sy6974.c", "services/solar_os_sy6974.c", "services/solar_os_sy6974_driver.c"]
 requires = ["esp_driver_i2c", "esp_driver_gpio"]
 capabilities = ["expansion_i2c"]
+
+[packages.bq25616]
+label = "expansion.bq25616"
+targets = ["esp32s3"]
+expansion_drivers = ["solar_os_bq25616_expansion_driver"]
+depends = ["service_charger", "service_expansion", "service_gpio"]
+sources = [
+  "services/solar_os_bq25616.c",
+  "services/solar_os_bq25616_driver.c",
+]
+requires = ["esp_driver_gpio"]
+capabilities = ["gpio"]
 
 [packages.bq25896]
 label = "expansion.bq25896"
@@ -3526,7 +3558,7 @@ capabilities = ["uart"]
 
 [packages.service_battery]
 label = "service.battery"
-depends = ["service_streams"]
+depends = ["service_streams", "service_charger"]
 sources = [
   "services/solar_os_battery.c",
   "services/solar_os_battery_trend.c",
@@ -3858,7 +3890,7 @@ depends = ["service_inference", "service_download", "service_http_client", "serv
 sources = ["apps/solar_os_zoo_app.c", "apps/solar_os_zoo.c"]
 requires = ["nvs_flash"]
 capabilities = ["psram", "wifi"]
-targets = ["esp32s3"]
+targets = ["esp32s3", "esp32p4", "esp32s31"]
 
 [packages.app_dlp]
 label = "app.dlp"
@@ -3934,7 +3966,6 @@ label = "app.reader"
 depends = ["service_document", "service_text_search"]
 sources = [
   "apps/solar_os_reader.c",
-  "services/solar_os_epub.c",
 ]
 capabilities = ["psram", "gfx"]
 
@@ -4402,13 +4433,10 @@ sources = [
   "../protocol/sc2/src/sc2_wordlist_en.c",
   "../protocol/sc2/src/sc2_x25519.c",
   "../protocol/sc2/src/sc2_x3dh.c",
-  "vendor/ed25519/fe.c",
-  "vendor/ed25519/ge.c",
-  "vendor/ed25519/sc.c",
-  "vendor/ed25519/sha512.c",
 ]
 # X25519 and ChaCha20-Poly1305 come from the WireGuard component, which is
-# linked once whether or not service_wireguard is selected.
+# linked once whether or not service_wireguard is selected. Ed25519 comes
+# from service_system_api, which every build has.
 # No PSRAM requirement: work memory prefers PSRAM and falls back to internal
 # RAM, and builds without CONFIG_SPIRAM use the SC2_LOW_RAM profile (peak
 # work memory about 16 KiB, see protocol/sc2/README.md). The Messaging

@@ -93,6 +93,8 @@ tests/host/tensor_image_test
 tests/host/tensor_image_lua_test
 tests/host/model_bundle_test
 tests/host/zoo_test
+tests/host/zoo_test_p4
+tests/host/zoo_test_s31
 tests/host/himax_model_test
 examples/python/__pycache__/
 /tests/host/inference_lua_json_test

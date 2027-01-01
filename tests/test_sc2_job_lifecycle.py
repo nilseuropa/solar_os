@@ -9,6 +9,118 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class Sc2JobLifecycleTest(unittest.TestCase):
+    def test_chatd_relay_id_derivation_failure_aborts_start(self):
+        source = (ROOT / "src/jobs/solar_os_chatd_job.c").read_text()
+        start = source.index("static esp_err_t chatd_sc2_start(")
+        end = source.index("\nstatic void chatd_sc2_stop(", start)
+        harness = r'''
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "sc2_minirelay.h"
+#include "sc2_crypto.h"
+#include "sc2_codec.h"
+
+#define ESP_OK 0
+#define ESP_FAIL 1
+#define ESP_ERR_NO_MEM 2
+#define ESP_ERR_INVALID_ARG 3
+#define CHATD_MAX_CLIENTS 6
+#define SOLAR_OS_LOGW(...) ((void)0)
+#define SOLAR_OS_LOGI(...) ((void)0)
+typedef int esp_err_t;
+typedef struct { bool sc2; const char *sc2_id; } chatd_opts_t;
+typedef struct {
+    char sc2_id[65], token[65];
+    bool token_set, legacy_v1;
+    sc2_mr_t *mr;
+} chatd_job_state_t;
+
+#define chatd_sc2_rng NULL
+#define chatd_sc2_now NULL
+#define chatd_sc2_send NULL
+#define chatd_sc2_alloc NULL
+#define chatd_sc2_release NULL
+#define chatd_sc2_mono NULL
+#define chatd_sc2_kick NULL
+
+static unsigned public_calls, id_calls, init_calls, wipes;
+static bool fail_public, fail_id;
+
+static esp_err_t chatd_sc2_seed(uint8_t seed[SC2_KEY_LEN]) {
+    memset(seed, 0x5a, SC2_KEY_LEN);
+    return ESP_OK;
+}
+void sc2_memzero(void *ptr, size_t size) {
+    assert(size == SC2_KEY_LEN);
+    memset(ptr, 0, size);
+    wipes++;
+}
+int sc2_ed25519_public(uint8_t pub[SC2_KEY_LEN], const uint8_t seed[SC2_KEY_LEN]) {
+    public_calls++;
+    assert(seed[0] == 0x5a);
+    if (fail_public) return SC2_ERR_BACKEND;
+    memset(pub, 0x3b, SC2_KEY_LEN);
+    return SC2_OK;
+}
+int sc2_device_id_hex(char out[SC2_DEVICE_ID_HEX_LEN + 1], const uint8_t pub[SC2_KEY_LEN]) {
+    id_calls++;
+    assert(pub[0] == 0x3b);
+    if (fail_id) return SC2_ERR_BACKEND;
+    memset(out, 'a', SC2_DEVICE_ID_HEX_LEN);
+    out[SC2_DEVICE_ID_HEX_LEN] = '\0';
+    return SC2_OK;
+}
+int sc2_mr_init(sc2_mr_t **out, const sc2_mr_config_t *cfg) {
+    assert(cfg->seed[0] == 0x5a);
+    init_calls++;
+    *out = (sc2_mr_t *)1;
+    return SC2_OK;
+}
+void sc2_mr_relay_key(const sc2_mr_t *mr, uint8_t out[SC2_KEY_LEN]) {
+    assert(mr);
+    memset(out, 0, SC2_KEY_LEN);
+}
+int sc2_b64_encode(char *out, size_t cap, size_t *written, const uint8_t *in, size_t size) {
+    assert(cap && in && size == SC2_KEY_LEN);
+    out[0] = '\0';
+    *written = 0;
+    return SC2_OK;
+}
+#define strlcpy test_strlcpy
+static size_t test_strlcpy(char *out, const char *in, size_t cap) {
+    assert(strlen(in) < cap);
+    return (size_t)snprintf(out, cap, "%s", in);
+}
+/* START */
+int main(void) {
+    chatd_job_state_t state = {0};
+    chatd_opts_t opts = {.sc2 = true};
+    fail_public = true;
+    assert(chatd_sc2_start(&state, &opts) == ESP_FAIL);
+    assert(public_calls == 1 && id_calls == 0 && init_calls == 0 && wipes == 1);
+    assert(!state.mr && !state.sc2_id[0]);
+
+    fail_public = false;
+    fail_id = true;
+    assert(chatd_sc2_start(&state, &opts) == ESP_FAIL);
+    assert(public_calls == 2 && id_calls == 1 && init_calls == 0 && wipes == 2);
+    assert(!state.mr && !state.sc2_id[0]);
+
+    fail_id = false;
+    assert(chatd_sc2_start(&state, &opts) == ESP_OK);
+    assert(!strcmp(state.sc2_id, "chatd-aaaaaaaa"));
+    assert(public_calls == 3 && id_calls == 2 && init_calls == 1 && wipes == 3);
+
+    opts.sc2_id = "configured";
+    assert(chatd_sc2_start(&state, &opts) == ESP_OK);
+    assert(!strcmp(state.sc2_id, "configured"));
+    assert(public_calls == 3 && id_calls == 2 && init_calls == 2 && wipes == 4);
+}
+'''
+        harness = harness.replace("/* START */", source[start:end])
+        self.run_harness(harness, "-I", str(ROOT / "protocol/sc2/include"))
+
     def test_provider_changes_cannot_start_a_worker(self):
         source = (ROOT / "src/services/solar_os_sc2_sync.c").read_text()
         start = source.index("static void provider_changed(")
@@ -185,12 +297,12 @@ int main(void) {
         self.run_harness(harness)
 
     @staticmethod
-    def run_harness(harness):
+    def run_harness(harness, *flags):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)
             (path / "test.c").write_text(harness)
             subprocess.run(["cc", *host_sanitizer_flags(), "-std=c11", "-Wall", "-Wextra", "-Werror",
-                            str(path / "test.c"), "-o", str(path / "test")], check=True)
+                            *flags, str(path / "test.c"), "-o", str(path / "test")], check=True)
             subprocess.run([str(path / "test")], check=True)
 
 if __name__ == "__main__":

@@ -12,6 +12,7 @@
 #include "freertos/semphr.h"
 #include "solar_os_buses.h"
 #include "solar_os_charger.h"
+#include "solar_os_sync.h"
 #include "solar_os_power.h"
 
 #define BQ25896_DEVICE_MAX 2U
@@ -38,6 +39,9 @@ typedef struct {
 
 static const char *TAG = "bq25896";
 static EXT_RAM_BSS_ATTR bq25896_device_t devices[BQ25896_DEVICE_MAX];
+/* Held for a whole attach or detach, so that two of them never pick, fill or
+ * clear the same slot. Callbacks use the per-device mutex instead. */
+static EXT_RAM_BSS_ATTR solar_os_lifecycle_t lifecycle;
 
 static esp_err_t chip_read(void *ctx, uint8_t reg, uint8_t *data, size_t len)
 {
@@ -89,6 +93,16 @@ static esp_err_t with_status(void *ctx, solar_os_charger_status_t *status)
     return ret;
 }
 
+static esp_err_t read_input_present(void *ctx, bool *present)
+{
+    bq25896_device_t *device = ctx;
+    if (device == NULL || !device->active) return ESP_ERR_INVALID_STATE;
+    xSemaphoreTake(device->mutex, portMAX_DELAY);
+    const esp_err_t ret = bq25896_read_input_present(&device->chip, present);
+    xSemaphoreGive(device->mutex);
+    return ret;
+}
+
 #define CHIP_SETTER(name, function) \
     static esp_err_t name(void *ctx, uint16_t value) \
     { \
@@ -121,6 +135,7 @@ static const solar_os_charger_ops_t charger_ops = {
     .set_input_current_limit = set_input_current_limit,
     .set_charge_current = set_charge_current,
     .set_charge_voltage = set_charge_voltage,
+    .read_input_present = read_input_present,
 };
 
 static esp_err_t parse_bindings(const solar_os_expansion_binding_t *bindings,
@@ -165,12 +180,11 @@ static void clear_device(bq25896_device_t *device)
     memset(device, 0, sizeof(*device));
 }
 
-esp_err_t solar_os_bq25896_attach(
+static esp_err_t attach_locked(
     const char *name,
     const solar_os_expansion_binding_t *bindings,
     size_t binding_count)
 {
-    if (name == NULL || name[0] == '\0') return ESP_ERR_INVALID_ARG;
     bq25896_device_t *device = NULL;
     for (size_t i = 0; i < BQ25896_DEVICE_MAX; i++) {
         if (devices[i].active && strcmp(devices[i].name, name) == 0)
@@ -246,9 +260,20 @@ esp_err_t solar_os_bq25896_attach(
     return ESP_OK;
 }
 
-esp_err_t solar_os_bq25896_detach(const char *name)
+esp_err_t solar_os_bq25896_attach(
+    const char *name,
+    const solar_os_expansion_binding_t *bindings,
+    size_t binding_count)
 {
-    if (name == NULL) return ESP_ERR_INVALID_ARG;
+    if (name == NULL || name[0] == '\0') return ESP_ERR_INVALID_ARG;
+    if (!solar_os_lifecycle_enter(&lifecycle)) return ESP_ERR_NO_MEM;
+    const esp_err_t ret = attach_locked(name, bindings, binding_count);
+    solar_os_lifecycle_leave(&lifecycle);
+    return ret;
+}
+
+static esp_err_t detach_locked(const char *name)
+{
     for (size_t i = 0; i < BQ25896_DEVICE_MAX; i++) {
         bq25896_device_t *device = &devices[i];
         if (!device->active || strcmp(device->name, name) != 0) continue;
@@ -261,4 +286,13 @@ esp_err_t solar_os_bq25896_detach(const char *name)
         return ret;
     }
     return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t solar_os_bq25896_detach(const char *name)
+{
+    if (name == NULL) return ESP_ERR_INVALID_ARG;
+    if (!solar_os_lifecycle_enter(&lifecycle)) return ESP_ERR_NO_MEM;
+    const esp_err_t ret = detach_locked(name);
+    solar_os_lifecycle_leave(&lifecycle);
+    return ret;
 }

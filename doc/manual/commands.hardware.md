@@ -167,8 +167,8 @@ command reference](commands.md) for shell conventions and other commands.
 | `motor` | `motor status <name>` | Read mode, normalized applied drive, common fault masks and optional driver diagnostics. |
 | `motor` | `motor drive <name> <value>` | Apply a normalized signed demand from `-1.0` to `1.0`; zero coasts. |
 | `motor` | `motor coast\|brake\|clear <name>` | Coast, brake, or coast and clear fault latches. |
-| `charger` | `charger [list]` | List registered battery chargers, concrete drivers, and valid configuration ranges. |
-| `charger` | `charger status [name]` | Show charger state, input status, configured limits, and the raw fault byte. |
+| `charger` | `charger [list]` | List registered battery chargers, concrete drivers, and valid configuration ranges. A value that cannot be configured shows `n/a`. |
+| `charger` | `charger status [name]` | Show charger state, input status, configured limits, and the raw fault byte. Fields that the charger does not report show `n/a`. |
 | `charger` | `charger enable <on\|off> [name]` | Enable or disable charging. |
 | `charger` | `charger input-limit <mA> [name]` | Set the input current limit to an advertised, exact step value. |
 | `charger` | `charger current <mA> [name]` | Set fast-charge current to an advertised, exact step value. |

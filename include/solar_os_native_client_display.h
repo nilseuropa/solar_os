@@ -87,7 +87,9 @@ SOLAR_OS_NATIVE_DECLARE_GET(gfx, "gfx", solar_os_native_gfx_api_v1_t, 1U)
     M(text_fit) \
     M(text_span) \
     M(text_tail) \
-    M(present_regions)
+    M(present_regions) \
+    M(text_metrics) \
+    M(text_scaled)
 SOLAR_OS_NATIVE_CLIENT_METHODS(SOLAR_OS_NATIVE_CLIENT_METHOD)
 #undef SOLAR_OS_NATIVE_CLIENT_METHODS
 #undef SOLAR_OS_NATIVE_CLIENT_METHOD
