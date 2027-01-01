@@ -134,6 +134,53 @@ int solar_os_native_crypto_secure_random(uint8_t *bytes, size_t size)
 { (void)bytes; (void)size; return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
 int solar_os_native_crypto_secure_random_reseed(void)
 { return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+/* The primitives have their own test, native_crypto_test.c. */
+int solar_os_native_crypto_aes_ctr_open(const uint8_t *key, size_t key_size, const uint8_t counter[16],
+    solar_os_native_handle_t *id)
+{ (void)key; (void)key_size; (void)counter; (void)id;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_aes_ctr_update(solar_os_native_handle_t id, const uint8_t *input, size_t size,
+    uint8_t *output)
+{ (void)id; (void)input; (void)size; (void)output;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_chacha20(const uint8_t key[32], uint32_t counter, const uint8_t nonce[12],
+    const uint8_t *input, size_t size, uint8_t *output)
+{ (void)key; (void)counter; (void)nonce; (void)input; (void)size; (void)output;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_poly1305(const uint8_t key[32], const void *data, size_t size, uint8_t tag[16])
+{ (void)key; (void)data; (void)size; (void)tag;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_aead_seal(uint32_t algorithm, const uint8_t *key, size_t key_size,
+    const uint8_t nonce[12], const uint8_t *ad, size_t ad_size, const uint8_t *input, size_t size,
+    uint8_t *output, uint8_t tag[16])
+{ (void)algorithm; (void)key; (void)key_size; (void)nonce; (void)ad; (void)ad_size; (void)input; (void)size; (void)output; (void)tag;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_aead_open(uint32_t algorithm, const uint8_t *key, size_t key_size,
+    const uint8_t nonce[12], const uint8_t *ad, size_t ad_size, const uint8_t *input, size_t size,
+    uint8_t *output, const uint8_t tag[16])
+{ (void)algorithm; (void)key; (void)key_size; (void)nonce; (void)ad; (void)ad_size; (void)input; (void)size; (void)output; (void)tag;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_key_public(uint32_t type, const uint8_t secret[32], uint8_t *public_key,
+    size_t capacity)
+{ (void)type; (void)secret; (void)public_key; (void)capacity;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_key_agree(uint32_t type, const uint8_t secret[32], const uint8_t *peer,
+    size_t peer_size, uint8_t shared[32])
+{ (void)type; (void)secret; (void)peer; (void)peer_size; (void)shared;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_sign(uint32_t type, const uint8_t secret[32], const void *data, size_t size,
+    uint8_t signature[64])
+{ (void)type; (void)secret; (void)data; (void)size; (void)signature;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_verify(uint32_t type, const uint8_t *public_key, size_t public_size,
+    const void *data, size_t size, const uint8_t signature[64])
+{ (void)type; (void)public_key; (void)public_size; (void)data; (void)size; (void)signature;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
+int solar_os_native_crypto_verify_rsa(uint32_t digest, const uint8_t *modulus, size_t modulus_size,
+    const uint8_t *exponent, size_t exponent_size, const void *data, size_t size,
+    const uint8_t *signature, size_t signature_size)
+{ (void)digest; (void)modulus; (void)modulus_size; (void)exponent; (void)exponent_size; (void)data; (void)size; (void)signature; (void)signature_size;
+  return SOLAR_OS_NATIVE_ERROR_NOT_SUPPORTED; }
 
 esp_err_t solar_os_port_claim(const char *name,const char *owner,solar_os_port_handle_t *out)
 {

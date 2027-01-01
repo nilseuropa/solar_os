@@ -22,6 +22,9 @@ typedef struct {
     esp_err_t (*crt_bundle_attach)(void *config);
     bool non_block;
     int timeout_ms;
+    const unsigned char *cacert_buf;
+    unsigned int cacert_bytes;
+    const char *common_name;
 } esp_tls_cfg_t;
 #define ESP_TLS_ERR_SSL_WANT_READ (-10)
 #define ESP_TLS_ERR_SSL_WANT_WRITE (-11)

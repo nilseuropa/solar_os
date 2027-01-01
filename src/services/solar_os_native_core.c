@@ -91,6 +91,8 @@ static int crypto_close(solar_os_native_handle_t id)
         result = solar_os_native_handle_close_kind(id, SOLAR_OS_NATIVE_HANDLE_RANDOM);
     if (result == SOLAR_OS_NATIVE_ERROR_NOT_FOUND)
         result = solar_os_native_handle_close_kind(id, SOLAR_OS_NATIVE_HANDLE_HMAC);
+    if (result == SOLAR_OS_NATIVE_ERROR_NOT_FOUND)
+        result = solar_os_native_handle_close_kind(id, SOLAR_OS_NATIVE_HANDLE_AES_CTR);
     return result;
 }
 static int random_bytes(uint8_t *bytes, size_t size)
@@ -168,6 +170,12 @@ static const solar_os_native_crypto_api_v1_t crypto_api = {
     .hmac_finish = solar_os_native_crypto_hmac_finish, .aes_cbc = solar_os_native_crypto_aes_cbc,
     .secure_random = solar_os_native_crypto_secure_random,
     .secure_random_reseed = solar_os_native_crypto_secure_random_reseed,
+    .aes_ctr_open = solar_os_native_crypto_aes_ctr_open, .aes_ctr_update = solar_os_native_crypto_aes_ctr_update,
+    .chacha20 = solar_os_native_crypto_chacha20, .poly1305 = solar_os_native_crypto_poly1305,
+    .aead_seal = solar_os_native_crypto_aead_seal, .aead_open = solar_os_native_crypto_aead_open,
+    .key_public = solar_os_native_crypto_key_public, .key_agree = solar_os_native_crypto_key_agree,
+    .sign = solar_os_native_crypto_sign, .verify = solar_os_native_crypto_verify,
+    .verify_rsa = solar_os_native_crypto_verify_rsa,
 };
 
 static void port_info_copy(const solar_os_port_info_t *source,solar_os_native_port_info_v1_t *out)

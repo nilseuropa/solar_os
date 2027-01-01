@@ -88,4 +88,11 @@ typedef struct {
     int (*tcp_begin)(solar_os_native_handle_t context, const char *host, uint16_t port,
         uint32_t flags, uint32_t *channel);
     int (*tcp_poll)(solar_os_native_handle_t context, uint32_t channel, bool *connected);
+    /* Open a verified TLS byte stream to a server with its own certificate
+     * authority. Connect to address, which may be a host name or an IP address.
+     * server_name is sent as SNI and must match the certificate. ca_pem holds
+     * one or more PEM certificates; they replace the firmware trust bundle for
+     * this connection and may be released when the call returns. */
+    int (*tls_connect_ca)(solar_os_native_handle_t context, const char *address, uint16_t port,
+        const char *server_name, const char *ca_pem, uint32_t timeout_ms, uint32_t *channel);
 } solar_os_native_net_api_v1_t;

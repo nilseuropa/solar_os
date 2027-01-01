@@ -1994,15 +1994,16 @@ clean:
 
 # ---------------------------------------------------------------------------
 # SC2 portable crypto/session core (protocol/sc2), see protocol/sc2/README.md.
-# Appended block. Vendor crypto (orlp Ed25519, WireGuard refc) is compiled as
+# Appended block. Vendor crypto (Ed25519, orlp SHA-512, WireGuard refc) is compiled as
 # separate objects without -Werror; the SC2 sources and tests use $(CFLAGS).
 SC2_DIR := $(ROOT)/protocol/sc2
-SC2_ED_DIR := $(ROOT)/src/vendor/ed25519
+SC2_ED_DIR := $(ROOT)/src/services
+SC2_SHA_DIR := $(ROOT)/src/vendor/ed25519
 SC2_WG_DIR := $(ROOT)/components/wireguard_lwip/src
-SC2_INC := -I$(SC2_DIR)/include -I$(SC2_DIR)/vectors -I$(SC2_ED_DIR) -I$(SC2_WG_DIR)/crypto/refc -I$(SC2_WG_DIR)
+SC2_INC := -I$(SC2_DIR)/include -I$(SC2_DIR)/vectors -I$(SC2_ED_DIR) -I$(SC2_SHA_DIR) -I$(SC2_WG_DIR)/crypto/refc -I$(SC2_WG_DIR)
 SC2_SRCS := $(sort $(wildcard $(SC2_DIR)/src/*.c))
 SC2_HDRS := $(wildcard $(SC2_DIR)/include/*.h) $(SC2_DIR)/vectors/sc2_vectors.inc sc2_test_util.h
-SC2_VENDOR_SRCS := $(addprefix $(SC2_ED_DIR)/,fe.c ge.c sc.c sha512.c) \
+SC2_VENDOR_SRCS := $(SC2_ED_DIR)/solar_os_ed25519.c $(SC2_SHA_DIR)/sha512.c \
 	$(addprefix $(SC2_WG_DIR)/crypto/refc/,x25519.c chacha20.c chacha20poly1305.c poly1305-donna.c) \
 	$(SC2_WG_DIR)/crypto.c
 SC2_VENDOR_OBJS := $(addprefix sc2_vendor_,$(notdir $(SC2_VENDOR_SRCS:.c=.o)))

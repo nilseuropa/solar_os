@@ -131,6 +131,8 @@ esp_err_t solar_os_net_session_websocket_receive(solar_os_net_session_t *session
 
 esp_err_t solar_os_net_session_tls_connect(solar_os_net_session_t *session, const char *host,
     uint16_t port, uint32_t timeout_ms, uint32_t *channel);
+esp_err_t solar_os_net_session_tls_connect_ca(solar_os_net_session_t *session, const char *address,
+    uint16_t port, const char *server_name, const char *ca_pem, uint32_t timeout_ms, uint32_t *channel);
 esp_err_t solar_os_net_session_tls_send(solar_os_net_session_t *session, uint32_t channel,
     const void *data, size_t length, uint32_t timeout_ms);
 esp_err_t solar_os_net_session_tls_receive(solar_os_net_session_t *session, uint32_t channel,

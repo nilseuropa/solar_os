@@ -861,8 +861,9 @@ esp_err_t solar_os_net_session_websocket_receive(solar_os_net_session_t *session
     return net_cancelled(session) ? ESP_ERR_INVALID_STATE : ESP_OK;
 }
 
-esp_err_t solar_os_net_session_tls_connect(solar_os_net_session_t *session, const char *host,
-    uint16_t port, uint32_t timeout_ms, uint32_t *out)
+/* Without ca_pem, trust the firmware bundle and verify host itself. */
+static esp_err_t net_tls_open(solar_os_net_session_t *session, const char *host, uint16_t port,
+    const char *server_name, const char *ca_pem, uint32_t timeout_ms, uint32_t *out)
 {
     if (!out) return ESP_ERR_INVALID_ARG;
     *out = 0;
@@ -874,14 +875,34 @@ esp_err_t solar_os_net_session_tls_connect(solar_os_net_session_t *session, cons
 
     solar_os_net_channel_t *channel = net_reserve_channel(session, SOLAR_OS_NET_CHANNEL_TLS, out);
     if (!channel) return ESP_ERR_NO_MEM;
-    const esp_err_t error = solar_os_tls_connect(host, port,
-        timeout_ms ? timeout_ms : SOLAR_OS_NET_DEFAULT_CONNECT_TIMEOUT_MS,
-        session->should_cancel, session->cancel_user, &channel->tls);
+    if (!timeout_ms) timeout_ms = SOLAR_OS_NET_DEFAULT_CONNECT_TIMEOUT_MS;
+    const esp_err_t error = ca_pem ?
+        solar_os_tls_connect_ca(host, port, server_name, ca_pem, timeout_ms,
+            session->should_cancel, session->cancel_user, &channel->tls) :
+        solar_os_tls_connect(host, port, timeout_ms,
+            session->should_cancel, session->cancel_user, &channel->tls);
     if (error) {
         net_release_channel(channel);
         *out = 0;
     }
     return error;
+}
+
+esp_err_t solar_os_net_session_tls_connect(solar_os_net_session_t *session, const char *host,
+    uint16_t port, uint32_t timeout_ms, uint32_t *out)
+{
+    return net_tls_open(session, host, port, NULL, NULL, timeout_ms, out);
+}
+
+esp_err_t solar_os_net_session_tls_connect_ca(solar_os_net_session_t *session, const char *address,
+    uint16_t port, const char *server_name, const char *ca_pem, uint32_t timeout_ms, uint32_t *out)
+{
+    /* A missing CA must never fall back to the bundle. */
+    if (!ca_pem) {
+        if (out) *out = 0;
+        return ESP_ERR_INVALID_ARG;
+    }
+    return net_tls_open(session, address, port, server_name, ca_pem, timeout_ms, out);
 }
 
 esp_err_t solar_os_net_session_tls_send(solar_os_net_session_t *session, uint32_t id,
