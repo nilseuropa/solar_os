@@ -1103,10 +1103,24 @@ static void port_shell_apply_dimensions(port_shell_state_t *state)
     }
     portEXIT_CRITICAL(&port_shells_lock);
 
-    if (cols != 0 && rows != 0) {
-        solar_os_shell_io_set_dimensions(solar_os_shell_session_io(state->session),
-                                         cols,
-                                         rows);
+    if (cols == 0 || rows == 0) {
+        return;
+    }
+
+    solar_os_shell_io_t *io = solar_os_shell_session_io(state->session);
+    const bool changed = solar_os_shell_io_cols(io) != cols ||
+        solar_os_shell_io_rows(io) != rows;
+    solar_os_shell_io_set_dimensions(io, cols, rows);
+
+    /* An app draws when it gets input, so one left alone would keep the old
+     * layout on a screen the terminal has just reflowed. Resuming is how an
+     * app is already asked to draw itself again from nothing. */
+    const port_app_session_t *session = state->active_app_session;
+    if (changed && session != NULL && session->started &&
+        session->app != NULL && session->app->resume != NULL) {
+        port_shell_reset_terminal_state(state);
+        (void)solar_os_shell_io_clear(io);
+        solar_os_app_resume(session->app, &state->ctx);
     }
 }
 
