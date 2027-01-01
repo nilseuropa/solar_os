@@ -16,6 +16,8 @@
 typedef void *TaskHandle_t;
 typedef void *QueueHandle_t;
 #define tskIDLE_PRIORITY 0
+#define ESP_ERR_HTTP_CONNECT 0x7002
+#define ESP_ERR_HTTP_MAX_REDIRECT 0x7001
 #define SOLAR_OS_LOGD(...) ((void)0)
 
 #include "web_types.inc"
@@ -35,6 +37,8 @@ static size_t test_strlcpy(char *out, const char *in, size_t capacity)
     }
     return len;
 }
+
+const char *esp_err_to_name(esp_err_t err) { (void)err; return "ESP_OTHER"; }
 
 typedef struct { int line_height; } web_text_metrics_t;
 static web_text_metrics_t web_text_metrics(void) { return (web_text_metrics_t){14}; }
@@ -171,7 +175,24 @@ static void test_link_labels(void)
     assert(web.link_count == 2);
 }
 
-/* TESTS */
+static void expect_error(esp_err_t err, int status, const char *expected)
+{
+    char message[WEB_STATUS_MAX];
+    web_describe_http_error(err, status, message, sizeof(message));
+    assert(!strcmp(message, expected));
+}
+
+static void test_error_messages(void)
+{
+    expect_error(ESP_FAIL, -1, "server closed connection");
+    expect_error(ESP_FAIL, 200, "connection lost while loading");
+    expect_error(ESP_FAIL, 301, "after redirect, server closed connection");
+    expect_error(ESP_ERR_HTTP_CONNECT, 302, "after redirect, could not connect");
+    expect_error(ESP_ERR_HTTP_MAX_REDIRECT, 302, "too many redirects");
+    expect_error(ESP_ERR_TIMEOUT, -1, "server did not answer in time");
+    expect_error(12345, -1, "ESP_OTHER");
+}
+
 int main(void)
 {
     test_empty_image();
@@ -179,7 +200,7 @@ int main(void)
     test_input_without_type();
     test_comments();
     test_link_labels();
-    /* CALLS */
+    test_error_messages();
     parse("");
     return 0;
 }

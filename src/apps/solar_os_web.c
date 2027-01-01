@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "esp_err.h"
+#include "esp_http_client.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/semphr.h"
@@ -2661,6 +2662,55 @@ static esp_err_t web_load_direct_image_document(uint32_t *out_bytes,
     return err;
 }
 
+/* Says what went wrong in words the reader can act on. A redirect status here
+ * means the page moved and the new address is the one that failed. */
+static void web_describe_http_error(esp_err_t err, int status_code, char *out, size_t out_len)
+{
+    const char *reason;
+    switch (err) {
+    case ESP_ERR_HTTP_CONNECT:
+        reason = "could not connect";
+        break;
+    case ESP_ERR_TIMEOUT:
+        reason = "server did not answer in time";
+        break;
+    case ESP_ERR_HTTP_MAX_REDIRECT:
+        reason = "too many redirects";
+        break;
+    case ESP_ERR_INVALID_RESPONSE:
+        reason = "redirect address not allowed";
+        break;
+    case ESP_ERR_INVALID_SIZE:
+        reason = "redirect address too long";
+        break;
+    case ESP_ERR_NO_MEM:
+        reason = "not enough memory";
+        break;
+    case ESP_FAIL:
+        reason = status_code >= 200 && status_code < 300 ?
+            "connection lost while loading" : "server closed connection";
+        break;
+    default:
+        reason = esp_err_to_name(err);
+        break;
+    }
+    const bool redirected = status_code >= 300 && status_code < 400 &&
+        err != ESP_ERR_HTTP_MAX_REDIRECT && err != ESP_ERR_INVALID_RESPONSE &&
+        err != ESP_ERR_INVALID_SIZE;
+    snprintf(out, out_len, "%s%s", redirected ? "after redirect, " : "", reason);
+}
+
+static void web_describe_image_error(esp_err_t err, int status_code, char *out, size_t out_len)
+{
+    if (status_code >= 400) {
+        snprintf(out, out_len, "HTTP %d", status_code);
+    } else if (status_code >= 200 && status_code < 300 && err != ESP_ERR_NO_MEM) {
+        strlcpy(out, "could not show this image", out_len);
+    } else {
+        web_describe_http_error(err, status_code, out, out_len);
+    }
+}
+
 static void web_task(void *arg)
 {
     (void)arg;
@@ -2696,7 +2746,7 @@ static void web_task(void *arg)
                 .bytes_read = bytes_read,
                 .truncated = truncated,
             };
-            snprintf(event.message, sizeof(event.message), "%s", esp_err_to_name(image_err));
+            web_describe_image_error(image_err, status_code, event.message, sizeof(event.message));
             (void)web_send_event(&event);
         }
         goto done;
@@ -2775,9 +2825,13 @@ static void web_task(void *arg)
             .bytes_read = web.bytes_read,
             .truncated = web.html_truncated,
         };
-        const char *message = local_file && err == ESP_ERR_NOT_FOUND ?
-            "file not found" : esp_err_to_name(err);
-        strlcpy(event.message, message, sizeof(event.message));
+        if (local_file) {
+            strlcpy(event.message,
+                    err == ESP_ERR_NOT_FOUND ? "file not found" : "could not read the file",
+                    sizeof(event.message));
+        } else {
+            web_describe_http_error(err, web.status_code, event.message, sizeof(event.message));
+        }
         (void)web_send_event(&event);
     } else {
         web_send_message(WEB_EVENT_STATUS, "rendering");
@@ -2791,7 +2845,7 @@ static void web_task(void *arg)
                     .bytes_read = web.bytes_read,
                     .truncated = web.html_truncated,
                 };
-                snprintf(event.message, sizeof(event.message), "%s", esp_err_to_name(image_err));
+                web_describe_image_error(image_err, web.status_code, event.message, sizeof(event.message));
                 (void)web_send_event(&event);
                 goto done;
             }

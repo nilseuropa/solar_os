@@ -25,7 +25,7 @@ class WebPageTest(unittest.TestCase):
             "web_add_link", "web_append_link_number", "web_finish_link", "web_add_form", "web_add_control", "web_add_control_line",
             "web_add_image", "web_add_image_line", "web_item_seen", "web_rebuild_items",
             "web_tag_is_block", "web_tag_is_heading", "web_skip_element", "web_parse_html",
-            "web_load_images",
+            "web_load_images", "web_describe_http_error",
         ))
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
