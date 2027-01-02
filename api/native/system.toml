@@ -3517,15 +3517,23 @@ review = "7b755bbdeb019490fc5cc132b7e2bc859064c1969dfa661ca0c14f39aea39436"
 
 [internal.solar_os_shell_io_init_terminal]
 reason = "The session scheduler binds a terminal renderer to shell I/O. Application fallback adapters may bind the same terminal when no shell session exists."
-review = "3d55836b9aaac5d8f6fc74d47c8c7297d8b97a2f18325afd27f1062a2ba046af"
+review = "2fb5c2648c7fbef29583a56a5d7ddd1534a4a25fc2ab30501804c28c19268fef"
 
 [internal.solar_os_shell_io_init_port]
 reason = "The port shell owner binds its retained transport handle and terminal geometry before exposing scoped shell I/O."
-review = "f1673b5b8475758973619d133e05198f6d4d42d336c648a183a0107749b3e1fd"
+review = "5b3f2fec1244dec15c72573a52d8c8d393e8b7483eb3226231439f8ab9c10a98"
 
 [internal.solar_os_shell_io_capture_output]
 reason = "The command dispatcher installs its output mirror for a fallback renderer when no persistent shell session owns output."
-review = "8374a9b69fa7c1c4003411cfa441baa9ea8304b896cd09f47c4e8a2370fe5ea5"
+review = "cc29b1c59a207b2a9b15d410b04e0b058252207d21120c96e1d5d30d47f19cd2"
+
+[internal.solar_os_shell_io_redraw_input_line]
+reason = "The shell redraws its own input line on the row the cursor is already on. Applications place their lines by row through shell_io.redraw_line."
+review = "7b7fcd049fa8dcf8dc9cda41aaf40b8f528d65eabc5823ee58f4634e55dc5497"
+
+[internal.solar_os_shell_io_clear_input_line]
+reason = "The shell clears its own input line before it writes the prompt again. Applications clear by row through the shell I/O service."
+review = "37386e8e37c095b549d4332d314e0a0e5231db6f0ecf23720f8bb30afbb29cc5"
 
 [internal.solar_os_shutdown_note_failure]
 reason = "Core shutdown participants report a failed stage to the shutdown coordinator. Callers inspect the result through power.shutdown_status."
@@ -4293,7 +4301,7 @@ review = "91ad2d36a08189e8f17b23e557f274cf51b55afa148f89169999f38e24e5a4cf"
 
 [internal.solar_os_shell_io_with_fallback]
 reason = "The application host binds caller-owned terminal channel storage when it did not inherit a shell channel. Native code borrows the context channel through shell_io.current."
-review = "8bf07c957de8d85f657343c80a043a66ecfa6c14a52074ca03039defae02630d"
+review = "c6025e2ff62bbcfabd11a05255a87441a56e5d980afbe6365a5a7a1084b3bf8e"
 
 [internal.solar_os_context_set_shell_io]
 reason = "The shell and application host install or detach their channel when entering a firmware context or constructing a terminal fallback."

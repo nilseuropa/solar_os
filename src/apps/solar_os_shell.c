@@ -4997,12 +4997,12 @@ static void shell_render_input(solar_os_context_t *ctx)
         col += width;
         end = next;
     }
-    (void)solar_os_shell_io_redraw_line(io,
-                                        session->input_row,
-                                        session->input_col,
-                                        session->input + session->input_view_offset,
-                                        end - session->input_view_offset,
-                                        cursor_col);
+    (void)solar_os_shell_io_redraw_input_line(io,
+                                              session->input_row,
+                                              session->input_col,
+                                              session->input + session->input_view_offset,
+                                              end - session->input_view_offset,
+                                              cursor_col);
 }
 
 void solar_os_shell_session_redraw_prompt(solar_os_context_t *ctx,
@@ -5011,9 +5011,7 @@ void solar_os_shell_session_redraw_prompt(solar_os_context_t *ctx,
     if (!ctx || !session || session->work || session->watch_active || session->log_follow_active ||
         session->foreground_app) return;
     solar_os_shell_io_t *io = shell_io(ctx);
-    const size_t row = solar_os_shell_io_cursor_row(io);
-    solar_os_shell_io_clear_line_from(io, row, 0);
-    solar_os_shell_io_set_cursor(io, row, 0);
+    (void)solar_os_shell_io_clear_input_line(io);
     shell_write_prompt(ctx);
     shell_render_input(ctx);
     shell_flush_port_prompt(ctx);

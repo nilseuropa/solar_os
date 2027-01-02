@@ -1037,7 +1037,8 @@ static esp_err_t __attribute__((noinline)) shell_io_port_redraw_line(
     size_t col,
     const char *text,
     size_t text_len,
-    size_t cursor_offset)
+    size_t cursor_offset,
+    bool current_row)
 {
     if (!shell_io_port_supports_ansi_controls(io)) {
         return ESP_ERR_NOT_SUPPORTED;
@@ -1052,11 +1053,15 @@ static esp_err_t __attribute__((noinline)) shell_io_port_redraw_line(
      * cursor-position sequence arrives.
      */
     char sequence[SHELL_IO_REDRAW_TEXT_MAX + 67U];
-    const int prefix_len = snprintf(sequence,
-                                    sizeof(sequence),
-                                    "\x1b[%u;%uH\x1b[K",
-                                    (unsigned)(row + 1U),
-                                    (unsigned)(col + 1U));
+    int prefix_len;
+    if (!current_row) {
+        prefix_len = snprintf(sequence, sizeof(sequence), "\x1b[%u;%uH\x1b[K",
+                              (unsigned)(row + 1U), (unsigned)(col + 1U));
+    } else if (col > 0U) {
+        prefix_len = snprintf(sequence, sizeof(sequence), "\r\x1b[%uC\x1b[K", (unsigned)col);
+    } else {
+        prefix_len = snprintf(sequence, sizeof(sequence), "\r\x1b[K");
+    }
     if (prefix_len <= 0 || (size_t)prefix_len >= sizeof(sequence)) {
         return ESP_FAIL;
     }
@@ -1066,11 +1071,17 @@ static esp_err_t __attribute__((noinline)) shell_io_port_redraw_line(
         memcpy(sequence + length, text, text_len);
         length += text_len;
     }
-    const int suffix_len = snprintf(sequence + length,
-                                    sizeof(sequence) - length,
-                                    "\x1b[%u;%uH",
-                                    (unsigned)(row + 1U),
-                                    (unsigned)(col + cursor_offset + 1U));
+    const size_t cursor_col = col + cursor_offset;
+    int suffix_len;
+    if (!current_row) {
+        suffix_len = snprintf(sequence + length, sizeof(sequence) - length, "\x1b[%u;%uH",
+                              (unsigned)(row + 1U), (unsigned)(cursor_col + 1U));
+    } else if (cursor_col > 0U) {
+        suffix_len = snprintf(sequence + length, sizeof(sequence) - length, "\r\x1b[%uC",
+                              (unsigned)cursor_col);
+    } else {
+        suffix_len = snprintf(sequence + length, sizeof(sequence) - length, "\r");
+    }
     if (suffix_len <= 0 || (size_t)suffix_len >= sizeof(sequence) - length) {
         return ESP_FAIL;
     }
@@ -1078,8 +1089,10 @@ static esp_err_t __attribute__((noinline)) shell_io_port_redraw_line(
 
     const esp_err_t err = shell_io_port_write_bytes(io, sequence, length);
     if (err == ESP_OK) {
-        io->cursor_row = row;
-        io->cursor_col = col + cursor_offset;
+        if (!current_row) {
+            io->cursor_row = row;
+        }
+        io->cursor_col = cursor_col;
     }
     return err;
 }
@@ -1112,7 +1125,43 @@ esp_err_t solar_os_shell_io_redraw_line(solar_os_shell_io_t *io,
     if (io->kind != SOLAR_OS_SHELL_IO_KIND_PORT) {
         return ESP_ERR_INVALID_STATE;
     }
-    return shell_io_port_redraw_line(io, row, col, text, text_len, cursor_offset);
+    return shell_io_port_redraw_line(io, row, col, text, text_len, cursor_offset, false);
+}
+
+esp_err_t solar_os_shell_io_redraw_input_line(solar_os_shell_io_t *io,
+                                              size_t row,
+                                              size_t col,
+                                              const char *text,
+                                              size_t text_len,
+                                              size_t cursor_offset)
+{
+    if (io == NULL || io->kind != SOLAR_OS_SHELL_IO_KIND_PORT) {
+        return solar_os_shell_io_redraw_line(io, row, col, text, text_len, cursor_offset);
+    }
+    if ((text == NULL && text_len > 0) || cursor_offset > text_len) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return shell_io_port_redraw_line(io, row, col, text, text_len, cursor_offset, true);
+}
+
+esp_err_t solar_os_shell_io_clear_input_line(solar_os_shell_io_t *io)
+{
+    if (io == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (io->kind != SOLAR_OS_SHELL_IO_KIND_PORT) {
+        const size_t row = solar_os_shell_io_cursor_row(io);
+        const esp_err_t err = solar_os_shell_io_clear_line_from(io, row, 0);
+        return err == ESP_OK ? solar_os_shell_io_set_cursor(io, row, 0) : err;
+    }
+    if (!shell_io_port_supports_ansi_controls(io)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    const esp_err_t err = shell_io_port_write_bytes(io, "\r\x1b[K", strlen("\r\x1b[K"));
+    if (err == ESP_OK) {
+        io->cursor_col = 0;
+    }
+    return err;
 }
 
 static esp_err_t shell_io_port_draw_footer(solar_os_shell_io_t *io,

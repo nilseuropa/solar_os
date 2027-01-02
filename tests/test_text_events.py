@@ -354,7 +354,7 @@ static bool solar_os_tui_io_uses_unicode_cells(const solar_os_shell_io_t *io)
 { return io->addressable; }
 static unsigned solar_os_tui_unicode_cell_width(uint32_t codepoint)
 { return codepoint == 0x4e2dU ? 2 : 1; }
-static void solar_os_shell_io_redraw_line(solar_os_shell_io_t *io, size_t row, size_t col,
+static void solar_os_shell_io_redraw_input_line(solar_os_shell_io_t *io, size_t row, size_t col,
                                          const char *text, size_t len, size_t cursor_col)
 {
     (void)row;
