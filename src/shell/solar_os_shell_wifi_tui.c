@@ -38,6 +38,7 @@ typedef enum {
     WIFI_TUI_RADIO,
     WIFI_TUI_STATION,
     WIFI_TUI_DISCONNECT,
+    WIFI_TUI_RECONNECT,
     WIFI_TUI_REPEATER,
     WIFI_TUI_AP,
     WIFI_TUI_SCAN,
@@ -84,6 +85,7 @@ static const wifi_tui_item_def_t wifi_tui_items[] = {
     [WIFI_TUI_RADIO] = {.label = "radio"},
     [WIFI_TUI_STATION] = {.label = "station"},
     [WIFI_TUI_DISCONNECT] = {.label = "disconnect"},
+    [WIFI_TUI_RECONNECT] = {.label = "auto reconnect"},
     [WIFI_TUI_REPEATER] = {.label = "repeater"},
     [WIFI_TUI_AP] = {.label = "ap"},
     [WIFI_TUI_SCAN] = {.label = "scan"},
@@ -199,6 +201,18 @@ static void wifi_tui_current_value(wifi_tui_item_t item,
     case WIFI_TUI_DISCONNECT:
         strlcpy(buffer, status->connected ? "ready" : "-", buffer_len);
         break;
+    case WIFI_TUI_RECONNECT: {
+        solar_os_wifi_reconnect_t reconnect;
+        solar_os_wifi_get_reconnect(&reconnect);
+        if (!reconnect.enabled) {
+            strlcpy(buffer, "off", buffer_len);
+        } else if (reconnect.max_attempts == 0U) {
+            strlcpy(buffer, "backoff, no limit", buffer_len);
+        } else {
+            snprintf(buffer, buffer_len, "backoff, %u tries", (unsigned)reconnect.max_attempts);
+        }
+        break;
+    }
     case WIFI_TUI_REPEATER:
         wifi_tui_repeater_value(status, buffer, buffer_len);
         break;
@@ -947,6 +961,14 @@ static void wifi_tui_apply_selected(void)
     case WIFI_TUI_DISCONNECT: {
         const esp_err_t err = solar_os_wifi_disconnect();
         wifi_tui_set_status(err == ESP_OK ? "station disconnected" : solar_os_shell_error_text(err));
+        break;
+    }
+    case WIFI_TUI_RECONNECT: {
+        solar_os_wifi_reconnect_t reconnect;
+        solar_os_wifi_get_reconnect(&reconnect);
+        const esp_err_t err = solar_os_wifi_set_reconnect(!reconnect.enabled, reconnect.max_attempts);
+        wifi_tui_set_status(err != ESP_OK ? solar_os_shell_error_text(err) :
+                            reconnect.enabled ? "auto reconnect off" : "auto reconnect on");
         break;
     }
     case WIFI_TUI_REPEATER: {

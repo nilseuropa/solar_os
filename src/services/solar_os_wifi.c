@@ -39,12 +39,17 @@ static const char *TAG = "solar_os_wifi";
 #define WIFI_NAT_NVS_ENABLED_KEY "enabled"
 #define WIFI_POLICY_NVS_NAMESPACE "wifi"
 #define WIFI_POLICY_NVS_ENABLED_KEY "enabled"
+#define WIFI_POLICY_NVS_RECONNECT_KEY "reconnect"
+#define WIFI_POLICY_NVS_RECONNECT_MAX_KEY "reconnect_max"
 #define WIFI_STA_NVS_NAMESPACE "wifi_sta"
 #define WIFI_STA_NVS_COUNT_KEY "count"
 #define WIFI_STA_NVS_SSID_PREFIX "ssid"
 #define WIFI_STA_NVS_PASSWORD_PREFIX "pass"
 #define WIFI_REPEATER_RECONNECT_INITIAL_MS 1000U
 #define WIFI_REPEATER_RECONNECT_MAX_MS 30000U
+#define WIFI_STATION_RECONNECT_MAX_MS 60000U
+/* About ten minutes of waiting with the delays above. */
+#define WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS 15U
 #define WIFI_REPEATER_AP_SETTLE_MS 100U
 #define WIFI_REPEATER_AP_START_TIMEOUT_MS 1500U
 #define WIFI_RESUME_RECONNECT_ATTEMPTS 3U
@@ -115,6 +120,17 @@ static solar_os_wifi_state_t wifi_async_scan_previous_state;
 static esp_timer_handle_t wifi_repeater_reconnect_timer;
 static uint32_t wifi_repeater_reconnect_delay_ms = WIFI_REPEATER_RECONNECT_INITIAL_MS;
 static uint8_t wifi_resume_reconnect_attempts;
+/* A dropped station reconnects by itself only if the user still wants the
+ * link (wanted) and it worked before (established), so a wrong password on
+ * a new network is not retried forever. */
+static bool wifi_station_wanted;
+static bool wifi_station_established;
+static bool wifi_reconnect_in_flight;
+static bool wifi_reconnect_from_resume; /* The attempt in flight used a wake retry. */
+static bool wifi_reconnect_loaded;
+static bool wifi_reconnect_enabled = true;
+static uint8_t wifi_reconnect_max_attempts = WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS;
+static uint8_t wifi_reconnect_attempts;
 static char wifi_connectionless_owner[SOLAR_OS_WIFI_CONNECTIONLESS_OWNER_MAX];
 static char wifi_latency_owners[SOLAR_OS_WIFI_LATENCY_OWNERS_MAX][SOLAR_OS_WIFI_LATENCY_OWNER_MAX];
 static size_t wifi_latency_count;
@@ -279,7 +295,60 @@ static void wifi_repeater_cancel_reconnect(void)
     wifi_lock();
     wifi_repeater_reconnect_delay_ms = WIFI_REPEATER_RECONNECT_INITIAL_MS;
     wifi_resume_reconnect_attempts = 0U;
+    wifi_reconnect_attempts = 0U;
     wifi_unlock();
+}
+
+/* Repeater mode and waking from sleep restore the link whatever the saved
+ * reconnect setting says. */
+static bool wifi_reconnect_restore_locked(void)
+{
+    return solar_os_wifi_repeater_is_enabled() || wifi_resume_reconnect_attempts != 0U;
+}
+
+static bool wifi_reconnect_station_locked(void)
+{
+    return wifi_station_wanted && wifi_station_established && wifi_reconnect_enabled &&
+        (wifi_reconnect_max_attempts == 0U ||
+         wifi_reconnect_attempts < wifi_reconnect_max_attempts);
+}
+
+static void wifi_station_leave_locked(void)
+{
+    wifi_station_wanted = false;
+    wifi_station_established = false;
+    wifi_reconnect_in_flight = false;
+}
+
+/* Call before every deliberate disconnect, so its event is not taken for a
+ * lost link. */
+static void wifi_station_leave(void)
+{
+    wifi_lock();
+    wifi_station_leave_locked();
+    wifi_unlock();
+}
+
+/* The driver refuses to scan while it connects. Give up the automatic attempt
+ * in progress, return it to the budget it came from and schedule the next one. */
+static void wifi_yield_reconnect_to_scan(void)
+{
+    wifi_lock();
+    const bool yield = wifi_reconnect_in_flight;
+    wifi_reconnect_in_flight = false;
+    if (yield && wifi_reconnect_from_resume) {
+        wifi_resume_reconnect_attempts++;
+    } else if (yield && wifi_reconnect_attempts != 0U) {
+        wifi_reconnect_attempts--;
+    }
+    wifi_unlock();
+    if (!yield) {
+        return;
+    }
+    if (esp_wifi_disconnect() == ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+    wifi_repeater_schedule_reconnect();
 }
 
 static void wifi_repeater_reconnect_callback(void *argument)
@@ -287,24 +356,34 @@ static void wifi_repeater_reconnect_callback(void *argument)
     (void)argument;
 
     wifi_lock();
-    const bool should_connect =
-        (solar_os_wifi_repeater_is_enabled() || wifi_resume_reconnect_attempts != 0U) &&
-        wifi_started && wifi_sta_enabled && !wifi_suspended && !wifi_connected &&
-        !wifi_saved_scan_running && wifi_state == SOLAR_OS_WIFI_STATE_DISCONNECTED;
-    if (should_connect) {
-        wifi_state = SOLAR_OS_WIFI_STATE_CONNECTING;
-        if (wifi_resume_reconnect_attempts != 0U) wifi_resume_reconnect_attempts--;
+    const bool restore = wifi_reconnect_restore_locked();
+    const bool wanted = restore || wifi_reconnect_station_locked();
+    bool retry = wanted && wifi_started && wifi_sta_enabled && !wifi_suspended &&
+        !wifi_connected && wifi_state != SOLAR_OS_WIFI_STATE_CONNECTING;
+    /* Connecting scans every channel: wait for a scan to finish and for a
+     * fixed-channel radio user to release the radio. */
+    const bool busy = wifi_scan_running_locked() ||
+        (!restore && wifi_connectionless_active && !wifi_connectionless_channel_auto);
+    if (retry && !busy) {
+        wifi_reconnect_from_resume = wifi_resume_reconnect_attempts != 0U;
+        if (wifi_reconnect_from_resume) {
+            wifi_resume_reconnect_attempts--;
+        } else if (!restore && wifi_reconnect_max_attempts != 0U) {
+            wifi_reconnect_attempts++;
+        }
+        /* Connect under the lock so a user disconnect cannot slip in between
+         * the check above and the call. */
+        if (esp_wifi_connect() == ESP_OK) {
+            wifi_state = SOLAR_OS_WIFI_STATE_CONNECTING;
+            wifi_reconnect_in_flight = true;
+            retry = false;
+        } else {
+            wifi_state = SOLAR_OS_WIFI_STATE_DISCONNECTED;
+        }
     }
     wifi_unlock();
-    if (!should_connect) {
-        return;
-    }
 
-    const esp_err_t error = esp_wifi_connect();
-    if (error != ESP_OK) {
-        wifi_lock();
-        wifi_state = SOLAR_OS_WIFI_STATE_DISCONNECTED;
-        wifi_unlock();
+    if (retry) {
         wifi_repeater_schedule_reconnect();
     }
 }
@@ -312,23 +391,22 @@ static void wifi_repeater_reconnect_callback(void *argument)
 static void wifi_repeater_schedule_reconnect(void)
 {
     wifi_lock();
-    const bool resume_pending = wifi_resume_reconnect_attempts != 0U;
+    const bool restore = wifi_reconnect_restore_locked();
+    const bool wanted = restore || wifi_reconnect_station_locked();
+    const bool connected = wifi_connected;
     wifi_unlock();
-    if ((!solar_os_wifi_repeater_is_enabled() && !resume_pending) ||
-        wifi_repeater_reconnect_timer == NULL) {
+    if (!wanted || connected || wifi_repeater_reconnect_timer == NULL) {
         return;
     }
     if (esp_timer_is_active(wifi_repeater_reconnect_timer)) {
         (void)esp_timer_stop(wifi_repeater_reconnect_timer);
     }
+    const uint32_t max_ms = restore ?
+        WIFI_REPEATER_RECONNECT_MAX_MS : WIFI_STATION_RECONNECT_MAX_MS;
     wifi_lock();
-    const uint32_t delay_ms = wifi_repeater_reconnect_delay_ms;
-    if (wifi_repeater_reconnect_delay_ms < WIFI_REPEATER_RECONNECT_MAX_MS) {
-        wifi_repeater_reconnect_delay_ms *= 2U;
-        if (wifi_repeater_reconnect_delay_ms > WIFI_REPEATER_RECONNECT_MAX_MS) {
-            wifi_repeater_reconnect_delay_ms = WIFI_REPEATER_RECONNECT_MAX_MS;
-        }
-    }
+    const uint32_t delay_ms = wifi_repeater_reconnect_delay_ms < max_ms ?
+        wifi_repeater_reconnect_delay_ms : max_ms;
+    wifi_repeater_reconnect_delay_ms = delay_ms < max_ms / 2U ? delay_ms * 2U : max_ms;
     wifi_unlock();
     (void)esp_timer_start_once(wifi_repeater_reconnect_timer,
                                (uint64_t)delay_ms * 1000ULL);
@@ -1197,11 +1275,91 @@ static void wifi_set_started_state(bool started)
 
 static void wifi_disconnect_for_reconfig(void)
 {
+    wifi_station_leave();
     wifi_repeater_cancel_reconnect();
     const esp_err_t err = esp_wifi_disconnect();
     if (err == ESP_OK) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
+}
+
+static esp_err_t wifi_load_reconnect(void)
+{
+    if (wifi_reconnect_loaded) {
+        return ESP_OK;
+    }
+    wifi_reconnect_loaded = true;
+
+    nvs_handle_t nvs;
+    esp_err_t ret = nvs_open(WIFI_POLICY_NVS_NAMESPACE, NVS_READONLY, &nvs);
+    if (ret != ESP_OK) {
+        return ret == ESP_ERR_NVS_NOT_FOUND ? ESP_OK : ret;
+    }
+    uint8_t enabled = 1U;
+    uint8_t max_attempts = WIFI_STATION_RECONNECT_DEFAULT_ATTEMPTS;
+    ret = nvs_get_u8(nvs, WIFI_POLICY_NVS_RECONNECT_KEY, &enabled);
+    if (ret == ESP_OK || ret == ESP_ERR_NVS_NOT_FOUND) {
+        ret = nvs_get_u8(nvs, WIFI_POLICY_NVS_RECONNECT_MAX_KEY, &max_attempts);
+    }
+    nvs_close(nvs);
+    if (ret != ESP_OK && ret != ESP_ERR_NVS_NOT_FOUND) {
+        return ret;
+    }
+
+    wifi_lock();
+    wifi_reconnect_enabled = enabled != 0U;
+    wifi_reconnect_max_attempts = max_attempts;
+    wifi_unlock();
+    return ESP_OK;
+}
+
+void solar_os_wifi_get_reconnect(solar_os_wifi_reconnect_t *reconnect)
+{
+    if (reconnect == NULL) {
+        return;
+    }
+    (void)wifi_load_reconnect();
+    wifi_lock();
+    *reconnect = (solar_os_wifi_reconnect_t){
+        .enabled = wifi_reconnect_enabled,
+        .max_attempts = wifi_reconnect_max_attempts,
+        .attempts = wifi_reconnect_attempts,
+    };
+    wifi_unlock();
+}
+
+esp_err_t solar_os_wifi_set_reconnect(bool enabled, uint8_t max_attempts)
+{
+    (void)wifi_load_reconnect();
+
+    nvs_handle_t nvs;
+    esp_err_t ret = nvs_open(WIFI_POLICY_NVS_NAMESPACE, NVS_READWRITE, &nvs);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+    ret = nvs_set_u8(nvs, WIFI_POLICY_NVS_RECONNECT_KEY, enabled ? 1U : 0U);
+    if (ret == ESP_OK) {
+        ret = nvs_set_u8(nvs, WIFI_POLICY_NVS_RECONNECT_MAX_KEY, max_attempts);
+    }
+    if (ret == ESP_OK) {
+        ret = nvs_commit(nvs);
+    }
+    nvs_close(nvs);
+    if (ret != ESP_OK) {
+        return ret;
+    }
+
+    wifi_lock();
+    wifi_reconnect_enabled = enabled;
+    wifi_reconnect_max_attempts = max_attempts;
+    const bool restore = wifi_reconnect_restore_locked();
+    wifi_unlock();
+    /* Apply to a link that is down now, starting a new count. */
+    if (!restore) {
+        wifi_repeater_cancel_reconnect();
+        wifi_repeater_schedule_reconnect();
+    }
+    return ESP_OK;
 }
 
 static void wifi_event_handler(void *arg,
@@ -1280,6 +1438,7 @@ static void wifi_event_handler(void *arg,
             const wifi_event_sta_connected_t *event = (const wifi_event_sta_connected_t *)event_data;
             wifi_lock();
             wifi_connected = true;
+            wifi_reconnect_in_flight = false;
             wifi_has_ip = false;
             wifi_disconnect_reason = 0;
             wifi_state = SOLAR_OS_WIFI_STATE_CONNECTING;
@@ -1300,6 +1459,7 @@ static void wifi_event_handler(void *arg,
             const wifi_event_sta_disconnected_t *event = (const wifi_event_sta_disconnected_t *)event_data;
             wifi_lock();
             wifi_clear_link_state();
+            wifi_reconnect_in_flight = false;
             wifi_disconnect_reason = event != NULL ? event->reason : 0;
             if (event != NULL && event->ssid_len > 0) {
                 wifi_copy_ssid(wifi_ssid, sizeof(wifi_ssid), event->ssid, event->ssid_len);
@@ -1328,6 +1488,7 @@ static void wifi_event_handler(void *arg,
             wifi_lock();
             wifi_has_ip = true;
             wifi_connected = true;
+            wifi_station_established = wifi_station_wanted;
             wifi_state = SOLAR_OS_WIFI_STATE_CONNECTED;
             if (event != NULL) {
                 wifi_format_ip(&event->ip_info.ip, wifi_ip, sizeof(wifi_ip));
@@ -1576,6 +1737,10 @@ static esp_err_t wifi_init_locked(void)
     if (ret != ESP_OK) {
         SOLAR_OS_LOGW(TAG, "legacy Wi-Fi config migration failed: %s", esp_err_to_name(ret));
     }
+    ret = wifi_load_reconnect();
+    if (ret != ESP_OK) {
+        SOLAR_OS_LOGW(TAG, "Wi-Fi reconnect setting load failed: %s", esp_err_to_name(ret));
+    }
     ret = wifi_load_nat_config();
     if (ret != ESP_OK) {
         SOLAR_OS_LOGW(TAG, "NAT config load failed: %s", esp_err_to_name(ret));
@@ -1658,6 +1823,7 @@ esp_err_t solar_os_wifi_start(void)
 esp_err_t solar_os_wifi_stop(void)
 {
     wifi_cancel_saved_scan();
+    wifi_station_leave();
     wifi_repeater_cancel_reconnect();
     wifi_lock();
     /* An explicit stop also cancels a failed wake's retained restore state. */
@@ -1706,6 +1872,7 @@ esp_err_t solar_os_wifi_prepare_sleep(void)
     wifi_sleep_reconnect_sta = wifi_sta_enabled &&
         (wifi_connected ||
          wifi_has_ip ||
+         (wifi_station_wanted && wifi_station_established) ||
          wifi_state == SOLAR_OS_WIFI_STATE_CONNECTING ||
          wifi_state == SOLAR_OS_WIFI_STATE_DISCONNECTED);
     wifi_suspended = true;
@@ -1785,6 +1952,7 @@ esp_err_t solar_os_wifi_resume(void)
     if (reconnect_sta) {
         wifi_lock();
         wifi_state = SOLAR_OS_WIFI_STATE_CONNECTING;
+        wifi_station_wanted = true;
         /* A successful connect call only starts association. Give transient
          * post-wake authentication/disconnect failures bounded retries too. */
         wifi_resume_reconnect_attempts = WIFI_RESUME_RECONNECT_ATTEMPTS;
@@ -1861,6 +2029,7 @@ esp_err_t solar_os_wifi_connect(const char *ssid, const char *password)
     strlcpy(wifi_ssid, ssid, sizeof(wifi_ssid));
     wifi_refresh_saved_config_locked();
     wifi_has_ip = false;
+    wifi_station_wanted = true;
     wifi_state = SOLAR_OS_WIFI_STATE_CONNECTING;
     wifi_unlock();
 
@@ -1885,6 +2054,7 @@ static esp_err_t wifi_connect_saved_profile_locked(const wifi_profile_t *profile
 
     strlcpy(wifi_ssid, profile->ssid, sizeof(wifi_ssid));
     wifi_has_ip = false;
+    wifi_station_wanted = true;
     wifi_state = SOLAR_OS_WIFI_STATE_CONNECTING;
     ret = esp_wifi_connect();
     if (ret != ESP_OK) wifi_state = SOLAR_OS_WIFI_STATE_FAILED;
@@ -1923,6 +2093,7 @@ static void wifi_saved_scan_worker(void *argument)
     wifi_lock();
     const bool should_scan = wifi_saved_scan_can_connect_locked();
     wifi_unlock();
+    if (should_scan) wifi_yield_reconnect_to_scan();
     const esp_err_t scan = should_scan ? esp_wifi_scan_start(NULL, true) : ESP_ERR_INVALID_STATE;
 
     char ssid[SOLAR_OS_WIFI_SSID_MAX + 1] = {0};
@@ -1932,6 +2103,7 @@ static void wifi_saved_scan_worker(void *argument)
         strlcpy(ssid, wifi_profiles[selected].ssid, sizeof(ssid));
     }
     if (should_scan) (void)esp_wifi_clear_ap_list();
+    if (ssid[0] != '\0') wifi_station_leave_locked();
     const bool wait_for_disconnect = ssid[0] != '\0' && esp_wifi_disconnect() == ESP_OK;
     wifi_unlock();
 
@@ -2024,6 +2196,7 @@ esp_err_t solar_os_wifi_disconnect(void)
     }
 
     wifi_cancel_saved_scan();
+    wifi_station_leave();
     wifi_repeater_cancel_reconnect();
     const esp_err_t ret = esp_wifi_disconnect();
     if (ret != ESP_OK &&
@@ -2075,6 +2248,7 @@ esp_err_t solar_os_wifi_forget_ssid(const char *ssid)
     }
 
     bool removed_current = false;
+    bool keep_driver_config = false;
     wifi_profile_t next_profile = {0};
     bool has_next_profile = false;
 
@@ -2098,6 +2272,7 @@ esp_err_t solar_os_wifi_forget_ssid(const char *ssid)
         next_profile = wifi_profiles[0];
         has_next_profile = true;
     }
+    keep_driver_config = has_next_profile && !removed_current && wifi_ssid[0] != '\0';
     wifi_refresh_saved_config_locked();
     wifi_unlock();
 
@@ -2106,6 +2281,16 @@ esp_err_t solar_os_wifi_forget_ssid(const char *ssid)
         return ret;
     }
 
+    /* An automatic retry connects to whatever the driver holds, so forgetting
+     * another network must leave the current one there. */
+    if (keep_driver_config) {
+        return ESP_OK;
+    }
+
+    if (removed_current || !has_next_profile) {
+        wifi_station_leave();
+        wifi_repeater_cancel_reconnect();
+    }
     if (removed_current) {
         (void)esp_wifi_disconnect();
     }
@@ -2137,6 +2322,8 @@ esp_err_t solar_os_wifi_forget_all(void)
     }
 
     wifi_cancel_saved_scan();
+    wifi_station_leave();
+    wifi_repeater_cancel_reconnect();
     (void)esp_wifi_disconnect();
 
     wifi_lock();
@@ -2622,6 +2809,9 @@ esp_err_t solar_os_wifi_repeater_stop(void)
     if (repeater_ret == ESP_OK && ap_ret == ESP_OK && wifi_started) {
         (void)esp_wifi_set_ps(wifi_power_save_mode());
     }
+    /* The station outlives the repeater, so a link lost before now must still
+     * come back. */
+    wifi_repeater_schedule_reconnect();
     return repeater_ret != ESP_OK ? repeater_ret : ap_ret;
 }
 
@@ -2639,6 +2829,7 @@ esp_err_t solar_os_wifi_scan(solar_os_wifi_ap_t *aps, size_t max_aps, size_t *fo
     if (connectionless_active) {
         return ESP_ERR_INVALID_STATE;
     }
+    wifi_yield_reconnect_to_scan();
 
     esp_err_t ret = solar_os_wifi_start();
     if (ret != ESP_OK) {
@@ -2709,6 +2900,7 @@ esp_err_t solar_os_wifi_scan_start_async(void)
     if (connectionless_active || scan_running) {
         return ESP_ERR_INVALID_STATE;
     }
+    wifi_yield_reconnect_to_scan();
 
     esp_err_t ret = solar_os_wifi_start();
     if (ret != ESP_OK) {

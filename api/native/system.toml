@@ -3209,7 +3209,7 @@ review = "ff7a0c52502ecf5f55088e6a2ad7fdc23056ee0c4a59af76171c6f4f7bb4153c"
 
 [internal.solar_os_wifi_init]
 reason = "Boot creates the Wi-Fi transport and its event coordination before clients use network services."
-review = "2cb2b1759e00dc9a55c1a16f48b3c2fc4cb6d75c13a747b852cfebe19f8ac139"
+review = "73e0154f2a65cf9eed10f38dc3a85068b3683ef6ea76d1b20274c2e88c6192e9"
 
 [internal.solar_os_wireguard_init]
 reason = "Boot initializes WireGuard network event handling and restores the saved profile summary."
@@ -3537,19 +3537,19 @@ review = "7e17cc83db36ab3dd8820f6bd619df0cd1aa910a2da8f27e655b31d3325f466b"
 
 [internal.solar_os_wifi_prepare_sleep]
 reason = "The power coordinator quiesces the Wi-Fi station across the system sleep and shutdown sequence."
-review = "b7e28b68b7a23163f5bb6306df401009fad8a3b8ce7a157329d8b9f783b359b0"
+review = "b859d96e49e9e88c413cbc6249a6be9ee6739e435e3c80e8926627211e96031d"
 
 [internal.solar_os_wifi_resume]
 reason = "The power coordinator restores the Wi-Fi station configuration and runtime work after system sleep."
-review = "fb2219cce9bd9e6a1952c959b3d31ee8a94173bd82395213ec4f708cc6546e91"
+review = "6d52c80e221bfb979e5ce12f0e033f022adf20b4da3dd6debc2da846e4db0e66"
 
 [internal.solar_os_wifi_get_sta_netif]
 reason = "An ESP-IDF station interface pointer is part of the Wi-Fi backend. Public network interfaces are copied records and named routing paths."
-review = "1bf881bdd654ab5651764c8bc79988c41df9483edb18ae9ba026e1d6ee8e60f4"
+review = "2e9e5f525b1840c6d76655216d3a37c9495e5d1f48481f21d950e43c1e47cdf1"
 
 [internal.solar_os_wifi_set_status_override]
 reason = "The QEMU Ethernet backend supplies Wi-Fi status emulation to Core. Application status readers receive the resulting copied record."
-review = "7b53c0a1c598f10f2f810e086984559a20c9f737cb78ed9632afac271c325df0"
+review = "c458dcf79384977bff18b7b8c81fa8290a0493bf6f76c5c4d28758eb2db98f6a"
 
 [internal.solar_os_power_apply_runtime_policy]
 reason = "Core power policy and Bluetooth wakeup handling apply the effective ESP-IDF power-management state."
@@ -4875,9 +4875,17 @@ review = "af51f3e45635da1b471fa6ecefc6d3b9b8a862bcb1267d48cc0e076b064a4573"
 reason = "Core selects minimum layout dimensions for built-in screens. Modules use the existing screen API."
 review = "07e0a24744627b134b0b0bc367ed135e391481833645b7749f4ae3eff986d444"
 
+[internal.solar_os_wifi_get_reconnect]
+reason = "The Wi-Fi shell command and settings screen show the saved reconnect policy. Applications read the connection through wifi.status."
+review = "9e481ff808703eba35a4addfdc2528b59cb6a89ce34e231b19e095f0c89e8d33"
+
+[internal.solar_os_wifi_set_reconnect]
+reason = "The user chooses the saved reconnect policy in the Wi-Fi shell command or settings screen."
+review = "69f8e261c9d9ad36737020504fc03bb1166c9f332a324836872a2b58f718fe42"
+
 [internal.solar_os_wifi_radio_started]
 reason = "The host random generator checks whether Wi-Fi is powered before using radio-backed hardware entropy."
-review = "fc8e4aea4f8956e28d2849254609be13b500f5332feaf8ea0909a259857ab33e"
+review = "c15823a4d53357d6c7aaeefa50b07f79a03ea870d9e163dd08b1cd9d9bf66573"
 
 [internal.solar_os_crypto_ecdsa_p256_public_key_validate]
 reason = "The package service checks the supported key type before saving a repository trust anchor. Modules use the existing crypto verification operation."

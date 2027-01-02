@@ -12,7 +12,8 @@ class WifiSavedSelectionTest(unittest.TestCase):
     def test_direct_single_profile_and_background_strongest_known_selection(self):
         source = (ROOT / "src/services/solar_os_wifi.c").read_text()
         functions = production_functions(source, (
-            "wifi_scan_running_locked", "wifi_cancel_saved_scan", "wifi_find_profile_index_locked",
+            "wifi_scan_running_locked", "wifi_cancel_saved_scan", "wifi_station_leave_locked",
+            "wifi_yield_reconnect_to_scan", "wifi_find_profile_index_locked",
             "wifi_connect_saved_profile_locked", "wifi_saved_scan_can_connect_locked",
             "wifi_strongest_saved_profile_locked", "wifi_saved_scan_worker",
             "wifi_connect_saved", "solar_os_wifi_connect_saved",
@@ -39,6 +40,9 @@ static bool locked, wifi_async_scan_running, wifi_sync_scan_running;
 static bool wifi_saved_scan_running, wifi_saved_scan_cancelled, wifi_suspended;
 static bool wifi_started, wifi_sta_enabled, wifi_has_ip, wifi_connectionless_active, repeater;
 static bool scan_fails, task_fails, cancel_during_scan, cancel_during_disconnect_wait;
+static bool wifi_station_wanted, wifi_station_established, wifi_reconnect_in_flight;
+static bool wifi_reconnect_from_resume;
+static uint8_t wifi_reconnect_attempts, wifi_resume_reconnect_attempts;
 static int wifi_state;
 static wifi_profile_t wifi_profiles[] = {
     {.ssid = "preferred", .password = "first-password"},
@@ -59,6 +63,7 @@ static void wifi_cancel_saved_scan(void);
 static bool wifi_connectionless_fixed(void) { return false; }
 static bool solar_os_wifi_repeater_is_enabled(void) { return repeater; }
 static void wifi_repeater_cancel_reconnect(void) {}
+static void wifi_repeater_schedule_reconnect(void) {}
 static esp_err_t solar_os_wifi_start(void)
 {
     wifi_started = wifi_sta_enabled = true;
